@@ -81,7 +81,7 @@ const IDEAS = [
 	{ icon: ShieldCheckIcon, title: 'Who may edit', text: 'Decide whether everyone may change a recipe, or only the people you choose.', href: '/guide/editing-rights' },
 	{ icon: HeartIcon, title: 'Tasty marks and favorites', text: 'Hearts show who liked a recipe; stars mark your private favorites.', href: '/guide/recipes#tasty' },
 	{ icon: PrinterIcon, title: 'Print it, or a whole cookbook', text: 'A recipe as a page or a card, or many as one PDF cookbook.', href: '/guide/printing' },
-	{ icon: BotIcon, title: 'API and MCP', text: 'Scripts and AI assistants such as Claude read and edit recipes, plans and lists.', href: '/api/mcp' },
+	{ icon: BotIcon, title: 'API and MCP', text: 'Scripts and AI assistants such as Claude read and edit recipes, plans and lists.', href: '/api' },
 	{ icon: LanguagesIcon, title: 'English and German', text: 'Everyone picks their own language.', href: '/guide/settings#choose-language-and-theme' }
 ];
 

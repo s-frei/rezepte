@@ -7,7 +7,7 @@ Script your instance through the same HTTP API the app uses. Signed in with a se
 
 ## Base URL and format
 
-Every endpoint lives under `/api/v1` of your instance, such as `http://localhost:8060/api/v1`. Requests and responses are JSON, with camelCase field names.
+Most endpoints live under `/api/v1` of your instance, such as `https://rezepte.example.org/api/v1`. Photos (`/images/…`, `/avatars/…`), the [MCP endpoint](/api/mcp) (`/mcp`) and calendar feeds (`/calendar/…`) sit at the root. Requests and responses are JSON, with camelCase field names.
 
 The API is versioned with Rezepte: `info.version` in `/api/v1/openapi.json` is the version the instance runs. Each release's [changelog](/changelog) page lists API changes.
 
@@ -17,21 +17,23 @@ Programs should use an **API token** (see [API tokens](/api/tokens)):
 
 ```bash
 curl -H "Authorization: Bearer rzp_..." \
-  'http://localhost:8060/api/v1/recipes?limit=5'
+  'https://rezepte.example.org/api/v1/recipes?limit=5'
 ```
 
-The browser's **session cookie** works from a script too:
+The browser's **session cookie** works from a script too. Only admins can issue tokens, so a member scripts this way:
 
 ```bash
 curl -c cookies.txt -H 'Content-Type: application/json' \
   -d '{"username":"demo","password":"demo1234"}' \
-  http://localhost:8060/api/v1/auth/login
+  https://rezepte.example.org/api/v1/auth/login
 
-curl -b cookies.txt 'http://localhost:8060/api/v1/recipes?limit=5'
+curl -b cookies.txt 'https://rezepte.example.org/api/v1/recipes?limit=5'
 ```
 
+Five wrong passwords in a row lock the username for 30 seconds, doubling up to 15 minutes ([First login](/getting-started/first-login#log-in-as-the-owner)).
+
 <Callout type="warn" title="Writes check the Origin header">
-  A `POST`, `PUT`, `PATCH` or `DELETE` that sends an `Origin` header must send this instance's host. A request without `Origin`, like the `curl` calls above, passes. Behind a [reverse proxy](/operations/reverse-proxy), forward `Origin` unchanged.
+  A `POST`, `PUT`, `PATCH` or `DELETE` that sends an `Origin` header must name the same host as its `Host` header. A request without `Origin`, like the `curl` calls above, passes. Behind a [reverse proxy](/operations/reverse-proxy), forward `Host` and `Origin` unchanged.
 </Callout>
 
 ## Errors

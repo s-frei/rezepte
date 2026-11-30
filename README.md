@@ -92,7 +92,7 @@ English and German are built in, and every member picks their own. Missing your 
 They are mature apps, and Rezepte is younger and smaller. Here is what it does well:
 
 - **A modern interface made for the phone.** Cook mode, a bottom bar and the command palette are part of the design from the start, not added later.
-- **AI assistants built in.** Any AI chat writes recipes that paste in complete, an MCP server lets assistants work on them directly, and API tokens are scoped per area, from read-only to delete.
+- **AI assistants built in.** Any AI chat writes recipes that paste in complete, an MCP server lets assistants work on them directly, and API tokens are scoped per area, read or write, with a separate level for deleting recipes.
 - **Little to run.** No database server or runtime to look after, and an Apache 2.0 license.
 
 What it does not do yet: import from other apps, convert units, or show nutrition. If you need those today, Mealie and Tandoor do them well.

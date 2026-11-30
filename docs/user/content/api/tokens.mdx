@@ -25,27 +25,26 @@ Each level includes the ones before it.
 
 | Area | **Read** | **Write** | **Delete** |
 |---|---|---|---|
-| **Recipes** | Search and read recipes, tags and the instance settings | Create and edit recipes, import | Delete recipes |
-| **Accounts** | List people and accounts | Add, change and delete accounts | — |
+| **Recipes** | Search and read recipes, comments and tags, export, print, read the instance settings | Create, edit and import recipes; comment and edit your comments; delete any comment; add, change and delete photos; set favorites and tasty marks | Delete recipes |
+| **Accounts** | List people and accounts, open profile photos | Add, change and delete accounts | — |
 | **Shopping lists** | Read your lists and their items | Everything the app does with a list, sharing included | — |
-| **Meal plans** | Read your plans, their staples and what a week would put on a list | Everything the app does with a plan, putting it on a list and sharing included | — |
+| **Meal plans** | Read your plans, their staples and what a week would put on a list | Everything the app does with a plan, sharing included; putting it on a list also needs **Shopping lists: Write** | — |
 
-With **Recipes: Read**, a token also opens image files. Any token opens the OpenAPI document, so a client can discover the API. An [AI assistant](/api/mcp) needs **Recipes: Read** at least, and does less with lists than the HTTP API.
+With **Recipes: Read**, a token also opens recipe and comment photos. Any token opens the OpenAPI document, so a client can discover the API. An [AI assistant](/api/mcp) needs **Recipes: Read** at least, and does less with lists than the HTTP API.
 
-## Using a token
+<span id="using-a-token" />
 
-Send it as a bearer token, in place of the session cookie:
-
-```bash
-curl -H "Authorization: Bearer rzp_..." https://your-instance/api/v1/recipes
-```
+A program sends the token as a bearer token in place of the session cookie (see [Using the API](/api#authentication)).
 
 ## Who a token acts as
 
 A token acts as the admin who issued it, with that admin's role as it is now, limited by its levels.
 
+<span id="locked-recipes" />
+
 - It reaches only the shopping lists and meal plans its issuer can open: their own and those shared with them.
 - It inherits its issuer's rank. An ordinary admin's token with **Accounts: Write** can add and delete members but cannot make anyone an admin; the owner's can (see [People](/guide/users)).
+- It is not narrowed by [editing rights](/guide/editing-rights): like any admin, a **Recipes: Write** token edits every recipe, locked or not, and a **Recipes: Delete** token can delete every recipe.
 - It stops working the moment its issuer loses the admin role or is deleted.
 
 To give the owner a token that cannot hand out admin rights, create a second admin as a service account and issue the token as them.
@@ -54,24 +53,21 @@ To give the owner a token that cannot hand out admin rights, create a second adm
   Deleting a member does not delete their recipes. They pass to whoever performed the deletion, which for a token is its issuer.
 </Callout>
 
-## Locked recipes
-
-[Editing rights](/guide/editing-rights) do not narrow a token: admins may edit every recipe, locked or not, so a **Recipes: Write** token can too, and a **Recipes: Delete** token can delete every recipe. Only the owner can change the shared editing setting, and only in the browser.
-
 ## What a token cannot do
 
 Whatever its levels, a token cannot:
 
 - list, issue or revoke API tokens
-- read or change its own account (password, display name, color, photo, email, notifications), or look up which colors are taken
+- read or change its own account (password, display name, color, photo, email, notifications)
 - sign out, or handle sessions in any other way
-- change the instance settings
-- issue or revoke setup links, or disconnect an account from its identity provider
+- change the instance settings, such as who may edit recipes, or check for a newer release
+- issue or revoke setup links, resend another account's confirmation mail, or disconnect an account from its identity provider
 - list, create or revoke public links
 - touch the mail settings and test mail, or the sign-in settings
 - use push notifications and timer alarms
+- create, check or revoke your [calendar feed](/guide/meal-plan#show-the-plan-in-your-calendar)
 
-The [API reference](/api/reference) names the endpoints.
+To see the scope one endpoint needs, open it in the [API reference](/api/reference) and switch its Authorization from `session` to `token`; scopes read like `recipes:write`. An endpoint without a `token` choice is one no token reaches.
 
 ## Revoking a token<Audience role="admin" />
 
