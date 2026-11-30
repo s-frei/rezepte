@@ -48,6 +48,9 @@ jobs:
     steps:
       - name: "Check out the repository"
         uses: actions/checkout@v7
+        with:
+          # published-urls-audit.ts reads the last release's pages from its tag.
+          fetch-tags: true
 
       - name: "Set up the toolchain"
         uses: ./.github/actions/setup

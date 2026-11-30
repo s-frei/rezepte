@@ -14,7 +14,7 @@ The user docs are read by people who cook from Rezepte and people who host it, a
 - A fact shared by several pages is stated on its owner page ([below](#one-owner-per-fact)); the others give one line and a link.
 - Warnings about data loss, irreversible actions, privacy and security stay, in a `Callout`, never inside a paragraph or a collapsed `Accordion`.
 - A heading with `<Audience />` or `<NewIn />` keeps the page's own `import` of it - removing it as "already registered" silently breaks the table of contents ([why](/architecture/docs)); the audit checks it.
-- Headings that another page, `README.md`, `CONTRIBUTING.md`, `frontend/src/lib/docs.ts` or a changelog links to keep their exact text, since the anchor is made from it. A heading that has to be renamed keeps its old anchor as an empty `<span id="old-anchor" />` right under it, the links inside the repository move to the new one, and the span goes only once nothing links the old one any more; the published-URLs audit accepts either id.
+- Headings that another page, `README.md`, `CONTRIBUTING.md`, `frontend/src/lib/docs.ts` or a changelog links to keep their exact text, since the anchor is made from it. A published anchor never disappears: a heading that is renamed or removed keeps its old id as an empty `<span id="old-anchor" />` where its content now is, and the links inside the repository move to the new one. The published-URLs audit fails on any heading or kept span of the last release whose id is gone from the build, and the Markdown view drops the spans. A page is published too: one that moves or goes away stays as a short page that names and links where its content is now.
 
 </Callout>
 

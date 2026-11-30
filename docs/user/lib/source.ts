@@ -51,7 +51,10 @@ export const docsLlms = llms(source, {
 		// The audience is a badge in the page chrome, which the Markdown view has
 		// none of; a line keeps it.
 		const audience = page.data.audience ? `> **${ROLE_LABEL[page.data.audience]}.**\n\n` : '';
-		const text = `${audience}${upgrade}${await page.data.getText('processed')}`;
+		// An empty <span id> keeps a renamed heading's old anchor working in the
+		// browser (conventions/user-docs.mdx); as text it is noise.
+		const body = (await page.data.getText('processed')).replace(/^<span id="[^"]+" \/>\n\n?/gm, '');
+		const text = `${audience}${upgrade}${body}`;
 		return `# ${page.data.title} (${SITE_URL}${page.url.slice(1)})\n\n${absoluteLinks(text)}`;
 	}
 });

@@ -5,7 +5,6 @@ import { Card, Cards } from 'fumadocs-ui/components/card';
 import { File, Files, Folder } from 'fumadocs-ui/components/files';
 import { Step, Steps } from 'fumadocs-ui/components/steps';
 import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
-import { TypeTable } from 'fumadocs-ui/components/type-table';
 import type { MDXComponents } from 'mdx/types';
 import { Mermaid } from '@/components/mdx/mermaid';
 import { Hero } from '@/components/hero';
@@ -36,7 +35,6 @@ export function getMDXComponents(components?: MDXComponents) {
 		Steps,
 		Tab,
 		Tabs,
-		TypeTable,
 		...components
 	} satisfies MDXComponents;
 }
