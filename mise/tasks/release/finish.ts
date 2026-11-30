@@ -5,6 +5,7 @@
 // docs/memory/content/howtos/release.mdx.
 import { CHANGELOG_DIR, checkPage, parseFrontmatter } from '../../lib/release/changelog';
 import { ciBlocker, ciRuns, env, fail, git, gitOk, lastTag, mainBlocker, mainCheckout, remoteBlocker, subjectsSince, tagBlocker } from '../../lib/release/git';
+import { checkMigrationTable, checkPatchMigrations, latestMigration, MIGRATIONS_DIR, UPDATES_PATH } from '../../lib/release/migrations';
 import { checkSpec, OPENAPI_PATH } from '../../lib/release/openapi';
 import { finishSteps, formatStep, parseArgs } from '../../lib/release/steps';
 import { classificationBase, classify, parseVersion } from '../../lib/release/version';
@@ -48,6 +49,15 @@ const description = fm.data.description ?? '';
 // The OpenAPI document the docs publish names this release.
 const specProblem = checkSpec(await Bun.file(OPENAPI_PATH).text(), version);
 if (specProblem) fail(specProblem);
+
+// The updates page names the migration this release can be taken back to.
+const migrations = [...new Bun.Glob('*.sql').scanSync(MIGRATIONS_DIR)];
+const tableProblem = checkMigrationTable(await Bun.file(UPDATES_PATH).text(), latestMigration(migrations), version);
+if (tableProblem) fail(tableProblem);
+const previous = lastTag(here, 'HEAD', true);
+const added = previous ? git(['diff', '--name-only', '--diff-filter=A', previous, 'HEAD', '--', MIGRATIONS_DIR], here) : '';
+const patchProblem = checkPatchMigrations(version, added ? added.split('\n') : []);
+if (patchProblem) fail(patchProblem);
 
 // 2. Everything that would stop the steps after the gate, checked before
 //    it, so a doomed release fails in a second rather than after minutes -
