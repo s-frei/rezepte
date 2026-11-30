@@ -170,3 +170,14 @@ html > body[data-scroll-locked] {
   margin-right: 0px !important;
   --removed-body-scroll-bar-size: 0px !important;
 }
+
+/*
+ * A heading jumped to by its anchor clears everything stuck to the top:
+ * Fumadocs' own scroll-m-28 (7rem) counts its header but not the release
+ * banner, so the heading slid under it. --fd-docs-row-3 is banner, header and
+ * the phone's table-of-contents bar together, and shrinks when the banner is
+ * dismissed. Unlayered, so it wins over the utility class.
+ */
+:is(h1, h2, h3, h4, h5, h6)[id] {
+  scroll-margin-top: calc(var(--fd-docs-row-3, 7rem) + 1rem);
+}
