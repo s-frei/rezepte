@@ -9,20 +9,36 @@ Rezepte prints recipes and makes recipe PDFs with its built-in design. Set `REZE
 ## Set it up
 
 1. Make a directory and copy the built-in files into it from the repository's [`service/internal/pdf/templates/`](https://github.com/s-frei/rezepte/tree/main/service/internal/pdf/templates), using your version's tag instead of `main`. Take `lib.typ` and `recipe.typ` to change single recipes, `lib.typ`, `book.typ` and `mascot.png` to change the cookbook, or all of them.
-2. Mount it read-only and set the variable. In Docker Compose:
-
-```yaml title="docker-compose.yaml"
-services:
-  rezepte:
-    environment:
-      REZEPTE_PDF_TEMPLATE_DIR: /templates
-    volumes:
-      - ./pdf-templates:/templates:ro
-```
-
+2. Point `REZEPTE_PDF_TEMPLATE_DIR` at it, as below.
 3. Restart Rezepte. Templates are read once at start.
 
-Without Docker, set the variable to the directory's path. Rezepte refuses to start when the path does not exist or is a file.
+<Tabs groupId="install" persist items={['Docker', 'Binary']}>
+  <Tab value="Docker">
+
+    Mount the directory read-only:
+
+    ```yaml title="docker-compose.yaml"
+    services:
+      rezepte:
+        environment:
+          REZEPTE_PDF_TEMPLATE_DIR: /templates
+        volumes:
+          - ./pdf-templates:/templates:ro
+    ```
+
+  </Tab>
+  <Tab value="Binary">
+
+    Set the variable to the directory's path, readable by the account Rezepte runs as. In the `[Service]` section of the [systemd unit](/getting-started/binary#run-as-a-systemd-service), then run `sudo systemctl daemon-reload`:
+
+    ```ini title="/etc/systemd/system/rezepte.service"
+    Environment=REZEPTE_PDF_TEMPLATE_DIR=/etc/rezepte/pdf-templates
+    ```
+
+  </Tab>
+</Tabs>
+
+Rezepte refuses to start when the path does not exist or is a file.
 
 ## What goes in the directory
 

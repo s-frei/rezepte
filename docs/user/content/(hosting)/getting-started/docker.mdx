@@ -48,7 +48,12 @@ A named volume, as in the compose file, needs nothing.
 
 ## Updating
 
-Run `docker compose pull` and `docker compose up -d`. See [Updates](/operations/updates) before you do.
+See [Updates](/operations/updates) before you do. With compose, run `docker compose pull` and `docker compose up -d`. With `docker run`, pull the new image, remove the container and start it again with the same command; the data stays in `./data`:
+
+```bash
+docker pull ghcr.io/s-frei/rezepte:latest
+docker rm -f rezepte
+```
 
 ## Demo mode
 

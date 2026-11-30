@@ -33,7 +33,7 @@ Three things live outside the data directory. Keep a copy of each:
 | Your reverse proxy's configuration | The instance is not reachable at its address |
 
 <Callout type="warn" title="Backups contain secrets">
-  A mail password set under [Settings → Email](/guide/mail) and a client secret set under [Settings → Sign-in](/operations/single-sign-on) are stored in the database unencrypted, like the keys that sign links and notifications. Keep backups as private as those secrets. Values set with `REZEPTE_SMTP_PASSWORD` or `REZEPTE_OIDC_CLIENT_SECRET` stay out of the database.
+  A mail password set under [Settings → Email](/guide/mail#set-up-mail) and a client secret set under [Settings → Sign-in](/operations/single-sign-on) are stored in the database unencrypted, like the keys that sign links and notifications. Keep backups as private as those secrets. Values set with `REZEPTE_SMTP_PASSWORD` or `REZEPTE_OIDC_CLIENT_SECRET` stay out of the database.
 </Callout>
 
 To pass recipes to another instance instead, see [Import and export](/guide/import-export).
@@ -127,10 +127,10 @@ To pass recipes to another instance instead, see [Import and export](/guide/impo
         && find /data -mindepth 1 -delete \
         && tar xzf /backup/$archive -C /data \
         && chown -R 65532:65532 /data" \
-      && docker compose start rezepte
+      && docker compose up -d
     ```
 
-    Set `archive` to your archive's name. Rezepte starts only when every step worked, and nothing is deleted when the archive cannot be read.
+    Set `archive` to your archive's name. Rezepte starts only when every step worked, and nothing is deleted when the archive cannot be read. `docker compose up -d` starts the image tagged in `docker-compose.yaml`, so set the tag before you restore.
 
     On a new machine, run `docker compose create` first, so the container and its volume exist.
 
@@ -141,13 +141,13 @@ To pass recipes to another instance instead, see [Import and export](/guide/impo
 
     ```bash
     sudo systemctl stop rezepte
-    sudo mv /var/lib/rezepte /var/lib/rezepte.old \
+    sudo mv -T /var/lib/rezepte /var/lib/rezepte.old \
       && sudo rsync -a /backups/rezepte-2026-01-31-0300/ /var/lib/rezepte/ \
       && sudo chown -R rezepte:rezepte /var/lib/rezepte \
       && sudo systemctl start rezepte
     ```
 
-    Rezepte starts only when every step worked. If `mv` fails, stop there: remove a `/var/lib/rezepte.old` left from an earlier restore first. Once a recipe with photos opens, delete `/var/lib/rezepte.old`.
+    Rezepte starts only when every step worked, with the binary installed at that moment. If `mv` fails, stop there: remove a `/var/lib/rezepte.old` left from an earlier restore first. Once a recipe with photos opens, delete `/var/lib/rezepte.old`.
 
     Never copy a backup over a data directory that is still in place. A leftover `rezepte.db-wal` from the old database is applied to the restored one and corrupts it, and Rezepte still starts.
 

@@ -57,12 +57,12 @@ All optional: the owner can set up the provider in Settings → Sign-in instead.
 | `REZEPTE_SMTP_FROM` | none | The address mail is sent from, such as `rezepte@example.org`, without a name |
 | `REZEPTE_SMTP_FROM_NAME` | `Rezepte` | The sender name people see in their inbox |
 
-Set `REZEPTE_SMTP_HOST`, `REZEPTE_SMTP_FROM` and `REZEPTE_PUBLIC_URL` (plus the username and password from your mail provider) to turn mail on. Without mail, there is no **Forgot password?** and no address confirmation; [Mail](/guide/mail) lists what Rezepte sends.
+Set `REZEPTE_SMTP_HOST`, `REZEPTE_SMTP_FROM` and `REZEPTE_PUBLIC_URL` (plus the username and password from your mail provider) to turn mail on. Without mail, there is no **Forgot password?** and no address confirmation; [Mail](/guide/mail#what-a-person-receives) lists what Rezepte sends.
 
 - Rezepte refuses to start when `REZEPTE_SMTP_HOST` is set without `REZEPTE_SMTP_FROM` or `REZEPTE_PUBLIC_URL`. It also refuses a port outside 1 to 65535, an unknown `REZEPTE_SMTP_SECURITY` and a sender address that carries a name.
 - With `none`, a username is refused unless the server is on the same machine (`localhost`).
 - With `starttls`, Rezepte never falls back to an unencrypted connection. A server that does not offer it is an error.
-- While `REZEPTE_SMTP_HOST` is set, the **Email** card in Settings shows the values and cannot change them. Change the variables and restart. Leave it unset to set mail up in the app ([Mail](/guide/mail)).
+- While `REZEPTE_SMTP_HOST` is set, the **Email** card in Settings shows the values and cannot change them. Change the variables and restart. Leave it unset to set mail up in the app ([Mail](/guide/mail#set-up-mail)).
 
 <Callout type="info">
   For mail to reach inboxes rather than spam, publish the SPF and DKIM records your provider documents for the sender's domain.
@@ -82,7 +82,7 @@ It sets the times in mails, which name no zone, the hour the daily new recipes g
 | --- | --- | --- |
 | `REZEPTE_PDF_TEMPLATE_DIR` | none | A directory with your own PDF templates ([Custom PDF templates](/operations/pdf-templates)). Rezepte refuses to start if it does not exist; without it Rezepte uses its built-in design |
 
-Rezepte makes PDFs with [Typst](https://typst.app), which is part of the binary. On the first PDF it unpacks Typst into the system's temp directory (`TMPDIR`, else `/tmp`).
+Rezepte makes PDFs with [Typst](https://typst.app), which is part of the binary. The first time it renders, it unpacks Typst into the system's temp directory (`TMPDIR`, else `/tmp`).
 
 - That directory must be writable and allow running programs. A tmpfs mounted with `noexec` fails; mount it with `exec`.
 - When Typst cannot run, the PDF buttons disappear and the log says why.
@@ -137,13 +137,30 @@ The demo accounts hold a few public links, paused until you switch public sharin
 
 ### `--reset-superadmin-password`
 
-```bash
-REZEPTE_ADMIN_PASSWORD='the new password' rezepte --reset-superadmin-password
-```
+<Tabs groupId="install" persist items={['Docker', 'Binary']}>
+  <Tab value="Docker">
 
-Sets the owner's password to `REZEPTE_ADMIN_PASSWORD`, signs that account out on every device and exits without starting the server. An empty value is an error. Start Rezepte normally afterwards and log in with the new password.
+    ```bash
+    docker compose run --rm -e REZEPTE_ADMIN_PASSWORD='the new password' \
+      rezepte --reset-superadmin-password
+    ```
 
-Use it only for the owner; everyone else's password is reset in [People](/guide/users).
+  </Tab>
+  <Tab value="Binary">
+
+    As the account Rezepte runs as, with its data directory, for example for the [systemd unit](/getting-started/binary#run-as-a-systemd-service):
+
+    ```bash
+    sudo -u rezepte env REZEPTE_DATA_DIR=/var/lib/rezepte \
+      REZEPTE_ADMIN_PASSWORD='the new password' rezepte --reset-superadmin-password
+    ```
+
+  </Tab>
+</Tabs>
+
+Sets the owner's password to `REZEPTE_ADMIN_PASSWORD`, signs that account out on every device and exits. An empty value is an error. A running Rezepte can keep running; log in with the new password. With mail set up, the owner's confirmed address gets a **Password changed** notice ([Mail](/guide/mail#security-notices-always-come)). The Docker command passes the compose file's variables; the binary one sends the notice only when you also pass `REZEPTE_PUBLIC_URL` and, if mail is set by variables, the `REZEPTE_SMTP_*` ones.
+
+Use it only for the owner; everyone else's password is reset in [Settings → People](/guide/users#reset-a-password).
 
 ### `--migrate-down-to`
 

@@ -30,12 +30,12 @@ Sign in as the owner, secure the account and invite the people you cook with.
 
     ### Invite everyone else
 
-    Open **People** and press **Add account** for each person. Pick a role:
+    Open **Settings → People** and press **Add account** for each person. Pick a role:
 
     - **Admin** manages accounts.
     - **Member** cooks and edits recipes.
 
-    Leave **Send a setup link** selected. You get a one-time link to pass on, or Rezepte mails it once [mail](/guide/mail) is set up. They pick their own password, or continue with [single sign-on](/operations/single-sign-on) if you offer it. [People](/guide/users) covers **Set a password now** and later changes.
+    Leave **Send a setup link** selected. You get a one-time link to pass on, or Rezepte mails it once [mail](/guide/mail#set-up-mail) is set up. They pick their own password, or continue with [single sign-on](/operations/single-sign-on) if you offer it. [People](/guide/users#add-an-account) covers **Set a password now** and later changes.
 
     <Screenshot name="welcome" caption="What the link opens to for the person you invited" />
 
@@ -58,13 +58,9 @@ The first account owns the instance:
 
 ## Forgot your password?
 
-- Once mail is set up, the login page shows **Forgot password?** below **Sign in**.
-- Enter your username or email address. Rezepte mails a link to your confirmed address ([Settings → Profile](/guide/settings#profile)). It is valid for one hour and works once.
-- Setting the new password signs you out everywhere else.
-- Still have an open setup link from an admin? Use that instead; no mail goes out.
-- Signing in with an identity provider and have no password? The mail says so.
+- Once [mail is set up](/guide/mail#set-up-mail), the login page shows **Forgot password?** and people reset their own password by mail ([what the mail holds](/guide/mail#what-a-person-receives)).
+- Without mail, an admin resets it in [Settings → People](/guide/users#reset-a-password).
 - The owner cannot reset by mail; see [`--reset-superadmin-password`](/getting-started/configuration#--reset-superadmin-password).
-- The page answers the same whether or not the account exists.
 
 <Screenshot name="login-forgot-link" caption="The login page with mail set up" />
 

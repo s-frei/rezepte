@@ -10,7 +10,7 @@ Update Rezepte by replacing the image or binary and starting it again. Pending d
 Before you update, read the release's page in the [Changelog](/changelog). If the release needs anything from you, the page opens with **Before you upgrade**. Every version is on the [releases page](https://github.com/s-frei/rezepte/releases).
 
 <Callout type="warn" title="Back up first">
-  [Back up your data](/operations/data-and-backup) before updating. A failed migration is easier to recover from a backup than to fix in place, and only the backup brings back exactly what you had before the update.
+  [Back up your data](/operations/data-and-backup#backing-up) before updating. A failed migration is easier to recover from a backup than to fix in place, and only the backup brings back exactly what you had before the update.
 </Callout>
 
 ## Update
@@ -42,28 +42,36 @@ There are two ways back. Both start with Rezepte stopped.
 
 ### Restore the backup
 
+Put the older version in place before anything starts, or the newer one updates the restored database again.
+
 1. Stop Rezepte.
-2. [Restore](/operations/data-and-backup#restoring) that backup.
-3. Start the version you ran before. In `docker-compose.yaml`, set its tag in place of `latest`, for example `ghcr.io/s-frei/rezepte:1.7.0`. With the binary, install that release's archive again.
+2. Put back the version you ran before, without starting it. In `docker-compose.yaml`, set its tag in place of `latest`, for example `ghcr.io/s-frei/rezepte:1.7.0`. With the binary, install that release's archive again.
+3. [Restore](/operations/data-and-backup#restoring) that backup. Its last command starts the older version.
 
 ### Take the database back
 
 The newer version knows how to undo its own migrations; the older one does not know them. So the newer version takes the database back, then the older one starts. The version you leave must be 1.8.0 or newer; from an older one, restore the backup.
 
-1. [Back up your data](/operations/data-and-backup). Undoing a migration drops what it added, with the data in it.
-2. Stop Rezepte and find the migration of the version you go back to. From 1.8.0 on, that version refuses to start on the newer database and its log names the number. For older versions, see the table below.
-3. Run the newer version once with [`--migrate-down-to`](/getting-started/configuration#--migrate-down-to) and that number. It logs each migration it undoes and exits.
-4. Start the version you go back to, as in step 3 of [Restore the backup](#restore-the-backup).
+<Callout type="warn" title="It deletes data">
+  Each migration it undoes drops what it added, with everything stored in it, such as a newer feature's entries. Only the backup brings them back.
+</Callout>
+
+1. [Back up your data](/operations/data-and-backup#backing-up).
+2. Look up the migration of the version you go back to in the table below. If you already started that version and it is 1.8.0 or newer, it refused the database and its log names the number too.
+3. Stop Rezepte. With the newer version in place, run it once with [`--migrate-down-to`](/getting-started/configuration#--migrate-down-to) and that number, as below. It logs each migration it undoes and exits.
+4. Start the version you go back to. In `docker-compose.yaml`, set its tag in place of `latest` and run `docker compose up -d`. With `docker run`, remove the container and run it again with the older tag. With the binary, install that release's archive again and run `sudo systemctl start rezepte`.
 
 <Tabs groupId="install" persist items={['Docker', 'Binary']}>
   <Tab value="Docker">
 
-    With the newer image still in `docker-compose.yaml`:
+    With the newer version's tag in `docker-compose.yaml`; if you already set the older one, set the newer one back first:
 
     ```bash
     docker compose stop rezepte
     docker compose run --rm rezepte --migrate-down-to 33
     ```
+
+    Started with `docker run` instead: `docker stop rezepte`, then the same `docker run` options with `--rm` in place of `-d` and `--name`, the newer image, and `--migrate-down-to 33` after it.
 
   </Tab>
   <Tab value="Binary">

@@ -60,7 +60,7 @@ Errors are located by zip path in the `location` of the `422`: `a/recipe.json: b
 
 ## Limits
 
-- At most 500 recipes per export, 1 GiB per import, 1 MiB of JSON and 10 MiB per photo, 20 photos per recipe. They are constants in `service/internal/transfer/format.go`.
+- At most 500 recipes per export, 1 GiB per import, 1 MiB of JSON and 10 MiB per photo, 20 photos per recipe. They are constants in `service/internal/transfer/format.go`; the import cap is mirrored by the `client_max_body_size` of the import block in the nginx snippet of `docs/user/content/(hosting)/operations/reverse-proxy.mdx`, so a change moves both.
 - Photos are re-encoded once on import, so a photo loses a little more quality with each round trip.
 - Duplicates are detected only by the title hint in the browser; the server creates whatever it is given.
 - A `401` during an import does not send the browser to the login page.
