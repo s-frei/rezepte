@@ -36,8 +36,9 @@ The examples use French, `fr`. Use your language's code instead.
     Importing a recipe needs to know the words recipes in your language use.
 
     1. Copy `service/internal/recipeimport/lang_en.go` to `lang_fr.go`.
-    2. In the copy, rename `english` to `french`. Replace the English words with yours, as the comments in `lang.go` explain: units ("c. à s.", "pincée"), the headings above ingredients and steps ("Ingrédients", "Préparation"), and words like "à volonté".
+    2. In the copy, rename `english` to `french` and set `tag` to your code, `"fr"`. Replace the English words with yours, as the comments in `lang.go` explain: units ("c. à s.", "pincée"), the headings above ingredients and steps ("Ingrédients", "Préparation"), and words like "à volonté".
     3. Add `french` to `var languages` in `lang.go`.
+    4. In `lang_test.go`, add a `TestParseLineFrench` with real ingredient lines and what each must give, and rows for `fr` to `TestDetectLanguage`.
 
     If you have never written Go tests, say so in the pull request, and a maintainer adds them.
 

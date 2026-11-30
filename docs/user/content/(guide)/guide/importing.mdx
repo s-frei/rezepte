@@ -29,15 +29,15 @@ The recipe opens in the editor, filled in. From a link, it usually has the photo
 
 - **Ingredients to check.** A line Rezepte could not read, like "salt to taste", is marked **Please check**, with the original beneath. Fix it, or choose **Looks right**. It never stops you from saving.
 - **Tags.** Keywords that match your tags are set as tags. New ones are only suggested: take each with ✓ or drop it with ✕. Suggestions you leave open are not saved.
-- **The photo.** If the photo could not be taken over, the editor says so. Add one under "Photos".
+- **The photo.** If the photo could not be taken over, the editor says so. Add one under **Photos**.
 
 <Callout type="warn" title="Imported recipes belong to their authors">
-  Keeping a recipe for your own cooking is fine. Don't share an imported recipe through a [public link](/guide/sharing) without the author's permission.
+  Keeping a recipe for your own cooking is fine. Don't share an imported recipe through a [public link](/guide/sharing#public-links) without the author's permission.
 </Callout>
 
 ## Already here?
 
-If a recipe from the same link is already in your collection, the dialog says **This recipe is already here** and names it.
+If a recipe from the same link is already in Rezepte, the dialog says **This recipe is already here** and names it.
 
 | Button | What it does |
 |---|---|
@@ -62,4 +62,4 @@ If a recipe from the same link is already in your collection, the dialog says **
 - A recipe counts as already here only when it came from the same link, not when it has the same title.
 - To move many recipes between two Rezepte, an admin uses [Import and export](/guide/import-export).
 
-Programs get a draft from `POST /api/v1/recipe-drafts` with any token with **Recipes: Write**, and save it with `POST /api/v1/recipes`. See [the API reference](/api).
+Programs get a draft from `POST /api/v1/recipe-drafts` with any token with **Recipes: Write**, and save it with `POST /api/v1/recipes`. See the API reference for [recipe drafts](/api/reference/recipes/create-recipe-draft) and [recipes](/api/reference/recipes/create-recipe).

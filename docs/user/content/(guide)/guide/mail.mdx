@@ -29,7 +29,7 @@ Only the owner sees **Settings → Email**.
 
     ### Open the setup
 
-    Choose "Set up mail", or "Edit" when it is already set up.
+    Choose **Set up mail**, or **Edit** when it is already set up.
 
     <Screenshot name="mail-dialog" caption="Setting up mail" />
 
@@ -42,7 +42,7 @@ Only the owner sees **Settings → Email**.
     | --- | --- |
     | **Sender** | The address mail comes from and the name people see in their inbox. |
     | **Sign-in** | Your mail provider's username and password. Leave both empty for a server that needs none. |
-    | **Server** | Address, port and encryption: STARTTLS usually with port 587, TLS with 465. "None" is only for a server in your own network. |
+    | **Server** | Address, port and encryption: STARTTLS usually with port 587, TLS with 465. **None** is only for a server in your own network. |
 
     A saved password stays when you leave its field empty, but only for the same server and username. Change either and type the password again.
 
@@ -51,12 +51,12 @@ Only the owner sees **Settings → Email**.
 
     ### Send a test mail
 
-    Under "Send a test mail to", choose "Send with these values". The answer from the server shows right under the field. Fix what it complains about, then save. Saving alone does not connect to the server.
+    Under **Send a test mail to**, enter an address (your own is filled in when your account has one) and choose **Send with these values**. The answer from the server shows right under the field. Fix what it complains about, then save. Saving alone does not connect to the server.
 
   </Step>
 </Steps>
 
-The card has the same test field, to try another inbox later. "Turn off" asks first, then clears the settings and the stored password. When the server is set with `REZEPTE_SMTP_*` variables, the stamp reads "Set by the server" and only the test works.
+The card has the same test field and **Send**, to try another inbox later. **Turn off** asks first, then clears the settings and the stored password. When the server is set with `REZEPTE_SMTP_*` variables, the stamp reads **Set by the server** and only the test works.
 
 ## The outbox<Audience role="owner" /><NewIn release="v1.6.0" />
 
@@ -65,8 +65,8 @@ Under the settings, **Outbox** lists every mail Rezepte sent in the last 30 days
 | You see | It means |
 | --- | --- |
 | No badge | The mail server accepted the mail. |
-| "delivered on attempt 2" | An earlier attempt failed; the box below says why. |
-| **On the way** | Rezepte tries again after 15 seconds, 1 minute and 5 minutes, then gives up. |
+| **delivered on attempt 2** | An earlier attempt failed; the box below says why. |
+| **On the way** | Rezepte tries again a few times, then gives up. |
 | **Not delivered** | Rezepte gave up. The box below says what went wrong. Rezepte does not send it again. |
 
 To see only the problems, tap **N not delivered** or **N on the way**. Tap it again to see all.
@@ -90,7 +90,7 @@ Using a setup link lets the person choose a password, signs them in and confirms
 Which notifications exist, and how to switch each one for mail and push, is on [Notifications](/guide/notifications). Only a confirmed address gets them. The mails show:
 
 - **A new comment**: who wrote it, the comment with its photos, and a button to the recipe's comments. Each comment is its own mail.
-- **New recipes**: one mail a day with the recipes the others added. The first six come as cards, the next 30 by name, the rest as a count. A recipe waits for the next day's mail until it is an hour old. Recipes from an imported archive are not announced.
+- **New recipes**: one mail a day with the recipes the others added. A recipe waits for the next day's mail until it is an hour old. Recipes from an imported archive are not announced.
 - **Tasty**: who marked your recipe tasty, with a button to the recipe.
 - **A shopping list invitation**: who invites you to which list, with a button to your shopping lists.
 - **A meal plan invitation**: who invites you to which plan, with a button to the plan.
@@ -102,7 +102,7 @@ Your choices stay when the owner turns mail off for a while.
 
 Every mail you can switch off ends with an unsubscribe link. Your mail app's "Unsubscribe" button switches off just that kind of mail.
 
-The link opens a page that works without signing in. It switches off that kind of mail or the whole group, and "Undo" takes it back. Push notifications stay as you set them. A link works for 90 days; after that, use **Settings → Notifications**.
+The link opens a page that works without signing in. It switches off that kind of mail or the whole group, and **Undo** takes it back. Push notifications stay as you set them. A link works for 90 days; after that, use **Settings → Notifications**.
 
 <Screenshot name="unsubscribe" caption="The page an unsubscribe link opens" />
 
@@ -115,7 +115,7 @@ These mails cannot be switched off and have no unsubscribe link. They go only to
 - **Sign-in method added**: an identity provider was linked to your account. It names the provider and the admin whose setup link was used.
 
 <Callout type="warn" title="A change you did not make">
-  Sign in, remove any sign-in method you do not know in your [profile](/guide/settings#profile) and change your password. If you cannot sign in, tell an admin. The owner's password notice points to the server's command line instead (`rezepte --reset-superadmin-password`, see [First login](/getting-started/first-login)).
+  Sign in, remove any sign-in method you do not know in your [profile](/guide/settings#profile) and change your password. If you cannot sign in, tell an admin. The owner's password notice points to the server's command line instead (`rezepte --reset-superadmin-password`, see [First login](/getting-started/first-login#forgot-your-password)).
 </Callout>
 
 ## When a mail does not arrive

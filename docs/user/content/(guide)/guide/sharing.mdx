@@ -43,7 +43,7 @@ Some chat apps only show a picture from an `https` address; [Reverse proxy](/ope
 - The picture leaves out the source, tags, other photos and anything that points to your instance.
 
 <Callout type="info">
-  Over plain `http`, browsers allow no share sheet or clipboard. You get **Save image**, or you press and hold the picture to share it. See [Reverse proxy](/operations/reverse-proxy).
+  Over plain `http`, browsers neither share nor copy images: you get **Save image**, or you press and hold the picture to share it. Copying a link still works. See [Reverse proxy](/operations/reverse-proxy).
 </Callout>
 
 ## Public links
@@ -80,10 +80,10 @@ A public link opens the recipe for anyone who has it, with no account, until you
 
     - **Change the lifetime:** pick another time. It counts from now, and the address stays the same. Pick the current time again to renew a link that is running out.
     - **Stop sharing:** press **Revoke** and confirm. Choosing **Just for us** again does not revoke the link.
-    - **See all your links:** **Shared links**, next to **Revoke** or under **Settings → Shared links**, lists every public link you created. Copy, open or revoke them there. Admins see everyone's links.
+    - **See all your links:** **Shared links**, next to **Revoke** or under **Settings → Shared links**, lists every public link you created. Copy, open or revoke them there. Admins switch on **Everyone's links** to see everyone's, and **Revoke all** ends every public link on your Rezepte.
 
     <Callout type="warn" title="Revoking cannot be undone">
-      A revoked link stops working at once for everyone who has it.
+      A revoked link stops working at once for everyone who has it. **Revoke all** does this to every public link on your Rezepte, including everyone else's.
     </Callout>
 
     <Screenshot name="shared-links" caption="Shared links, as an admin sees everyone's" />
