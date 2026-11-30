@@ -14,7 +14,7 @@ With mail set up, Rezepte sends:
 - [security notices](#security-notices-always-come) when a password, address or sign-in method changes
 - [notifications](/guide/notifications) about comments, new recipes and more
 
-You need an SMTP server (your mail provider lists it under "SMTP") and `REZEPTE_PUBLIC_URL` set, so links point back to your Rezepte. See [Configuration](/getting-started/configuration).
+You need an SMTP server (your mail provider lists it under "SMTP") and `REZEPTE_PUBLIC_URL` set, so links point back to your Rezepte. See [Configuration](/getting-started/configuration#mail).
 
 Rezepte works without mail too. You pass setup links on yourself, the login page has no **Forgot password?**, and email addresses stay unconfirmed.
 
@@ -108,7 +108,7 @@ The link opens a page that works without signing in. It switches off that kind o
 
 ## Security notices always come
 
-These mails cannot be switched off and have no unsubscribe link. They go only to a confirmed address. Times are in the server's time zone, UTC unless the server sets `TZ`.
+These mails cannot be switched off and have no unsubscribe link. They go only to a confirmed address. Times are in the server's [time zone](/getting-started/configuration#time-zone).
 
 - **Password changed** or set: it says how, by you, an admin (named), a reset or setup link, or the server's command line.
 - **Email address changed or removed**: it goes to the old address and shows the new one only in part.

@@ -55,7 +55,7 @@ Over plain HTTP, except on `localhost`, browsers withhold these features:
   The proxy must forward the `Host` and `Origin` headers unchanged. Rezepte rejects a change (`POST`/`PUT`/`PATCH`/`DELETE`) whose `Origin` names a different host than `Host`. A proxy that rewrites either header locks everyone out of logging in and editing.
 </Callout>
 
-Once Rezepte is reachable over HTTPS, set `REZEPTE_SECURE_COOKIES=true`. The session cookie then gets the `Secure` attribute, and link previews in chat apps load their image over `https` ([Configuration](/getting-started/configuration)).
+Once Rezepte is reachable over HTTPS, set `REZEPTE_SECURE_COOKIES=true`. The session cookie then gets the `Secure` attribute, and link previews in chat apps load their image over `https` ([Configuration](/getting-started/configuration#server)).
 
 ## Live lists<NewIn release="v1.4.0" />
 

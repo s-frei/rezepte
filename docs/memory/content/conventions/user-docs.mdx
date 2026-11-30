@@ -14,7 +14,7 @@ The user docs are read by people who cook from Rezepte and people who host it, a
 - A fact shared by several pages is stated on its owner page ([below](#one-owner-per-fact)); the others give one line and a link.
 - Warnings about data loss, irreversible actions, privacy and security stay, in a `Callout`, never inside a paragraph or a collapsed `Accordion`.
 - A heading with `<Audience />` or `<NewIn />` keeps the page's own `import` of it - removing it as "already registered" silently breaks the table of contents ([why](/architecture/docs)); the audit checks it.
-- Headings that another page, `README.md`, `CONTRIBUTING.md`, `frontend/src/lib/docs.ts` or a changelog links to keep their exact text.
+- Headings that another page, `README.md`, `CONTRIBUTING.md`, `frontend/src/lib/docs.ts` or a changelog links to keep their exact text, since the anchor is made from it. A heading that has to be renamed keeps its old anchor as an empty `<span id="old-anchor" />` right under it, the links inside the repository move to the new one, and the span goes only once nothing links the old one any more; the published-URLs audit accepts either id.
 
 </Callout>
 
@@ -42,7 +42,7 @@ The user docs are read by people who cook from Rezepte and people who host it, a
 | Independent tasks on one page | `##` or `###` sections, one per task, headed with a verb - never `<Steps>`, which reads as a sequence |
 | Options, roles, fields, states, error messages | A table |
 | Two to seven things of a kind | A bullet list, items parallel and short; never a list of one |
-| Environment variables or flags with a default | A `<TypeTable>`, which folds to one line per variable on a phone; every entry sets `required: true`, or its name shows a TypeScript `?` that reads as a typo |
+| Environment variables | A Markdown table per group (Variable, Default, What it does) under a `###` of its own, never a `<TypeTable>`: its entries reach neither the search index nor the Markdown view `llms-full.txt` is built from, so a variable searched by name was not found |
 | A warning | A `Callout`; `warn` for loss or exposure, `info` for the rest |
 | Something the reader has to see | A `<Screenshot>` ([Add a screenshot](/howtos/add-screenshot)) |
 | The same task for alternatives the reader picks once (Docker or binary, Caddy or nginx, one client or another) | `<Tabs>`, never one section per alternative; Docker/Binary tabs carry `groupId="install" persist`, so the choice follows the reader to every hosting page |

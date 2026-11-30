@@ -3,64 +3,117 @@ title: Configuration
 description: Every REZEPTE_* environment variable and command-line flag
 ---
 
-Configure Rezepte with environment variables; there is no config file.
+Rezepte reads its settings from environment variables, set under `environment:` in the compose file or as `Environment=` lines in the [systemd unit](/getting-started/binary#run-as-a-systemd-service); there is no config file. A variable set to an empty value counts as unset. Change one and restart Rezepte.
 
-<TypeTable
-  type={{
-    REZEPTE_ADDR: { description: 'Listen address', type: 'string', default: ':8060', required: true },
-    REZEPTE_DATA_DIR: { description: 'Directory holding rezepte.db, images/ and avatars/', type: 'string', default: './data', required: true },
-    REZEPTE_ADMIN_USER: { description: 'Username of the instance owner, used only on the first start', type: 'string', default: 'admin', required: true },
-    REZEPTE_ADMIN_PASSWORD: { description: 'Password of the instance owner; required on the first start, afterwards read only by --reset-superadmin-password', type: 'string', required: true },
-    REZEPTE_LOCALE: { description: 'Language, such as en or de, of the owner account, of API-created accounts without one, and of the demo recipes. Must be a language the interface has; each member picks their own in Settings', type: 'string', default: 'en', required: true },
-    REZEPTE_LOG_LEVEL: { description: 'debug, info, warn or error', type: 'string', default: 'info', required: true },
-    REZEPTE_LOG_FORMAT: { description: 'text or json, see Logging below', type: 'string', default: 'text', required: true },
-    REZEPTE_SECURE_COOKIES: { description: 'true sets Secure on the session cookie; enable behind TLS', type: 'boolean', default: 'false', required: true },
-    REZEPTE_PUBLIC_URL: { description: 'The address people open Rezepte at, such as https://rezepte.example.org, without a path. Required for single sign-on, mail and the photo upload links an AI assistant uses. Without it, the calendar feed link takes the address you open Rezepte at, and its meals carry no link to their recipe', type: 'string', required: true },
-    REZEPTE_OIDC_ISSUER: { description: 'Issuer URL of the OpenID Connect provider people may sign in with; setting it turns that sign-in on and locks Settings → Sign-in to the environment', type: 'string', required: true },
-    REZEPTE_OIDC_CLIENT_ID: { description: 'Client ID Rezepte is registered under at the provider', type: 'string', required: true },
-    REZEPTE_OIDC_CLIENT_SECRET: { description: 'Client secret, if the provider issued one', type: 'string', required: true },
-    REZEPTE_OIDC_NAME: { description: 'The provider name on the "Continue with …" button, such as Google', type: 'string', default: 'single sign-on', required: true },
-    REZEPTE_SMTP_HOST: { description: 'The mail server Rezepte sends through; setting it turns mail on and locks the Email card in Settings', type: 'string', required: true },
-    REZEPTE_SMTP_PORT: { description: 'The mail server\'s port. The default does not follow REZEPTE_SMTP_SECURITY: for tls, set 465 or your provider\'s port', type: 'number', default: '587', required: true },
-    REZEPTE_SMTP_SECURITY: { description: 'starttls (usually port 587), tls (usually port 465) or none, only for a server in your own network', type: 'string', default: 'starttls', required: true },
-    REZEPTE_SMTP_USERNAME: { description: 'Username to sign in to the mail server with; leave empty for a server that needs none', type: 'string', required: true },
-    REZEPTE_SMTP_PASSWORD: { description: 'Password for that username', type: 'string', required: true },
-    REZEPTE_SMTP_FROM: { description: 'The address mail is sent from; required with REZEPTE_SMTP_HOST', type: 'string', required: true },
-    REZEPTE_SMTP_FROM_NAME: { description: 'The sender name people see in their inbox', type: 'string', default: 'Rezepte', required: true },
-    REZEPTE_PDF_TEMPLATE_DIR: { description: 'A directory with your own PDF templates, see Custom PDF templates. Must exist; without it Rezepte uses its built-in design', type: 'string', required: true },
-    REZEPTE_UPDATE_CHECK: { description: 'false stops the daily check for a new version, see Updates', type: 'boolean', default: 'true', required: true },
-    TZ: { description: 'Time zone, such as Europe/Berlin, for the times in mails, which name no zone, the hour the daily new recipes go out, and the meal plan’s today for API callers that send none', type: 'string', default: 'UTC', required: true },
-  }}
-/>
+## Environment variables
 
-`REZEPTE_ADMIN_USER` and `REZEPTE_ADMIN_PASSWORD` are read only on the first start; see [First login](/getting-started/first-login#the-owner-account).
+### Server
 
-`REZEPTE_PDF_TEMPLATE_DIR` is explained in [Custom PDF templates](/operations/pdf-templates).
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `REZEPTE_ADDR` | `:8060` | The address and port Rezepte listens on |
+| `REZEPTE_DATA_DIR` | `./data`, `/data` in the Docker image | The directory holding `rezepte.db`, `images/` and `avatars/` ([Data and backup](/operations/data-and-backup)) |
+| `REZEPTE_LOCALE` | `en` | The language, such as `en` or `de`, of the owner account, of accounts created through the API without one, and of the demo recipes. Each member picks their own in Settings |
+| `REZEPTE_SECURE_COOKIES` | `false` | `true` marks the session cookie `Secure`; set it once Rezepte is served over HTTPS ([Reverse proxy](/operations/reverse-proxy)) |
+| `REZEPTE_UPDATE_CHECK` | `true` | `false` stops the daily question to GitHub for a new version ([Updates](/operations/updates#how-you-learn-about-a-new-version)) |
 
-`REZEPTE_UPDATE_CHECK` makes Rezepte ask GitHub once a day for the latest release; see [How you learn about a new version](/operations/updates#how-you-learn-about-a-new-version).
+### Public address
 
-`REZEPTE_OIDC_*` is optional: the owner can set up the provider in Settings → Sign-in instead. Set the variables and they win, and the card reads "Set by the server". `REZEPTE_OIDC_ISSUER`, `REZEPTE_OIDC_CLIENT_ID` and `REZEPTE_PUBLIC_URL` go together: set one without the others and Rezepte refuses to start. See [Single sign-on](/operations/single-sign-on).
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `REZEPTE_PUBLIC_URL` | none | The address people open Rezepte at, such as `https://rezepte.example.org`, without a path |
 
-## Mail
+Single sign-on, mail and the photo upload links an AI assistant uses need it, and Rezepte refuses to start when single sign-on or mail is set without it. Without it, the calendar feed link takes the address you open Rezepte at, and its meals carry no link to their recipe.
+
+### Owner account
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `REZEPTE_ADMIN_USER` | `admin` | The owner's username, read only on the first start |
+| `REZEPTE_ADMIN_PASSWORD` | none | The owner's password: needed on the first start, except with `--demo`, and afterwards read only by `--reset-superadmin-password` |
+
+[First login](/getting-started/first-login#the-owner-account) explains the owner account.
+
+### Single sign-on
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `REZEPTE_OIDC_ISSUER` | none | Issuer URL of the OpenID Connect provider; setting it turns that sign-in on |
+| `REZEPTE_OIDC_CLIENT_ID` | none | The client ID Rezepte is registered under at the provider |
+| `REZEPTE_OIDC_CLIENT_SECRET` | none | The client secret, if the provider issued one |
+| `REZEPTE_OIDC_NAME` | `single sign-on` | The provider name on the "Continue with …" button, such as Google |
+
+All optional: the owner can set up the provider in Settings → Sign-in instead. Set `REZEPTE_OIDC_ISSUER` or `REZEPTE_OIDC_CLIENT_ID` and Rezepte needs both, plus `REZEPTE_PUBLIC_URL`, or it refuses to start. [Single sign-on](/operations/single-sign-on) walks through it.
+
+### Mail
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `REZEPTE_SMTP_HOST` | none | The mail server Rezepte sends through; setting it turns mail on |
+| `REZEPTE_SMTP_PORT` | `587` | The mail server's port. It does not follow `REZEPTE_SMTP_SECURITY`: for `tls`, set `465` or your provider's port |
+| `REZEPTE_SMTP_SECURITY` | `starttls` | `starttls` (usually port 587), `tls` (usually port 465) or `none`, only for a server in your own network |
+| `REZEPTE_SMTP_USERNAME` | none | The username to sign in to the mail server with; leave it empty for a server that needs none |
+| `REZEPTE_SMTP_PASSWORD` | none | The password for that username |
+| `REZEPTE_SMTP_FROM` | none | The address mail is sent from, such as `rezepte@example.org`, without a name |
+| `REZEPTE_SMTP_FROM_NAME` | `Rezepte` | The sender name people see in their inbox |
 
 Set `REZEPTE_SMTP_HOST`, `REZEPTE_SMTP_FROM` and `REZEPTE_PUBLIC_URL` (plus the username and password from your mail provider) to turn mail on. Without mail, there is no **Forgot password?** and no address confirmation; [Mail](/guide/mail) lists what Rezepte sends.
 
-- Rezepte refuses to start when `REZEPTE_SMTP_HOST` is set without `REZEPTE_SMTP_FROM` or `REZEPTE_PUBLIC_URL`, or with an unknown `REZEPTE_SMTP_SECURITY`.
+- Rezepte refuses to start when `REZEPTE_SMTP_HOST` is set without `REZEPTE_SMTP_FROM` or `REZEPTE_PUBLIC_URL`. It also refuses a port outside 1 to 65535, an unknown `REZEPTE_SMTP_SECURITY` and a sender address that carries a name.
+- With `none`, a username is refused unless the server is on the same machine (`localhost`).
 - With `starttls`, Rezepte never falls back to an unencrypted connection. A server that does not offer it is an error.
-- Set `TZ` to your time zone (`TZ: Europe/Berlin` in the compose file). Without it, times use the server's zone, UTC in the Docker image.
 - While `REZEPTE_SMTP_HOST` is set, the **Email** card in Settings shows the values and cannot change them. Change the variables and restart. Leave it unset to set mail up in the app ([Mail](/guide/mail)).
 
 <Callout type="info">
   For mail to reach inboxes rather than spam, publish the SPF and DKIM records your provider documents for the sender's domain.
 </Callout>
 
-## PDFs
+### Time zone
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `TZ` | The server's zone, UTC in the Docker image | The time zone, such as `Europe/Berlin` |
+
+It sets the times in mails, which name no zone, the hour the daily new recipes go out, and the meal plan's today for API callers that send none. In the compose file: `TZ: Europe/Berlin`.
+
+### PDFs
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `REZEPTE_PDF_TEMPLATE_DIR` | none | A directory with your own PDF templates ([Custom PDF templates](/operations/pdf-templates)). Rezepte refuses to start if it does not exist; without it Rezepte uses its built-in design |
 
 Rezepte makes PDFs with [Typst](https://typst.app), which is part of the binary. On the first PDF it unpacks Typst into the system's temp directory (`TMPDIR`, else `/tmp`).
 
 - That directory must be writable and allow running programs. A tmpfs mounted with `noexec` fails; mount it with `exec`.
 - When Typst cannot run, the PDF buttons disappear and the log says why.
 - A large export, one cookbook or one PDF per recipe, renders every recipe before the download starts. A reverse proxy may need a longer read timeout for it, such as nginx's `proxy_read_timeout`.
+
+### Logging
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `REZEPTE_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+| `REZEPTE_LOG_FORMAT` | `text` | `text` or `json`, see below |
+
+`REZEPTE_LOG_FORMAT=text` (the default) writes one line per event: time, level (`DBG`, `INF`, `WRN`, `ERR`) and message.
+
+```text
+10:00:00 INF http: listening addr=:8060 url=http://localhost:8060
+```
+
+The level is colored only in a terminal, so files and journald get plain text.
+
+| Setting | Effect |
+| --- | --- |
+| `NO_COLOR=1` | Color off everywhere |
+| `FORCE_COLOR=1` | Color on without a terminal |
+| `tty: true` on the compose service | Colors in `docker compose logs` |
+
+`REZEPTE_LOG_FORMAT=json` writes one uncolored JSON object per line, for a log collector:
+
+```json
+{"time":"2026-09-18T10:00:00.000+02:00","level":"INFO","msg":"http: listening","addr":":8060","url":"http://localhost:8060"}
+```
 
 ## Command-line flags
 
@@ -98,9 +151,11 @@ Use it only for the owner; everyone else's password is reset in [People](/guide/
 rezepte --migrate-down-to 33
 ```
 
-Takes the database back to the given migration and exits without starting the server. Run it with the newer version, before you start an older one: [Go back to the previous version](/operations/updates#take-the-database-back) walks through it and lists each version's migration.
+Takes the database back to the given migration and exits without starting the server. Run it with the newer version, before you start an older one. The flag exists from 1.8.0 on.
 
-Each migration it undoes drops what it added, with the data in it, so back up first. The flag exists from 1.8.0 on.
+<Callout type="warn" title="It deletes data">
+  Each migration it undoes drops what it added, with everything stored in it. Back up first, and follow [Take the database back](/operations/updates#take-the-database-back), which lists each version's migration and what you lose.
+</Callout>
 
 ### `--version`
 
@@ -117,25 +172,3 @@ rezepte --healthcheck
 ```
 
 Asks the instance on `REZEPTE_ADDR` whether it is serving and exits: `0` if it answered, non-zero with a reason if not. It touches neither the database nor the data directory, so it is safe beside a live instance. The Docker image uses it as its `HEALTHCHECK`; a systemd watchdog or monitoring check can too.
-
-## Logging
-
-`REZEPTE_LOG_FORMAT=text` (the default) writes one line per event: time, level (`DBG`, `INF`, `WRN`, `ERR`) and message.
-
-```text
-10:00:00 INF http: listening addr=:8060 url=http://localhost:8060
-```
-
-The level is colored only in a terminal, so files and journald get plain text.
-
-| Setting | Effect |
-| --- | --- |
-| `NO_COLOR=1` | Color off everywhere |
-| `FORCE_COLOR=1` | Color on without a terminal |
-| `tty: true` on the compose service | Colors in `docker compose logs` |
-
-`REZEPTE_LOG_FORMAT=json` writes one uncolored JSON object per line, for a log collector:
-
-```json
-{"time":"2026-09-18T10:00:00.000+02:00","level":"INFO","msg":"http: listening","addr":":8060","url":"http://localhost:8060"}
-```
