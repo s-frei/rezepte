@@ -119,7 +119,14 @@ func run() error {
 	probeHealth := flag.Bool("healthcheck", false, "probe this instance's own /healthz and exit non-zero if it does not answer")
 	resetOwner := flag.Bool("reset-superadmin-password", false,
 		"set the instance owner's password from REZEPTE_ADMIN_PASSWORD and exit; the server does not start")
+	downTo := flag.Int64("migrate-down-to", 0,
+		"roll the database back to this migration, dropping what later ones added, and exit; the server does not start")
 	flag.Parse()
+	migrateDown := false
+	flag.Visit(func(f *flag.Flag) { migrateDown = migrateDown || f.Name == "migrate-down-to" })
+	if migrateDown && *resetOwner {
+		return errors.New("-migrate-down-to and -reset-superadmin-password each exit when done: run them one at a time")
+	}
 
 	if *showVersion {
 		fmt.Println(version)
@@ -143,21 +150,38 @@ func run() error {
 	}
 	logger := newLogger(cfg)
 	slog.SetDefault(logger)
-	if !*resetOwner {
+	if !*resetOwner && !migrateDown {
 		logger.Info("rezepte: starting", "version", version, "dataDir", cfg.DataDir)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	dbPath := filepath.Join(cfg.DataDir, "rezepte.db")
+	// Opening a missing file creates an empty database, which has nothing to
+	// undo: a mistyped REZEPTE_DATA_DIR would read as success.
+	if _, err := os.Stat(dbPath); migrateDown && err != nil {
+		return fmt.Errorf("no Rezepte database at %s: check REZEPTE_DATA_DIR: %w", dbPath, err)
+	}
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return fmt.Errorf("create data dir: %w", err)
 	}
-	conn, err := db.Open(ctx, filepath.Join(cfg.DataDir, "rezepte.db"))
+	conn, err := db.Open(ctx, dbPath)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
+	if migrateDown {
+		undone, err := db.MigrateDownTo(ctx, conn, *downTo)
+		for _, v := range undone {
+			logger.Info("db: migration undone", "version", v)
+		}
+		if err != nil {
+			return err
+		}
+		logger.Info("db: migrated down", "version", *downTo, "undone", len(undone))
+		return nil
+	}
 	if err := db.Migrate(ctx, conn); err != nil {
 		return err
 	}

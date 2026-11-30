@@ -494,3 +494,72 @@ func TestImageFocusMigration(t *testing.T) {
 		t.Fatalf("up again: %v", err)
 	}
 }
+
+// schema lists every table, index and trigger with its SQL, leaving out
+// goose's own bookkeeping. Double quotes are dropped: a table rebuilt with
+// ALTER TABLE ... RENAME keeps its quoted name in the SQL, same table.
+func schema(t *testing.T, conn *sql.DB) []string {
+	t.Helper()
+	rows, err := conn.QueryContext(t.Context(),
+		`SELECT type || ' ' || name || ': ' || replace(coalesce(sql, ''), '"', '') FROM sqlite_master
+		 WHERE name NOT LIKE 'goose_%' AND name NOT LIKE 'sqlite_%' ORDER BY type, name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// TestEveryMigrationDownMatchesItsUp walks the whole chain down one migration
+// at a time. After undoing down to v, the schema must equal a fresh database
+// migrated only up to v: every Down section undoes exactly its Up, new
+// migrations included without anyone adding them here.
+func TestEveryMigrationDownMatchesItsUp(t *testing.T) {
+	sources := func() []*goose.Source { _, p := openAt(t, 1); return p.ListSources() }()
+	latest := sources[len(sources)-1].Version
+	conn, _ := openAt(t, latest)
+	for i := len(sources) - 2; i >= -1; i-- {
+		v := int64(0)
+		if i >= 0 {
+			v = sources[i].Version
+		}
+		if _, err := MigrateDownTo(t.Context(), conn, v); err != nil {
+			t.Fatalf("down to %d: %v", v, err)
+		}
+		var want []string
+		if v > 0 {
+			fresh, _ := openAt(t, v)
+			want = schema(t, fresh)
+		}
+		if got := schema(t, conn); !slices.Equal(got, want) {
+			t.Fatalf("down to %d leaves a schema that differs from up to %d:\n%s", v, v, schemaDiff(got, want))
+		}
+	}
+}
+
+// schemaDiff names the entries only one side has.
+func schemaDiff(got, want []string) string {
+	var out string
+	for _, g := range got {
+		if !slices.Contains(want, g) {
+			out += "+ " + g + "\n"
+		}
+	}
+	for _, w := range want {
+		if !slices.Contains(got, w) {
+			out += "- " + w + "\n"
+		}
+	}
+	return out
+}

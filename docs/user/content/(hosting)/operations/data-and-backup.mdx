@@ -109,7 +109,7 @@ To pass recipes to another instance instead, see [Import and export](/guide/impo
 </Callout>
 
 <Callout type="warn" title="Start the version that made the backup, or a newer one">
-  A newer version updates the restored database on its first start. An older version starts without a warning and then fails in places. Never run one on a newer backup.
+  A newer version updates the restored database on its first start. An older version refuses to start, from 1.8.0 on; a version before 1.8.0 starts without a warning and then fails in places. To run an older version anyway, see [Go back to the previous version](/operations/updates#go-back-to-the-previous-version).
 </Callout>
 
 <Tabs groupId="install" persist items={['Docker', 'Binary']}>

@@ -28,6 +28,8 @@ description: Sequential goose migrations, embedded and applied at startup
     ```
     Wrap statements containing semicolons (triggers) in `-- +goose StatementBegin` / `-- +goose StatementEnd`.
 
+    Down undoes exactly what Up did and nothing more: operators run it through `--migrate-down-to` to go back a version, on their real data. A Down that rebuilds a table follows the same cascade rule as Up below, or it deletes rows the downgrade promised to keep.
+
   </Step>
   <Step>
 
@@ -49,7 +51,12 @@ description: Sequential goose migrations, embedded and applied at startup
   <Step>
 
     ### Test
-    `dbtest.Open(t)` applies every migration, so existing tests cover it. Add a test if the migration transforms data.
+    `dbtest.Open(t)` applies every migration, so existing tests cover Up. Two tests in `service/internal/db` cover every Down without being told about a new migration:
+
+    - `TestEveryMigrationDownMatchesItsUp` steps the chain down one migration at a time and compares the schema with a fresh database migrated only that far. Double quotes are ignored, because a table rebuilt with `RENAME` keeps its name quoted in `sqlite_master`. Undoing straight down to 0 proves nothing: an early Down drops the whole table and hides a later Down that left a column behind.
+    - `TestEveryMigrationDownWithData` seeds the demo with its members, gives a row to every table the demo leaves empty, steps down the same way and fails when a table that still exists loses rows. A new table the demo does not fill fails it until `fillWhatTheDemoLeavesEmpty` gives it a row of the kind real data holds: a made-up value a later Down rightly drops reads as a loss. It counts rows only, so a Down that blanks a column it keeps passes. The search index's shadow tables (`recipes_fts_*`) are left out; their segments change shape on every rebuild.
+
+    Add a test of your own if the migration transforms data.
 
   </Step>
 </Steps>

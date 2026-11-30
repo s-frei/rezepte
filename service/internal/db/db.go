@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -44,15 +45,56 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	return conn, nil
 }
 
-// Migrate applies all pending embedded migrations.
-func Migrate(ctx context.Context, conn *sql.DB) error {
+// NewerError is returned when the database carries a migration this binary
+// does not have: a newer Rezepte ran on it, and this one would start on a
+// schema it does not know.
+type NewerError struct {
+	Database, Known int64
+}
+
+func (e *NewerError) Error() string {
+	return fmt.Sprintf("the database is at migration %d, but this Rezepte knows migrations only up to %d: "+
+		"a newer version has run on it. Start that version again, or run it once with "+
+		"--migrate-down-to %d and then start this one, or restore a backup made with this version",
+		e.Database, e.Known, e.Known)
+}
+
+func newProvider(conn *sql.DB) (*goose.Provider, error) {
 	fsys, err := fs.Sub(migrations, "migrations")
 	if err != nil {
-		return fmt.Errorf("migrations fs: %w", err)
+		return nil, fmt.Errorf("migrations fs: %w", err)
 	}
 	provider, err := goose.NewProvider(goose.DialectSQLite3, conn, fsys)
 	if err != nil {
-		return fmt.Errorf("goose provider: %w", err)
+		return nil, fmt.Errorf("goose provider: %w", err)
+	}
+	return provider, nil
+}
+
+// versions returns the database's migration and the newest one embedded,
+// failing with a *NewerError when the database is ahead.
+func versions(ctx context.Context, provider *goose.Provider) (current, known int64, err error) {
+	current, err = provider.GetDBVersion(ctx)
+	if err != nil {
+		return 0, 0, fmt.Errorf("read database version: %w", err)
+	}
+	sources := provider.ListSources()
+	known = sources[len(sources)-1].Version
+	if current > known {
+		return current, known, &NewerError{Database: current, Known: known}
+	}
+	return current, known, nil
+}
+
+// Migrate applies all pending embedded migrations. It refuses a database a
+// newer version has migrated, before touching it.
+func Migrate(ctx context.Context, conn *sql.DB) error {
+	provider, err := newProvider(conn)
+	if err != nil {
+		return err
+	}
+	if _, _, err := versions(ctx, provider); err != nil {
+		return err
 	}
 	results, err := provider.Up(ctx)
 	if err != nil {
@@ -62,6 +104,40 @@ func Migrate(ctx context.Context, conn *sql.DB) error {
 		slog.InfoContext(ctx, "db: migrated", "applied", len(results), "version", results[len(results)-1].Source.Version)
 	}
 	return nil
+}
+
+// MigrateDownTo rolls the database back until version is its newest
+// migration, and returns the migrations it undid, newest first. Undoing a
+// migration drops what it added, with the data in it.
+func MigrateDownTo(ctx context.Context, conn *sql.DB, version int64) ([]int64, error) {
+	provider, err := newProvider(conn)
+	if err != nil {
+		return nil, err
+	}
+	current, known, err := versions(ctx, provider)
+	if err != nil {
+		return nil, err
+	}
+	if version < 0 || version > known {
+		return nil, fmt.Errorf("migrate down to %d: choose a migration from 0 to %d", version, known)
+	}
+	if version >= current {
+		return nil, nil
+	}
+	results, err := provider.DownTo(ctx, version)
+	// On a failure goose returns no results; what it undid before that sits in
+	// the PartialError, and the operator needs it to know where the database is.
+	if partial, ok := errors.AsType[*goose.PartialError](err); ok {
+		results = partial.Applied
+	}
+	undone := make([]int64, 0, len(results))
+	for _, r := range results {
+		undone = append(undone, r.Source.Version)
+	}
+	if err != nil {
+		return undone, fmt.Errorf("migrate down to %d: %w", version, err)
+	}
+	return undone, nil
 }
 
 // FormatTime renders t as the RFC 3339 UTC string stored in the database.

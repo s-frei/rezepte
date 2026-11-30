@@ -92,6 +92,16 @@ Sets the owner's password to `REZEPTE_ADMIN_PASSWORD`, signs that account out on
 
 Use it only for the owner; everyone else's password is reset in [People](/guide/users).
 
+### `--migrate-down-to`
+
+```bash
+rezepte --migrate-down-to 33
+```
+
+Takes the database back to the given migration and exits without starting the server. Run it with the newer version, before you start an older one: [Go back to the previous version](/operations/updates#take-the-database-back) walks through it and lists each version's migration.
+
+Each migration it undoes drops what it added, with the data in it, so back up first. The flag exists from 1.8.0 on.
+
 ### `--version`
 
 ```bash

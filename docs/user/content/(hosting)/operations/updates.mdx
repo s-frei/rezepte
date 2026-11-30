@@ -9,8 +9,8 @@ Update Rezepte by replacing the image or binary and starting it again. Pending d
 
 Before you update, read the release's page in the [Changelog](/changelog). If the release needs anything from you, the page opens with **Before you upgrade**. Every version is on the [releases page](https://github.com/s-frei/rezepte/releases).
 
-<Callout type="warn" title="Back up first; there is no downgrade">
-  [Back up your data](/operations/data-and-backup) before updating. Once migrations have run, you cannot go back to an older version, and a failed migration is easier to recover from a backup than to fix in place.
+<Callout type="warn" title="Back up first">
+  [Back up your data](/operations/data-and-backup) before updating. A failed migration is easier to recover from a backup than to fix in place, and only the backup brings back exactly what you had before the update.
 </Callout>
 
 ## Update
@@ -33,13 +33,63 @@ Before you update, read the release's page in the [Changelog](/changelog). If th
 
 ## Go back to the previous version
 
-The only way back is the backup you made before the update. Everything changed since then is lost.
+There are two ways back. Both start with Rezepte stopped.
+
+| Way | Keeps | Loses |
+| --- | --- | --- |
+| [Restore the backup](#restore-the-backup) from before the update | Everything exactly as it was then | Everything done since the update |
+| [Take the database back](#take-the-database-back) with the newer version | Everything done since the update | The data of what the newer version added, such as a new feature's entries |
+
+### Restore the backup
 
 1. Stop Rezepte.
 2. [Restore](/operations/data-and-backup#restoring) that backup.
-3. Start the version you ran before. In `docker-compose.yaml`, set its tag in place of `latest`, for example `ghcr.io/s-frei/rezepte:1.6.0`. With the binary, install that release's archive again.
+3. Start the version you ran before. In `docker-compose.yaml`, set its tag in place of `latest`, for example `ghcr.io/s-frei/rezepte:1.7.0`. With the binary, install that release's archive again.
 
-An older version on the updated database starts without a warning and then fails in places, so never skip the restore.
+### Take the database back
+
+The newer version knows how to undo its own migrations; the older one does not know them. So the newer version takes the database back, then the older one starts. The version you leave must be 1.8.0 or newer; from an older one, restore the backup.
+
+1. [Back up your data](/operations/data-and-backup). Undoing a migration drops what it added, with the data in it.
+2. Stop Rezepte and find the migration of the version you go back to. From 1.8.0 on, that version refuses to start on the newer database and its log names the number. For older versions, see the table below.
+3. Run the newer version once with [`--migrate-down-to`](/getting-started/configuration#--migrate-down-to) and that number. It logs each migration it undoes and exits.
+4. Start the version you go back to, as in step 3 of [Restore the backup](#restore-the-backup).
+
+<Tabs groupId="install" persist items={['Docker', 'Binary']}>
+  <Tab value="Docker">
+
+    With the newer image still in `docker-compose.yaml`:
+
+    ```bash
+    docker compose stop rezepte
+    docker compose run --rm rezepte --migrate-down-to 33
+    ```
+
+  </Tab>
+  <Tab value="Binary">
+
+    As the account Rezepte runs as, with its environment, for example for the [systemd unit](/getting-started/binary#run-as-a-systemd-service):
+
+    ```bash
+    sudo systemctl stop rezepte
+    sudo -u rezepte env REZEPTE_DATA_DIR=/var/lib/rezepte rezepte --migrate-down-to 33
+    ```
+
+  </Tab>
+</Tabs>
+
+| Going back to | Migration |
+| --- | --- |
+| 1.7 | 33 |
+| 1.6 | 32 |
+| 1.5 | 28 |
+| 1.4 | 26 |
+| 1.3 | 21 |
+| 1.2 | 15 |
+| 1.1 | 11 |
+| 1.0 | 6 |
+
+A version before 1.8.0 does not check the database: started on a newer one, it runs without a warning and then fails in places. Take the database back first, or restore the backup.
 
 ## How you learn about a new version<NewIn release="v1.6.0" />
 
