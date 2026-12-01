@@ -29,6 +29,8 @@ export type User = {
 	emailVerified: boolean;
 	/** False for an account that signs in only through a setup link or an identity provider. */
 	hasPassword: boolean;
+	/** Whether recipe pages show this person's plan dates. */
+	showPlanDates: boolean;
 	/**
 	 * Whether a confirmation mail went to the current, unconfirmed address and
 	 * its link is still open. Only the own-account responses carry it.
@@ -149,6 +151,7 @@ export function updateOwnProfile(patch: {
 	color?: UserColor;
 	locale?: Locale;
 	email?: string;
+	showPlanDates?: boolean;
 }): Promise<User> {
 	return api<User>('/auth/me/profile', {
 		method: 'PATCH',

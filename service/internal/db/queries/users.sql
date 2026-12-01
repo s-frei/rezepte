@@ -70,7 +70,7 @@ SELECT color, COUNT(*) AS user_count FROM users GROUP BY color;
 -- second statement.
 -- name: UpdateUserProfile :one
 UPDATE users
-SET display_name = ?, color = ?, locale = ?, email = ?, email_verified = ?, updated_at = ?
+SET display_name = ?, color = ?, locale = ?, email = ?, email_verified = ?, show_plan_dates = ?, updated_at = ?
 WHERE id = ?
 RETURNING *;
 

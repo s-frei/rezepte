@@ -378,6 +378,7 @@ type User struct {
 	Email            string
 	EmailVerified    bool
 	LastActiveAt     *string
+	ShowPlanDates    bool
 }
 
 type UserIdentity struct {

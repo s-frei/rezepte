@@ -31,7 +31,8 @@ function userWith(locale: 'en' | 'de'): User {
 		canSharePublicly: true,
 		email: '',
 		emailVerified: false,
-		hasPassword: true
+		hasPassword: true,
+		showPlanDates: true
 	};
 }
 

@@ -6350,6 +6350,10 @@
               "de"
             ],
             "type": "string"
+          },
+          "showPlanDates": {
+            "description": "Whether recipe pages show this person's plan dates",
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -6680,6 +6684,10 @@
             ],
             "type": "string"
           },
+          "showPlanDates": {
+            "description": "Whether recipe pages show this person's plan dates",
+            "type": "boolean"
+          },
           "username": {
             "description": "Login name",
             "type": "string"
@@ -6695,6 +6703,7 @@
           "canSharePublicly",
           "avatarId",
           "email",
+          "showPlanDates",
           "emailVerified",
           "hasPassword",
           "emailConfirmationPending"

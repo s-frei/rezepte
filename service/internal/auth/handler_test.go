@@ -648,3 +648,17 @@ func TestMeCarriesTheMailWindows(t *testing.T) {
 		t.Fatalf("open confirmation: %s", rec.Body.String())
 	}
 }
+
+func TestUpdateOwnProfileShowPlanDates(t *testing.T) {
+	h := newHandler(t)
+	cookie := login(t, h)
+
+	rec := do(h, http.MethodPatch, "/api/v1/auth/me/profile", `{"showPlanDates":false}`, cookie)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"showPlanDates":false`) {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = do(h, http.MethodGet, "/api/v1/auth/me", "", cookie)
+	if !strings.Contains(rec.Body.String(), `"showPlanDates":false`) {
+		t.Errorf("me: %s", rec.Body.String())
+	}
+}

@@ -58,7 +58,7 @@ const createUser = `-- name: CreateUser :one
 INSERT INTO users (
     id, username, display_name, password_hash, role, color, locale, email, created_at, updated_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at
+RETURNING id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at, show_plan_dates
 `
 
 type CreateUserParams struct {
@@ -103,6 +103,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Email,
 		&i.EmailVerified,
 		&i.LastActiveAt,
+		&i.ShowPlanDates,
 	)
 	return i, err
 }
@@ -139,7 +140,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id string) (int64, error) {
 }
 
 const getSuperadmin = `-- name: GetSuperadmin :one
-SELECT id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at FROM users WHERE role = 'superadmin'
+SELECT id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at, show_plan_dates FROM users WHERE role = 'superadmin'
 `
 
 func (q *Queries) GetSuperadmin(ctx context.Context) (User, error) {
@@ -160,12 +161,13 @@ func (q *Queries) GetSuperadmin(ctx context.Context) (User, error) {
 		&i.Email,
 		&i.EmailVerified,
 		&i.LastActiveAt,
+		&i.ShowPlanDates,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at FROM users WHERE id = ?
+SELECT id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at, show_plan_dates FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
@@ -186,12 +188,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 		&i.Email,
 		&i.EmailVerified,
 		&i.LastActiveAt,
+		&i.ShowPlanDates,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at FROM users WHERE username = ?
+SELECT id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at, show_plan_dates FROM users WHERE username = ?
 `
 
 func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User, error) {
@@ -212,12 +215,13 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 		&i.Email,
 		&i.EmailVerified,
 		&i.LastActiveAt,
+		&i.ShowPlanDates,
 	)
 	return i, err
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at FROM users ORDER BY username COLLATE unicode
+SELECT id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at, show_plan_dates FROM users ORDER BY username COLLATE unicode
 `
 
 func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
@@ -244,6 +248,7 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 			&i.Email,
 			&i.EmailVerified,
 			&i.LastActiveAt,
+			&i.ShowPlanDates,
 		); err != nil {
 			return nil, err
 		}
@@ -259,7 +264,7 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 }
 
 const listUsersByVerifiedEmail = `-- name: ListUsersByVerifiedEmail :many
-SELECT id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at FROM users
+SELECT id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at, show_plan_dates FROM users
 WHERE lower(email) = lower(?1) AND email_verified = 1 AND email != ''
 ORDER BY username COLLATE unicode
 `
@@ -291,6 +296,7 @@ func (q *Queries) ListUsersByVerifiedEmail(ctx context.Context, address string) 
 			&i.Email,
 			&i.EmailVerified,
 			&i.LastActiveAt,
+			&i.ShowPlanDates,
 		); err != nil {
 			return nil, err
 		}
@@ -352,7 +358,7 @@ func (q *Queries) SeeCommentsOfNewOwner(ctx context.Context, arg SeeCommentsOfNe
 }
 
 const setCanSharePublicly = `-- name: SetCanSharePublicly :one
-UPDATE users SET can_share_publicly = ? WHERE id = ? RETURNING id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at
+UPDATE users SET can_share_publicly = ? WHERE id = ? RETURNING id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at, show_plan_dates
 `
 
 type SetCanSharePubliclyParams struct {
@@ -378,6 +384,7 @@ func (q *Queries) SetCanSharePublicly(ctx context.Context, arg SetCanSharePublic
 		&i.Email,
 		&i.EmailVerified,
 		&i.LastActiveAt,
+		&i.ShowPlanDates,
 	)
 	return i, err
 }
@@ -459,9 +466,9 @@ func (q *Queries) UpdateUserPasswordHash(ctx context.Context, arg UpdateUserPass
 
 const updateUserProfile = `-- name: UpdateUserProfile :one
 UPDATE users
-SET display_name = ?, color = ?, locale = ?, email = ?, email_verified = ?, updated_at = ?
+SET display_name = ?, color = ?, locale = ?, email = ?, email_verified = ?, show_plan_dates = ?, updated_at = ?
 WHERE id = ?
-RETURNING id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at
+RETURNING id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at, show_plan_dates
 `
 
 type UpdateUserProfileParams struct {
@@ -470,6 +477,7 @@ type UpdateUserProfileParams struct {
 	Locale        string
 	Email         string
 	EmailVerified bool
+	ShowPlanDates bool
 	UpdatedAt     string
 	ID            string
 }
@@ -484,6 +492,7 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		arg.Locale,
 		arg.Email,
 		arg.EmailVerified,
+		arg.ShowPlanDates,
 		arg.UpdatedAt,
 		arg.ID,
 	)
@@ -503,12 +512,13 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		&i.Email,
 		&i.EmailVerified,
 		&i.LastActiveAt,
+		&i.ShowPlanDates,
 	)
 	return i, err
 }
 
 const updateUserRole = `-- name: UpdateUserRole :one
-UPDATE users SET role = ?, updated_at = ? WHERE id = ? RETURNING id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at
+UPDATE users SET role = ?, updated_at = ? WHERE id = ? RETURNING id, username, display_name, password_hash, role, color, locale, created_at, updated_at, can_share_publicly, avatar_id, email, email_verified, last_active_at, show_plan_dates
 `
 
 type UpdateUserRoleParams struct {
@@ -535,6 +545,7 @@ func (q *Queries) UpdateUserRole(ctx context.Context, arg UpdateUserRoleParams) 
 		&i.Email,
 		&i.EmailVerified,
 		&i.LastActiveAt,
+		&i.ShowPlanDates,
 	)
 	return i, err
 }

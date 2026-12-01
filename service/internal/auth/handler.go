@@ -27,6 +27,7 @@ type UserResponse struct {
 	CanSharePublicly bool    `json:"canSharePublicly" doc:"Whether an admin lets this person create public links"`
 	AvatarID         *string `json:"avatarId" nullable:"true" doc:"The account's picture, served at /avatars/{id}/{avatarId}.jpg; null when it has none"`
 	Email            string  `json:"email" doc:"The account's email address; empty when none. Never used to sign in."`
+	ShowPlanDates    bool    `json:"showPlanDates" doc:"Whether recipe pages show this person's plan dates"`
 	EmailVerified    bool    `json:"emailVerified" doc:"Whether the address is confirmed: an identity provider vouched for it, or the person opened a link mailed to it"`
 	HasPassword      bool    `json:"hasPassword" doc:"False for an account that signs in only through a setup link or an identity provider"`
 	// EmailConfirmationPending is read from the open confirmation links, not
@@ -77,10 +78,11 @@ type changePasswordOutput struct{}
 
 type updateProfileInput struct {
 	Body struct {
-		DisplayName *string      `json:"displayName,omitempty" maxLength:"64" doc:"Empty falls back to the login name"`
-		Color       *string      `json:"color,omitempty" enum:"amber,clay,rose,plum,sage,olive,teal,slate"`
-		Locale      *user.Locale `json:"locale,omitempty" doc:"The account holder's interface language"`
-		Email       *string      `json:"email,omitempty" maxLength:"254" doc:"Empty clears it; a changed address is unverified"`
+		DisplayName   *string      `json:"displayName,omitempty" maxLength:"64" doc:"Empty falls back to the login name"`
+		Color         *string      `json:"color,omitempty" enum:"amber,clay,rose,plum,sage,olive,teal,slate"`
+		Locale        *user.Locale `json:"locale,omitempty" doc:"The account holder's interface language"`
+		Email         *string      `json:"email,omitempty" maxLength:"254" doc:"Empty clears it; a changed address is unverified"`
+		ShowPlanDates *bool        `json:"showPlanDates,omitempty" doc:"Whether recipe pages show this person's plan dates"`
 	}
 }
 
@@ -309,7 +311,7 @@ func Register(api huma.API, svc *Service, device *Device, secureCookies bool) {
 		if !ok {
 			return nil, huma.Error401Unauthorized("authentication required")
 		}
-		if in.Body.DisplayName == nil && in.Body.Color == nil && in.Body.Locale == nil && in.Body.Email == nil {
+		if in.Body.DisplayName == nil && in.Body.Color == nil && in.Body.Locale == nil && in.Body.Email == nil && in.Body.ShowPlanDates == nil {
 			return nil, huma.Error422UnprocessableEntity("nothing to change")
 		}
 		update := user.ProfileUpdate{DisplayName: in.Body.DisplayName}
@@ -319,6 +321,7 @@ func Register(api huma.API, svc *Service, device *Device, secureCookies bool) {
 		}
 		update.Locale = in.Body.Locale
 		update.Email = in.Body.Email
+		update.ShowPlanDates = in.Body.ShowPlanDates
 		updated, err := svc.users.SetProfile(ctx, u.ID, update)
 		if mapped := ProfileError(err); mapped != nil {
 			return nil, mapped
@@ -653,5 +656,6 @@ func toResponse(u user.User) UserResponse {
 		Email:            u.Email,
 		EmailVerified:    u.EmailVerified,
 		HasPassword:      u.HasPassword,
+		ShowPlanDates:    u.ShowPlanDates,
 	}
 }

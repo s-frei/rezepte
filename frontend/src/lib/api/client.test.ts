@@ -130,7 +130,8 @@ describe('api central 401 handling', () => {
 			canSharePublicly: true,
 			email: '',
 			emailVerified: false,
-			hasPassword: true
+			hasPassword: true,
+			showPlanDates: true
 		};
 		mockFetch(401, { title: 'Unauthorized' }, 'application/problem+json');
 
@@ -225,7 +226,8 @@ describe('api central 401 handling', () => {
 			canSharePublicly: true,
 			email: '',
 			emailVerified: false,
-			hasPassword: true
+			hasPassword: true,
+			showPlanDates: true
 		};
 		mockFetch(401, { title: 'Unauthorized' }, 'application/problem+json');
 

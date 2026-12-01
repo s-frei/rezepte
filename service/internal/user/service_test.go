@@ -1014,3 +1014,39 @@ func TestCaseOnlyAddressChangeKeepsTheMark(t *testing.T) {
 		t.Fatalf("SetEmail = %+v, %v", got, err)
 	}
 }
+
+func TestSetProfileShowPlanDates(t *testing.T) {
+	ctx := context.Background()
+	svc := user.NewService(dbtest.Open(t), "")
+	u, err := svc.Create(ctx, user.CreateParams{
+		Username: "sam", Password: "sam-password", Role: user.RoleUser,
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if !u.ShowPlanDates {
+		t.Fatal("a new account must show plan dates")
+	}
+
+	off := false
+	got, err := svc.SetProfile(ctx, u.ID, user.ProfileUpdate{ShowPlanDates: &off})
+	if err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	if got.ShowPlanDates {
+		t.Error("ShowPlanDates = true after setting false")
+	}
+
+	name := "Sam"
+	got, err = svc.SetProfile(ctx, u.ID, user.ProfileUpdate{DisplayName: &name})
+	if err != nil {
+		t.Fatalf("set name: %v", err)
+	}
+	if got.ShowPlanDates {
+		t.Error("an update of the name alone changed ShowPlanDates")
+	}
+	again, err := svc.ByID(ctx, u.ID)
+	if err != nil || again.ShowPlanDates {
+		t.Errorf("stored = %v, %v; want false", again.ShowPlanDates, err)
+	}
+}

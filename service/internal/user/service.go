@@ -66,6 +66,8 @@ type User struct {
 	// LastActiveAt is when the account was last active (see auth.touchActive);
 	// nil when never recorded.
 	LastActiveAt *time.Time
+	// ShowPlanDates is whether recipe pages show this person's plan dates.
+	ShowPlanDates bool
 }
 
 // Errors returned by the service.
@@ -320,6 +322,8 @@ type ProfileUpdate struct {
 	Color       *Color
 	Locale      *Locale
 	Email       *string
+	// ShowPlanDates nil keeps the stored value.
+	ShowPlanDates *bool
 }
 
 // Validate checks every given field the way SetProfile and SetEmail would,
@@ -390,12 +394,17 @@ func (s *Service) SetProfile(ctx context.Context, id string, p ProfileUpdate) (U
 		if err != nil {
 			return err
 		}
+		showPlanDates := row.ShowPlanDates
+		if p.ShowPlanDates != nil {
+			showPlanDates = *p.ShowPlanDates
+		}
 		updated, err := q.UpdateUserProfile(ctx, sqlc.UpdateUserProfileParams{
 			DisplayName:   displayName,
 			Color:         string(color),
 			Locale:        string(locale),
 			Email:         email,
 			EmailVerified: verified,
+			ShowPlanDates: showPlanDates,
 			UpdatedAt:     db.FormatTime(s.now()),
 			ID:            id,
 		})
@@ -776,6 +785,7 @@ func fromRow(row sqlc.User) (User, error) {
 		EmailVerified:    row.EmailVerified,
 		HasPassword:      row.PasswordHash != "",
 		LastActiveAt:     active,
+		ShowPlanDates:    row.ShowPlanDates,
 	}, nil
 }
 
