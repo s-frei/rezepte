@@ -43,7 +43,8 @@
 		recipeId,
 		title,
 		servings,
-		cover = null
+		cover = null,
+		onplanned
 	}: {
 		open?: boolean;
 		recipeId: string;
@@ -52,6 +53,8 @@
 		servings: number;
 		/** The recipe's cover image id. */
 		cover?: string | null;
+		/** Called after the recipe is on the plan: the recipe page rereads its plan dates. */
+		onplanned?: () => void;
 	} = $props();
 
 	// What the chosen plan already holds on each day and on the tray, read on
@@ -169,6 +172,7 @@
 			);
 			rememberPlan(id);
 			open = false;
+			onplanned?.();
 			// This week's plan page has no `from`: passing it would only redirect.
 			const href = planHref(id, monday === mondayOf(today) ? undefined : monday);
 			toast.success(

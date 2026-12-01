@@ -1,11 +1,12 @@
 <script lang="ts">
+	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import KeyRound from '@lucide/svelte/icons/key-round';
 	import Languages from '@lucide/svelte/icons/languages';
 	import LogIn from '@lucide/svelte/icons/log-in';
 	import SunMoon from '@lucide/svelte/icons/sun-moon';
 	import { onDestroy, onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
@@ -34,9 +35,12 @@
 	import SettingsRow from '#lib/components/settings/SettingsRow.svelte';
 	import ThemeControl from '#lib/components/settings/ThemeControl.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
+	import Switch from '#lib/components/ui/Switch.svelte';
+	import { optimistic } from '#lib/optimistic.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { formatDate } from '#lib/recipe/format.js';
 	import { roleLabel } from '#lib/roles.js';
+	import { revealAndFlash } from '#lib/ui/reveal.js';
 	import { USER_COLORS, type UserColor } from '#lib/user/color.js';
 
 	let color = $state<UserColor>(session.user?.color ?? USER_COLORS[0]);
@@ -76,6 +80,18 @@
 			},
 			() => (oidc = null)
 		);
+	});
+
+	// `?show=plan-dates` (the recipe overview's "Hide on recipes") lands on
+	// that switch and lights its row once; the address drops it, so Back or a
+	// reload does not land again.
+	afterNavigate(() => {
+		if (page.url.searchParams.get('show') !== 'plan-dates') return;
+		const url = new URL(page.url.href);
+		url.searchParams.delete('show');
+		replaceState(url, page.state);
+		const row = document.querySelector<HTMLElement>('[data-setting="plan-dates"]');
+		if (row) revealAndFlash(row, row.querySelector<HTMLElement>('[role="switch"]') ?? row);
 	});
 
 	async function loadIdentity(name: string) {
@@ -159,6 +175,31 @@
 			saveTimer = undefined;
 			void saveColor(picked, seq);
 		}, 400);
+	}
+
+	// Per person and on the server: valid on every device, and a recipe page
+	// with it off asks for no dates at all. The switch shows the pick at once
+	// and ends on what the server holds, so a failed write snaps back and two
+	// quick flips land in order (`optimistic`).
+	let showPlanDates = $state(session.user?.showPlanDates ?? true);
+	const sendPlanDates = optimistic(
+		() => showPlanDates,
+		(on) => (showPlanDates = on)
+	);
+	async function savePlanDates(on: boolean) {
+		try {
+			const { latest } = await sendPlanDates(
+				on,
+				() => updateOwnProfile({ showPlanDates: on }),
+				(saved) => {
+					session.user = saved;
+					return saved.showPlanDates;
+				}
+			);
+			if (latest) toast.success(m.settings_profile_saved());
+		} catch (failure) {
+			if (!isSignedOut(failure)) toast.error(m.settings_profile_error());
+		}
 	}
 
 	async function saveColor(picked: UserColor, seq: number) {
@@ -310,6 +351,24 @@
 					<SettingsRow icon={SunMoon} label={m.settings_theme_title()} stack>
 						{#snippet control()}<ThemeControl size="sm" />{/snippet}
 					</SettingsRow>
+					<!-- The group's hairline stays on the outer box; the inner one is
+					     what `?show=plan-dates` lights, reaching into the padding. -->
+					<div>
+						<div data-setting="plan-dates" class="-mx-3 rounded-md px-3">
+							<SettingsRow icon={CalendarDays} label={m.settings_plan_dates_title()}>
+								{#snippet value()}<span id="plan-dates-hint">{m.settings_plan_dates_hint()}</span
+									>{/snippet}
+								{#snippet control()}
+									<Switch
+										checked={showPlanDates}
+										label={m.settings_plan_dates_title()}
+										describedby="plan-dates-hint"
+										onchange={savePlanDates}
+									/>
+								{/snippet}
+							</SettingsRow>
+						</div>
+					</div>
 				</SettingsGroup>
 			</div>
 		</section>

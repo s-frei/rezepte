@@ -17,7 +17,7 @@
 		 * grows past this width, whatever the count.
 		 */
 		slots: number;
-		size: 'xs' | 'sm';
+		size: 'xs' | 'xs-plus' | 'sm';
 		/** The ring in the ground's color (`ring-surface`), which cuts each circle from the one before. */
 		ring: string;
 		/** Placement only. */
@@ -27,10 +27,10 @@
 	const faces = $derived(people.length <= slots ? people : people.slice(0, slots - 1));
 	const more = $derived(people.length - faces.length);
 	// The overlap plus the 2px ring covers under a third of the circle before
-	// (6 of 20px, 8 of 28px), so the face under the next one keeps its
-	// whole initial; at half, the "+N" cut the letter beside it.
-	const overlap = $derived(size === 'xs' ? '-ml-1' : '-ml-1.5');
-	const count = $derived(size === 'xs' ? 'h-5 min-w-5' : 'h-7 min-w-7');
+	// (6 of 20px, 6 of 24px, 8 of 28px), so the face under the next one keeps
+	// its whole initial; at half, the "+N" cut the letter beside it.
+	const overlap = $derived(size === 'sm' ? '-ml-1.5' : '-ml-1');
+	const count = $derived({ xs: 'h-5 min-w-5', 'xs-plus': 'h-6 min-w-6', sm: 'h-7 min-w-7' }[size]);
 </script>
 
 <!-- Decoration: the text beside it always says who or how many. -->

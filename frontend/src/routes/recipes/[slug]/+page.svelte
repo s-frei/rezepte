@@ -18,8 +18,13 @@
 	import Share2 from '@lucide/svelte/icons/share-2';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { toast } from 'svelte-sonner';
+	import { getLocalTimeZone, today as todayIn } from '@internationalized/date';
 	import { markCommentsSeen } from '#lib/api/comments.js';
+	import { getRecipePlanDates, type RecipeDate } from '#lib/api/mealplan.js';
 	import { deleteRecipe, getRecipeBySlug } from '#lib/api/recipes.js';
+	import RecipePlanDate from '#lib/components/mealplan/RecipePlanDate.svelte';
+	import { onNewDay } from '#lib/mealplan/new-day.js';
+	import { pickShown } from '#lib/mealplan/recipe-dates.js';
 	import type { PublicShare } from '#lib/api/shares.js';
 	import Button from '#lib/components/ui/Button.svelte';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
@@ -177,6 +182,45 @@
 		await tick();
 		document.getElementById('recipe-diary')?.scrollIntoView({ block: 'start' });
 	});
+
+	// The recipe's days in the reader's plans, for the facts card's plan row.
+	// Loaded beside the recipe (`+page.ts`), never part of it: the recipe's own
+	// answer feeds public pages, cook mode and the PDF, which carry no plan
+	// data. Writable, for the reloads below.
+	let planDates = $derived<RecipeDate[]>(data.planDates);
+	let planToday = $derived(data.planToday);
+	const planShown = $derived(pickShown(planDates, planToday));
+
+	// Only the latest load lands: an earlier, slower answer would put back
+	// the dates from before an "Add to plan".
+	let loads = 0;
+	async function loadPlanDates(id: string) {
+		const day = todayIn(getLocalTimeZone()).toString();
+		const load = ++loads;
+		try {
+			const dates = await getRecipePlanDates(id);
+			if (load !== loads || recipe?.id !== id) return;
+			planDates = dates;
+			planToday = day;
+		} catch {
+			// Without its dates the page shows no plan row; the recipe is all there.
+		}
+	}
+
+	// Off in the reader's settings, the page asks for no dates at all, here
+	// nor in `+page.ts`; the setting is read once per recipe, so switching it
+	// on shows on the next one.
+	const showPlanDates = $derived(Boolean(recipeId && untrack(() => session.user?.showPlanDates)));
+	// Back on the tab on a new day, or still open past midnight, the dates
+	// move on (`onNewDay`, as on the meal plan). Focus and visibility arrive together:
+	// one load for both.
+	function newDay() {
+		const now = todayIn(getLocalTimeZone()).toString();
+		if (!showPlanDates || now === planToday || !recipeId) return;
+		planToday = now;
+		void loadPlanDates(recipeId);
+	}
+	$effect(() => onNewDay(newDay));
 
 	let deleteOpen = $state(false);
 	let lightboxOpen = $state(false);
@@ -524,6 +568,9 @@
 			onrecipephoto={reloadPhotos}
 		/>
 	{/snippet}
+	{#snippet planRow()}
+		<RecipePlanDate dates={planDates} today={planToday} shown={planShown} />
+	{/snippet}
 	<article class="pt-6 md:pt-10">
 		<RecipeView
 			{recipe}
@@ -535,6 +582,8 @@
 			diary={data.comments ? diary : undefined}
 			ondiaryopen={openDiary}
 			diaryFirst={commentsFirst}
+			plan={planShown ? planRow : undefined}
+			onplanned={() => showPlanDates && loadPlanDates(recipe.id)}
 		>
 			{#snippet byline()}
 				<!-- Star and heart sit under the title, outside any link, and this

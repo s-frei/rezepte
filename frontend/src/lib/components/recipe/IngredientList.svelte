@@ -28,7 +28,8 @@
 		addable = false,
 		columns: split = false,
 		title,
-		cover = null
+		cover = null,
+		onplanned
 	}: {
 		recipeId: string;
 		groups: IngredientGroup[];
@@ -46,6 +47,8 @@
 		title?: string;
 		/** The recipe's cover image id, for the plan dialog's picture. */
 		cover?: string | null;
+		/** Called once the plan dialog has put the recipe on a plan. */
+		onplanned?: () => void;
 	} = $props();
 
 	const uid = $props.id();
@@ -313,7 +316,7 @@
 {#if addable}
 	<AddToListDialog bind:open={adding} {recipeId} {groups} {baseServings} {servings} {title} />
 	{#if title}
-		<AddToPlanDialog bind:open={planning} {recipeId} {title} {servings} {cover} />
+		<AddToPlanDialog bind:open={planning} {recipeId} {title} {servings} {cover} {onplanned} />
 	{/if}
 {/if}
 

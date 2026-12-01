@@ -18,6 +18,7 @@
 		lifted = false,
 		anchor,
 		panelClass,
+		labelledby,
 		trigger,
 		card
 	}: {
@@ -35,6 +36,8 @@
 		anchor?: HTMLElement | null;
 		/** The popover's look and width. */
 		panelClass: string;
+		/** The id of the card's title: the popover becomes a dialog named by it (the sheet names itself by its `Dialog.Title`). */
+		labelledby?: string;
 		trigger: Snippet;
 		/** What opens; `sheet` is true in the phone's sheet. */
 		card: Snippet<[sheet: boolean]>;
@@ -62,6 +65,8 @@
 				sideOffset={6}
 				align="start"
 				collisionPadding={12}
+				role={labelledby ? 'dialog' : undefined}
+				aria-labelledby={labelledby}
 				class="z-50 rounded-2xl {lifted
 					? 'shadow-float ring-4 ring-background dark:shadow-float-dark'
 					: 'shadow-dialog'} {panelClass}"

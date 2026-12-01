@@ -54,11 +54,13 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { planHref } from '#lib/mealplan/href.js';
+	import { onNewDay } from '#lib/mealplan/new-day.js';
 	import { arrival } from '#lib/mealplan/overview.svelte.js';
 	import { setToList } from '#lib/mealplan/to-list.js';
 	import { rememberPlan, shell } from '#lib/shell.svelte.js';
 	import { listHref } from '#lib/shopping/href.js';
 	import { byPlanUse } from '#lib/shopping/plan-ref.js';
+	import { revealAndFlash } from '#lib/ui/reveal.js';
 	import planArt from '$brand/lockups/rezepte-mascot-plan.webp?url';
 	import type { PageProps } from './$types';
 
@@ -115,16 +117,12 @@
 				card ??
 				(day ? document.querySelector<HTMLElement>(`[data-day="${CSS.escape(day)}"]`) : null);
 			if (!target) return;
-			target.scrollIntoView({ block: 'center', behavior: 'smooth' });
-			(
-				card?.querySelector<HTMLElement>('a[href], [role="link"], [data-entry-menu]') ?? target
-			).focus({
-				preventScroll: true
-			});
 			// The card itself lights up: its own background would cover its slot's.
-			const lit = card?.firstElementChild ?? target;
-			lit.classList.add('motion-safe:animate-flash');
-			setTimeout(() => lit.classList.remove('motion-safe:animate-flash'), 1800);
+			revealAndFlash(
+				target,
+				card?.querySelector<HTMLElement>('a[href], [role="link"], [data-entry-menu]') ?? target,
+				card?.firstElementChild ?? target
+			);
 		});
 	}
 
@@ -305,19 +303,7 @@
 		void invalidateAll();
 	}
 	// A tab that stays in view past midnight (a kitchen tablet) moves on too.
-	$effect(() => {
-		let timer: ReturnType<typeof setTimeout>;
-		const arm = () => {
-			const now = new Date();
-			const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
-			timer = setTimeout(() => {
-				newDay();
-				arm();
-			}, next.getTime() - now.getTime());
-		};
-		arm();
-		return () => clearTimeout(timer);
-	});
+	$effect(() => onNewDay(newDay));
 
 	const owner = $derived(plan.owner.id === session.user?.id);
 	const people = $derived([plan.owner, ...plan.members]);
@@ -511,9 +497,6 @@
 <svelte:head
 	><title>{title} · {dayRange(restFrom, restTo, locale)} · {m.app_name()}</title></svelte:head
 >
-
-<svelte:window onfocus={newDay} onpageshow={newDay} />
-<svelte:document onvisibilitychange={() => !document.hidden && newDay()} />
 
 <div class="pt-6 pb-8 md:pt-4">
 	<!-- Like a list's head: phone back and the plan's controls above the

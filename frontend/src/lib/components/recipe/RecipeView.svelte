@@ -32,6 +32,7 @@
 		belowMeta,
 		belowSource,
 		plan,
+		onplanned,
 		footer,
 		diary,
 		diaryCount = 0,
@@ -63,6 +64,8 @@
 		kicker?: Snippet;
 		/** The plan row in the facts card; only the signed-in recipe page sets it. */
 		plan?: Snippet;
+		/** Called once "Add to plan" has put the recipe on a plan. */
+		onplanned?: () => void;
 		/** Rendered after the facts card, mobile-only in practice - the detail
 		 * page's sticky "start cooking" call to action lives here: it needs the
 		 * slug-based cook route, which is not part of `RecipeContent`. */
@@ -261,6 +264,7 @@
 			columns
 			title={recipe.title}
 			cover={recipe.coverImageId}
+			{onplanned}
 		/>
 	</section>
 	<section>

@@ -675,6 +675,36 @@ test('a member renames themselves and picks a color, and their cards follow', as
 	await expect(circle).toHaveText('S');
 });
 
+test('plan dates can be switched off', async ({ page }) => {
+	const username = `pd${uniqueToken()}`.slice(0, 20);
+	await login(page);
+	await createUser(page, { username, role: 'user' });
+	await page.context().clearCookies();
+	await login(page, username);
+
+	await page.goto('/settings');
+	const toggle = page.getByRole('switch', { name: 'Plan dates on recipes' });
+	await expect(toggle).toBeChecked();
+	const saved = page.waitForResponse(
+		(r) => r.url().endsWith('/api/v1/auth/me/profile') && r.request().method() === 'PATCH'
+	);
+	await toggle.click();
+	expect((await saved).ok()).toBe(true);
+	await expect(toggle).not.toBeChecked();
+
+	await page.reload();
+	await expect(page.getByRole('switch', { name: 'Plan dates on recipes' })).not.toBeChecked();
+
+	// The hint describes the switch, and a failed write snaps back.
+	const off = page.getByRole('switch', { name: 'Plan dates on recipes' });
+	await expect(off).toHaveAccessibleDescription('Shows on a recipe when it is in your plans');
+	await page.route('**/api/v1/auth/me/profile', (route) => route.fulfill({ status: 500 }));
+	await off.click();
+	await expect(page.getByText('Profile could not be saved.')).toBeVisible();
+	await expect(off).not.toBeChecked();
+	await page.unrouteAll();
+});
+
 test('the profile page shows who else wears the own color', async ({ page }) => {
 	const token = uniqueToken();
 	const member = `amb${token}`;

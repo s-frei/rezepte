@@ -67,7 +67,9 @@
 		{/each}
 	</div>
 	{#if plan}
-		<div class="border-t border-border md:rounded-xl md:border">
+		<!-- From md the row draws its own hairline box, so a popover it opens
+		     lines up with that box's edges. -->
+		<div class="border-t border-border md:border-0">
 			{@render plan()}
 		</div>
 	{/if}

@@ -1,12 +1,15 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import {
+	cards,
 	createRecipe,
 	createUser,
 	loadFixture,
 	login,
 	openDialog,
 	switchTo,
-	uniqueToken
+	tinyPng,
+	uniqueToken,
+	uploadImage
 } from './helpers';
 
 const phone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
@@ -2796,4 +2799,354 @@ test('creates and replaces the calendar link', async ({ page }) => {
 	await expect(page.getByText('Subscription ended')).toBeVisible();
 	await expect(dialog.getByRole('button', { name: 'Create link' })).toBeFocused();
 	expect((await page.request.get(second)).status()).toBe(404);
+});
+
+// A recipe's plan date: the row in its facts card and the overview behind it.
+
+/** The recipe page's plan row, named by what it opens. */
+const planRow = (page: Page) => page.getByRole('button', { name: 'Show all plan dates' });
+
+/** Opens a recipe page once its plan dates have been asked for. */
+async function openWithDates(page: Page, slug: string) {
+	const dates = page.waitForResponse((r) => r.url().includes('/api/v1/meal-plans/dates'));
+	await page.goto(`/recipes/${slug}`);
+	expect((await dates).ok()).toBe(true);
+}
+
+test('a recipe shows its next plan date and opens all dates', async ({ page }) => {
+	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
+	await loginFresh(page);
+	const title = `Dates ${uniqueToken()}`;
+	const recipe = await createRecipe(page, { ...loadFixture(1), title });
+	await plan(page, { day: '2026-11-18', recipeId: recipe.id });
+	await plan(page, { day: '2026-11-10', recipeId: recipe.id });
+	const planId = await ownPlan(page);
+	await openWithDates(page, recipe.slug);
+
+	const row = planRow(page);
+	await expect(row).toContainText('My plan');
+	await expect(row).toContainText('Planned · in 2 days');
+	await row.click();
+	const overview = page.getByRole('dialog', { name: 'On the table' });
+	await expect(overview.getByRole('heading', { name: 'On the table' })).toBeVisible();
+	await expect(overview.getByRole('list')).toHaveCount(2);
+	await expect(page.getByText('2× in your plans')).toBeVisible();
+	await expect(page.getByText('Coming up', { exact: true })).toBeVisible();
+	await expect(page.getByText('Before', { exact: true })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Hide on recipes' })).toHaveAttribute(
+		'href',
+		'/settings?show=plan-dates'
+	);
+
+	// The jump names the meal; the plan page takes it out of the address once there.
+	const jump = page.getByRole('link', { name: /Wed Nov 18/ });
+	await expect(jump).toHaveAttribute(
+		'href',
+		new RegExp(`^/plans/${planId}\\?day=2026-11-18&entry=`)
+	);
+	await jump.click();
+	await expect(page).toHaveURL(new RegExp(`/plans/${planId}`));
+	await expect(
+		day(page, 'Wednesday, November 18').locator('[data-entry-id]', { hasText: title })
+	).toBeInViewport();
+});
+
+// The plan row comes with the page, not after it: arriving late it grew the
+// head, and the desktop photo stretching with it, under the glide from the
+// card, which then snapped to the new size at its end.
+test('the cover glides in at its final size while plan dates are slow', async ({
+	page
+}, testInfo) => {
+	test.skip(testInfo.project.name !== 'desktop', 'the stretched cover is the desktop layout');
+	await loginFresh(page);
+	const token = uniqueToken();
+	const recipe = await createRecipe(page, {
+		...loadFixture(1),
+		title: `Glide ${token}`,
+		tags: [token]
+	});
+	await uploadImage(page, recipe.id, tinyPng([200, 120, 40], 400, 300));
+	const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+	await plan(page, { day, recipeId: recipe.id });
+	await page.route('**/api/v1/meal-plans/dates**', async (route) => {
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		await route.continue();
+	});
+
+	await page.goto(`/?tags=${token}`);
+	await expect(cards(page)).toHaveCount(1);
+	// Every frame of the transition, the detail cover's height once it is there.
+	await page.evaluate(() => {
+		const w = window as unknown as { heights: number[] };
+		w.heights = [];
+		const sample = () => {
+			if (!document.documentElement.hasAttribute('data-page-transition')) return;
+			const cover = document.querySelector('[data-recipe-cover] button[data-cover]');
+			if (cover) w.heights.push(Math.round(cover.getBoundingClientRect().height));
+			requestAnimationFrame(sample);
+		};
+		new MutationObserver(() => requestAnimationFrame(sample)).observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ['data-page-transition']
+		});
+	});
+	await cards(page).click();
+	await expect(page).toHaveURL(/\/recipes\//);
+	await expect(planRow(page)).toBeVisible();
+	await expect(page.locator('html[data-page-transition]')).toHaveCount(0);
+	const final = await page
+		.locator('[data-recipe-cover] button[data-cover]')
+		.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+	const heights = await page.evaluate(() => (window as unknown as { heights: number[] }).heights);
+	expect(heights.length).toBeGreaterThan(0);
+	expect([...new Set(heights)]).toEqual([final]);
+});
+
+// A weekly dish fills the overview past the screen: the popover (and the
+// phone's sheet) scrolls inside the viewport, under the wheel and the keyboard.
+test('a long overview scrolls to its last row', async ({ page }, testInfo) => {
+	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
+	if (testInfo.project.name === 'desktop') await page.setViewportSize({ width: 1280, height: 800 });
+	await loginFresh(page);
+	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Weekly ${uniqueToken()}` });
+	const planId = await ownPlan(page);
+	for (let i = 0; i < 40; i++) {
+		const day = new Date(Date.UTC(2026, 10, 17 + i)).toISOString().slice(0, 10);
+		const made = await page.request.post(`/api/v1/meal-plans/${planId}/entries`, {
+			data: { day, recipeId: recipe.id }
+		});
+		expect(made.ok(), await made.text()).toBe(true);
+	}
+	await openWithDates(page, recipe.slug);
+	const overview = page.getByRole('dialog', { name: 'On the table' });
+	const rows = overview.getByRole('list').getByRole('link');
+	const last = rows.last();
+	const height = page.viewportSize()!.height;
+
+	await planRow(page).click();
+	await expect(rows).toHaveCount(40);
+	// The sheet slides up first; wait for it to stand still on the screen.
+	await expect
+		.poll(async () => {
+			const box = (await overview.boundingBox())!;
+			return box.y + box.height;
+		})
+		.toBeLessThanOrEqual(height + 0.5);
+	await expect(last).not.toBeInViewport();
+	await rows.first().hover();
+	await page.mouse.wheel(0, 4000);
+	await expect(last).toBeInViewport();
+
+	await page.keyboard.press('Escape');
+	await expect(overview).toHaveCount(0);
+	await planRow(page).click();
+	await rows.first().focus();
+	for (let i = 1; i < 40; i++) await page.keyboard.press('Tab');
+	await expect(last).toBeFocused();
+	await expect(last).toBeInViewport();
+	await page.keyboard.press('Tab');
+	await expect(overview.getByRole('link', { name: 'Hide on recipes' })).toBeInViewport();
+});
+
+// An open popover never holds the recipe still: a wheel over it scrolls the
+// page once its own list has nothing left to scroll, or has nothing at all.
+test('the recipe scrolls under an open overview', async ({ page }, testInfo) => {
+	test.skip(testInfo.project.name !== 'desktop', 'the phone shows a sheet, not a popover');
+	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await loginFresh(page);
+	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Scroll ${uniqueToken()}` });
+	await plan(page, { day: '2026-11-18', recipeId: recipe.id });
+	await openWithDates(page, recipe.slug);
+	await planRow(page).click();
+	const overview = page.getByRole('dialog', { name: 'On the table' });
+	await expect(overview).toBeVisible();
+	await overview.hover();
+	await page.mouse.wheel(0, 300);
+	await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+});
+
+// Every row of the overview says it leads somewhere: a chevron at its end,
+// a highlight under the pointer and the keyboard. "Hide on recipes" lands on
+// its switch, lit up once, and leaves no parameter behind.
+test('the overview rows read as links and the hide link lands on the setting', async ({ page }) => {
+	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
+	await loginFresh(page);
+	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Cue ${uniqueToken()}` });
+	await plan(page, { day: '2026-11-18', recipeId: recipe.id });
+	await plan(page, { day: '2026-11-10', recipeId: recipe.id });
+	await openWithDates(page, recipe.slug);
+	await planRow(page).click();
+	const overview = page.getByRole('dialog', { name: 'On the table' });
+	const rows = overview.getByRole('listitem').getByRole('link');
+	await expect(rows).toHaveCount(2);
+	for (const row of await rows.all())
+		await expect(row.locator('svg.lucide-chevron-right')).toHaveCount(1);
+
+	const row = rows.first();
+	const ground = () => row.evaluate((el) => getComputedStyle(el).backgroundColor);
+	const idle = await ground();
+	if (!phone(page)) {
+		await row.hover();
+		await expect.poll(ground).not.toBe(idle);
+		await page.mouse.move(0, 0);
+		await expect.poll(ground).toBe(idle);
+	}
+	// The keyboard lights the row it is on.
+	await rows.last().focus();
+	await page.keyboard.press('Shift+Tab');
+	await expect(row).toBeFocused();
+	await expect.poll(ground).not.toBe(idle);
+
+	await overview.getByRole('link', { name: 'Hide on recipes' }).click();
+	await expect(page).toHaveURL('/settings');
+	const toggle = page.getByRole('switch', { name: 'Plan dates on recipes' });
+	await expect(toggle).toBeFocused();
+	await expect(toggle).toBeInViewport();
+	await expect(page.locator('[data-setting="plan-dates"]')).toHaveClass(/animate-flash/);
+});
+
+test('a past plan date shows only within 14 days', async ({ page }) => {
+	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
+	await loginFresh(page);
+	const t = uniqueToken();
+	const recent = await createRecipe(page, { ...loadFixture(1), title: `Recent ${t}` });
+	const old = await createRecipe(page, { ...loadFixture(2), title: `Old ${t}` });
+	await plan(page, { day: '2026-11-10', recipeId: recent.id });
+	await plan(page, { day: '2026-10-27', recipeId: old.id });
+
+	await openWithDates(page, recent.slug);
+	await expect(planRow(page)).toContainText('Last · 6 days ago');
+
+	await openWithDates(page, old.slug);
+	await expect(page.getByTestId('recipe-facts')).toBeVisible();
+	await expect(planRow(page)).toHaveCount(0);
+});
+
+// At 360px the row keeps a long name to one line inside the card, and the
+// overview still fits a shorter one in full.
+test('a plan name fits the row and the overview at 360px', async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 780 });
+	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
+	await loginFresh(page);
+	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Long ${uniqueToken()}` });
+	const long = 'Holidays in Ticino with everyone and the neighbors';
+	const name = 'Ferien im Tessin mit allen';
+	const longId = await namedPlan(page, long);
+	const id = await namedPlan(page, name);
+	for (const [plan, day] of [
+		[longId, '2026-12-04'],
+		[id, '2026-12-18'],
+		[id, '2026-09-26']
+	]) {
+		const made = await page.request.post(`/api/v1/meal-plans/${plan}/entries`, {
+			data: { day, recipeId: recipe.id }
+		});
+		expect(made.ok(), await made.text()).toBe(true);
+	}
+	await openWithDates(page, recipe.slug);
+
+	const label = planRow(page).getByText(long);
+	await expect(label).toBeVisible();
+	const [height, line] = await label.evaluate((el) => [
+		el.getBoundingClientRect().height,
+		parseFloat(getComputedStyle(el).lineHeight)
+	]);
+	expect(height).toBeLessThanOrEqual(line);
+	// The row stays inside the card.
+	const card = (await page.getByTestId('recipe-facts').boundingBox())!;
+	const box = (await planRow(page).boundingBox())!;
+	expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
+
+	await planRow(page).click();
+	// The phone's sheet is named by its title, as the popover is.
+	await expect(page.getByRole('dialog', { name: 'On the table' })).toBeVisible();
+	const names = page.locator('[data-plan-name]', { hasText: name });
+	await expect(names).toHaveCount(2);
+	for (const label of await names.all()) {
+		expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+	}
+});
+
+// On a tablet the header's text column is as wide as the facts card needs:
+// the card, its plan row and the title stay in it, clear of the photo.
+test('the facts card and its plan row stay in the text column on a tablet', async ({ page }) => {
+	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
+	await loginFresh(page);
+	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Tablet ${uniqueToken()}` });
+	await plan(page, { day: '2026-11-18', recipeId: recipe.id });
+	for (const width of [768, 820]) {
+		await page.setViewportSize({ width, height: 900 });
+		await openWithDates(page, recipe.slug);
+		await expect(planRow(page)).toBeVisible();
+		const box = await page.getByTestId('recipe-facts').evaluate((card) => {
+			// The card's `@container` wrapper sits directly in the text column.
+			const column = card.parentElement!.parentElement!;
+			const photo = column.nextElementSibling!.getBoundingClientRect();
+			return {
+				column: column.getBoundingClientRect().right,
+				photo: photo.width ? photo.left : Infinity,
+				parts: [...card.children].map((c) => c.getBoundingClientRect().right),
+				page: document.documentElement.scrollWidth
+			};
+		});
+		expect(box.parts, `${width}px`).toHaveLength(2);
+		for (const right of box.parts)
+			expect(right, `${width}px`).toBeLessThanOrEqual(box.column + 0.5);
+		expect(box.column, `${width}px`).toBeLessThanOrEqual(box.photo);
+		expect(box.page, `${width}px`).toBeLessThanOrEqual(width);
+	}
+});
+
+test('a recipe page left open moves its plan date on at midnight', async ({ page }) => {
+	await page.clock.install({ time: new Date('2026-11-16T23:58:00') });
+	await loginFresh(page);
+	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Night ${uniqueToken()}` });
+	await plan(page, { day: '2026-11-17', recipeId: recipe.id });
+	await openWithDates(page, recipe.slug);
+	await expect(planRow(page)).toContainText('Planned · tomorrow');
+	const reload = page.waitForResponse((r) => r.url().includes('/api/v1/meal-plans/dates'));
+	await page.clock.fastForward('05:00');
+	expect((await reload).ok()).toBe(true);
+	await expect(planRow(page)).toContainText('Today');
+	await expect(planRow(page)).not.toContainText('Planned');
+});
+
+test('with plan dates off a recipe page asks for none', async ({ page }) => {
+	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
+	await loginFresh(page);
+	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Off ${uniqueToken()}` });
+	await plan(page, { day: '2026-11-18', recipeId: recipe.id });
+	const off = await page.request.patch('/api/v1/auth/me/profile', {
+		data: { showPlanDates: false }
+	});
+	expect(off.ok(), await off.text()).toBe(true);
+
+	const asked: string[] = [];
+	page.on('request', (r) => {
+		if (r.url().includes('/meal-plans/dates')) asked.push(r.url());
+	});
+	await page.goto(`/recipes/${recipe.slug}`);
+	await expect(page.getByTestId('recipe-facts')).toBeVisible();
+	await page.waitForLoadState('networkidle');
+	expect(asked).toEqual([]);
+	await expect(planRow(page)).toHaveCount(0);
+});
+
+test('planning from the recipe page shows the new date', async ({ page }) => {
+	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
+	await loginFresh(page);
+	const recipe = await createRecipe(page, { ...loadFixture(1), title: `New ${uniqueToken()}` });
+	await openWithDates(page, recipe.slug);
+	await expect(planRow(page)).toHaveCount(0);
+
+	const dialog = await openDialog(
+		page,
+		page.getByRole('button', { name: 'Add to plan' }),
+		'Add to plan'
+	);
+	await dialog.getByRole('radio', { name: 'Tuesday, November 17' }).check();
+	await dialog.getByRole('button', { name: 'Add to plan' }).click();
+	await expect(dialog).toBeHidden();
+	await expect(planRow(page)).toContainText('Planned · tomorrow');
 });
