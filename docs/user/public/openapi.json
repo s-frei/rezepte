@@ -4901,6 +4901,74 @@
         ],
         "type": "object"
       },
+      "RecipeDate": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "type": "string"
+          },
+          "entryId": {
+            "type": "string"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/ListPerson"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "personal": {
+            "type": "boolean"
+          },
+          "planId": {
+            "type": "string"
+          },
+          "planName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "entryId",
+          "planId",
+          "planName",
+          "personal",
+          "day",
+          "people"
+        ],
+        "type": "object"
+      },
+      "RecipeDatesBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/RecipeDatesBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "dates": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeDate"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dates"
+        ],
+        "type": "object"
+      },
       "RecipeRef": {
         "additionalProperties": false,
         "properties": {
@@ -9133,6 +9201,72 @@
           }
         ],
         "summary": "Create a shared meal plan",
+        "tags": [
+          "meal-plans"
+        ]
+      }
+    },
+    "/api/v1/meal-plans/dates": {
+      "get": {
+        "description": "The live dated entries of one recipe in every plan the caller created or accepted, from 365 days before today on, ordered by day and then plan name; each names its plan and the people on it. A recipe that does not exist has none. Its own route rather than part of the recipe: the recipe also feeds public pages, which carry no plan data.",
+        "operationId": "list-recipe-plan-dates",
+        "parameters": [
+          {
+            "description": "The recipe whose dates to list",
+            "explode": false,
+            "in": "query",
+            "name": "recipeId",
+            "required": true,
+            "schema": {
+              "description": "The recipe whose dates to list",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The reader's today (YYYY-MM-DD), from which the 365 days back count; left out, today in the server's time zone",
+            "explode": false,
+            "in": "query",
+            "name": "today",
+            "schema": {
+              "description": "The reader's today (YYYY-MM-DD), from which the 365 days back count; left out, today in the server's time zone",
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeDatesBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "plan:read"
+            ]
+          }
+        ],
+        "summary": "The dates a recipe is on in the caller's plans",
         "tags": [
           "meal-plans"
         ]

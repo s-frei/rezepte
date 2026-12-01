@@ -1069,6 +1069,72 @@ func (q *Queries) ListMealPlans(ctx context.Context, userID string) ([]ListMealP
 	return items, nil
 }
 
+const listRecipePlanDates = `-- name: ListRecipePlanDates :many
+SELECT e.id, e.plan_id, e.day, p.name AS plan_name, p.personal,
+       p.created_by, u.display_name AS owner_name, u.color AS owner_color, u.avatar_id AS owner_avatar_id
+FROM meal_plan_entries e
+JOIN meal_plans p ON p.id = e.plan_id
+JOIN users u ON u.id = p.created_by
+WHERE e.recipe_id = ?1
+  AND e.removed_at IS NULL AND e.day IS NOT NULL AND e.day >= ?2
+  AND (p.created_by = ?3 OR EXISTS (SELECT 1 FROM meal_plan_members m WHERE m.plan_id = p.id AND m.user_id = ?3 AND m.accepted_at IS NOT NULL))
+ORDER BY e.day, COALESCE(p.name, ''), e.position, e.id
+`
+
+type ListRecipePlanDatesParams struct {
+	RecipeID *string
+	FromDay  *string
+	UserID   string
+}
+
+type ListRecipePlanDatesRow struct {
+	ID            string
+	PlanID        string
+	Day           *string
+	PlanName      *string
+	Personal      int64
+	CreatedBy     string
+	OwnerName     string
+	OwnerColor    string
+	OwnerAvatarID *string
+}
+
+// The live dated entries of one recipe from a day on, in every plan the person
+// created or accepted, with the plan's creator; ordered by day, then plan
+// name, for the dates on a recipe page.
+func (q *Queries) ListRecipePlanDates(ctx context.Context, arg ListRecipePlanDatesParams) ([]ListRecipePlanDatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRecipePlanDates, arg.RecipeID, arg.FromDay, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecipePlanDatesRow{}
+	for rows.Next() {
+		var i ListRecipePlanDatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PlanID,
+			&i.Day,
+			&i.PlanName,
+			&i.Personal,
+			&i.CreatedBy,
+			&i.OwnerName,
+			&i.OwnerColor,
+			&i.OwnerAvatarID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRemovedMealPlanEntryIDs = `-- name: ListRemovedMealPlanEntryIDs :many
 SELECT id FROM meal_plan_entries WHERE plan_id = ?1 AND removed_at < ?2
 `

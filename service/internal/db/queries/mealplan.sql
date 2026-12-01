@@ -263,3 +263,17 @@ WHERE e.removed_at IS NULL
   AND (p.created_by = sqlc.arg(user_id) OR EXISTS (SELECT 1 FROM meal_plan_members m WHERE m.plan_id = p.id AND m.user_id = sqlc.arg(user_id) AND m.accepted_at IS NOT NULL))
   AND (l.created_by = sqlc.arg(user_id) OR EXISTS (SELECT 1 FROM shopping_list_members m WHERE m.list_id = l.id AND m.user_id = sqlc.arg(user_id) AND m.accepted_at IS NOT NULL))
 ORDER BY se.created_at, se.id;
+
+-- The live dated entries of one recipe from a day on, in every plan the person
+-- created or accepted, with the plan's creator; ordered by day, then plan
+-- name, for the dates on a recipe page.
+-- name: ListRecipePlanDates :many
+SELECT e.id, e.plan_id, e.day, p.name AS plan_name, p.personal,
+       p.created_by, u.display_name AS owner_name, u.color AS owner_color, u.avatar_id AS owner_avatar_id
+FROM meal_plan_entries e
+JOIN meal_plans p ON p.id = e.plan_id
+JOIN users u ON u.id = p.created_by
+WHERE e.recipe_id = sqlc.arg(recipe_id)
+  AND e.removed_at IS NULL AND e.day IS NOT NULL AND e.day >= sqlc.arg(from_day)
+  AND (p.created_by = sqlc.arg(user_id) OR EXISTS (SELECT 1 FROM meal_plan_members m WHERE m.plan_id = p.id AND m.user_id = sqlc.arg(user_id) AND m.accepted_at IS NOT NULL))
+ORDER BY e.day, COALESCE(p.name, ''), e.position, e.id;

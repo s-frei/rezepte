@@ -280,6 +280,20 @@ func Register(api huma.API, svc *Service) {
 		return &weekOut{Body: PlansWeek{From: from, To: to, Plans: plans, Invitations: invs}}, nil
 	})
 
+	datesOp := reader(op("list-recipe-plan-dates", http.MethodGet, "/api/v1/meal-plans/dates", "The dates a recipe is on in the caller's plans", http.StatusOK))
+	datesOp.Description = "The live dated entries of one recipe in every plan the caller created or accepted, from 365 days before today on, ordered by day and then plan name; each names its plan and the people on it. A recipe that does not exist has none. Its own route rather than part of the recipe: the recipe also feeds public pages, which carry no plan data."
+	huma.Register(api, datesOp, func(ctx context.Context, in *recipeDatesIn) (*recipeDatesOut, error) {
+		uid, err := auth.CurrentUserID(ctx)
+		if err != nil {
+			return nil, err
+		}
+		dates, err := svc.RecipeDates(WithToday(ctx, in.Today), uid, in.RecipeID)
+		if err != nil {
+			return nil, fail(err, "")
+		}
+		return &recipeDatesOut{Body: RecipeDatesBody{Dates: dates}}, nil
+	})
+
 	huma.Register(api, op("create-meal-plan", http.MethodPost, "/api/v1/meal-plans", "Create a shared meal plan", http.StatusCreated, 422),
 		func(ctx context.Context, in *createIn) (*planOut, error) {
 			return mutation(ctx, in.Range, "name", func(ctx context.Context, uid, from, to string) (Plan, error) {

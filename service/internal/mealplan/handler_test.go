@@ -508,3 +508,15 @@ func TestToListAlsoListedOverHTTP(t *testing.T) {
 		t.Fatalf("alsoListed: entry lists %+v, want two", got)
 	}
 }
+
+func TestRecipeDatesRoute(t *testing.T) {
+	a := newAPI(t)
+	r := a.dal(t)
+	path := plans + "/dates?recipeId=" + r.ID + "&today=2026-11-18"
+	if rec := a.bearer(t, []string{auth.ScopePlanRead}, http.MethodGet, path, ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"dates":[]`) {
+		t.Fatalf("plan:read: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := a.bearer(t, []string{auth.ScopeRecipesRead}, http.MethodGet, path, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("recipes:read only: %d %s", rec.Code, rec.Body.String())
+	}
+}

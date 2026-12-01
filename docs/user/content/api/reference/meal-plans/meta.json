@@ -8,6 +8,7 @@
     "delete-calendar-feed",
     "list-meal-plans",
     "create-meal-plan",
+    "list-recipe-plan-dates",
     "meal-plans-week",
     "get-meal-plan",
     "rename-meal-plan",
