@@ -4,6 +4,7 @@ import {
 	createRecipe,
 	createUser,
 	login,
+	near,
 	recipeEdges,
 	tinyPng,
 	uniqueToken,
@@ -688,7 +689,7 @@ test('the recipe header shows servings and times in one card', async ({ page }) 
 			(e) => e.getBoundingClientRect().width
 		)
 	);
-	expect(Math.abs(row - cell)).toBeLessThanOrEqual(2);
+	near(row, cell, 'servings cell');
 });
 
 // From 840px the page is one grid: the photo shares its edges with the
@@ -696,8 +697,6 @@ test('the recipe header shows servings and times in one card', async ({ page }) 
 // level with the card. Below lg the head spans both columns over a photo band.
 test('the recipe page sets its parts on shared column edges', async ({ page }, testInfo) => {
 	test.skip(testInfo.project.name !== 'desktop', 'the grid is the wide layout');
-	const near = (a: number, b: number, what: string) =>
-		expect(Math.abs(a - b), what).toBeLessThanOrEqual(2);
 	const photo = await createRecipe(page, {
 		...scalingRecipe(`Grid ${uniqueToken()}`),
 		prepMinutes: 20,
@@ -777,6 +776,138 @@ test('the recipe page sets its parts on shared column edges', async ({ page }, t
 	near(wide.card!.right, wide.method!.right, 'bare card right');
 	// The placeholder band is the phone's alone: gone from md.
 	expect((await open(bare.slug, 900, 900, false)).band).toBe(false);
+});
+
+// On a phone the photo runs full-bleed and stays put while the page slides
+// over it as a sheet; from md it sits in the gutter as a rounded band.
+test('the recipe photo runs full-bleed under a sheet on phones', async ({ page }, testInfo) => {
+	test.skip(testInfo.project.name !== 'desktop', 'sizes its own viewports');
+	const photo = await createRecipe(page, scalingRecipe(`Sheet ${uniqueToken()}`));
+	await uploadImage(page, photo.id, tinyPng([200, 120, 40], 320, 240));
+	await uploadImage(page, photo.id, tinyPng([40, 120, 200], 320, 240));
+	const bare = await createRecipe(page, scalingRecipe(`Sheet bare ${uniqueToken()}`));
+	const band = page.locator('[data-recipe-band]');
+	/** The band, its dots, the grid after it and the back button, scrolled to `y`. */
+	const measure = (y: number) =>
+		band.evaluate(async (el, y) => {
+			window.scrollTo(0, y);
+			// The scroll-driven zoom follows on the next frames.
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+			const box = (e: Element | null | undefined) => {
+				if (!e) return null;
+				const { left, right, top, bottom } = e.getBoundingClientRect();
+				return { left, right, top, bottom };
+			};
+			const back = [...document.querySelectorAll('button, a')].find(
+				(b) => b.getAttribute('aria-label') === 'Back' && (b as HTMLElement).offsetParent
+			);
+			const sheet = el.nextElementSibling!;
+			const style = getComputedStyle(el);
+			const scroller = el.querySelector('[data-cover]');
+			const slides = scroller ? [...scroller.children] : [];
+			const img = el.querySelector('img');
+			const right = el.getBoundingClientRect().right;
+			const middle = (el.getBoundingClientRect().top + sheet.getBoundingClientRect().top) / 2;
+			return {
+				next: box(slides[1]),
+				// What a tap at the photo's right edge lands on.
+				edgeSlide: slides.findIndex((s) =>
+					s.contains(document.elementFromPoint(right - 3, middle))
+				),
+				scrollWidth: scroller?.scrollWidth ?? 0,
+				zoom: img ? [getComputedStyle(img).animationName, getComputedStyle(img).transform] : null,
+				band: box(el)!,
+				dots: box(el.querySelector('.absolute[aria-hidden="true"]')),
+				letter: box(el.querySelector('[aria-hidden="true"] > span')),
+				sheet: box(sheet)!,
+				ground: getComputedStyle(sheet).backgroundColor,
+				back: box(back),
+				radius: style.borderTopLeftRadius,
+				position: style.position,
+				// The page's own width: a desktop browser's classic scrollbar takes
+				// some, which a phone overlays.
+				width: document.querySelector('main')!.getBoundingClientRect().right
+			};
+		}, y);
+
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(`/recipes/${photo.slug}`);
+	await expect(page.locator('[data-recipe-band] img').first()).toBeVisible();
+	const top = await measure(0);
+	near(top.band.left, 0, 'band left');
+	near(top.band.right, top.width, 'band right');
+	near(top.band.top, 0, 'band top');
+	near(top.back!.left - top.band.left, 20, 'back left');
+	near(top.back!.top - top.band.top, 20, 'back top');
+	near(top.dots!.left - top.band.left, 20, 'dots left');
+	near(top.band.bottom - top.dots!.bottom, 44, 'dots bottom');
+	near(top.sheet.top, top.band.bottom - 24, 'sheet overlap');
+	near(top.sheet.left, 0, 'sheet left');
+	near(top.sheet.right, top.width, 'sheet right');
+	// An opaque ground: `rgb(…)`, never `rgba(…, 0)`.
+	expect(top.ground).toMatch(/^rgb\(/);
+
+	const scrolled = await measure(200);
+	near(scrolled.band.top, 0, 'band stays');
+	near(scrolled.sheet.top, top.sheet.top - 200, 'sheet slides up');
+	// The zoomed photo stays in its slide: the next one starts at the edge,
+	// a tap there opens the photo in view, and the carousel grows no wider.
+	near(scrolled.next!.left, scrolled.width, 'next slide');
+	expect(scrolled.edgeSlide).toBe(0);
+	expect(scrolled.scrollWidth).toBe(top.scrollWidth);
+	// The photo dims and zooms as the page slides over it.
+	expect(scrolled.zoom![0]).toBe('sheet-depth');
+	expect(scrolled.zoom![1]).not.toBe('none');
+
+	// The bar over the photo fills in once the sheet's edge reaches it.
+	const bar = page.locator('[data-covers-top="4"]');
+	const filled = () => bar.evaluate((el) => getComputedStyle(el).pointerEvents !== 'none');
+	/** Whether the bar has filled once the page has taken in a scroll to `y`. */
+	const filledAt = async (y: number) => {
+		await page.evaluate((y) => window.scrollTo(0, y), y);
+		await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
+		// One short settle for the bar.
+		await page.waitForTimeout(300);
+		return filled();
+	};
+	expect(await filledAt(240)).toBe(false);
+	expect(await filledAt(270)).toBe(true);
+
+	// Without a photo the letter sits in the middle of what the sheet leaves.
+	await page.goto(`/recipes/${bare.slug}`);
+	const empty = await measure(0);
+	near(
+		(empty.letter!.top + empty.letter!.bottom) / 2,
+		(empty.band.top + empty.sheet.top) / 2,
+		'letter centered'
+	);
+
+	// From md the band sits in the gutter, rounded, and scrolls with the page.
+	await page.setViewportSize({ width: 900, height: 900 });
+	await page.goto(`/recipes/${photo.slug}`);
+	await expect(page.locator('[data-recipe-band] img').first()).toBeVisible();
+	const tablet = await measure(0);
+	expect(tablet.band.left).toBeGreaterThan(0);
+	expect(tablet.band.right).toBeLessThan(900);
+	expect(tablet.radius).toBe('24px');
+	expect(tablet.position).toBe('static');
+	expect(tablet.zoom).toEqual(['none', 'none']);
+
+	// At 200% text the sheet's overlap and the bar double while the photo
+	// keeps its height: the bar still fills just as the sheet's edge reaches it.
+	await page.addInitScript(() =>
+		document.addEventListener('DOMContentLoaded', () => {
+			const style = document.createElement('style');
+			style.textContent = 'html { font-size: 200% !important }';
+			document.head.append(style);
+		})
+	);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(`/recipes/${photo.slug}`);
+	await expect(page.locator('[data-recipe-band] img').first()).toBeVisible();
+	const edge = (await measure(0)).sheet.top - 2 * 64;
+	expect(await filledAt(edge - 10)).toBe(false);
+	expect(await filledAt(edge + 10)).toBe(true);
 });
 
 // German's unit is the longest the card holds: "88 Portionen" still fits

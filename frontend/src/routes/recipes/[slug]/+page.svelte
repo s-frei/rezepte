@@ -225,11 +225,23 @@
 	let deleteOpen = $state(false);
 	let lightboxOpen = $state(false);
 	let lightboxIndex = $state(0);
-	// Drives the mobile header's second state. The threshold is the cover's
-	// bottom edge (24px page padding + 260px cover) minus the 64px header, so
-	// the bar fills in exactly when it stops sitting on the image.
+	// Drives the mobile header's second state: the bar fills in once it stops
+	// sitting on the photo, when the sheet's edge reaches its filled height
+	// (`h-16`, 4rem). Measured: the band is px, the sheet's overlap and the
+	// bar rem, so 200% text moves the point.
 	let scrollY = $state(0);
-	const scrolled = $derived(scrollY > 220);
+	let fillAt = $state(Infinity);
+	function measureFill() {
+		const sheet = document.querySelector('[data-recipe-sheet]');
+		if (!sheet) return;
+		const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+		fillAt = sheet.getBoundingClientRect().top + window.scrollY - 4 * rem;
+	}
+	$effect(() => {
+		void recipe;
+		measureFill();
+	});
+	const scrolled = $derived(scrollY > fillAt);
 
 	function passOn() {
 		passOnTab = undefined;
@@ -258,7 +270,8 @@
 
 	// At 200% text the phone bar's three 40px circles are 80px each and no
 	// longer fit beside each other: there they give way, and stay circles.
-	// Its insets stop at 40px and 20px for the same reason.
+	// The filled bar's insets stop at 20px for the same reason; over the
+	// photo they match the photo's dots, 20px in (`--band-inset` in RecipeView).
 	const headerCircle = 'max-md:shrink max-md:h-auto max-md:aspect-square';
 
 	const menuTriggerClass = `${iconCircle} bg-surface text-text`;
@@ -469,7 +482,7 @@
 	</DropdownMenu.Root>
 {/snippet}
 
-<svelte:window bind:scrollY {onkeydown} />
+<svelte:window bind:scrollY {onkeydown} onresize={measureFill} />
 
 {#if recipe}
 	<!--
@@ -493,7 +506,7 @@
 		data-covers-top="4"
 		class="fixed inset-x-0 top-0 z-40 flex gap-3 border-b transition-all md:hidden {scrolled
 			? 'h-16 items-center border-border bg-background/80 px-[min(1.25rem,20px)] backdrop-blur'
-			: 'pointer-events-none h-28 items-start border-transparent px-[min(2.5rem,40px)] pt-11'}"
+			: 'pointer-events-none h-28 items-start border-transparent px-5 pt-5'}"
 	>
 		<IconButton
 			label={m.detail_back()}
@@ -575,6 +588,7 @@
 		<RecipeView
 			{recipe}
 			addable
+			sheet
 			servingsAsked={servingsParam(page.url.searchParams.get('servings'))}
 			onopenimage={openLightbox}
 			diaryCount={diaryEntries.length}

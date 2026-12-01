@@ -15,6 +15,8 @@ const COVER = 'recipe-cover';
  * detail page. Only a rendered one counts - the detail page keeps a phone
  * and a desktop gallery and hides one - and on the overview only one on
  * screen: a card scrolled away has nowhere visible to glide from or to.
+ * The phone's detail photo is sticky and never scrolls away; the page slides
+ * over it instead, so there it counts only while its middle is not covered.
  */
 function cover(route: string | null | undefined, slug: string): HTMLElement | null {
 	const selector =
@@ -28,12 +30,37 @@ function cover(route: string | null | undefined, slug: string): HTMLElement | nu
 	}
 	for (const el of document.querySelectorAll<HTMLElement>(selector)) {
 		const box = el.getBoundingClientRect();
-		if (box.width > 0 && box.bottom > 0 && box.top < window.innerHeight) {
+		if (
+			box.width > 0 &&
+			box.bottom > 0 &&
+			box.top < window.innerHeight &&
+			// The phone's sticky photo counts until the sheet reaches its middle.
+			(sheetOver(el)?.top ?? Infinity) > (box.top + box.bottom) / 2
+		) {
 			return el;
 		}
 	}
 	return null;
 }
+
+/**
+ * The recipe page's sheet (`data-recipe-sheet`) when it can lie over `el`:
+ * on a phone it slides over the sticky photo. Measured, not hit-tested: while
+ * a view transition is pending every hit lands on the document itself.
+ */
+function sheetOver(el: HTMLElement): DOMRect | null {
+	const sheet = document.querySelector('[data-recipe-sheet]');
+	return sheet && !sheet.contains(el) ? sheet.getBoundingClientRect() : null;
+}
+
+/** The strip of `el`'s foot the sheet covers, in px (features/cooking.mdx). */
+function footCovered(el: HTMLElement): number {
+	const sheet = sheetOver(el);
+	return sheet ? Math.max(0, el.getBoundingClientRect().bottom - sheet.top) : 0;
+}
+
+/** The newest page transition: only it may clear the root's state. */
+let current: ViewTransition | null = null;
 
 export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -152,11 +179,19 @@ function transitionFor(navigation: OnNavigate, tapped: boolean): Promise<void> |
 		}
 	};
 
+	const root = document.documentElement;
+	/** Sets the covered strip of the photo on one side of the glide. */
+	const lip = (side: 'old' | 'new', el: HTMLElement | null) => {
+		const px = el ? footCovered(el) : 0;
+		if (px > 0) root.style.setProperty(`--cover-lip-${side}`, `${px}px`);
+	};
+
 	return new Promise((resolve) => {
 		if (pair) {
-			name(cover(from.route.id, slug));
+			const el = cover(from.route.id, slug);
+			name(el);
+			lip('old', el);
 		}
-		const root = document.documentElement;
 		root.dataset.pageTransition = '';
 		const transition = document.startViewTransition(async () => {
 			resolve();
@@ -164,15 +199,23 @@ function transitionFor(navigation: OnNavigate, tapped: boolean): Promise<void> |
 			// Only a pair the old page started can be finished on the new one.
 			if (named.length) {
 				named[0].style.removeProperty('view-transition-name');
-				name(await arrived(to.route.id!, slug!));
+				const target = await arrived(to.route.id!, slug!);
+				name(target);
+				lip('new', target);
 			}
 		});
+		current = transition;
 		// An aborted transition rejects `ready` too; the page still changes.
 		transition.ready.catch(() => {});
 		transition.finished
 			.catch(() => {})
 			.finally(() => {
-				delete root.dataset.pageTransition;
+				// A transition that skipped this one has set the root up for itself.
+				if (current === transition) {
+					delete root.dataset.pageTransition;
+					root.style.removeProperty('--cover-lip-old');
+					root.style.removeProperty('--cover-lip-new');
+				}
 				for (const el of named) {
 					el.style.removeProperty('view-transition-name');
 				}

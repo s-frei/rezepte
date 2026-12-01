@@ -621,6 +621,11 @@ export async function phoneLayout(page: Page): Promise<boolean> {
 	return page.evaluate(() => !matchMedia('(min-width: 48rem)').matches);
 }
 
+/** Two layout measurements agree within 2px; `what` names them in a failure. */
+export function near(a: number, b: number, what: string) {
+	expect(Math.abs(a - b), `${what}: ${a} vs ${b}`).toBeLessThanOrEqual(2);
+}
+
 /**
  * The edges of the recipe page's parts as laid out now: the desktop photo
  * column (`cover`, its bottom the thumbnail row's or the photo's) and the

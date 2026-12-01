@@ -40,6 +40,7 @@
 		ondiaryopen,
 		diaryFirst = false,
 		addable = false,
+		sheet = false,
 		servingsAsked = null
 	}: {
 		/** The servings a link asked for (`?servings=` from the week), else the remembered ones. */
@@ -47,6 +48,11 @@
 		recipe: RecipeContent;
 		/** Offers "add to shopping list"; only the signed-in recipe page sets it. */
 		addable?: boolean;
+		/** Phones: the photo runs full-bleed and stays put while the page slides
+		 * over it as a sheet. It cancels the caller's 20px gutter and 24px top
+		 * padding, so only a page with exactly those sets it (the recipe page;
+		 * the share page has its own header above). */
+		sheet?: boolean;
 		/** Forwarded to `ImageGallery`; defaults there to the signed-in `imageUrl` route. */
 		imageSrc?: (imageId: string, variant: ImageVariant) => string;
 		/** A tag's destination. Omitted renders plain, non-interactive chips. */
@@ -106,12 +112,13 @@
 	let photoOpen = $state(false);
 </script>
 
-<!-- Without photos the band stays on phones only: it carries the back and share buttons. -->
+<!-- Without photos the band stays on phones only: it carries the back and share buttons.
+     The sheet: features/cooking.mdx. `--band-inset`/`--band-lip` place the dots. -->
 <div
 	data-recipe-band
-	class="mb-6 h-[260px] overflow-hidden rounded-3xl bg-surface p-3 {recipe.images.length > 0
-		? 'lg:hidden'
-		: 'md:hidden'}"
+	class="mb-6 h-[260px] overflow-hidden rounded-3xl shadow-cover {sheet
+		? 'max-md:sticky max-md:top-0 max-md:-mx-5 max-md:-mt-6 max-md:mb-0 max-md:h-[344px] max-md:rounded-none max-md:shadow-none max-md:[--band-inset:--spacing(5)] max-md:[--band-lip:--spacing(6)] max-md:[&_img]:sheet-depth'
+		: ''} {recipe.images.length > 0 ? 'lg:hidden' : 'md:hidden'}"
 >
 	{#if recipe.images.length > 0}
 		<ImageGallery
@@ -128,7 +135,7 @@
 			id={recipe.id}
 			title={recipe.title}
 			size="detail"
-			class="size-full rounded-2xl"
+			class="size-full rounded-[inherit] pb-(--band-lip,0px) {sheet ? 'max-md:sheet-depth' : ''}"
 		/>
 	{/if}
 </div>
@@ -138,7 +145,10 @@
      is read first. Below 840px the one column is `minmax(0,1fr)`: an implicit
      track grew to the tabs' width at 200% text. -->
 <div
-	class="grid grid-cols-[minmax(0,1fr)] gap-8 min-[840px]:grid-cols-[minmax(300px,400px)_minmax(420px,1fr)] min-[840px]:gap-x-10 min-[840px]:gap-y-12 lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]"
+	data-recipe-sheet={sheet || undefined}
+	class="{sheet
+		? 'max-md:relative max-md:z-10 max-md:-mx-5 max-md:-mt-6 max-md:rounded-t-3xl max-md:bg-background max-md:px-5 max-md:pt-6'
+		: ''} grid grid-cols-[minmax(0,1fr)] gap-8 min-[840px]:grid-cols-[minmax(300px,400px)_minmax(420px,1fr)] min-[840px]:gap-x-10 min-[840px]:gap-y-12 lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]"
 >
 	<div
 		class="flex flex-col min-[840px]:col-span-2 {recipe.images.length > 0
@@ -206,7 +216,6 @@
 				images={recipe.images}
 				coverId={recipe.coverImageId}
 				layout="desktop"
-				fill
 				onopen={onopenimage}
 				src={imageSrc}
 			/>
@@ -317,7 +326,15 @@
 </div>
 
 {#if footer}
-	{@render footer()}
+	<!-- The sheet goes on under the footer, or the photo shows through below it;
+	     `flow-root` keeps the footer's top margin inside that ground. -->
+	<div
+		class={sheet
+			? 'max-md:relative max-md:z-10 max-md:-mx-5 max-md:flow-root max-md:bg-background max-md:px-5'
+			: ''}
+	>
+		{@render footer()}
+	</div>
 {/if}
 
 <StepPhotoPreview

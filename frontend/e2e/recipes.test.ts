@@ -5,6 +5,7 @@ import {
 	createRecipe,
 	createUser,
 	loadFixture,
+	near,
 	login,
 	openNewRecipe,
 	openRecipeMenu,
@@ -3406,6 +3407,95 @@ test('the back button glides the cover home on a touch screen too', async ({ pag
 	await page.goBack();
 	await expect(page).toHaveURL(new RegExp(`tags=${token}`));
 	expect(await transitions()).toBe(3);
+});
+
+// The phone's photo is sticky, so it never scrolls out of view: once the page
+// has slid over it, the way back has no photo to glide home. While it glides,
+// either way, the photo leaves out the strip the sheet covers right then.
+test('the back button glides only a photo still in view', async ({ page, isMobile }) => {
+	test.skip(!isMobile, "the back button and the sheet are the phone's");
+	await page.addInitScript(() => {
+		const start = document.startViewTransition?.bind(document);
+		if (!start) return;
+		type Glide = { named: number; overlap: number; old: number; new: number };
+		const w = window as unknown as { glides: Glide[] };
+		w.glides = [];
+		const named = () =>
+			[...document.querySelectorAll<HTMLElement>('*')].filter(
+				(el) => el.style.viewTransitionName === 'recipe-cover'
+			).length;
+		/** The strip a side of the glide leaves out, as its pseudo-element resolves it. */
+		const lip = (side: string) =>
+			parseFloat(
+				getComputedStyle(
+					document.documentElement,
+					`::view-transition-${side}(recipe-cover)`
+				).getPropertyValue('--lip')
+			) || 0;
+		document.startViewTransition = ((update: () => unknown) => {
+			// The old page names its photo before the transition starts; on the
+			// recipe the sheet's edge then lies this far over the photo.
+			const band = document.querySelector('[data-recipe-band]')?.getBoundingClientRect();
+			const sheet = document.querySelector('[data-recipe-sheet]')?.getBoundingClientRect();
+			const glide: Glide = {
+				named: named(),
+				overlap: band && sheet ? Math.max(0, band.bottom - sheet.top) : 0,
+				old: 0,
+				new: 0
+			};
+			w.glides.push(glide);
+			const transition = start(update);
+			transition.ready
+				.then(() => Object.assign(glide, { old: lip('old'), new: lip('new') }))
+				.catch(() => {});
+			return transition;
+		}) as typeof document.startViewTransition;
+	});
+	const last = () =>
+		page.evaluate(() =>
+			(
+				window as unknown as {
+					glides: { named: number; overlap: number; old: number; new: number }[];
+				}
+			).glides.at(-1)!
+		);
+	const settled = () => expect(page.locator('html[data-page-transition]')).toHaveCount(0);
+	const token = uniqueToken();
+	const recipe = await createRecipe(page, {
+		...loadFixture(0),
+		title: `Sheet ${token}`,
+		tags: [token]
+	});
+	await uploadImage(page, recipe.id, tinyPng([200, 120, 40], 400, 300));
+	const back = page.getByRole('button', { name: 'Back', exact: true });
+
+	for (const y of [0, 100, 600]) {
+		await page.goto(`/?tags=${token}`);
+		await cards(page).click();
+		await expect(page).toHaveURL(/\/recipes\//);
+		await settled();
+		// The photo glided in leaving out the 24px the sheet's edge covers.
+		const into = await last();
+		expect(into.named).toBe(1);
+		near(into.new, 24, 'arriving strip');
+		expect(into.old).toBe(0);
+		await expect(page.locator('[data-recipe-band] img')).toBeVisible();
+		await page.evaluate((y) => window.scrollTo(0, y), y);
+		await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
+		await back.click();
+		await expect(page).toHaveURL(new RegExp(`tags=${token}`));
+		await settled();
+		const home = await last();
+		if (y < 600) {
+			expect(home.named, `scrolled ${y}`).toBe(1);
+			near(home.overlap, 24 + y, `scrolled ${y} overlap`);
+			near(home.old, home.overlap, `scrolled ${y} leaving strip`);
+			expect(home.new).toBe(0);
+		} else {
+			// Under the sheet there is no photo to glide.
+			expect(home.named, `scrolled ${y}`).toBe(0);
+		}
+	}
 });
 
 test('a refused save shows catalog copy, never the server’s own words', async ({ page }) => {

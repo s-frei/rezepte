@@ -16,8 +16,7 @@
 		coverId,
 		layout,
 		onopen,
-		src = (imageId, variant) => imageUrl(recipeId, imageId, variant),
-		fill = false
+		src = (imageId, variant) => imageUrl(recipeId, imageId, variant)
 	}: {
 		recipeId: string;
 		title: string;
@@ -25,16 +24,15 @@
 		images: GalleryImage[];
 		/** The recipe's cover image: what the gallery shows first. */
 		coverId: string | null;
-		/** `mobile`: snap-scroll carousel with pager dots. `desktop`: 4:3 cover plus a thumbnail row. */
+		/** `mobile`: snap-scroll carousel with pager dots. `desktop`: a cover plus a
+		 * thumbnail row that fills its column's height, the cover from 4:3 up to
+		 * 2:3 against the nearest `@container`. */
 		layout: 'mobile' | 'desktop';
 		/** Called with the index of the picture the user tapped/clicked. */
 		onopen: (index: number) => void;
 		/** One rendition's URL. Defaults to the signed-in `/images/...` route;
 		 * the public share page passes its own `/public-images/...` route. */
 		src?: (imageId: string, variant: ImageVariant) => string;
-		/** Desktop: the cover grows to its column's height, capped at 4:5 against
-		 * the nearest `@container`; the thumbnails stay under it. */
-		fill?: boolean;
 	} = $props();
 
 	// Where the gallery opens. The cover is not always the first image, and a
@@ -132,7 +130,9 @@
 </script>
 
 {#if layout === 'mobile'}
-	<div class="relative size-full">
+	<div class="relative size-full rounded-[inherit]">
+		<!-- Each slide clips its photo, so a zoomed one (the recipe page's
+		     `sheet-depth`) never reaches into its neighbor. -->
 		<!-- `role="group"`: a div carrying pointer handlers needs a role
 		     (svelte a11y_no_static_element_interactions), and the carousel is a
 		     group of photo buttons. `touch-pinch-zoom` keeps pinching the browser's. -->
@@ -147,14 +147,14 @@
 			onpointercancel={dragEnd}
 			class="flex size-full touch-pan-y touch-pinch-zoom {drag
 				? 'snap-none'
-				: 'snap-x snap-mandatory'} [scrollbar-width:none] overflow-x-auto rounded-2xl"
+				: 'snap-x snap-mandatory'} [scrollbar-width:none] overflow-x-auto rounded-[inherit]"
 		>
 			{#each images as image, i (image.id)}
 				<button
 					type="button"
 					onclick={() => onopen(i)}
 					aria-label={m.images_open({ number: i + 1, count: images.length })}
-					class="size-full shrink-0 snap-center"
+					class="size-full shrink-0 snap-center overflow-hidden"
 				>
 					<img
 						src={src(image.id, 'detail')}
@@ -168,7 +168,11 @@
 			{/each}
 		</div>
 		{#if images.length > 1}
-			<div class="absolute bottom-3 left-3 flex gap-1.5" aria-hidden="true">
+			<!-- The band can move the dots in (`--band-inset`) and up over a sheet's lip (`--band-lip`). -->
+			<div
+				class="absolute bottom-[calc(var(--band-inset,--spacing(3))+var(--band-lip,0px))] left-(--band-inset,--spacing(3)) flex gap-1.5"
+				aria-hidden="true"
+			>
 				{#each images as image, i (image.id)}
 					<span
 						class="size-1.5 rounded-pill transition {i === active
@@ -180,7 +184,7 @@
 		{/if}
 	</div>
 {:else}
-	<div class={fill ? 'flex h-full flex-col' : ''}>
+	<div class="flex h-full flex-col">
 		<!-- `grid-rows-[100%]`: the implicit row is `auto`, which grows to the
 		     picture's own height, and a portrait photo then showed its top
 		     instead of being cropped around its center. -->
@@ -189,9 +193,7 @@
 			onclick={() => onopen(active)}
 			data-cover
 			aria-label={m.images_open({ number: active + 1, count: images.length })}
-			class="grid aspect-[4/3] w-full grid-rows-[100%] {fill
-				? 'max-h-[150cqw] flex-1'
-				: ''} overflow-hidden rounded-3xl shadow-cover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+			class="grid aspect-[4/3] max-h-[150cqw] w-full flex-1 grid-rows-[100%] overflow-hidden rounded-3xl shadow-cover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
 		>
 			<!-- One grid cell: the incoming picture lies over the outgoing one. -->
 			{#key shown.id}

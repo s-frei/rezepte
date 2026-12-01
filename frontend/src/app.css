@@ -624,6 +624,40 @@
 }
 
 /*
+ * The phone's recipe photo under the page's sheet: over the page's first
+ * 320px of scroll it dims and zooms a little, so the sheet reads as lifting
+ * off it. Only where scroll-driven animations exist; under reduced motion it
+ * only dims, since nothing may scale.
+ */
+@keyframes sheet-depth {
+	to {
+		filter: brightness(0.55) saturate(0.8);
+		transform: scale(1.08);
+	}
+}
+
+@keyframes sheet-dim {
+	to {
+		filter: brightness(0.55) saturate(0.8);
+	}
+}
+
+@utility sheet-depth {
+	@supports (animation-timeline: scroll()) {
+		animation: sheet-depth linear both;
+		animation-timeline: scroll(root);
+		animation-range: 0 320px;
+		@media (prefers-reduced-motion: reduce) {
+			animation-name: sheet-dim;
+		}
+		/* Paper gets the photo as it is. */
+		@media print {
+			animation: none;
+		}
+	}
+}
+
+/*
  * Ruled paper, for the comments' bubbles and its composer: a hairline
  * every 26px - the entry text's line height - offset so the writing sits on
  * the lines. The border color, thinned, so it reads on the elevated surface
@@ -876,6 +910,36 @@ html[data-theme-transition]::view-transition-new(root) {
 	height: 100%;
 	object-fit: cover;
 	animation-duration: 200ms;
+}
+
+/* The gliding photo leaves out the strip of its foot the recipe page's sheet
+   covers, rounded corners and all (features/cooking.mdx); no strip, no mask. */
+::view-transition-old(recipe-cover) {
+	--lip: var(--cover-lip-old, 0px);
+}
+
+::view-transition-new(recipe-cover) {
+	--lip: var(--cover-lip-new, 0px);
+}
+
+::view-transition-old(recipe-cover),
+::view-transition-new(recipe-cover) {
+	mask:
+		linear-gradient(#000 0 0) top / 100% calc(100% - var(--lip)) no-repeat,
+		radial-gradient(
+				circle var(--radius-3xl) at 100% 100%,
+				#0000 calc(var(--radius-3xl) - 0.5px),
+				#000 var(--radius-3xl)
+			)
+			left 0 bottom calc(var(--lip) - var(--radius-3xl)) / var(--radius-3xl) var(--radius-3xl)
+			no-repeat,
+		radial-gradient(
+				circle var(--radius-3xl) at 0 100%,
+				#0000 calc(var(--radius-3xl) - 0.5px),
+				#000 var(--radius-3xl)
+			)
+			right 0 bottom calc(var(--lip) - var(--radius-3xl)) / var(--radius-3xl) var(--radius-3xl)
+			no-repeat;
 }
 
 /* On an arrival (`data-arrival` below) the first eight cards rise one

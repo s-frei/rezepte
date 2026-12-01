@@ -7,6 +7,7 @@ import {
 	createUser,
 	loadFixture,
 	login,
+	near,
 	openFromPeopleList,
 	openLinkTab,
 	openRecipeMenu,
@@ -89,15 +90,22 @@ test('a stranger opens a public link', async ({ page, browser }) => {
 			// The signed-in page's grid without its plan row and byline: the photo
 			// over the ingredients, the card over the method, both ending level.
 			const e = await recipeEdges(stranger);
-			const gaps = [
-				e.cover!.left - e.ingredients!.left,
-				e.cover!.right - e.ingredients!.right,
-				e.card!.left - e.method!.left,
-				e.card!.right - e.method!.right,
-				e.cover!.bottom - e.card!.bottom
-			];
-			for (const gap of gaps) expect(Math.abs(gap)).toBeLessThanOrEqual(2);
+			near(e.cover!.left, e.ingredients!.left, 'cover left');
+			near(e.cover!.right, e.ingredients!.right, 'cover right');
+			near(e.card!.left, e.method!.left, 'card left');
+			near(e.card!.right, e.method!.right, 'card right');
+			near(e.cover!.bottom, e.card!.bottom, 'cover bottom');
 			expect(e.scrollWidth).toBeLessThanOrEqual(1280);
+
+			// Under its own header the share page keeps the phone's photo in the
+			// gutter, rounded: no full-bleed sheet.
+			await stranger.setViewportSize({ width: 390, height: 844 });
+			const band = await stranger.locator('[data-recipe-band]').evaluate((el) => {
+				const { left, right } = el.getBoundingClientRect();
+				const style = getComputedStyle(el);
+				return { left, right, radius: style.borderTopLeftRadius, position: style.position };
+			});
+			expect(band).toMatchObject({ left: 20, radius: '24px', position: 'static' });
 
 			// A fresh context reports a light device; the button flips what is
 			// on screen, and back.
@@ -201,8 +209,8 @@ test('a recipe without photos, description or times', async ({ page }) => {
 		// No photo, no tile: the card spans both columns.
 		const e = await recipeEdges(page);
 		expect(e.cover).toBeNull();
-		expect(Math.abs(e.card!.left - e.ingredients!.left)).toBeLessThanOrEqual(2);
-		expect(Math.abs(e.card!.right - e.method!.right)).toBeLessThanOrEqual(2);
+		near(e.card!.left, e.ingredients!.left, 'card left');
+		near(e.card!.right, e.method!.right, 'card right');
 	} finally {
 		await setPublicShares(page, false);
 	}
