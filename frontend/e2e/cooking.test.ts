@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { RecipeInput } from '../src/lib/api/recipes';
-import { createRecipe, login, uniqueToken } from './helpers';
+import { createRecipe, createUser, login, uniqueToken } from './helpers';
 
 // Written for `mise run e2e`, but NOT executed in Phase 5: Chromium cannot
 // start on the development machine. Role-based locators throughout so the
@@ -68,7 +68,7 @@ test('scales quantities with the servings stepper and keeps the choice', async (
 	await page.goto(`/recipes/${recipe.slug}`);
 	await expect(page.getByText('4 servings', { exact: true })).toBeVisible();
 	await expect(ingredient(page, 'Flour')).toHaveText(/^\s*200\s*g\s*Flour\s*$/);
-	await expect(page.getByRole('button', { name: 'Reset' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Back to 4 servings' })).toHaveCount(0);
 
 	const more = page.getByRole('button', { name: 'More servings' });
 	for (let i = 0; i < 4; i++) {
@@ -84,17 +84,17 @@ test('scales quantities with the servings stepper and keeps the choice', async (
 	await expect(page.getByText('8 servings', { exact: true })).toBeVisible();
 	await expect(ingredient(page, 'Flour')).toHaveText(/^\s*400\s*g\s*Flour\s*$/);
 
-	await page.getByRole('button', { name: 'Reset' }).click();
+	await page.getByRole('button', { name: 'Back to 4 servings' }).click();
 	await expect(page.getByText('4 servings', { exact: true })).toBeVisible();
 	await expect(ingredient(page, 'Flour')).toHaveText(/^\s*200\s*g\s*Flour\s*$/);
-	await expect(page.getByRole('button', { name: 'Reset' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Back to 4 servings' })).toHaveCount(0);
 
-	// "Reset" removes the stored choice, it does not store the baseline:
+	// "Back to 4" removes the stored choice, it does not store the baseline:
 	// after a reload the page is back to the recipe's own servings.
 	await page.reload();
 	await expect(page.getByText('4 servings', { exact: true })).toBeVisible();
 	await expect(ingredient(page, 'Flour')).toHaveText(/^\s*200\s*g\s*Flour\s*$/);
-	await expect(page.getByRole('button', { name: 'Reset' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Back to 4 servings' })).toHaveCount(0);
 });
 
 test('copies the open ingredients as a shopping list and the whole list', async ({
@@ -505,4 +505,204 @@ test('keeps long units and wide numbers inside the ingredient list on a narrow p
 		expect(row).toMatchObject({ clear: true, inside: true, boxOnFirstLine: true });
 	}
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test('the recipe header shows servings and times in one card', async ({ page }) => {
+	// Times as most recipes have them; the long ones come at the end.
+	const timed = await createRecipe(page, {
+		...scalingRecipe(`Facts ${uniqueToken()}`),
+		prepMinutes: 20,
+		cookMinutes: 45
+	});
+	const card = page.getByTestId('recipe-facts');
+	const servings = card.getByRole('group', { name: 'Servings' });
+	const fewer = servings.getByRole('button', { name: 'Fewer servings' });
+	const more = servings.getByRole('button', { name: 'More servings' });
+	const back = servings.getByRole('button', { name: 'Back to 4 servings' });
+	const cook = page
+		.getByRole('link', { name: /^(Start cook|Cook) mode$/ })
+		.filter({ visible: true })
+		.first();
+	const fits = () => card.evaluate((el) => el.scrollWidth <= el.clientWidth);
+	/** What must not move when "+" is tapped. */
+	const frame = async () => ({
+		more: await more.boundingBox(),
+		card: (await card.boundingBox())!.height,
+		cook: (await cook.boundingBox())!.y
+	});
+	/** Each cell's value and label line bottoms: the servings cell's two grid lines, a time's two spans. */
+	const lines = () =>
+		card.evaluate((el) =>
+			[...el.firstElementChild!.children].map((cell) => {
+				const value = (cell.querySelector('[aria-live]') ??
+					cell.querySelector('.flex-col > :first-child'))!;
+				const label = value.nextElementSibling!;
+				return [value, label].map((l) => l.getBoundingClientRect().bottom);
+			})
+		);
+	/**
+	 * The gap between the reset link's hit area and each button's, walked
+	 * with `elementFromPoint` along the link's middle, and each button's hit
+	 * height (hits, not classes).
+	 */
+	const hitGaps = () =>
+		servings.evaluate((group) => {
+			const [minus, plus] = group.querySelectorAll<HTMLElement>(':scope > button');
+			const link = group.querySelector<HTMLElement>('[aria-live] ~ * button')!;
+			const r = link.getBoundingClientRect();
+			const y = r.top + r.height / 2;
+			const owner = (x: number) => document.elementFromPoint(x, y)?.closest('button');
+			const walk = (step: number, target: HTMLElement) => {
+				let x = r.left + r.width / 2;
+				while (owner(x) === link) x += step;
+				const edge = x;
+				while (owner(x) !== target && Math.abs(x - edge) < 200) x += step;
+				// A walk that never reaches the button measures nothing.
+				return owner(x) === target ? Math.abs(x - edge) + 1 : NaN;
+			};
+			/** A button's hit height through its center: the border takes from an `::after` inset. */
+			const reach = (b: HTMLElement) => {
+				const q = b.getBoundingClientRect();
+				const [cx, cy] = [q.left + q.width / 2, q.top + q.height / 2];
+				const at = (dy: number) => document.elementFromPoint(cx, cy + dy)?.closest('button') === b;
+				let [up, down] = [0, 0];
+				while (at(-up - 1)) up++;
+				while (at(down + 1)) down++;
+				return up + down + 1;
+			};
+			return { gaps: [walk(-1, minus), walk(1, plus)], reach: [reach(minus), reach(plus)] };
+		});
+
+	for (const width of [320, 360, 412, 600, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto(`/recipes/${timed.slug}`);
+		await expect(servings.getByText('4 servings', { exact: true })).toBeVisible();
+		await expect(servings.getByText('as written', { exact: true })).toBeVisible();
+		await expect(back).toHaveCount(0);
+		expect(await fits()).toBe(true);
+
+		// One tap of "+" moves nothing: not "+", not the card, not the button under it.
+		const before = await frame();
+		await more.click();
+		await expect(servings.getByText('5 servings', { exact: true })).toBeVisible();
+		await expect(back).toHaveText('Back to 4');
+		expect(await frame(), `${width}px`).toEqual(before);
+		expect(await fits()).toBe(true);
+		const hits = await hitGaps();
+		for (const gap of hits.gaps) expect(gap, `${width}px gap`).toBeGreaterThanOrEqual(8);
+		for (const reach of hits.reach) expect(reach, `${width}px reach`).toBeGreaterThanOrEqual(44);
+
+		// From 34rem the card is one row: value lines and label lines share their baselines.
+		if (width >= 600) {
+			const cells = await lines();
+			expect(cells).toHaveLength(3);
+			for (const [value, label] of cells) {
+				expect(Math.abs(value - cells[0][0]), `${width}px value`).toBeLessThanOrEqual(1);
+				expect(Math.abs(label - cells[0][1]), `${width}px label`).toBeLessThanOrEqual(1);
+			}
+		}
+
+		// "Back to 4" resets and hands focus to "+".
+		await back.click();
+		await expect(servings.getByText('4 servings', { exact: true })).toBeVisible();
+		await expect(more).toBeFocused();
+		expect(await frame()).toEqual(before);
+	}
+
+	// The widest value fits between the buttons on the narrowest phone.
+	await page.setViewportSize({ width: 320, height: 800 });
+	await page.goto(`/recipes/${timed.slug}?servings=88`);
+	const value = servings.getByText('88 servings', { exact: true }).filter({ visible: true });
+	await expect(value).toBeVisible();
+	expect(await fits()).toBe(true);
+	const [m, v, p] = [
+		await fewer.boundingBox(),
+		await value.boundingBox(),
+		await more.boundingBox()
+	];
+	expect(v!.x).toBeGreaterThanOrEqual(m!.x + m!.width);
+	expect(v!.x + v!.width).toBeLessThanOrEqual(p!.x);
+
+	// At 1 the unit is singular and "−" refuses without losing focus.
+	await page.goto(`/recipes/${timed.slug}?servings=1`);
+	await expect(servings.getByText('1 serving', { exact: true })).toBeVisible();
+	await expect(fewer).toHaveAttribute('aria-disabled', 'true');
+	await fewer.focus();
+	await page.keyboard.press('Enter');
+	await expect(servings.getByText('1 serving', { exact: true })).toBeVisible();
+	await expect(fewer).toBeFocused();
+	await back.click();
+	await expect(servings.getByText('4 servings', { exact: true })).toBeVisible();
+	await expect(more).toBeFocused();
+
+	// At 99 "+" refuses the same way.
+	await page.goto(`/recipes/${timed.slug}?servings=99`);
+	await expect(servings.getByText('99 servings', { exact: true })).toBeVisible();
+	await expect(more).toHaveAttribute('aria-disabled', 'true');
+	await more.focus();
+	await page.keyboard.press('Enter');
+	await expect(servings.getByText('99 servings', { exact: true })).toBeVisible();
+	await expect(more).toBeFocused();
+
+	// A recipe for one: the link reads "Back to 1" and is named in the singular.
+	const single = await createRecipe(page, {
+		...scalingRecipe(`Single ${uniqueToken()}`),
+		servings: 1
+	});
+	await page.goto(`/recipes/${single.slug}?servings=2`);
+	const backToOne = servings.getByRole('button', { name: 'Back to 1 serving', exact: true });
+	await expect(backToOne).toHaveText('Back to 1');
+	await backToOne.click();
+	await expect(servings.getByText('1 serving', { exact: true })).toBeVisible();
+
+	// Long times ("1 hr 30 min") break between hours and minutes where the
+	// row is tight, and nothing spills out of the card.
+	const long = await createRecipe(page, {
+		...scalingRecipe(`Long ${uniqueToken()}`),
+		prepMinutes: 90,
+		cookMinutes: 150
+	});
+	for (const width of [320, 360, 600]) {
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto(`/recipes/${long.slug}?servings=88`);
+		await expect(card.getByText('Cook time', { exact: true })).toBeVisible();
+		expect(await fits(), `${width}px`).toBe(true);
+	}
+
+	// A desktop with no times: the card still holds the servings, at least 360px wide.
+	await page.setViewportSize({ width: 1280, height: 900 });
+	const bare = await createRecipe(page, scalingRecipe(`Bare ${uniqueToken()}`));
+	await page.goto(`/recipes/${bare.slug}`);
+	await expect(servings).toBeVisible();
+	await expect(card.getByText('Prep time', { exact: true })).toHaveCount(0);
+	expect(
+		await card.evaluate((el) => el.firstElementChild!.getBoundingClientRect().width)
+	).toBeGreaterThanOrEqual(360);
+});
+
+// German's unit is the longest the card holds: "88 Portionen" still fits
+// between the buttons on a 320px phone.
+test('the widest German servings fit the card on a narrow phone', async ({ page }) => {
+	const username = `portionen${uniqueToken()}`;
+	await createUser(page, { username, role: 'user', locale: 'de' });
+	await page.context().clearCookies();
+	await login(page, username);
+	const recipe = await createRecipe(page, scalingRecipe(`Portionen ${uniqueToken()}`));
+	await page.setViewportSize({ width: 320, height: 800 });
+	await page.goto(`/recipes/${recipe.slug}?servings=88`);
+	const card = page.getByTestId('recipe-facts');
+	const servings = card.getByRole('group', { name: 'Portionen' });
+	const value = servings.getByText('88 Portionen', { exact: true }).filter({ visible: true });
+	await expect(value).toBeVisible();
+	await expect(servings.getByRole('button', { name: 'Zurück zu 4 Portionen' })).toHaveText(
+		'Zurück zu 4'
+	);
+	expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+	const [m, v, p] = [
+		await servings.getByRole('button', { name: 'Weniger Portionen' }).boundingBox(),
+		await value.boundingBox(),
+		await servings.getByRole('button', { name: 'Mehr Portionen' }).boundingBox()
+	];
+	expect(v!.x).toBeGreaterThanOrEqual(m!.x + m!.width);
+	expect(v!.x + v!.width).toBeLessThanOrEqual(p!.x);
 });

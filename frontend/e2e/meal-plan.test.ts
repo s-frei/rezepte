@@ -878,15 +878,15 @@ test('moves an entry to another day by menu', async ({ page, isMobile }) => {
 	if (!isMobile) await expect(link).toHaveAttribute('href', `/recipes/${recipe.slug}?servings=7`);
 	await link.click();
 	const stepper = page.getByRole('group', { name: 'Servings' }).first();
-	await expect(stepper.getByText('7', { exact: true })).toBeVisible();
+	await expect(stepper.getByText('7 servings', { exact: true })).toBeVisible();
 	// Applied once, the ask leaves the address: the reader's own change
 	// outlasts the recipe loading again.
 	await expect(page).toHaveURL(new RegExp(`/recipes/${recipe.slug}$`));
 	await stepper.getByRole('button', { name: 'Fewer servings' }).click();
-	await expect(stepper.getByText('6', { exact: true })).toBeVisible();
+	await expect(stepper.getByText('6 servings', { exact: true })).toBeVisible();
 	await page.reload();
 	await expect(
-		page.getByRole('group', { name: 'Servings' }).first().getByText('6', { exact: true })
+		page.getByRole('group', { name: 'Servings' }).first().getByText('6 servings', { exact: true })
 	).toBeVisible();
 });
 
@@ -1736,7 +1736,7 @@ test('plans a recipe from its page for Wednesday at 6 servings', async ({ page, 
 	await page.goto(`/recipes/${recipe.slug}`);
 	const stepper = page.getByRole('group', { name: 'Servings' }).first();
 	for (let i = 0; i < 4; i++) await stepper.getByRole('button', { name: 'More servings' }).click();
-	await expect(stepper.getByText('6', { exact: true })).toBeVisible();
+	await expect(stepper.getByText('6 servings', { exact: true })).toBeVisible();
 
 	const dialog = await openDialog(
 		page,
@@ -1766,7 +1766,7 @@ test('plans a recipe from its page for Wednesday at 6 servings', async ({ page, 
 	}
 	await link.tap();
 	await expect(page).toHaveURL(/\/recipes\//);
-	await expect(stepper.getByText('6', { exact: true })).toBeVisible();
+	await expect(stepper.getByText('6 servings', { exact: true })).toBeVisible();
 });
 
 // Named plans: made, shared, renamed, deleted and left like lists.

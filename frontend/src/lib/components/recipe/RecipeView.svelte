@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { fade } from 'svelte/transition';
 	import { Tabs } from 'bits-ui';
 	import {
 		imageUrl,
@@ -11,10 +10,10 @@
 	import TagChip from '#lib/components/ui/TagChip.svelte';
 	import ImageGallery from './ImageGallery.svelte';
 	import IngredientList from './IngredientList.svelte';
-	import MetaPills from './MetaPills.svelte';
+	import RecipeFacts from './RecipeFacts.svelte';
 	import PlaceholderTile from './PlaceholderTile.svelte';
 	import SourceCredit from './SourceCredit.svelte';
-	import ServingsStepper from './ServingsStepper.svelte';
+	import ServingsFact from './ServingsFact.svelte';
 	import StepList from './StepList.svelte';
 	import StepPhotoPreview from './StepPhotoPreview.svelte';
 	import { fullList } from '#lib/recipe/ingredient-text.js';
@@ -32,6 +31,7 @@
 		kicker,
 		belowMeta,
 		belowSource,
+		plan,
 		footer,
 		diary,
 		diaryCount = 0,
@@ -61,7 +61,9 @@
 		 * marker lives here: a status of the recipe as a whole, which wraps
 		 * with the tags instead of crowding the title. */
 		kicker?: Snippet;
-		/** Rendered after the meta pills, mobile-only in practice - the detail
+		/** The plan row in the facts card; only the signed-in recipe page sets it. */
+		plan?: Snippet;
+		/** Rendered after the facts card, mobile-only in practice - the detail
 		 * page's sticky "start cooking" call to action lives here: it needs the
 		 * slug-based cook route, which is not part of `RecipeContent`. */
 		belowMeta?: Snippet;
@@ -174,20 +176,19 @@
 			<SourceCredit name={recipe.sourceName} url={recipe.sourceUrl} />
 		</div>
 		{@render belowSource?.()}
-		<div class="mt-5">
-			<MetaPills prepMinutes={recipe.prepMinutes} cookMinutes={recipe.cookMinutes}>
-				<ServingsStepper value={servings.value} onchange={(next) => servings.set(next)} />
-				{#if servings.scaled}
-					<button
-						type="button"
-						onclick={() => servings.reset()}
-						in:fade={{ duration: 150 }}
-						class="text-body-sm font-medium text-primary underline-offset-4 transition hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-					>
-						{m.servings_reset()}
-					</button>
-				{/if}
-			</MetaPills>
+		{#snippet stepper()}
+			<ServingsFact {servings} />
+		{/snippet}
+		<!-- The card turns into one row by the width it gets, not the screen's.
+		     A container hides its content's width from the grid, so it carries
+		     the card's floor itself, or the text column shrinks under it. -->
+		<div class="@container mt-5 md:min-w-90">
+			<RecipeFacts
+				prepMinutes={recipe.prepMinutes}
+				cookMinutes={recipe.cookMinutes}
+				{plan}
+				servings={stepper}
+			/>
 		</div>
 		{#if belowMeta}
 			{@render belowMeta()}

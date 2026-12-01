@@ -22,6 +22,7 @@ description: Token roles, type scale, component rules and interaction rules of t
 - A `1fr` grid track stops at its min-content and pushes its rigid neighbor out of the box, in a width band no Playwright project checks ([Rules](#grids-and-rows)).
 - `outline-none` (and `outline-hidden`) set `--tw-outline-style: none` on the element, so a `focus-visible:outline-2` beside them draws nothing: add `focus-visible:outline-solid`. `toBeFocused` passes either way; assert the computed `outline-style` (`e2e/meal-plan.test.ts`, the plan stamp jump). A ring on `::after` or a child is not affected, since the variable does not inherit.
 - A hit-area inset counts from the padding box, so a border takes from it; measure hits, never add up classes ([Rules](#targets-and-controls)).
+- An `@container` hides its content's width: a `1fr` track around it shrinks under a `min-w-*` inside, so the floor goes on the container ([Rules](#grids-and-rows)).
 - `touch-action` combines only up to the nearest scroll container: a value on a gesture's element alone does nothing inside a scroller, and the browser cancels the pointer ([Scrolling](#scrolling)).
 - sharp and librsvg render `favicon.svg` and the lockups blank, since neither decodes the WebP inside; look at them in a browser ([Logo](#logo)).
 - Sonner's styles are unlayered and beat the utilities; its classes need Tailwind's `!` ([Components](#patterns-in-feature-components)).
@@ -162,7 +163,7 @@ Each of these comes from a bug that shipped. Verify them at 360px and 200% text 
 - **A field that shares a row needs `min-w-0` on the item in the row**, not on the input: a flex item's minimum is its min-content, and an `<input>` contributes its `size="20"` default even when it carries `min-w-0` itself.
 - **Rows with several fields align on one baseline** (`items-center`), and a status hint belongs under its action, not beside it.
 - **Separators go between entries, never after the last one:** `last:border-b-0`.
-- **A component that can sit in boxes of different widths decides by container query, not by screen breakpoint.** `@container` plus `@min-[…]:` measures the box it lives in, where `md:` guesses from the device. The container needs a definite inline size: a content-sized one, or one in an `items-center` column, measures 0 and everything under the query takes its narrowest form.
+- **A component that can sit in boxes of different widths decides by container query, not by screen breakpoint.** `@container` plus `@min-[…]:` measures the box it lives in, where `md:` guesses from the device. The container needs a definite inline size: a content-sized one, or one in an `items-center` column, measures 0 and everything under the query takes its narrowest form. The other way round, a container hides its content's width from its parents: a grid track sized by content (`1fr`, `max-content`) no longer sees a `min-w-*` inside it and shrinks under it, so the container carries that floor itself (the recipe header's facts card, `RecipeView.svelte`).
 
 ### Scrolling
 
