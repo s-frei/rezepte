@@ -1,6 +1,14 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { RecipeInput } from '../src/lib/api/recipes';
-import { createRecipe, createUser, login, uniqueToken } from './helpers';
+import {
+	createRecipe,
+	createUser,
+	login,
+	recipeEdges,
+	tinyPng,
+	uniqueToken,
+	uploadImage
+} from './helpers';
 
 // Written for `mise run e2e`, but NOT executed in Phase 5: Chromium cannot
 // start on the development machine. Role-based locators throughout so the
@@ -669,15 +677,106 @@ test('the recipe header shows servings and times in one card', async ({ page }) 
 		expect(await fits(), `${width}px`).toBe(true);
 	}
 
-	// A desktop with no times: the card still holds the servings, at least 360px wide.
+	// A desktop with no times: the servings fill the card's row alone.
 	await page.setViewportSize({ width: 1280, height: 900 });
 	const bare = await createRecipe(page, scalingRecipe(`Bare ${uniqueToken()}`));
 	await page.goto(`/recipes/${bare.slug}`);
 	await expect(servings).toBeVisible();
 	await expect(card.getByText('Prep time', { exact: true })).toHaveCount(0);
-	expect(
-		await card.evaluate((el) => el.firstElementChild!.getBoundingClientRect().width)
-	).toBeGreaterThanOrEqual(360);
+	const [row, cell] = await card.evaluate((el) =>
+		[el.firstElementChild!, el.firstElementChild!.firstElementChild!].map(
+			(e) => e.getBoundingClientRect().width
+		)
+	);
+	expect(Math.abs(row - cell)).toBeLessThanOrEqual(2);
+});
+
+// From 840px the page is one grid: the photo shares its edges with the
+// ingredients, the facts card with the method, and from lg the photo ends
+// level with the card. Below lg the head spans both columns over a photo band.
+test('the recipe page sets its parts on shared column edges', async ({ page }, testInfo) => {
+	test.skip(testInfo.project.name !== 'desktop', 'the grid is the wide layout');
+	const near = (a: number, b: number, what: string) =>
+		expect(Math.abs(a - b), what).toBeLessThanOrEqual(2);
+	const photo = await createRecipe(page, {
+		...scalingRecipe(`Grid ${uniqueToken()}`),
+		prepMinutes: 20,
+		cookMinutes: 45
+	});
+	await uploadImage(page, photo.id, tinyPng([200, 120, 40], 320, 240));
+	await uploadImage(page, photo.id, tinyPng([40, 120, 200], 320, 240));
+	const open = async (slug: string, width: number, height = 900, photos = true) => {
+		await page.setViewportSize({ width, height });
+		await page.goto(`/recipes/${slug}`);
+		await expect(page.getByTestId('recipe-facts')).toBeVisible();
+		if (photos && width >= 1024) await expect(page.locator('button[data-cover] img')).toBeVisible();
+		return recipeEdges(page);
+	};
+
+	for (const width of [1024, 1280]) {
+		const e = await open(photo.slug, width);
+		const [cover, card, ing, method] = [e.cover!, e.card!, e.ingredients!, e.method!];
+		near(cover.left, ing.left, `${width}px cover left`);
+		near(cover.right, ing.right, `${width}px cover right`);
+		near(card.left, method.left, `${width}px card left`);
+		near(card.right, method.right, `${width}px card right`);
+		near(cover.bottom, card.bottom, `${width}px cover bottom`);
+		expect(e.band, `${width}px band`).toBe(false);
+		expect(e.scrollWidth, `${width}px`).toBeLessThanOrEqual(width);
+	}
+
+	// A head taller than a 4:3 photo stretches the photo down to the card,
+	// up to 2:3 and no further.
+	const words = (n: number) =>
+		Array.from({ length: n }, () => 'A slow braise, then a bright sauce.').join(' ');
+	const tall = await createRecipe(page, {
+		...scalingRecipe(`Tall ${uniqueToken()}`),
+		description: words(20),
+		tags: ['braise', 'sunday', 'family', 'winter'],
+		prepMinutes: 20,
+		cookMinutes: 45
+	});
+	const taller = await createRecipe(page, {
+		...scalingRecipe(`Taller ${uniqueToken()}`),
+		description: words(50)
+	});
+	for (const recipe of [tall, taller]) {
+		await uploadImage(page, recipe.id, tinyPng([200, 120, 40], 320, 240));
+		await uploadImage(page, recipe.id, tinyPng([40, 120, 200], 320, 240));
+	}
+	for (const width of [1024, 1280]) {
+		const e = await open(tall.slug, width);
+		const [w, h] = [e.photo!.right - e.photo!.left, e.photo!.bottom - e.photo!.top];
+		expect(h, `${width}px stretched`).toBeGreaterThan(0.75 * w + 8);
+		near(e.cover!.bottom, e.card!.bottom, `${width}px stretched bottom`);
+		expect(h, `${width}px under the cap`).toBeLessThanOrEqual(1.5 * w + 1);
+
+		const capped = await open(taller.slug, width);
+		const cw = capped.photo!.right - capped.photo!.left;
+		near(capped.photo!.bottom - capped.photo!.top, 1.5 * cw, `${width}px capped`);
+		expect(capped.cover!.bottom, `${width}px capped bottom`).toBeLessThan(capped.card!.bottom);
+	}
+
+	// A laptop screen shows where the ingredients begin.
+	expect((await open(photo.slug, 1024, 768)).ingredients!.top).toBeLessThan(700);
+
+	// Below lg the photo is the band on top and the card spans the content.
+	const tablet = await open(photo.slug, 900);
+	expect(tablet.band).toBe(true);
+	expect(tablet.cover).toBeNull();
+	near(tablet.card!.left, tablet.ingredients!.left, '900px card left');
+	near(tablet.card!.right, tablet.method!.right, '900px card right');
+	expect(tablet.scrollWidth).toBeLessThanOrEqual(900);
+
+	// Without photos there is no tile: the head spans both columns.
+	const bare = await createRecipe(page, scalingRecipe(`Bare grid ${uniqueToken()}`));
+	const wide = await open(bare.slug, 1280, 900, false);
+	expect(wide.cover).toBeNull();
+	expect(wide.band).toBe(false);
+	near(wide.card!.left, wide.ingredients!.left, 'bare card left');
+	near(wide.card!.right, wide.method!.right, 'bare card right');
+	// The placeholder band is the phone's alone: gone from md.
+	expect((await open(bare.slug, 900, 900, false)).band).toBe(false);
 });
 
 // German's unit is the longest the card holds: "88 Portionen" still fits

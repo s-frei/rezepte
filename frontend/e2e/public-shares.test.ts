@@ -12,6 +12,7 @@ import {
 	openRecipeMenu,
 	patchSettings,
 	type PublicShare,
+	recipeEdges,
 	setCanSharePublicly,
 	setOwnAvatarViaApi,
 	setPublicShares,
@@ -45,6 +46,8 @@ test('a stranger opens a public link', async ({ page, browser }) => {
 		const strangerContext = await browser.newContext();
 		try {
 			const stranger = await strangerContext.newPage();
+			// From lg the photo stands beside the title (the edges checked below).
+			await stranger.setViewportSize({ width: 1280, height: 800 });
 			await stranger.goto(`/s/${token}`);
 
 			await expect(stranger.getByRole('heading', { level: 1, name: title })).toBeVisible();
@@ -82,6 +85,19 @@ test('a stranger opens a public link', async ({ page, browser }) => {
 				'href',
 				'https://github.com/s-frei/rezepte'
 			);
+
+			// The signed-in page's grid without its plan row and byline: the photo
+			// over the ingredients, the card over the method, both ending level.
+			const e = await recipeEdges(stranger);
+			const gaps = [
+				e.cover!.left - e.ingredients!.left,
+				e.cover!.right - e.ingredients!.right,
+				e.card!.left - e.method!.left,
+				e.card!.right - e.method!.right,
+				e.cover!.bottom - e.card!.bottom
+			];
+			for (const gap of gaps) expect(Math.abs(gap)).toBeLessThanOrEqual(2);
+			expect(e.scrollWidth).toBeLessThanOrEqual(1280);
 
 			// A fresh context reports a light device; the button flips what is
 			// on screen, and back.
@@ -182,6 +198,11 @@ test('a recipe without photos, description or times', async ({ page }) => {
 		await expect(page.getByText('Prep time')).toHaveCount(0);
 		await expect(page.getByText('Cook time')).toHaveCount(0);
 		await expect(page.getByRole('main').getByText('Source')).toHaveCount(0);
+		// No photo, no tile: the card spans both columns.
+		const e = await recipeEdges(page);
+		expect(e.cover).toBeNull();
+		expect(Math.abs(e.card!.left - e.ingredients!.left)).toBeLessThanOrEqual(2);
+		expect(Math.abs(e.card!.right - e.method!.right)).toBeLessThanOrEqual(2);
 	} finally {
 		await setPublicShares(page, false);
 	}

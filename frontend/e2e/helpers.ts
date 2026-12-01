@@ -622,6 +622,41 @@ export async function phoneLayout(page: Page): Promise<boolean> {
 }
 
 /**
+ * The edges of the recipe page's parts as laid out now: the desktop photo
+ * column (`cover`, its bottom the thumbnail row's or the photo's) and the
+ * photo itself (`photo`), the facts card with its plan row, the ingredients
+ * and the method. A part not on screen is `null`; `band` says whether the
+ * phone's photo band shows, with a photo or its placeholder.
+ */
+export async function recipeEdges(page: Page) {
+	return page.evaluate(() => {
+		const edges = (el: Element | null | undefined) => {
+			if (!el) return null;
+			const { left, right, top, bottom } = el.getBoundingClientRect();
+			return { left, right, top, bottom };
+		};
+		const shown = (selector: string) =>
+			[...document.querySelectorAll<HTMLElement>(selector)].find((el) => el.offsetParent !== null);
+		const section = (name: string) =>
+			[...document.querySelectorAll('main h2')]
+				.find((h) => h.textContent?.trim() === name)
+				?.closest('section');
+		const gallery = shown('[data-recipe-cover]')?.firstElementChild;
+		return {
+			cover: gallery
+				? { ...edges(gallery)!, bottom: edges(gallery.lastElementChild)!.bottom }
+				: null,
+			photo: edges(gallery?.querySelector('[data-cover]')),
+			band: shown('[data-recipe-band]') !== undefined,
+			card: edges(shown('[data-testid="recipe-facts"]')),
+			ingredients: edges(section('Ingredients')),
+			method: edges(section('Method')),
+			scrollWidth: document.documentElement.scrollWidth
+		};
+	});
+}
+
+/**
  * Opens the card of the marked `word` in `step` the way the layout does: a
  * tap on a phone, which gets a sheet (a dialog), elsewhere the caret put
  * strictly inside the word at `inside`, which gets a card (a group). Returns

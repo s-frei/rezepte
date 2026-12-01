@@ -3068,9 +3068,9 @@ test('a plan name fits the row and the overview at 360px', async ({ page }) => {
 	}
 });
 
-// On a tablet the header's text column is as wide as the facts card needs:
-// the card, its plan row and the title stay in it, clear of the photo.
-test('the facts card and its plan row stay in the text column on a tablet', async ({ page }) => {
+// Below 840px the head is one column: the facts card and its plan row take
+// its width and stay on the page.
+test('the facts card and its plan row fit the page on a tablet', async ({ page }) => {
 	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
 	await loginFresh(page);
 	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Tablet ${uniqueToken()}` });
@@ -3080,20 +3080,22 @@ test('the facts card and its plan row stay in the text column on a tablet', asyn
 		await openWithDates(page, recipe.slug);
 		await expect(planRow(page)).toBeVisible();
 		const box = await page.getByTestId('recipe-facts').evaluate((card) => {
-			// The card's `@container` wrapper sits directly in the text column.
-			const column = card.parentElement!.parentElement!;
-			const photo = column.nextElementSibling!.getBoundingClientRect();
+			// The card's `@container` wrapper sits directly in the head column.
+			const column = card.parentElement!.parentElement!.getBoundingClientRect();
 			return {
-				column: column.getBoundingClientRect().right,
-				photo: photo.width ? photo.left : Infinity,
-				parts: [...card.children].map((c) => c.getBoundingClientRect().right),
+				column: [column.left, column.right],
+				parts: [...card.children].map((c) => {
+					const r = c.getBoundingClientRect();
+					return [r.left, r.right];
+				}),
 				page: document.documentElement.scrollWidth
 			};
 		});
 		expect(box.parts, `${width}px`).toHaveLength(2);
-		for (const right of box.parts)
-			expect(right, `${width}px`).toBeLessThanOrEqual(box.column + 0.5);
-		expect(box.column, `${width}px`).toBeLessThanOrEqual(box.photo);
+		for (const [left, right] of box.parts) {
+			expect(Math.abs(left - box.column[0]), `${width}px left`).toBeLessThanOrEqual(0.5);
+			expect(Math.abs(right - box.column[1]), `${width}px right`).toBeLessThanOrEqual(0.5);
+		}
 		expect(box.page, `${width}px`).toBeLessThanOrEqual(width);
 	}
 });

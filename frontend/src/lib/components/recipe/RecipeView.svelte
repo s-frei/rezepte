@@ -106,7 +106,13 @@
 	let photoOpen = $state(false);
 </script>
 
-<div class="mb-6 h-[260px] overflow-hidden rounded-3xl bg-surface p-3 md:hidden">
+<!-- Without photos the band stays on phones only: it carries the back and share buttons. -->
+<div
+	data-recipe-band
+	class="mb-6 h-[260px] overflow-hidden rounded-3xl bg-surface p-3 {recipe.images.length > 0
+		? 'lg:hidden'
+		: 'md:hidden'}"
+>
 	{#if recipe.images.length > 0}
 		<ImageGallery
 			recipeId={recipe.id}
@@ -127,23 +133,18 @@
 	{/if}
 </div>
 
-<!--
-	The cover column is `minmax(0,420px)`, not a flat `420px`: a `1fr`
-	track cannot shrink past its own min-content, and here that floor
-	is the longest word of the title at 52px - 335px for "Königsberger".
-	With a rigid 420px beside it the row demanded 795px, which is more
-	than this card has between 768px (where the two columns appear) and
-	about 858px, and the cover hung over the edge of the page. Letting
-	the cover give way keeps the title's floor intact; above 858px the
-	cover still takes its full 420px and nothing about this row changes.
-
-	The text column keeps its plain `1fr` on purpose. `minmax(0,1fr)`
-	there would take the floor out from under the title instead, and
-	the word would leave its column rather than the cover leaving the
-	page - the same overflow, one step further in.
--->
-<div class="md:grid md:grid-cols-[1fr_minmax(0,420px)] md:items-start md:gap-10">
-	<div>
+<!-- One grid, so photo and ingredients, card and method share their edges
+     (features/cooking.mdx). The head comes first in the source so the title
+     is read first. Below 840px the one column is `minmax(0,1fr)`: an implicit
+     track grew to the tabs' width at 200% text. -->
+<div
+	class="grid grid-cols-[minmax(0,1fr)] gap-8 min-[840px]:grid-cols-[minmax(300px,400px)_minmax(420px,1fr)] min-[840px]:gap-x-10 min-[840px]:gap-y-12 lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]"
+>
+	<div
+		class="flex flex-col min-[840px]:col-span-2 {recipe.images.length > 0
+			? 'lg:col-span-1 lg:col-start-2 lg:row-start-1'
+			: ''}"
+	>
 		{#if recipe.tags.length > 0 || kicker}
 			<div class="flex flex-wrap items-center gap-2">
 				{#each recipe.tags as tag (tag)}
@@ -163,12 +164,12 @@
 		     does not fit a 320px phone breaks, as in cook mode, rather than
 		     push the page sideways. -->
 		<h1
-			class="mt-3 font-display text-display-md font-medium wrap-break-word hyphens-auto [hyphenate-limit-chars:12_4_4] md:mt-4 md:text-display-xl"
+			class="mt-3 font-display text-display-md font-medium wrap-break-word hyphens-auto [hyphenate-limit-chars:12_4_4] md:mt-4 md:text-display-xl lg:text-display-lg xl:text-display-xl"
 		>
 			{recipe.title}
 		</h1>
 		{#if byline}
-			<div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2">
+			<div class="mt-4 flex flex-wrap items-center gap-x-2 gap-y-2">
 				{@render byline()}
 			</div>
 		{/if}
@@ -182,10 +183,8 @@
 		{#snippet stepper()}
 			<ServingsFact {servings} />
 		{/snippet}
-		<!-- The card turns into one row by the width it gets, not the screen's.
-		     A container hides its content's width from the grid, so it carries
-		     the card's floor itself, or the text column shrinks under it. -->
-		<div class="@container mt-5 md:min-w-90">
+		<!-- At the head's foot, so a short head still ends level with the photo. -->
+		<div class="@container pt-5 lg:mt-auto lg:pt-6">
 			<RecipeFacts
 				prepMinutes={recipe.prepMinutes}
 				cookMinutes={recipe.cookMinutes}
@@ -193,41 +192,27 @@
 				servings={stepper}
 			/>
 		</div>
-		{#if belowMeta}
-			{@render belowMeta()}
-		{/if}
+		{@render belowMeta?.()}
 	</div>
-	<div class="hidden md:block">
-		{#if recipe.images.length > 0}
+	{#if recipe.images.length > 0}
+		<!-- The gap under the photo beside a very long head is the 2:3 cap working. -->
+		<div
+			data-recipe-cover
+			class="@container hidden lg:col-start-1 lg:row-start-1 lg:flex lg:flex-col"
+		>
 			<ImageGallery
 				recipeId={recipe.id}
 				title={recipe.title}
 				images={recipe.images}
 				coverId={recipe.coverImageId}
 				layout="desktop"
+				fill
 				onopen={onopenimage}
 				src={imageSrc}
 			/>
-		{:else}
-			<PlaceholderTile
-				id={recipe.id}
-				title={recipe.title}
-				size="detail"
-				class="aspect-[4/3] rounded-3xl shadow-cover"
-			/>
-		{/if}
-	</div>
-</div>
-
-<!-- Side by side from 840px, so the method keeps at least 420px for its text and
-     tabs; stacked, the ingredients span the width and IngredientList sets them in
-     two columns from 600px. One column below that is `minmax(0,1fr)`: an
-     implicit track grows to its widest unbreakable row, and at 200% text the
-     tabs widened it to 439px on a 360px phone. -->
-<div
-	class="mt-8 grid grid-cols-[minmax(0,1fr)] gap-8 min-[840px]:grid-cols-[minmax(300px,400px)_minmax(420px,1fr)] md:mt-10 md:gap-10"
->
-	<section>
+		</div>
+	{/if}
+	<section class="min-[840px]:col-start-1 min-[840px]:row-start-2">
 		<!-- A contents-sheet leader ties the copy action to the heading of the list it copies. -->
 		<div class="mb-4 flex items-baseline gap-3">
 			<h2 class="font-display text-heading font-medium">{m.recipe_ingredients()}</h2>
@@ -267,7 +252,7 @@
 			{onplanned}
 		/>
 	</section>
-	<section>
+	<section class="min-[840px]:col-start-2 min-[840px]:row-start-2">
 		{#snippet steps()}
 			<StepList
 				steps={recipe.steps}

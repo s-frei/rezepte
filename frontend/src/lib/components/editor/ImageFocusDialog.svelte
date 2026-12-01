@@ -75,9 +75,10 @@
 
 	const uid = $props.id();
 
-	// The recipe page, the card and the meal plan's square, for a photo of
-	// `ratio`: the card keeps some of the photo's own shape.
-	const shapesOf = (ratio: number) => [4 / 3, cardRatio(ratio), 1];
+	// The recipe page's cover at both ends of its stretch (4:3 up to 2:3),
+	// the card and the meal plan's square, for a photo of `ratio`: the card
+	// keeps some of the photo's own shape.
+	const shapesOf = (ratio: number) => [4 / 3, 2 / 3, cardRatio(ratio), 1];
 	const ratioOf = (p: FocusPhoto) => p.width / p.height;
 
 	// The points chosen in this opening, by photo key: a photo not touched yet

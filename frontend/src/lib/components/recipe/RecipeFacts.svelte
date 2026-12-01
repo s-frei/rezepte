@@ -32,16 +32,15 @@
 <!-- Narrow: one card, the servings on top, the times as two halves, the plan
      as its strip. From a 34rem container (`@container` in RecipeView) the
      cells share one row. From md the card loses its fill and keeps hairlines,
-     the plan under it in the same `max-content` column. -->
+     the plan under it, both as wide as the column.
+     In one row the servings take twice a time's share. -->
 <div
 	data-testid="recipe-facts"
-	class="grid overflow-hidden rounded-xl border border-border bg-surface md:grid-cols-[max-content] md:gap-2.5 md:overflow-visible md:rounded-none md:border-0 md:bg-transparent"
+	class="grid overflow-hidden rounded-xl border border-border bg-surface md:grid-cols-[minmax(0,1fr)] md:gap-2.5 md:overflow-visible md:rounded-none md:border-0 md:bg-transparent"
 >
-	<div
-		class="grid grid-cols-2 md:min-w-90 md:rounded-xl md:border md:border-border @min-[34rem]:flex"
-	>
+	<div class="grid grid-cols-2 md:rounded-xl md:border md:border-border @min-[34rem]:flex">
 		<div
-			class="col-span-2 flex items-center px-3 py-3 md:px-4.5 @min-[34rem]:flex-1 {times.length
+			class="col-span-2 flex items-center px-3 py-3 md:px-4.5 @min-[34rem]:flex-[2_1_0%] {times.length
 				? 'border-b border-border @min-[34rem]:border-b-0'
 				: ''}"
 		>
@@ -49,7 +48,7 @@
 		</div>
 		{#each times as { minutes, label, Icon }, i (label)}
 			<div
-				class="flex min-w-0 items-center gap-2.5 border-border px-3.5 py-3 md:px-4.5 {timeSpan} {i >
+				class="flex min-w-0 items-center gap-2.5 border-border px-3.5 py-3 md:px-4.5 @min-[34rem]:flex-[1_1_0%] @min-[34rem]:justify-center {timeSpan} {i >
 				0
 					? 'border-l'
 					: '@min-[34rem]:border-l'}"

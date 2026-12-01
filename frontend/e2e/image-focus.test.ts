@@ -19,8 +19,9 @@ const saveButton = (page: Page) =>
 const isFocusSave = (url: string, method: string) =>
 	method === 'PATCH' && /\/api\/v1\/recipes\/[^/]+\/images\/[^/]+$/.test(url);
 
-/** A portrait photo: every crop of it cuts above and below. */
-const portrait = (tint: [number, number, number] = [200, 120, 40]) => tinyPng(tint, 96, 128);
+/** A portrait narrower than every shape a place crops to (2:3 at the
+ * narrowest): every crop of it cuts above and below. */
+const portrait = (tint: [number, number, number] = [200, 120, 40]) => tinyPng(tint, 72, 128);
 
 /** The vertical part of an `<img>`'s `object-position`, in percent. */
 async function objectY(page: Page, index: number): Promise<number> {
@@ -220,9 +221,9 @@ test('opens on the cover from the header and walks on with Enter', async ({ page
 	const count = dialog.locator('[data-focus-count]');
 	const facts = dialog.locator('[data-focus-facts]');
 	await expect(count).toHaveText('1 of 2');
-	await expect(facts).toContainText('Portrait 3:4');
+	await expect(facts).toContainText('Portrait 9:16');
 	await expect(facts).toContainText('Cover');
-	await expect(facts).toContainText('96 × 128 px');
+	await expect(facts).toContainText('72 × 128 px');
 	await expect(facts).toContainText(/MB · added \w+ \d+, \d{4}/);
 
 	await page.keyboard.press('Enter');

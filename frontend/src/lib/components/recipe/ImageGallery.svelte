@@ -16,7 +16,8 @@
 		coverId,
 		layout,
 		onopen,
-		src = (imageId, variant) => imageUrl(recipeId, imageId, variant)
+		src = (imageId, variant) => imageUrl(recipeId, imageId, variant),
+		fill = false
 	}: {
 		recipeId: string;
 		title: string;
@@ -31,6 +32,9 @@
 		/** One rendition's URL. Defaults to the signed-in `/images/...` route;
 		 * the public share page passes its own `/public-images/...` route. */
 		src?: (imageId: string, variant: ImageVariant) => string;
+		/** Desktop: the cover grows to its column's height, capped at 4:5 against
+		 * the nearest `@container`; the thumbnails stay under it. */
+		fill?: boolean;
 	} = $props();
 
 	// Where the gallery opens. The cover is not always the first image, and a
@@ -176,7 +180,7 @@
 		{/if}
 	</div>
 {:else}
-	<div>
+	<div class={fill ? 'flex h-full flex-col' : ''}>
 		<!-- `grid-rows-[100%]`: the implicit row is `auto`, which grows to the
 		     picture's own height, and a portrait photo then showed its top
 		     instead of being cropped around its center. -->
@@ -185,7 +189,9 @@
 			onclick={() => onopen(active)}
 			data-cover
 			aria-label={m.images_open({ number: active + 1, count: images.length })}
-			class="grid aspect-[4/3] w-full grid-rows-[100%] overflow-hidden rounded-3xl shadow-cover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+			class="grid aspect-[4/3] w-full grid-rows-[100%] {fill
+				? 'max-h-[150cqw] flex-1'
+				: ''} overflow-hidden rounded-3xl shadow-cover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
 		>
 			<!-- One grid cell: the incoming picture lies over the outgoing one. -->
 			{#key shown.id}
