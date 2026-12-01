@@ -436,6 +436,8 @@
 
 	"recipe_servings": "Servings",
 	"recipe_ingredients": "Ingredients",
+	"recipe_description_more": "Show more",
+	"recipe_description_less": "Show less",
 	"recipe_steps": "Method",
 	"recipe_prep_time": "Prep time",
 	"recipe_cook_time": "Cook time",

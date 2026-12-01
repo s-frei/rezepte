@@ -750,7 +750,12 @@ test('the recipe page sets its parts on shared column edges', async ({ page }, t
 		near(e.cover!.bottom, e.card!.bottom, `${width}px stretched bottom`);
 		expect(h, `${width}px under the cap`).toBeLessThanOrEqual(1.5 * w + 1);
 
-		const capped = await open(taller.slug, width);
+		// Folded, a long description keeps the head short; unfolded, it
+		// outgrows the photo's cap.
+		await open(taller.slug, width);
+		await page.getByRole('button', { name: 'Show more' }).click();
+		await expect(page.getByRole('button', { name: 'Show less' })).toBeVisible();
+		const capped = await recipeEdges(page);
 		const cw = capped.photo!.right - capped.photo!.left;
 		near(capped.photo!.bottom - capped.photo!.top, 1.5 * cw, `${width}px capped`);
 		expect(capped.cover!.bottom, `${width}px capped bottom`).toBeLessThan(capped.card!.bottom);
@@ -776,6 +781,62 @@ test('the recipe page sets its parts on shared column edges', async ({ page }, t
 	near(wide.card!.right, wide.method!.right, 'bare card right');
 	// The placeholder band is the phone's alone: gone from md.
 	expect((await open(bare.slug, 900, 900, false)).band).toBe(false);
+});
+
+// From lg a long description folds to four lines, so the head beside the
+// photo ends level with it; "Show more" unfolds it. Phones show it whole.
+test('a long description folds on desktop and unfolds on request', async ({ page }, testInfo) => {
+	test.skip(testInfo.project.name !== 'desktop', 'sizes its own viewports');
+	const long = await createRecipe(page, {
+		...scalingRecipe(`Fold ${uniqueToken()}`),
+		description: Array.from({ length: 22 }, () => 'A slow braise, then a bright sauce.').join(' ')
+	});
+	await uploadImage(page, long.id, tinyPng([200, 120, 40], 320, 240));
+	const short = await createRecipe(page, {
+		...scalingRecipe(`Unfolded ${uniqueToken()}`),
+		description: 'A quick one.'
+	});
+	const text = page.getByText('A slow braise', { exact: false });
+	const more = page.getByRole('button', { name: 'Show more' });
+	/** The description's height and line height, and how tall its whole text is. */
+	const lines = () =>
+		text.evaluate((el) => ({
+			height: el.getBoundingClientRect().height,
+			line: parseFloat(getComputedStyle(el).lineHeight),
+			full: el.scrollHeight
+		}));
+
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await page.goto(`/recipes/${long.slug}`);
+	await expect(page.locator('button[data-cover] img')).toBeVisible();
+	await expect(more).toBeVisible();
+	const folded = await lines();
+	near(folded.height, 4 * folded.line, 'folded height');
+	expect(folded.full).toBeGreaterThan(folded.height + folded.line);
+	const edges = await recipeEdges(page);
+	near(edges.cover!.bottom, edges.card!.bottom, 'folded cover bottom');
+	await expect(more).toHaveAttribute('aria-expanded', 'false');
+	await expect(more).toHaveAttribute('aria-controls', (await text.getAttribute('id'))!);
+
+	await more.click();
+	const less = page.getByRole('button', { name: 'Show less' });
+	await expect(less).toHaveAttribute('aria-expanded', 'true');
+	const open = await lines();
+	expect(Math.abs(open.height - open.full)).toBeLessThanOrEqual(1);
+	expect(open.height).toBeGreaterThan(4 * open.line + 2);
+
+	await page.goto(`/recipes/${short.slug}`);
+	await expect(page.getByText('A quick one.')).toBeVisible();
+	await expect(page.getByRole('button', { name: /^Show (more|less)$/ })).toHaveCount(0);
+
+	// A phone stacks the head, so nothing folds.
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(`/recipes/${long.slug}`);
+	await expect(text).toBeVisible();
+	const phone = await lines();
+	expect(Math.abs(phone.height - phone.full)).toBeLessThanOrEqual(1);
+	expect(phone.height).toBeGreaterThan(4 * phone.line + 2);
+	await expect(more).toBeHidden();
 });
 
 // On a phone the photo runs full-bleed and stays put while the page slides

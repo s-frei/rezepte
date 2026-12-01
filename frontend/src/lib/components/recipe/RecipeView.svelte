@@ -107,6 +107,26 @@
 	const servings = $derived(createServings(recipe.id, recipe.servings, servingsAsked));
 	let copyIcon = $state<CopyIcon>();
 
+	// From lg a long description folds to four lines, or the head beside the
+	// photo outgrows the photo's 2:3 cap and leaves air under it. The toggle
+	// shows only when the text has more lines than that; each recipe opens folded.
+	const descriptionId = $props.id();
+	let expanded = $derived.by(() => (void recipe.id, false));
+	let foldable = $state(false);
+	function measureFold(el: HTMLElement) {
+		// A clamped box keeps its height whatever the text does, so the observer
+		// misses another recipe's text (read here, so it measures afresh) and the
+		// web font swapping in (`fonts.ready`).
+		void recipe.description;
+		const measure = () => {
+			foldable = el.scrollHeight > 4 * parseFloat(getComputedStyle(el).lineHeight) + 1;
+		};
+		const observer = new ResizeObserver(measure);
+		observer.observe(el);
+		void document.fonts.ready.then(measure);
+		return () => observer.disconnect();
+	}
+
 	// The photo a step's phrase opened, into the caller's lightbox from there.
 	let photo = $state<{ photo: StepPhoto; anchor: HTMLElement; step: number } | null>(null);
 	let photoOpen = $state(false);
@@ -184,7 +204,25 @@
 			</div>
 		{/if}
 		{#if recipe.description}
-			<p class="mt-3 text-body-lg text-text-muted">{recipe.description}</p>
+			<!-- Folding is visual only: the whole text stays for screen readers. -->
+			<p
+				id={descriptionId}
+				{@attach measureFold}
+				class="mt-3 text-body-lg text-text-muted {expanded ? '' : 'lg:line-clamp-4'}"
+			>
+				{recipe.description}
+			</p>
+			{#if foldable}
+				<button
+					type="button"
+					aria-expanded={expanded}
+					aria-controls={descriptionId}
+					onclick={() => (expanded = !expanded)}
+					class="relative mt-1 mb-1.5 hidden self-start text-caption text-text-muted underline decoration-border underline-offset-4 transition-colors after:absolute after:inset-x-0 after:-inset-y-3.5 after:content-[''] hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary lg:inline-block"
+				>
+					{expanded ? m.recipe_description_less() : m.recipe_description_more()}
+				</button>
+			{/if}
 		{/if}
 		<div class="mt-2 empty:hidden">
 			<SourceCredit name={recipe.sourceName} url={recipe.sourceUrl} />

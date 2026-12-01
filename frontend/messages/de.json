@@ -436,6 +436,8 @@
 
 	"recipe_servings": "Portionen",
 	"recipe_ingredients": "Zutaten",
+	"recipe_description_more": "Mehr anzeigen",
+	"recipe_description_less": "Weniger anzeigen",
 	"recipe_steps": "Zubereitung",
 	"recipe_prep_time": "Vorbereitung",
 	"recipe_cook_time": "Kochzeit",
