@@ -104,6 +104,19 @@ export type WeekPlan = PlanSummary & {
 	pending: ListPerson[];
 };
 
+/** A day a recipe is on in one of the reader's plans (`getRecipePlanDates`). */
+export type RecipeDate = {
+	entryId: string;
+	planId: string;
+	/** Null for the personal plan, as `MealPlan.name`. */
+	planName: string | null;
+	personal: boolean;
+	/** `YYYY-MM-DD`. */
+	day: string;
+	/** The plan's creator and accepted members. */
+	people: ListPerson[];
+};
+
 export type PlanInvitation = {
 	planId: string;
 	name: string | null;
@@ -139,6 +152,14 @@ const span = ({ from, to }: PlanRange) =>
 	`?${new URLSearchParams({ from, to, today: today(getLocalTimeZone()).toString() })}`;
 const send = <T>(path: string, method: string, body?: unknown) =>
 	api<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+
+/** The recipe's days in the reader's plans from a year before the reader's today on, by day. */
+export const getRecipePlanDates = async (recipeId: string) =>
+	(
+		await api<{ dates: RecipeDate[] }>(
+			`/meal-plans/dates?${new URLSearchParams({ recipeId, today: today(getLocalTimeZone()).toString() })}`
+		)
+	).dates;
 
 export const listPlans = () =>
 	api<{ plans: PlanSummary[]; invitations: PlanInvitation[] }>('/meal-plans');
