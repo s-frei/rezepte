@@ -2,16 +2,32 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import { onMount } from 'svelte';
 	import UnitInput from '#lib/components/editor/UnitInput.svelte';
+	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
+	import LimitEdge from '#lib/components/ui/LimitEdge.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { parseNumber } from '#lib/recipe/form.js';
 	import { handKeyboardTo } from '#lib/keyboard.js';
+	import type { Refuse } from '#lib/shopping/fail.js';
+	import { check } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import { clampFix } from '#lib/validation/fixes.js';
+	import { FormValidation } from '#lib/validation/form-state.svelte.js';
+	import type { Problem } from '#lib/validation/rule.js';
+	import { serverProblems } from '#lib/validation/server-errors.js';
 
 	let {
 		onadd,
 		focus = false
 	}: {
-		/** Stores the item; resolves to whether it landed, which clears the fields. */
-		onadd: (name: string, fields: { quantity?: number; unit?: string }) => Promise<boolean>;
+		/**
+		 * Stores the item; resolves to whether it landed, which clears the
+		 * fields. A refusal on a field goes to `refuse`, which shows it there.
+		 */
+		onadd: (
+			name: string,
+			fields: { quantity?: number; unit?: string },
+			refuse: Refuse
+		) => Promise<boolean>;
 		/** The name field takes the focus (and a held keyboard) once mounted: a list just created. */
 		focus?: boolean;
 	} = $props();
@@ -20,7 +36,6 @@
 	let unit = $state('');
 	let name = $state('');
 	let busy = $state(false);
-	let quantityError = $state(false);
 	let nameField: HTMLInputElement | undefined = $state();
 	let quantityField: HTMLInputElement | undefined = $state();
 
@@ -28,26 +43,101 @@
 		if (focus && nameField) handKeyboardTo(nameField);
 	});
 
-	const fieldClasses =
-		'h-11 w-full min-w-0 rounded-md border border-border bg-surface-elevated px-3 text-body outline-none transition placeholder:text-text-muted focus:border-primary';
+	// The amount as people type it here, "1,5" in any language; the rule then
+	// checks the number.
+	function quantityProblem(): Problem | null {
+		if (quantity.trim() === '') return null;
+		const n = parseNumber(quantity);
+		if (n === null) return { kind: 'notNumber', severity: 'error' };
+		const problem = check(String(n), rules.shopping.quantity, { numeric: true });
+		const fix = clampFix(String(n), rules.shopping.quantity, (next) => {
+			quantity = next;
+			v.input('quantity');
+		});
+		return problem && { ...problem, fix };
+	}
+
+	// In the order a phone stacks them: the name first.
+	const v = new FormValidation({
+		text: () => check(name, rules.shopping.text),
+		quantity: quantityProblem,
+		unit: () => check(unit, rules.shopping.unit)
+	});
+	type Key = 'text' | 'quantity' | 'unit';
+	const ids: Record<Key, string> = {
+		text: 'list-add-name',
+		quantity: 'list-add-quantity',
+		unit: 'list-add-unit'
+	};
+	// A row of fields: its bubble names the one it means.
+	const names: Record<Key, () => string> = {
+		text: () => m.list_add_name_lead(),
+		quantity: () => m.editor_ingredient_quantity(),
+		unit: () => m.editor_ingredient_unit()
+	};
+	const paths: Record<string, Key> = { text: 'text', quantity: 'quantity', unit: 'unit' };
+
+	/** The row's one bubble: the first field with something to say. */
+	const shown = $derived(
+		(['text', 'quantity', 'unit'] as const)
+			.map((k) => ({ key: k, problem: v.problem(k) }))
+			.find((p) => p.problem !== null)
+	);
+	const invalid = (k: Key) => v.problem(k)?.severity === 'error';
+	const describedBy = (k: Key) => (shown?.key === k ? `${ids[k]}-error` : undefined);
+
+	// The bubble's arrow points at its field, wherever the layout put it.
+	let bubbleRow = $state<HTMLElement>();
+	/** Bumped when the row's layout changes (a resize, a turn across `md`): the field moved. */
+	let layout = $state(0);
+	$effect(() => {
+		const grid = bubbleRow?.parentElement;
+		if (!grid) return;
+		const observer = new ResizeObserver(() => layout++);
+		observer.observe(grid);
+		return () => observer.disconnect();
+	});
+	const arrow = $derived.by(() => {
+		void layout;
+		if (!shown || !bubbleRow) return undefined;
+		const field = document.getElementById(ids[shown.key]);
+		if (!field) return undefined;
+		const left = field.getBoundingClientRect().left - bubbleRow.getBoundingClientRect().left;
+		return `${Math.max(left, 0) + 22}px`;
+	});
+
+	const refuse: Refuse = (errors) => {
+		const problems = serverProblems(errors, (path) => paths[path] ?? null, rules.shopping, {
+			text: name,
+			quantity,
+			unit
+		});
+		v.server(problems);
+		return Object.keys(problems).length > 0;
+	};
+
+	/** A field's look, red in focus too while it is wrong: one focus color, never two competing. */
+	const fieldClass = (k: Key) =>
+		`h-11 w-full min-w-0 rounded-md border bg-surface-elevated px-3 text-body outline-none transition placeholder:text-text-muted ${
+			invalid(k)
+				? 'border-[1.5px] border-destructive shadow-[0_0_0_3px_var(--color-destructive-soft)]'
+				: 'border-border focus:border-primary'
+		}`;
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
-		const text = name.trim();
-		const amount = quantity.trim() === '' ? undefined : parseNumber(quantity);
-		quantityError = amount === null || (amount !== undefined && amount <= 0);
-		if (quantityError) {
-			quantityField?.focus();
+		if (busy) return;
+		const open = v.submit();
+		if (open.length > 0) {
+			document.getElementById(ids[open[0]])?.focus();
 			return;
 		}
-		if (!text || busy) {
-			nameField?.focus();
-			return;
-		}
+		const amount = quantity.trim() === '' ? undefined : (parseNumber(quantity) ?? undefined);
 		busy = true;
 		try {
-			if (await onadd(text, { quantity: amount ?? undefined, unit: unit.trim() || undefined })) {
+			if (await onadd(name.trim(), { quantity: amount, unit: unit.trim() || undefined }, refuse)) {
 				quantity = unit = name = '';
+				v.reset();
 			}
 		} finally {
 			busy = false;
@@ -65,39 +155,58 @@
 <form
 	onsubmit={submit}
 	novalidate
-	class="rounded-2xl bg-surface p-3 shadow-card md:p-3.5"
+	class="rounded-2xl bg-surface p-3 pb-4.5 shadow-card md:p-3.5 md:pb-4.5"
 	aria-label={m.list_add_title()}
 >
 	<div
-		class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_44px] gap-2 md:grid-cols-[88px_120px_minmax(0,1fr)_44px]"
+		class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_44px] gap-x-2 gap-y-4.5 md:grid-cols-[88px_120px_minmax(0,1fr)_44px]"
 	>
 		<input
+			id={ids.quantity}
 			bind:this={quantityField}
 			bind:value={quantity}
-			oninput={() => (quantityError = false)}
+			oninput={() => v.input('quantity')}
+			onblur={() => v.blur('quantity')}
 			type="text"
 			inputmode="decimal"
 			autocomplete="off"
 			enterkeyhint="done"
 			aria-label={m.editor_ingredient_quantity()}
-			aria-invalid={quantityError ? 'true' : undefined}
-			aria-describedby={quantityError ? 'list-add-quantity-error' : undefined}
+			aria-invalid={invalid('quantity') ? 'true' : undefined}
+			aria-describedby={describedBy('quantity')}
 			placeholder={m.editor_ingredient_quantity()}
-			class="{fieldClasses} font-semibold {quantityError
-				? 'border-[1.5px] border-destructive'
-				: ''}"
+			class="{fieldClass('quantity')} font-semibold"
 		/>
-		<UnitInput id="list-add-unit" bind:value={unit} class={fieldClasses} />
-		<input
-			bind:this={nameField}
-			bind:value={name}
-			aria-label={m.list_add_name()}
-			placeholder={m.list_add_name()}
-			autocomplete="off"
-			enterkeyhint="done"
-			maxlength={200}
-			class="{fieldClasses} order-first col-span-3 md:order-none md:col-span-1"
-		/>
+		<div class="relative mb-0 min-w-0" data-limit-box>
+			<UnitInput
+				id={ids.unit}
+				bind:value={unit}
+				oninput={() => v.input('unit')}
+				aria-invalid={invalid('unit') ? 'true' : undefined}
+				aria-describedby={describedBy('unit')}
+				class={fieldClass('unit')}
+			/>
+			<LimitEdge value={unit} rule={rules.shopping.unit} id={ids.unit} />
+		</div>
+		<div
+			class="relative order-first col-span-3 mb-0 min-w-0 md:order-none md:col-span-1"
+			data-limit-box
+		>
+			<input
+				id={ids.text}
+				bind:this={nameField}
+				bind:value={name}
+				oninput={() => v.input('text')}
+				aria-label={m.list_add_name()}
+				aria-invalid={invalid('text') ? 'true' : undefined}
+				aria-describedby={describedBy('text')}
+				placeholder={m.list_add_name()}
+				autocomplete="off"
+				enterkeyhint="done"
+				class={fieldClass('text')}
+			/>
+			<LimitEdge value={name} rule={rules.shopping.text} id={ids.text} />
+		</div>
 		<button
 			type="submit"
 			aria-label={m.list_add()}
@@ -105,13 +214,21 @@
 		>
 			<Plus class="size-5" aria-hidden="true" />
 		</button>
+		<!-- One bubble for the row, under the field it is about: on a phone the
+		     name has a line of its own, so its bubble follows it there. It
+		     spans the whole row, the + button included, at every width. -->
+		{#if shown?.problem}
+			<div
+				bind:this={bubbleRow}
+				class={['col-span-full', shown.key === 'text' ? 'order-first md:order-last' : 'order-last']}
+			>
+				<FieldBubble
+					id="{ids[shown.key]}-error"
+					problem={shown.problem}
+					name={names[shown.key]()}
+					{arrow}
+				/>
+			</div>
+		{/if}
 	</div>
-	{#if quantityError}
-		<p
-			id="list-add-quantity-error"
-			class="mt-1.5 text-micro font-medium text-destructive motion-safe:animate-error-in"
-		>
-			{m.editor_validation_number()}
-		</p>
-	{/if}
 </form>

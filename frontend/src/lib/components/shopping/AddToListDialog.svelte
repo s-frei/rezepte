@@ -17,9 +17,13 @@
 	import { formatQuantityFor } from '#lib/recipe/scale.js';
 	import { clampServings } from '#lib/recipe/servings.js';
 	import { pickKey, pickedRefs, preselected } from '#lib/shopping/add.js';
+	import { refusalAt } from '#lib/shopping/fail.js';
 	import { listHref } from '#lib/shopping/href.js';
 	import { load, save } from '#lib/storage.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { check } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import type { Problem } from '#lib/validation/rule.js';
 
 	let {
 		open = $bindable(false),
@@ -46,6 +50,8 @@
 	let listId = $state('');
 	let showNew = $state(false);
 	let newName = $state('');
+	/** The server's refusal of the new name, until it is changed. */
+	let nameProblem = $state<Problem | null>(null);
 	let chosen = $state(1);
 	let saving = $state(false);
 	const picked = new SvelteSet<string>();
@@ -71,6 +77,7 @@
 		listId = '';
 		showNew = false;
 		newName = '';
+		nameProblem = null;
 		picked.clear();
 		for (const key of preselected(recipeId, groups, isChecked)) picked.add(key);
 	}
@@ -88,7 +95,8 @@
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
-		if (!canSubmit) return;
+		// A name over its limit shows its bubble already; nothing is sent.
+		if (!canSubmit || (showNew && check(newName, rules.shopping.listName))) return;
 		saving = true;
 		try {
 			let target = listId;
@@ -131,7 +139,9 @@
 				{ action: { label: m.add_to_list_open(), onClick: () => goto(listHref(target)) } }
 			);
 		} catch (error) {
-			if (!isSignedOut(error)) toast.error(m.add_to_list_error());
+			// Only the new list's own refusal is the name's; the add after it is not.
+			nameProblem = showNew ? refusalAt(error, 'name', rules.shopping.listName, newName) : null;
+			if (!isSignedOut(error) && !nameProblem) toast.error(m.add_to_list_error());
 		} finally {
 			saving = false;
 		}
@@ -151,6 +161,8 @@
 			bind:creating={showNew}
 			bind:failed={loadFailed}
 			prefer={[load(LAST_LIST)]}
+			problem={nameProblem}
+			onname={() => (nameProblem = null)}
 		>
 			{#if already}
 				<p class="mt-1.5 text-caption text-text-muted">{m.add_to_list_already()}</p>

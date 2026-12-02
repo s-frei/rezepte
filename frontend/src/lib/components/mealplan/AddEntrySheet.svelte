@@ -11,8 +11,13 @@
 	import { addRows, TRAY } from '#lib/mealplan/entries.js';
 	import { dayNames } from '#lib/mealplan/week.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { refuseOn, type Refuse } from '#lib/shopping/fail.js';
+	import { check } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import { FormValidation } from '#lib/validation/form-state.svelte.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { initialFor, tintFor } from '#lib/recipe/placeholder.js';
+	import { capQuery } from '#lib/recipe/query.js';
 	import { narrow } from '#lib/ui/narrow.js';
 	import { phone } from '#lib/ui/phone.svelte.js';
 	import { settleHeight, STALE_ROW } from '#lib/ui/settle-height.js';
@@ -44,8 +49,14 @@
 		/** The day the sheet opens on; null the tray. */
 		day: string | null;
 		today: string;
-		/** Resolves false when the plan refused it; the sheet stays open then. */
-		onadd: (input: { day: string | null; recipeId?: string; title?: string }) => Promise<boolean>;
+		/**
+		 * Resolves false when the plan refused it; the sheet stays open then,
+		 * and a refusal of the note goes to `refuse`, which shows it on the field.
+		 */
+		onadd: (
+			input: { day: string | null; recipeId?: string; title?: string },
+			refuse: Refuse
+		) => Promise<boolean>;
 	} = $props();
 
 	const locale = getLocale();
@@ -57,6 +68,10 @@
 	const results = $derived(found?.query === query.trim() ? found.items : []);
 	let active = $state(0);
 	let sending = $state(false);
+	const rule = rules.plan.entryTitle;
+	const v = new FormValidation({ title: () => check(query, rule) });
+	/** The text cannot be a note as it is: the note row stays, whole and out of reach, pointing at the bubble. */
+	const noteBlocked = $derived(v.problem('title') !== null);
 
 	// Each opening starts over on the asked day with an empty field.
 	$effect(() => {
@@ -65,6 +80,7 @@
 		query = '';
 		active = 0;
 		found = null;
+		v.reset();
 	});
 
 	// As the palette searches: 150ms after the last key, an older request
@@ -72,10 +88,13 @@
 	$effect(() => {
 		if (!open) return;
 		const q = query.trim();
+		// The search reads what it can take, quietly: a longer text is a note.
+		const sent = capQuery(q);
 		const controller = new AbortController();
 		const timer = setTimeout(async () => {
 			try {
-				const items = (await listRecipes({ q, limit: 8 }, { signal: controller.signal })).items;
+				const items = (await listRecipes({ q: sent, limit: 8 }, { signal: controller.signal }))
+					.items;
 				found = { query: q, items };
 			} catch (error) {
 				if (!(error instanceof DOMException && error.name === 'AbortError'))
@@ -112,10 +131,13 @@
 
 	async function take(row: Row | undefined) {
 		if (!row || sending) return;
+		// A note over its limit: the field's bubble says so, and the sheet stays as it is.
+		if (!row.recipe && noteBlocked) return;
 		sending = true;
 		const target = picked === TRAY ? null : picked;
 		const done = await onadd(
-			row.recipe ? { day: target, recipeId: row.recipe.id } : { day: target, title: row.note }
+			row.recipe ? { day: target, recipeId: row.recipe.id } : { day: target, title: row.note },
+			refuseOn(v, 'title', 'title', rule, () => query)
 		);
 		sending = false;
 		if (done) open = false;
@@ -224,8 +246,10 @@
 			aria-controls="plan-add-list"
 			aria-autocomplete="list"
 			aria-activedescendant={rows[current]?.id}
-			maxlength={200}
+			{rule}
+			problem={v.problem('title')}
 			bind:value={query}
+			oninput={() => v.input('title')}
 			onkeydown={keydown}
 			onfocus={() => (typing = true)}
 			onblur={leave}
@@ -282,19 +306,23 @@
 			>
 				{#each shown as option (option.id)}
 					{@const i = rows.indexOf(option)}
+					{@const blocked = !option.recipe && noteBlocked}
 					<!-- The keys are the field's (arrows, Enter): an option of a combobox takes no focus. -->
 					<!-- svelte-ignore a11y_click_events_have_key_events -->
 					<li
 						id={option.id}
 						role="option"
 						aria-selected={i === current}
-						aria-disabled={i < 0}
+						aria-disabled={i < 0 || blocked}
+						aria-describedby={blocked ? 'plan-add-field-error' : undefined}
 						onclick={() => take(option)}
 						onpointermove={() => (active = i)}
 						style:animation-fill-mode="backwards"
 						class="{row} transition-opacity {option.recipe ? 'animate-fade-in' : ''} {i < 0
 							? STALE_ROW
-							: ''} {i === current ? 'bg-background' : ''}"
+							: ''} {blocked ? 'cursor-default opacity-50' : ''} {i === current && !blocked
+							? 'bg-background'
+							: ''}"
 					>
 						{#if option.recipe}
 							{@const recipe = option.recipe}
@@ -331,7 +359,7 @@
 					</li>
 				{/each}
 			</ul>
-			{#if query.trim() && found?.query === query.trim() && results.length === 0}
+			{#if query.trim() && found?.query === query.trim() && results.length === 0 && !noteBlocked}
 				<p class="pt-1 text-caption text-text-muted">{m.plan_add_none()}</p>
 			{/if}
 		</div>

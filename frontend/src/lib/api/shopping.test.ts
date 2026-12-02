@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { addRecipeToList, listShoppingLists, setDepartment, setItemsChecked } from './shopping';
+import {
+	addRecipeToList,
+	listShoppingLists,
+	pastedLine,
+	setDepartment,
+	setItemsChecked
+} from './shopping';
 
 function mockFetch(body: unknown, status = 200) {
 	const fn = vi.fn(
@@ -52,5 +58,14 @@ describe('shopping api', () => {
 		const [url, init] = fn.mock.calls[0] as unknown as [string, RequestInit];
 		expect(url).toBe('/api/v1/shopping-departments');
 		expect(init.method).toBe('PUT');
+	});
+});
+
+describe('pastedLine', () => {
+	it('adds back the blank lines the trim took off the start', () => {
+		expect(pastedLine(1, 'Milch\nEier')).toBe(1);
+		expect(pastedLine(2, '\n\n  \nMilch\nEier')).toBe(5);
+		expect(pastedLine(1, '  Milch')).toBe(1);
+		expect(pastedLine(1, '\r\n\r\nMilch')).toBe(3);
 	});
 });

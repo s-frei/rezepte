@@ -134,13 +134,21 @@ export const listShoppingLists = (options?: { redirect?: boolean }) =>
 export const createShoppingList = (name: string) =>
 	send<ShoppingList>('/shopping-lists', 'POST', { name });
 
-/** A new list from pasted text; `name` wins over the text's name line, `defaultName` is the fallback. */
+/** A new list from pasted text, trimmed as every form trims what it sends; `name` wins over the text's name line, `defaultName` is the fallback. */
 export const importShoppingList = (text: string, name: string | undefined, defaultName: string) =>
-	send<ShoppingList>('/shopping-lists/import', 'POST', { text, name, defaultName });
+	send<ShoppingList>('/shopping-lists/import', 'POST', { text: text.trim(), name, defaultName });
+
+/**
+ * The line of the pasted text a refusal's line number names: the service
+ * numbers the lines of the trimmed text it receives, so the blank lines the
+ * trim took off the start come back.
+ */
+export const pastedLine = (line: number, text: string): number =>
+	line + (text.match(/^\s*/)?.[0].split('\n').length ?? 1) - 1;
 
 /** Appends the pasted text's items; the list keeps its name. */
 export const importIntoShoppingList = (id: string, text: string) =>
-	send<ShoppingList>(`${base(id)}/import`, 'POST', { text });
+	send<ShoppingList>(`${base(id)}/import`, 'POST', { text: text.trim() });
 
 export const getShoppingList = (id: string) => api<ShoppingList>(base(id));
 

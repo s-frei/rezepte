@@ -6,6 +6,7 @@
 	import {
 		importIntoShoppingList,
 		importShoppingList,
+		pastedLine,
 		type ShoppingList
 	} from '#lib/api/shopping.js';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -18,7 +19,11 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { session } from '#lib/auth.svelte.js';
 	import { addedIds } from '#lib/shopping/added.js';
-	import { failList } from '#lib/shopping/fail.js';
+	import { failList, refusalAt } from '#lib/shopping/fail.js';
+	import { hasCode } from '#lib/validation/server-errors.js';
+	import { check } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import type { Problem } from '#lib/validation/rule.js';
 
 	// One dialog for both ways text reaches a list: a new list from the
 	// overview, or more items for the open list from its menu.
@@ -48,7 +53,19 @@
 		document.getElementById('list-import-name')?.focus();
 	}
 	let sending = $state(false);
-	let error = $state<string | null>(null);
+	/** The service's refusal of a paste or a name, with the value it refused: a change clears it. */
+	let refusal = $state<{
+		text: string;
+		name: string;
+		on: 'text' | 'name';
+		problem: Problem;
+	} | null>(null);
+	const textProblem = $derived(
+		refusal?.on === 'text' && refusal.text === text ? refusal.problem : null
+	);
+	const nameProblem = $derived(
+		refusal?.on === 'name' && refusal.name === name ? refusal.problem : null
+	);
 
 	// Closed, it forgets the paste, as the recipe import does: the new-list
 	// one lives in the layout for the whole visit.
@@ -57,26 +74,48 @@
 		text = '';
 		name = '';
 		naming = false;
-		error = null;
+		refusal = null;
 	});
 
+	const app = (why: string, how: string): Problem => ({ kind: 'app', severity: 'error', why, how });
+
 	/** The service refuses a paste with a code at `body.text`; the catalog words it. */
-	function refusal(err: unknown): string | null {
+	function refused(err: unknown): Pick<NonNullable<typeof refusal>, 'on' | 'problem'> | null {
 		if (!(err instanceof ApiError) || err.status !== 422) return null;
-		const code = err.errors[0]?.message ?? '';
-		if (code === 'too-many-items') return m.list_import_too_many();
-		if (code === 'no-items') return m.list_import_no_items();
-		const line = /^line-too-long:(\d+)$/.exec(code)?.[1];
-		if (line) return m.list_import_line_too_long({ line });
-		// The API's own length limit on the text answers without a code.
-		return err.errors[0]?.location === 'body.text' ? m.list_import_too_long() : null;
+		const first = err.errors[0];
+		if (hasCode(first, 'too_many'))
+			return {
+				on: 'text',
+				problem: app(m.list_import_too_many_why(), m.list_import_too_many_how())
+			};
+		if (hasCode(first, 'no_items'))
+			return {
+				on: 'text',
+				problem: app(m.list_import_no_items_why(), m.list_import_no_items_how())
+			};
+		if (hasCode(first, 'line_too_long'))
+			return {
+				on: 'text',
+				problem: app(
+					m.list_import_line_too_long_why({ line: pastedLine(first.line ?? 1, text) }),
+					m.list_import_line_too_long_how()
+				)
+			};
+		// The schema's own limits, as every field shows them.
+		const long = refusalAt(err, 'text', rules.shopping.paste, text);
+		if (long) return { on: 'text', problem: { ...long, how: m.list_import_too_long_how() } };
+		const named = refusalAt(err, 'name', rules.shopping.pasteName, name);
+		return named && { on: 'name', problem: named };
 	}
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
-		if (!text.trim() || sending) return;
+		// Over a limit the field says so already; nothing is sent.
+		const over =
+			check(text, rules.shopping.paste) || (naming && check(name, rules.shopping.pasteName));
+		if (!text.trim() || sending || over) return;
 		sending = true;
-		error = null;
+		refusal = null;
 		// Before the await: a live refetch must not hide what the import added.
 		const before = mode.kind === 'add' ? { ...mode.list, items: [...mode.list.items] } : null;
 		try {
@@ -91,9 +130,17 @@
 			open = false;
 			ondone(list, before ? addedIds(before, list, session.user?.id) : []);
 		} catch (err) {
-			error = refusal(err);
-			if (!error)
-				failList(err, mode.kind === 'add' ? m.list_action_error() : m.lists_create_error());
+			const found = refused(err);
+			if (found) {
+				refusal = { ...found, text, name };
+				// In the phone's sheet a long paste pushes the bubble out of sight.
+				await tick();
+				document
+					.getElementById(
+						found.on === 'text' ? 'list-import-field-error' : 'list-import-name-error'
+					)
+					?.scrollIntoView({ block: 'nearest' });
+			} else failList(err, mode.kind === 'add' ? m.list_action_error() : m.lists_create_error());
 		} finally {
 			sending = false;
 		}
@@ -112,7 +159,10 @@
 			? m.list_add_text_title({ name: mode.list.name })
 			: m.list_import_title()}
 		lead={mode.kind === 'add' ? m.list_add_text_lead() : m.list_import_lead()}
-		{error}
+		error={null}
+		rule={rules.shopping.paste}
+		problem={textProblem}
+		copy={{ tooLong: m.list_import_too_long_how() }}
 		fieldId="list-import-field"
 		fieldLabel={m.list_import_field_label()}
 		placeholder={mode.kind === 'add' ? m.list_add_text_example() : m.list_import_example()}
@@ -154,7 +204,8 @@
 							id="list-import-name"
 							label={m.list_import_name_label()}
 							autocomplete="off"
-							maxlength={80}
+							rule={rules.shopping.pasteName}
+							problem={nameProblem}
 							bind:value={name}
 						/>
 					</div>

@@ -8,6 +8,8 @@
 	import Select from '#lib/components/ui/Select.svelte';
 	import { byListName } from '#lib/shopping/plan-ref.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { rules } from '#lib/validation/fields.js';
+	import type { Problem, Rule } from '#lib/validation/rule.js';
 
 	/**
 	 * "Which list": the reader's lists in a Select, or a name for a new one,
@@ -31,6 +33,8 @@
 		prefer = [],
 		newUnlessKnown = false,
 		onname,
+		problem,
+		rule = rules.shopping.listName,
 		none,
 		children
 	}: {
@@ -49,6 +53,10 @@
 		newUnlessKnown?: boolean;
 		/** The reader typed in the name field. */
 		onname?: () => void;
+		/** A refusal of the new name (a 422 at its field); the name's own length shows by itself. */
+		problem?: Problem | null;
+		/** The new name's rule, as the operation that sends it states it. */
+		rule?: Rule;
 		/** Under the name field when there is no list to offer. */
 		none?: Snippet;
 		/** Under the field. */
@@ -122,7 +130,8 @@
 			label={m.lists_new_name_label()}
 			placeholder={m.lists_new_name_placeholder()}
 			autocomplete="off"
-			maxlength={80}
+			{rule}
+			{problem}
 			bind:value={newName}
 			oninput={onname}
 		/>

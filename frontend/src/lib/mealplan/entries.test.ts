@@ -78,9 +78,9 @@ describe('addRows', () => {
 		]);
 	});
 
-	it('cuts a note at 120 runes', () => {
+	it('keeps a note whole, the field says when it is too long', () => {
 		const rows = addRows('ä'.repeat(130), null);
-		expect([...rows[0].note!]).toHaveLength(120);
+		expect([...rows[0].note!]).toHaveLength(130);
 	});
 });
 

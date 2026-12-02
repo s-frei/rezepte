@@ -14,6 +14,10 @@
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { refuseOn, type Refuse } from '#lib/shopping/fail.js';
+	import { check } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import { FormValidation } from '#lib/validation/form-state.svelte.js';
 
 	let {
 		name,
@@ -29,8 +33,11 @@
 		/** The creator may share and delete; a member may leave instead. */
 		owner: boolean;
 		onshare: () => void;
-		/** Resolves to whether the new name was stored, which closes the dialog. */
-		onrename: (name: string) => Promise<boolean>;
+		/**
+		 * Resolves to whether the new name was stored, which closes the dialog;
+		 * a refusal on the name goes to `refuse`, which shows it on the field.
+		 */
+		onrename: (name: string, refuse: Refuse) => Promise<boolean>;
 		/** Opens the dialog that adds pasted text to the list. */
 		onaddtext: () => void;
 		oncopy: () => void;
@@ -43,23 +50,33 @@
 	let leaveOpen = $state(false);
 	let draft = $state('');
 	let saving = $state(false);
+	const rule = rules.shopping.renameList;
+	const v = new FormValidation({ name: () => check(draft, rule) });
 
 	function openRename() {
 		draft = name;
+		v.reset();
 		renameOpen = true;
 	}
 
 	async function rename(event: SubmitEvent) {
 		event.preventDefault();
+		// Over the limit Enter only points at the bubble; the dialog stays open.
+		if (v.submit().length > 0 || saving) return;
 		const trimmed = draft.trim();
-		if (!trimmed || saving) return;
 		if (trimmed === name) {
 			renameOpen = false;
 			return;
 		}
 		saving = true;
 		try {
-			if (await onrename(trimmed)) renameOpen = false;
+			if (
+				await onrename(
+					trimmed,
+					refuseOn(v, 'name', 'name', rule, () => draft)
+				)
+			)
+				renameOpen = false;
 		} finally {
 			saving = false;
 		}
@@ -125,7 +142,9 @@
 			id="rename-list-name"
 			label={m.lists_new_name_label()}
 			autocomplete="off"
-			maxlength={80}
+			{rule}
+			problem={v.problem('name')}
+			oninput={() => v.input('name')}
 			bind:value={draft}
 		/>
 		<DialogActions>

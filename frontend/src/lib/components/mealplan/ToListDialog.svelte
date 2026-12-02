@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { refusedWith } from '#lib/validation/server-errors.js';
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
@@ -12,7 +13,7 @@
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { toast } from 'svelte-sonner';
 	import { goto } from '$app/navigation';
-	import { ApiError, isSignedOut } from '#lib/api/client.js';
+	import { isSignedOut } from '#lib/api/client.js';
 	import {
 		getEntryShoppingPreview,
 		getShoppingPreview,
@@ -33,9 +34,13 @@
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { formatQuantity } from '#lib/recipe/format.js';
 	import { pickKey } from '#lib/shopping/add.js';
+	import { refusalAt } from '#lib/shopping/fail.js';
 	import { listHref } from '#lib/shopping/href.js';
 	import { byListName, quotedList } from '#lib/shopping/plan-ref.js';
 	import { load, save } from '#lib/storage.js';
+	import { check } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import type { Problem } from '#lib/validation/rule.js';
 
 	/**
 	 * "Put on the list": the days (the ones in view from today on, or all of
@@ -86,6 +91,8 @@
 	let newName = $state('');
 	/** The reader typed a name; until then it follows the days ("Einkauf 23.–29. Nov."). */
 	let named = $state(false);
+	/** The server's refusal of the new name, until it is changed. */
+	let nameProblem = $state<Problem | null>(null);
 
 	let entries = $state<PreviewEntry[]>([]);
 	let previewLoaded = $state(false);
@@ -185,6 +192,7 @@
 		// The tray's recipes on no list count in the button's badge: they are in from the start.
 		tray = !only && trayRecipes > 0;
 		named = false;
+		nameProblem = null;
 		newName = listName(from, sunday);
 		picks.clear();
 		expanded.clear();
@@ -241,7 +249,7 @@
 			if (mine !== previewReq) return;
 			// Said in place, with its retry: recipes of the days before must not stay.
 			// A range the server refuses gets no retry; other days are the way out.
-			previewFailed = error instanceof ApiError && error.status === 422 ? 'range' : 'error';
+			previewFailed = refusedWith(error, 'range_reversed', 'range_too_long') ? 'range' : 'error';
 		} finally {
 			if (mine === previewReq) refreshing = false;
 		}
@@ -315,7 +323,8 @@
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
-		if (!canSubmit) return;
+		// A name over its limit shows its bubble already; nothing is sent.
+		if (!canSubmit || (showNew && check(newName, rules.plan.newListName))) return;
 		saving = true;
 		const name = showNew ? newName.trim() : (lists.find((l) => l.id === listId)?.name ?? '');
 		const count = chosen.length;
@@ -337,7 +346,8 @@
 			request.then((answer) => answer.plan),
 			undefined,
 			(error) => {
-				if (!isSignedOut(error)) toast.error(m.plan_to_list_error());
+				nameProblem = refusalAt(error, 'newListName', rules.plan.newListName, newName);
+				if (!isSignedOut(error) && !nameProblem) toast.error(m.plan_to_list_error());
 			}
 		);
 		saving = false;
@@ -498,7 +508,12 @@
 			byName={!!only}
 			prefer={[load(LAST_PLAN_LIST), plan.lists[0]?.id, load(LAST_LIST)]}
 			newUnlessKnown={!only}
-			onname={() => (named = true)}
+			problem={nameProblem}
+			rule={rules.plan.newListName}
+			onname={() => {
+				named = true;
+				nameProblem = null;
+			}}
 		>
 			{#snippet none()}
 				{#if only}

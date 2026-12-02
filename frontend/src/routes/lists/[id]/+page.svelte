@@ -48,7 +48,7 @@
 	import { copyText } from '#lib/recipe/share.svelte.js';
 	import { departmentLabel } from '#lib/shopping/departments.js';
 	import { listText, listViews, stapleOrigins, type Row } from '#lib/shopping/rows.js';
-	import { failList } from '#lib/shopping/fail.js';
+	import { failList, type Refuse } from '#lib/shopping/fail.js';
 	import { ListState } from '#lib/shopping/list-state.svelte.js';
 	import { shopHref } from '#lib/shopping/href.js';
 	import { borrowListView, listView } from '#lib/shopping/view.svelte.js';
@@ -237,9 +237,11 @@
 	let flashId = $state<string | null>(null);
 	let flashTimer: ReturnType<typeof setTimeout> | undefined;
 
-	async function add(text: string, fields: { quantity?: number; unit?: string }) {
+	async function add(text: string, fields: { quantity?: number; unit?: string }, refuse: Refuse) {
 		const before = new Set(list.items.map((i) => i.id));
-		if (!(await lst.apply(addFreeItem(list.id, text, fields)))) return false;
+		const request = addFreeItem(list.id, text, fields);
+		if (!(await lst.apply(request, undefined, (error) => failList(error, undefined, refuse))))
+			return false;
 		// The newest of one's own: a member's item may have come in with the same answer.
 		const item = list.items.findLast(
 			(i) => !before.has(i.id) && i.addedBy?.id === session.user?.id
@@ -355,7 +357,10 @@
 				onshare={() => (shareOpen = true)}
 				onaddtext={() => (importOpen = true)}
 				onleave={leave}
-				onrename={(name) => lst.apply(renameShoppingList(list.id, name))}
+				onrename={(name, refuse) =>
+					lst.apply(renameShoppingList(list.id, name), undefined, (error) =>
+						failList(error, undefined, refuse)
+					)}
 				oncopy={() => copyText(listText(list), m.list_copied())}
 				ondelete={deleteList}
 			/>

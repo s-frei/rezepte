@@ -45,13 +45,11 @@ export function recipeHref(entry: PlanEntry) {
 	return entry.servings === null ? page : (`${page}?servings=${entry.servings}` as typeof page);
 }
 
-/** The longest note, in runes, as the server takes it. */
-export const MAX_NOTE = 120;
-
 /**
  * The add sheet's rows: the recipes found for exactly the text in the field
  * (an answer for an earlier text, still on its way out, is left out, so
- * Enter never takes a recipe nobody asked for), then the text as a note.
+ * Enter never takes a recipe nobody asked for), then the text as a note,
+ * whole: a note too long is the field's to say, never cut.
  */
 export function addRows<R extends { id: string }>(
 	query: string,
@@ -59,10 +57,9 @@ export function addRows<R extends { id: string }>(
 ): { id: string; recipe?: R; note?: string }[] {
 	const text = query.trim();
 	const recipes = found && found.query === text ? found.items : [];
-	const note = [...text].slice(0, MAX_NOTE).join('');
 	return [
 		...recipes.map((recipe) => ({ id: `plan-add-${recipe.id}`, recipe })),
-		...(note ? [{ id: 'plan-add-note', note }] : [])
+		...(text ? [{ id: 'plan-add-note', note: text }] : [])
 	];
 }
 

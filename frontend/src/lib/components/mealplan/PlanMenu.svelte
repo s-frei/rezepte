@@ -16,6 +16,10 @@
 	import CalendarFeedDialog from './CalendarFeedDialog.svelte';
 	import StaplesDialog from './StaplesDialog.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { refuseOn, type Refuse } from '#lib/shopping/fail.js';
+	import { check } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import { FormValidation } from '#lib/validation/form-state.svelte.js';
 
 	/**
 	 * A plan's ⋯. Every plan offers its staples ("Haben wir immer") and the
@@ -36,8 +40,11 @@
 		personal?: boolean;
 		name: string;
 		owner: boolean;
-		/** Resolves to whether the new name was stored, which closes the dialog. */
-		onrename: (name: string) => Promise<boolean>;
+		/**
+		 * Resolves to whether the new name was stored, which closes the dialog;
+		 * a refusal on the name goes to `refuse`, which shows it on the field.
+		 */
+		onrename: (name: string, refuse: Refuse) => Promise<boolean>;
 		onshare: () => void;
 		ondelete: () => void;
 		onleave: () => void;
@@ -49,23 +56,33 @@
 	let confirmOpen = $state(false);
 	let draft = $state('');
 	let saving = $state(false);
+	const rule = rules.plan.renamePlan;
+	const v = new FormValidation({ name: () => check(draft, rule) });
 
 	function openRename() {
 		draft = name;
+		v.reset();
 		renameOpen = true;
 	}
 
 	async function rename(event: SubmitEvent) {
 		event.preventDefault();
+		// Over the limit Enter only points at the bubble; the dialog stays open.
+		if (v.submit().length > 0 || saving) return;
 		const trimmed = draft.trim();
-		if (!trimmed || saving) return;
 		if (trimmed === name) {
 			renameOpen = false;
 			return;
 		}
 		saving = true;
 		try {
-			if (await onrename(trimmed)) renameOpen = false;
+			if (
+				await onrename(
+					trimmed,
+					refuseOn(v, 'name', 'name', rule, () => draft)
+				)
+			)
+				renameOpen = false;
 		} finally {
 			saving = false;
 		}
@@ -139,7 +156,9 @@
 			id="rename-plan-name"
 			label={m.plan_name_label()}
 			autocomplete="off"
-			maxlength={80}
+			{rule}
+			problem={v.problem('name')}
+			oninput={() => v.input('name')}
 			bind:value={draft}
 		/>
 		<DialogActions>

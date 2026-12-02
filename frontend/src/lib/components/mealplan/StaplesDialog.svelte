@@ -11,6 +11,8 @@
 	import { listIngredients, type IngredientSuggestion } from '#lib/api/ingredients.js';
 	import { getStaples, setStaple, type Staple } from '#lib/api/mealplan.js';
 	import Button from '#lib/components/ui/Button.svelte';
+	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
+	import LimitEdge from '#lib/components/ui/LimitEdge.svelte';
 	import ResponsiveDialog from '#lib/components/ui/ResponsiveDialog.svelte';
 	import TypingFold from '#lib/components/ui/TypingFold.svelte';
 	import { narrow } from '#lib/ui/narrow.js';
@@ -18,6 +20,10 @@
 	import { settleHeight, STALE_ROW } from '#lib/ui/settle-height.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { ingredientKey } from '#lib/recipe/key.js';
+	import { refusalAt } from '#lib/shopping/fail.js';
+	import { shownProblem } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import type { Problem } from '#lib/validation/rule.js';
 
 	/**
 	 * "Haben wir immer" from a plan's ⋯: the plan's staples, each with a remove
@@ -126,13 +132,22 @@
 	/** The server's last answer with the text it answers; `fresh` tells whether it answers the field's. */
 	let suggested = $state<{ q: string; items: IngredientSuggestion[] }>({ q: '', items: [] });
 	const query = $derived(text.trim());
+	const rule = rules.plan.staple;
+	/** The server's refusal of a name, with the text it refused: typing clears it. */
+	let refusal = $state<{ text: string; problem: Problem } | null>(null);
+	/** What the field shows: that refusal, else its length over the limit. */
+	const problem = $derived(
+		shownProblem(refusal?.text === text ? refusal.problem : null, rule, text)
+	);
 
 	$effect(() => {
 		const q = query.toLocaleLowerCase();
 		if (!searching || !q) return;
+		// The search reads what its rule takes, quietly.
+		const sent = [...q].slice(0, rules.plan.stapleSearch.maxLength).join('');
 		const controller = new AbortController();
 		const timer = setTimeout(() => {
-			listIngredients(q, 6, { signal: controller.signal }).then(
+			listIngredients(sent, 6, { signal: controller.signal }).then(
 				(items) => (suggested = { q, items }),
 				() => {
 					if (!controller.signal.aborted) suggested = { q, items: [] };
@@ -205,7 +220,8 @@
 			said = m.plan_staples_already({ name: have });
 			return;
 		}
-		if (busy) return;
+		// A typed name over its limit: the field's bubble says so, nothing is sent.
+		if (busy || (option.typed && problem)) return;
 		busy = option.key;
 		try {
 			const { staples } = await setStaple(planId, option.name, true);
@@ -216,7 +232,9 @@
 			text = '';
 			highlighted = null;
 		} catch (error) {
-			if (!isSignedOut(error)) toast.error(m.item_sheet_staple_error());
+			const refused = option.typed ? refusalAt(error, 'name', rule, option.name) : null;
+			if (refused) refusal = { text, problem: refused };
+			else if (!isSignedOut(error)) toast.error(m.item_sheet_staple_error());
 		} finally {
 			busy = '';
 			input?.focus();
@@ -301,9 +319,18 @@
 					<!-- Escape anywhere in here, the close button too, folds the search. -->
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<div onkeydown={escape}>
-						<div class="flex min-h-11 items-center gap-3 pl-2.5">
+						<!-- The row is the field: its hairline foot is the line's track, on the
+						     frame's ground. The count stops short of the close button at its end. -->
+						<div
+							data-limit-box
+							style:--limit-radius="0px"
+							style:--limit-border="1px"
+							style:--limit-ring="var(--color-surface-elevated)"
+							class="relative flex min-h-11 items-center gap-3 border-b border-border pl-2.5 [--limit-tip-inset:3rem] md:[--limit-tip-inset:2.75rem]"
+						>
 							<Search class="size-4 shrink-0 text-text-muted" aria-hidden="true" />
 							<input
+								id="staple-search"
 								bind:this={input}
 								bind:value={text}
 								onkeydown={keydown}
@@ -319,7 +346,8 @@
 								placeholder={m.plan_staples_search_placeholder()}
 								autocomplete="off"
 								enterkeyhint="done"
-								maxlength="200"
+								aria-invalid={problem?.severity === 'error' ? 'true' : undefined}
+								aria-describedby={problem ? 'staple-search-error' : undefined}
 								class="h-11 min-w-0 flex-1 scroll-mt-4 bg-transparent text-input text-text outline-none placeholder:text-text-muted"
 							/>
 							<button
@@ -331,8 +359,16 @@
 							>
 								<ChevronUp class="size-4" aria-hidden="true" />
 							</button>
+							<LimitEdge value={text} {rule} id="staple-search" />
 						</div>
+						{#if problem}
+							<div class="px-1 pt-2 pb-2">
+								<FieldBubble id="staple-search-error" {problem} />
+							</div>
+						{/if}
 						<!-- A press keeps the focus in the field, so the keyboard stays up for the next name.
+						     The names keep 18px below, as above (the field's count room and 8px):
+						     to the staples' dashed line, or with the frame's 4px to its edge.
 						     The box settles: it grows with the names at once and shrinks only once they rest. -->
 						<div
 							{@attach settleHeight(
@@ -348,7 +384,11 @@
 								aria-label={m.plan_staples_search()}
 								aria-busy={pending}
 								onpointerdown={(event) => event.preventDefault()}
-								class={rows.length > 0 ? 'border-t border-border pt-1' : ''}
+								class={rows.length > 0
+									? view.staples.length > 0
+										? 'pt-2 pb-4.5'
+										: 'pt-2 pb-3.5'
+									: ''}
 							>
 								<!-- The typed row keyed by '' (no name's key): it changes its text in place. -->
 								{#each rows as option (option.typed ? '' : option.key)}

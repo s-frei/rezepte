@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { refusedWith } from '#lib/validation/server-errors.js';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
@@ -13,7 +14,7 @@
 	import { afterNavigate, goto, invalidateAll, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { navigating, page } from '$app/state';
-	import { ApiError, isSignedOut } from '#lib/api/client.js';
+	import { isSignedOut } from '#lib/api/client.js';
 	import {
 		addPlanEntry,
 		deletePlan,
@@ -57,6 +58,7 @@
 	import { onNewDay } from '#lib/mealplan/new-day.js';
 	import { arrival } from '#lib/mealplan/overview.svelte.js';
 	import { setToList } from '#lib/mealplan/to-list.js';
+	import { refused, type Refuse } from '#lib/shopping/fail.js';
 	import { rememberPlan, shell } from '#lib/shell.svelte.js';
 	import { listHref } from '#lib/shopping/href.js';
 	import { byPlanUse } from '#lib/shopping/plan-ref.js';
@@ -150,7 +152,7 @@
 	// the page says so and goes to the overview.
 	function fail(error: unknown, message = m.week_load_error()) {
 		if (isSignedOut(error)) return;
-		if (error instanceof ApiError && error.status === 404) {
+		if (refusedWith(error, 'not_found')) {
 			toast.error(m.plan_gone());
 			void home();
 			return;
@@ -476,9 +478,12 @@
 		};
 	});
 
-	async function add(input: { day: string | null; recipeId?: string; title?: string }) {
+	async function add(
+		input: { day: string | null; recipeId?: string; title?: string },
+		refuse: Refuse
+	) {
 		const done = await week.apply(addPlanEntry(plan.id, input, week.range), undefined, (error) => {
-			if (!isSignedOut(error)) toast.error(m.plan_add_error());
+			if (!isSignedOut(error) && !refused(error, refuse)) toast.error(m.plan_add_error());
 		});
 		// Planned onto a folded day: open the fold, so it shows where it went.
 		if (done && input.day && pastDays(monday, data.today).includes(input.day))
@@ -549,8 +554,10 @@
 				personal={plan.personal}
 				name={planName}
 				{owner}
-				onrename={(name) =>
-					week.apply(renamePlan(plan.id, name, week.range), undefined, failChange)}
+				onrename={(name, refuse) =>
+					week.apply(renamePlan(plan.id, name, week.range), undefined, (error) => {
+						if (!refused(error, refuse)) failChange(error);
+					})}
 				onshare={() => (shareOpen = true)}
 				ondelete={removePlan}
 				onleave={leave}

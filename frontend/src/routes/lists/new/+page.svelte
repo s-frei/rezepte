@@ -10,10 +10,16 @@
 	import AddItemCard from '#lib/components/shopping/AddItemCard.svelte';
 	import ListPanel from '#lib/components/shopping/ListPanel.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
+	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
+	import LimitEdge from '#lib/components/ui/LimitEdge.svelte';
 	import IconButton from '#lib/components/ui/IconButton.svelte';
 	import { handKeyboardTo, holdKeyboard } from '#lib/keyboard.js';
 	import { listHref } from '#lib/shopping/href.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { refused, refuseOn } from '#lib/shopping/fail.js';
+	import { check } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import { FormValidation } from '#lib/validation/form-state.svelte.js';
 	import { shell } from '#lib/shell.svelte.js';
 
 	// A list before it exists: its page with the name as a field at the top,
@@ -22,6 +28,9 @@
 	let name = $state('');
 	let saving = $state(false);
 	let field: HTMLInputElement | undefined = $state();
+	const rule = rules.shopping.listName;
+	const v = new FormValidation({ name: () => check(name, rule) });
+	const problem = $derived(v.problem('name'));
 
 	onMount(() => field && handKeyboardTo(field));
 
@@ -37,8 +46,9 @@
 
 	async function create(event: SubmitEvent) {
 		event.preventDefault();
+		// Over the limit Enter only points at the bubble.
+		if (v.submit().length > 0 || saving) return;
 		const trimmed = name.trim();
-		if (!trimmed || saving) return;
 		// Inside the tap: the list's "What do you need?" takes the keyboard over.
 		holdKeyboard();
 		saving = true;
@@ -47,7 +57,15 @@
 			await goto(listHref(list.id), { replaceState: true, state: { created: true } });
 		} catch (error) {
 			if (field) handKeyboardTo(field);
-			if (!isSignedOut(error)) toast.error(m.lists_create_error());
+			if (
+				isSignedOut(error) ||
+				refused(
+					error,
+					refuseOn(v, 'name', 'name', rule, () => name)
+				)
+			)
+				return;
+			toast.error(m.lists_create_error());
 		} finally {
 			saving = false;
 		}
@@ -75,17 +93,36 @@
 				<X class="size-5" aria-hidden="true" />
 			</IconButton>
 			<div class="col-span-2 row-start-2 mt-5 min-w-0 md:col-span-1 md:row-start-1 md:mt-0">
-				<input
-					bind:this={field}
-					bind:value={name}
-					onkeydown={cancelOnEscape}
-					aria-label={m.lists_new_name_label()}
-					placeholder={m.lists_new_name_placeholder()}
-					autocomplete="off"
-					enterkeyhint="done"
-					maxlength={80}
-					class="w-full min-w-0 border-b-2 border-border bg-transparent pb-1 font-display text-display-md font-medium text-text transition-colors outline-none placeholder:text-text-muted focus:border-primary md:text-display-lg"
-				/>
+				<!-- The line runs on the underline; the count hangs below it. -->
+				<div
+					class="relative"
+					data-limit-box
+					style:--limit-radius="0px"
+					style:--limit-ring="var(--color-background)"
+				>
+					<input
+						id="list-new-name"
+						bind:this={field}
+						bind:value={name}
+						oninput={() => v.input('name')}
+						aria-invalid={problem?.severity === 'error' ? 'true' : undefined}
+						aria-describedby={problem ? 'list-new-name-error' : undefined}
+						onkeydown={cancelOnEscape}
+						aria-label={m.lists_new_name_label()}
+						placeholder={m.lists_new_name_placeholder()}
+						autocomplete="off"
+						enterkeyhint="done"
+						class="block w-full min-w-0 border-b-2 {problem?.severity === 'error'
+							? 'border-destructive'
+							: 'border-border focus:border-primary'} bg-transparent pb-2.5 font-display text-display-md font-medium text-text transition-colors outline-none placeholder:text-text-muted md:text-display-lg"
+					/>
+					<LimitEdge value={name} {rule} id="list-new-name" />
+				</div>
+				{#if problem}
+					<div class="pt-2">
+						<FieldBubble id="list-new-name-error" {problem} />
+					</div>
+				{/if}
 			</div>
 			<div class="col-start-2 row-start-1 flex items-center gap-2 md:mb-1">
 				<Button variant="secondary" href={resolve('/lists')} class="max-md:hidden">
