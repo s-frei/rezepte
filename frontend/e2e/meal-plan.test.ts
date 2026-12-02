@@ -9,7 +9,8 @@ import {
 	switchTo,
 	tinyPng,
 	uniqueToken,
-	uploadImage
+	uploadImage,
+	type Refusal
 } from './helpers';
 
 const phone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
@@ -686,7 +687,14 @@ test('unknown and invited-only plan links land on the overview', async ({ page }
 	// deletion would reach the open overview by its live stream and could
 	// take the card away before the click (and a hover preloads the plan).
 	await page.route(`**/api/v1/meal-plans/${staleId}?*`, (route) =>
-		route.fulfill({ status: 404, json: { title: 'Not Found', status: 404 } })
+		route.fulfill({
+			status: 404,
+			json: {
+				title: 'Not Found',
+				status: 404,
+				errors: [{ location: '', code: 'not_found' }] satisfies Refusal[]
+			}
+		})
 	);
 	await page.route('**/api/v1/meal-plans/week?*', async (route) => {
 		const response = await route.fetch();

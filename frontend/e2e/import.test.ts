@@ -8,7 +8,8 @@ import {
 	login,
 	openImport,
 	openLoginSheet,
-	uniqueToken
+	uniqueToken,
+	type Refusal
 } from './helpers';
 
 // Importing a recipe from a link or pasted text into an unsaved draft.
@@ -262,7 +263,7 @@ for (const [name, link, kept] of [
 					title: 'Unprocessable Entity',
 					status: 422,
 					detail: 'import failed',
-					errors: [{ location: 'body.url', message: 'no-recipe' }]
+					errors: [{ location: 'body.url', code: 'no_recipe' }] satisfies Refusal[]
 				}
 			});
 		});
@@ -286,6 +287,55 @@ for (const [name, link, kept] of [
 		);
 	});
 }
+
+test('a link too long for the service says so on the field as it is typed', async ({ page }) => {
+	await openImport(page);
+	const link = `https://blog.example/${'x'.repeat(2100)}`;
+	await field(page).fill(link);
+	const bubble = dialog(page).locator('#import-field-error');
+	await expect(bubble).toContainText('121 characters too long');
+	await expect(bubble).toContainText('at most 2,000 characters. Shorten the marked part.');
+	// The part past the limit is marked behind the text.
+	await expect(dialog(page).locator('mark.limit-excess')).toHaveText('x'.repeat(121));
+	await expect(field(page)).toHaveAttribute('aria-invalid', 'true');
+	await expect(field(page)).toHaveAttribute('aria-describedby', 'import-field-error');
+	// Over the limit, Import sends nothing and the bubble stays.
+	let sent = 0;
+	page.on('request', (request) => {
+		if (request.url().includes('/api/v1/recipe-drafts')) sent++;
+	});
+	await submit(page);
+	await page.waitForLoadState('networkidle');
+	await expect(bubble).toContainText('121 characters too long');
+	await expect(dialog(page).getByText('Reading')).toHaveCount(0);
+	expect(sent).toBe(0);
+	await field(page).fill('https://blog.example/short');
+	await expect(bubble).toHaveCount(0);
+	await expect(field(page)).not.toHaveAttribute('aria-invalid');
+});
+
+test('a length refusal from the service lands on the field', async ({ page }) => {
+	await page.route('**/api/v1/recipe-drafts', (route) =>
+		route.fulfill({
+			status: 422,
+			json: {
+				status: 422,
+				detail: 'validation failed',
+				errors: [{ location: 'body.url', code: 'too_long', limit: 20 }] satisfies Refusal[]
+			}
+		})
+	);
+	await openImport(page);
+	await field(page).fill('https://blog.example/a-long-recipe');
+	await submit(page);
+	const bubble = dialog(page).locator('#import-field-error');
+	await expect(bubble).toContainText('At most 20 characters');
+	await expect(bubble).toHaveCount(1);
+	await expect(field(page)).toHaveAttribute('aria-invalid', 'true');
+	await expect(field(page)).toHaveAttribute('aria-describedby', 'import-field-error');
+	await field(page).fill('https://blog.example/b');
+	await expect(bubble).toHaveCount(0);
+});
 
 test('the example shows in the empty field, and behind a toggle once text is in', async ({
 	page

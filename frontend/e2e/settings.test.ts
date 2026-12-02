@@ -60,7 +60,7 @@ test('a member changes the own password and logs in with it', async ({ page }) =
 
 	await page.context().clearCookies();
 	await login(page, username);
-	await expect(page.getByRole('alert')).toHaveText('That username or password is wrong.');
+	await expect(page.getByRole('alert')).toContainText('That username or password is wrong');
 	await login(page, username, devPasswordNext(username));
 	await expect(page).toHaveURL('/');
 });

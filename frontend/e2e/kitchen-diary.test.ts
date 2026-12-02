@@ -9,7 +9,8 @@ import {
 	longPress,
 	switchTo,
 	tinyPng,
-	uniqueToken
+	uniqueToken,
+	type Refusal
 } from './helpers';
 
 const diary = (page: Page) => page.getByRole('tabpanel', { name: /^Comments/ });
@@ -356,7 +357,15 @@ test('a comment refused for a gone photo reloads the diary and uploads it again'
 		async (route) => {
 			if (route.request().method() !== 'POST' || ++posts > 1) return route.fallback();
 			await route.fetch();
-			return route.fulfill({ status: 422, json: { error: 'unknown image' } });
+			return route.fulfill({
+				status: 422,
+				contentType: 'application/problem+json',
+				json: {
+					title: 'Unprocessable Entity',
+					status: 422,
+					errors: [{ location: 'body.imageIds', code: 'unknown_photo' }] satisfies Refusal[]
+				}
+			});
 		}
 	);
 	await diary(page)
@@ -368,7 +377,9 @@ test('a comment refused for a gone photo reloads the diary and uploads it again'
 		(r) => r.url().includes(`/comments?recipeId=${recipe.id}`) && r.request().method() === 'GET'
 	);
 	await diary(page).getByRole('button', { name: 'Send' }).click();
-	await expect(page.getByText('Your comment could not be saved.')).toBeVisible();
+	await expect(
+		page.getByText('Your comment could not be saved. It is still here, so send it again.')
+	).toBeVisible();
 	await reloaded;
 	await expect(entries(page)).toHaveCount(1);
 	await expect(field).toHaveValue('Once more');
@@ -377,6 +388,45 @@ test('a comment refused for a gone photo reloads the diary and uploads it again'
 	await diary(page).getByRole('button', { name: 'Send' }).click();
 	await expect(entries(page)).toHaveCount(2);
 	expect(uploads).toBe(2);
+});
+
+test('a comment refused for its text shows why on the field and keeps its photos', async ({
+	page
+}) => {
+	const recipe = await freshDiary(page, 'Refused');
+	await page.route(
+		(url) => url.pathname === `/api/v1/recipes/${recipe.id}/comments`,
+		(route) =>
+			route.request().method() !== 'POST'
+				? route.fallback()
+				: route.fulfill({
+						status: 422,
+						contentType: 'application/problem+json',
+						json: {
+							title: 'Unprocessable Entity',
+							status: 422,
+							errors: [{ location: 'body.body', code: 'invalid_characters' }] satisfies Refusal[]
+						}
+					})
+	);
+	await diary(page)
+		.getByLabel('Add photos')
+		.setInputFiles(png('one.png', [200, 120, 40]));
+	const field = diary(page).getByPlaceholder('Something about your photo?');
+	await field.fill('Hidden\u200bspace');
+	await diary(page).getByRole('button', { name: 'Send' }).click();
+	await expect(diary(page).locator('[data-field-bubble]')).toContainText(
+		'Some characters cannot be saved'
+	);
+	await expect(field).toHaveAttribute('aria-invalid', 'true');
+	await expect(field).toHaveValue('Hidden\u200bspace');
+	await expect(composerPhotos(page).getByRole('listitem')).toHaveCount(1);
+	await expect(
+		page.getByText('Your comment could not be saved. It is still here, so send it again.')
+	).toHaveCount(0);
+
+	await field.fill('Hiddenspace');
+	await expect(diary(page).locator('[data-field-bubble]')).toHaveCount(0);
 });
 
 /** The composer's photos, apart from the posted comments' collages. */

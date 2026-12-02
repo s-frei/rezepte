@@ -449,9 +449,25 @@ test('shows what the server holds when another member changed the photos', async
 	await drag(page, isMobile, tiles(page).nth(2), tiles(page).nth(0));
 	expect((await refused).status()).toBe(422);
 
-	await expect(page.getByText('The new order could not be saved.')).toBeVisible();
+	// What the refusal's code says, not the general failure.
+	await expect(
+		page.getByText('The photos changed in the meantime. Sort them again.')
+	).toBeVisible();
 	await expect(tiles(page)).toHaveCount(4);
 	await expect.poll(() => order(page)).toEqual([one, two, three, added]);
+});
+
+test('a photo too small says so, with the size it needs', async ({ page }) => {
+	// No intercept: the type and byte checks in the browser pass, the server measures.
+	await editorWithPhotos(page, 0);
+	await page
+		.getByLabel('Choose photos')
+		.setInputFiles([
+			{ name: 'small.png', mimeType: 'image/png', buffer: tinyPng([9, 9, 9], 32, 32) }
+		]);
+	await expect(page.locator('[data-sonner-toast]')).toContainText(
+		'This photo is too small. Use one with at least 64\u00a0pixels on each side.'
+	);
 });
 
 test('leaving the editor waits for the photos still going up', async ({ page }) => {

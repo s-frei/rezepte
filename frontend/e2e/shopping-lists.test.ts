@@ -611,14 +611,18 @@ test('a pasted list becomes a new list; a paste too long makes none', async ({ p
 	const create = dialog.getByRole('button', { name: 'Import', exact: true });
 	await expect(create).toBeDisabled();
 
-	// 201 items are refused whole, and no list is made.
+	// 201 items are refused whole on the field, and no list is made.
 	await field.fill(Array.from({ length: 201 }, (_, i) => `Artikel ${i + 1}`).join('\n'));
 	await create.click();
-	await expect(dialog.getByRole('alert')).toHaveText('At most 200 items at once - split the list.');
-	// Past the API's length limit the refusal says so too, not a bare error.
+	const bubble = dialog.locator('#list-import-field-error');
+	await expect(bubble).toContainText('No more than 200 items');
+	await expect(bubble).toContainText('Split the list and paste the rest afterwards');
+	// Past the length limit the field says so at once, and the import sends nothing.
 	await field.fill('x'.repeat(20001));
+	await expect(bubble).toContainText('1 character too long');
+	await expect(bubble).toContainText('Split the list and paste the rest afterwards.');
 	await create.click();
-	await expect(dialog.getByRole('alert')).toHaveText('The text is too long - split the list.');
+	await expect(bubble).toContainText('1 character too long');
 	await page.keyboard.press('Escape');
 	await page.reload();
 	await expect(page.getByRole('heading', { level: 2, name: 'No shopping list yet' })).toBeVisible();
@@ -720,7 +724,7 @@ test('"Start one yourself" hands the keyboard from the + sheet to the draft', as
 	expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([
 		'Start',
 		'INPUT',
-		'Name'
+		'list-new-name'
 	]);
 });
 

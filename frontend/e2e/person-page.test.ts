@@ -1,5 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { createUser, daysAgo, devPassword, login, openDialog, uniqueToken } from './helpers';
+import {
+	createUser,
+	daysAgo,
+	devPassword,
+	login,
+	openDialog,
+	uniqueToken,
+	type Refusal
+} from './helpers';
 
 // Desktop and mobile run this file against one binary and one database, so
 // every test makes its own people. Pages are opened by URL or from the
@@ -133,7 +141,11 @@ test('a refused rename says why', async ({ page }) => {
 			? route.fulfill({
 					status: 409,
 					contentType: 'application/problem+json',
-					body: JSON.stringify({ title: 'Conflict', status: 409 })
+					body: JSON.stringify({
+						title: 'Conflict',
+						status: 409,
+						errors: [{ location: '', code: 'owner_protected' }] satisfies Refusal[]
+					})
 				})
 			: route.fallback()
 	);

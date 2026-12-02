@@ -65,8 +65,19 @@ test('an unreachable server shows the error page, and trying again recovers', as
 
 test('rejects a wrong password', async ({ page }) => {
 	await login(page, 'admin', 'wrong');
-	await expect(page.getByRole('alert')).toHaveText('That username or password is wrong.');
+	await expect(page.getByRole('alert')).toContainText('That username or password is wrong');
 	await expect(page).toHaveURL(/\/login/);
+});
+
+test('a name too long to be one reads as a wrong sign-in, not a fault', async ({ page }) => {
+	await login(page, 'n'.repeat(70), 'wrong');
+	await expect(page.getByRole('alert')).toContainText('That username or password is wrong');
+	await expect(page.locator('#username')).toHaveAttribute('aria-invalid', 'true');
+	// One bubble under both fields, and each field points at it.
+	await expect(page.locator('#password')).toHaveAccessibleDescription(
+		/^That username or password is wrong/
+	);
+	await expect(page.locator('#login-error')).toHaveAttribute('data-severity', 'error');
 });
 
 test('explains a sign-in locked after too many failures', async ({ page }, testInfo) => {
@@ -173,6 +184,23 @@ test('the login page says once who signed out, by initial and name', async ({
 	await openLoginSheet(page);
 	await expect(page.getByLabel('Username')).toBeVisible();
 	await expect(page.getByText(`Signed out: ${name}`)).toHaveCount(0);
+});
+
+// A name longer than the server takes is answered as any other: no cap,
+// no count, no error that tells names apart.
+test('forgot-password answers a name too long like any other', async ({ page }) => {
+	await pinLocale(page);
+	await page.route('**/api/v1/auth/password', (route) =>
+		route.request().method() === 'GET'
+			? route.fulfill({ json: { available: true } })
+			: route.continue()
+	);
+	await page.goto('/forgot-password');
+	const login = 'x'.repeat(300);
+	await page.getByLabel('Username or email').fill(login);
+	await expect(page.getByLabel('Username or email')).toHaveValue(login);
+	await page.getByRole('button', { name: 'Send link' }).click();
+	await expect(page.getByRole('heading', { name: 'Check your inbox' })).toBeVisible();
 });
 
 // The login and forgot-password frames hide the document's overflow while
@@ -330,7 +358,7 @@ test.describe('the phone login', () => {
 		await page.getByLabel('Password').fill('wrong');
 		await page.getByRole('button', { name: 'Sign in' }).click();
 		const alert = sheet(page).getByRole('alert');
-		await expect(alert).toHaveText('That username or password is wrong.');
+		await expect(alert).toContainText('That username or password is wrong');
 		await expect(page.locator('#password')).toBeFocused();
 		const scroll = await page.evaluate(() => {
 			const el = document.scrollingElement!;

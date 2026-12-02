@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { DeviceAccount } from '../src/lib/api/auth';
-import { daysAgo, login } from './helpers';
+import { daysAgo, login, type Refusal } from './helpers';
 
 // "Who's cooking?" against mocked device accounts, and the ways there: the
 // entry row in the account menu and the phone's You sheet, the add mode of
@@ -32,7 +32,7 @@ const accounts: DeviceAccount[] = [
 /** Mocks the device's accounts and the switch; returns the calls made. */
 async function mockDevice(
 	page: Page,
-	answer: { list?: DeviceAccount[]; status?: number; delay?: number } = {}
+	answer: { list?: DeviceAccount[]; status?: number; code?: Refusal['code']; delay?: number } = {}
 ) {
 	const calls: string[] = [];
 	await page.route('**/api/v1/auth/accounts', (route) => {
@@ -48,7 +48,13 @@ async function mockDevice(
 		if (answer.delay) await new Promise((done) => setTimeout(done, answer.delay));
 		// The real session stays admin's; the screen only has to reload onto `next`.
 		if (answer.status)
-			await route.fulfill({ status: answer.status, json: { status: answer.status } });
+			await route.fulfill({
+				status: answer.status,
+				json: {
+					status: answer.status,
+					errors: answer.code ? [{ location: '', code: answer.code }] : []
+				}
+			});
 		else await route.fulfill({ json: { id: 'u-jo', displayName: 'Jo' } });
 	});
 	return calls;
@@ -165,14 +171,14 @@ test('after a remove the focus moves to the next card, then to the heading', asy
 });
 
 test('a session that ran out since the list loaded asks for the password', async ({ page }) => {
-	await mockDevice(page, { status: 409 });
+	await mockDevice(page, { status: 409, code: 'session_ended' });
 	await page.goto('/switch?next=%2Flists');
 	await page.getByTitle('Jo', { exact: true }).click();
 	await page.waitForURL(/\/login\?add=1&username=jo&next=%2Flists$/);
 });
 
 test('an account gone from the device reloads the list', async ({ page }) => {
-	const calls = await mockDevice(page, { status: 404 });
+	const calls = await mockDevice(page, { status: 404, code: 'not_found' });
 	await page.goto('/switch');
 	await page.getByTitle('Jo', { exact: true }).click();
 	await expect.poll(() => calls.filter((c) => c === 'GET /accounts').length).toBe(2);

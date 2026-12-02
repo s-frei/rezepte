@@ -1,3 +1,4 @@
+import type { ErrorCode } from '../src/lib/api/limits.gen';
 import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
@@ -818,3 +819,15 @@ export async function expectSpotlight(subject: Locator, margin = 8) {
 		)
 		.toEqual([]);
 }
+
+/**
+ * One entry of a problem body a spec fakes. The type keeps a faked code one
+ * the API can send, so a spec cannot pass on a refusal that does not exist.
+ */
+export type Refusal = {
+	location: string;
+	code: ErrorCode;
+	limit?: number;
+	line?: number;
+	message?: string;
+};

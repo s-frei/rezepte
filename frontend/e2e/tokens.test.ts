@@ -124,9 +124,7 @@ test('a token with no access says so before it is submitted', async ({ page }) =
 	await page.goto('/settings/api');
 	await page.getByRole('button', { name: 'Create token' }).click();
 	const dialog = page.getByRole('dialog');
-	const hint = dialog
-		.getByRole('alert')
-		.filter({ hasText: 'Please choose at least one kind of access' });
+	const hint = dialog.getByRole('alert').filter({ hasText: 'This token could do nothing' });
 	const recipes = dialog.getByRole('radiogroup', { name: 'Recipes' });
 
 	// Accounts start at None, so taking Recipes down to None leaves nothing.

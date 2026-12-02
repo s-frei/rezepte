@@ -17,7 +17,8 @@ import {
 	signOut,
 	tinyPng,
 	uniqueToken,
-	uploadImage
+	uploadImage,
+	type Refusal
 } from './helpers';
 
 test.beforeEach(async ({ page }) => {
@@ -3518,9 +3519,10 @@ test('a refused save shows catalog copy, never the server’s own words', async 
 						errors: [
 							{
 								location: 'body.steps[0].references[0].word',
+								code: 'stale_link',
 								message: '"Saft" does not occur in the step\'s text'
 							}
-						]
+						] satisfies Refusal[]
 					}
 				})
 			: route.fallback()
@@ -3533,6 +3535,56 @@ test('a refused save shows catalog copy, never the server’s own words', async 
 	).toBeVisible();
 	await expect(page.getByText('does not occur')).toHaveCount(0);
 	await expect(page.getByText('validation failed')).toHaveCount(0);
+});
+
+test('spaces around a title at its limit do not count, as the save trims them', async ({
+	page
+}) => {
+	await openNewRecipe(page);
+	const title = page.locator('#editor-title');
+	const pill = title.locator('xpath=ancestor::*[@data-limit-box][1]').locator('[data-limit-pill]');
+	await title.fill(`${'x'.repeat(200)} `);
+	await expect(pill).toHaveText('0');
+	await expect(page.locator('#editor-title-error')).toHaveCount(0);
+	await title.fill(`${'x'.repeat(201)} `);
+	await expect(pill).toHaveText('−1');
+});
+
+test('removing a link clears the refusal it drew', async ({ page }) => {
+	const recipe = await createRecipe(page, {
+		...REFERENCE_RECIPE,
+		title: `Entlinkt ${uniqueToken()}`,
+		steps: [
+			{
+				text: 'Den Saft aufkochen.',
+				references: [{ word: 'Saft', groupName: 'Grütze', ingredientName: 'Saft' }],
+				times: []
+			}
+		]
+	});
+	await page.route(`**/api/v1/recipes/${recipe.id}`, (route) =>
+		route.request().method() === 'PUT'
+			? route.fulfill({
+					status: 422,
+					contentType: 'application/problem+json',
+					json: {
+						title: 'Unprocessable Entity',
+						status: 422,
+						errors: [
+							{ location: 'body.steps[0].references[0].word', code: 'stale_link' }
+						] satisfies Refusal[]
+					}
+				})
+			: route.fallback()
+	);
+
+	await page.goto(`/recipes/${recipe.slug}/edit`);
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	const refusal = page.getByText('A link, time or photo in this step no longer matches its text');
+	await expect(refusal).toBeVisible();
+	await page.getByRole('button', { name: '1 linked' }).click();
+	await page.getByRole('button', { name: 'Remove link "Saft · 400 ml · Grütze"' }).click();
+	await expect(refusal).toHaveCount(0);
 });
 
 test('the recipe page names its author under the source and opens their card', async ({
@@ -4863,9 +4915,11 @@ test.describe('ingredient search', () => {
 		await expect(page.getByRole('button', { name: /^Remove Item/ })).toHaveCount(20);
 		const field = searchField(page);
 		await field.fill('zw');
-		await expect(page.getByText('Up to 20 ingredients: remove one to add another.')).toBeVisible();
+		await expect(
+			page.getByText('Up to 20 ingredients. Remove one first, then you can add another.')
+		).toBeVisible();
 		await expect(field).toHaveAccessibleDescription(
-			'Up to 20 ingredients: remove one to add another.'
+			'Up to 20 ingredients. Remove one first, then you can add another.'
 		);
 		// A listbox holds only options and groups.
 		const roles = await page

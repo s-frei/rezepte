@@ -361,7 +361,7 @@ test('a forgotten password is reset by username', async ({ page, request }) => {
 
 	await page.context().clearCookies({ name: 'rezepte_session' });
 	await login(page, name);
-	await expect(page.getByRole('alert')).toHaveText('That username or password is wrong.');
+	await expect(page.getByRole('alert')).toContainText('That username or password is wrong');
 	await login(page, name, devPasswordNext(name));
 	await expect(page).toHaveURL('/');
 });
@@ -482,7 +482,9 @@ test('an admin cannot save an address the service refuses', async ({ page }) => 
 	await dialog.getByLabel('Email').fill(`a..b@example.com`);
 	// Mail is on here, so the button names the mail the save would send.
 	await dialog.getByRole('button', { name: 'Save and send mail' }).click();
-	await expect(dialog.getByText('That is not an email address')).toBeVisible();
+	await expect(
+		dialog.getByText('That is not an email address. One looks like name@example.com')
+	).toBeVisible();
 	await page.reload();
 	await expect(page.getByText('No address')).toBeVisible();
 });

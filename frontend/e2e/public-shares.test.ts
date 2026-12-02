@@ -19,7 +19,8 @@ import {
 	setPublicShares,
 	tinyPng,
 	uniqueToken,
-	uploadImage
+	uploadImage,
+	type Refusal
 } from './helpers';
 
 // Public sharing is an instance-wide switch, like link previews: this file
@@ -769,7 +770,11 @@ test('a re-time the service refuses keeps the link, or drops a gone one', async 
 		await createPublicShare(page, recipe.id, 7);
 		let answer: { status: number; json: object } = {
 			status: 422,
-			json: { title: 'Unprocessable Entity', status: 422, errors: [{ location: 'body.days' }] }
+			json: {
+				title: 'Unprocessable Entity',
+				status: 422,
+				errors: [{ location: 'body.days', code: 'above_max', limit: 30 }] satisfies Refusal[]
+			}
 		};
 		await page.route('**/api/v1/shares/*', (route) =>
 			route.request().method() === 'PATCH'
@@ -784,7 +789,11 @@ test('a re-time the service refuses keeps the link, or drops a gone one', async 
 
 		// Above a maximum lowered meanwhile: the link stays as it was.
 		await sheet.getByRole('button', { name: '30 days' }).click();
-		await expect(page.getByText('That lifetime is longer than the maximum allowed.')).toBeVisible();
+		await expect(
+			page.getByText(
+				'Links may no longer live that long. Reload the page and pick a shorter lifetime.'
+			)
+		).toBeVisible();
 		await expect(everyone).toBeChecked();
 		await expect(sheet.getByRole('button', { name: '7 days' })).toHaveAttribute(
 			'aria-pressed',
@@ -792,7 +801,14 @@ test('a re-time the service refuses keeps the link, or drops a gone one', async 
 		);
 
 		// Revoked meanwhile, in another tab: the sheet falls back to the just-for-us link.
-		answer = { status: 404, json: { title: 'Not Found', status: 404 } };
+		answer = {
+			status: 404,
+			json: {
+				title: 'Not Found',
+				status: 404,
+				errors: [{ location: '', code: 'not_found' }] satisfies Refusal[]
+			}
+		};
 		await sheet.getByRole('button', { name: '30 days' }).click();
 		await expect(page.getByText('The lifetime could not be changed.')).toBeVisible();
 		await expect(sheet.getByRole('radio', { name: 'Just for us' })).toBeChecked();
@@ -800,7 +816,15 @@ test('a re-time the service refuses keeps the link, or drops a gone one', async 
 		await expect(sheet.getByText('Opens without an account', { exact: true })).toBeVisible();
 
 		// The right withdrawn meanwhile: the link is paused, nothing hands it on.
-		answer = { status: 403, json: { title: 'Forbidden', status: 403, reason: 'not-allowed' } };
+		answer = {
+			status: 403,
+			json: {
+				title: 'Forbidden',
+				status: 403,
+				reason: 'not-allowed',
+				errors: [{ location: '', code: 'sharing_not_allowed' }] satisfies Refusal[]
+			}
+		};
 		await page.goto(`/recipes/${recipe.slug}`);
 		await page.getByRole('button', { name: 'Shared publicly' }).click();
 		await expect(everyone).toBeChecked();
@@ -829,7 +853,14 @@ test('revoking a link that is already gone lets go of it', async ({ page }) => {
 		// Revoked meanwhile, in another tab: the service no longer knows it.
 		await page.route('**/api/v1/shares/*', (route) =>
 			route.request().method() === 'DELETE'
-				? route.fulfill({ status: 404, json: { title: 'Not Found', status: 404 } })
+				? route.fulfill({
+						status: 404,
+						json: {
+							title: 'Not Found',
+							status: 404,
+							errors: [{ location: '', code: 'not_found' }] satisfies Refusal[]
+						}
+					})
 				: route.fallback()
 		);
 		await page.setViewportSize({ width: 360, height: 900 });
