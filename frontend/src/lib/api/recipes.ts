@@ -28,6 +28,8 @@ export type RecipeCard = {
 	id: string;
 	slug: string;
 	title: string;
+	/** The description's first sentence, at most 160 characters; empty without a description. */
+	summary: string;
 	tags: string[];
 	totalMinutes: number | null;
 	coverImageId: string | null;

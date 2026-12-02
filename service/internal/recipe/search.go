@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/s-frei/rezepte/service/internal/db"
@@ -346,6 +347,7 @@ func toCard(row sqlc.Recipe, tags []string, favorite bool, createdBy, updatedBy 
 		ID:           row.ID,
 		Slug:         row.Slug,
 		Title:        row.Title,
+		Summary:      summary(row.Description),
 		Tags:         tags,
 		TotalMinutes: totalMinutes(row.PrepMinutes, row.CookMinutes),
 		CoverImageID: row.CoverImageID,
@@ -355,6 +357,42 @@ func toCard(row sqlc.Recipe, tags []string, favorite bool, createdBy, updatedBy 
 		CreatedBy: createdBy,
 		UpdatedBy: updatedBy,
 	}, nil
+}
+
+// summaryLimit caps Card.Summary in runes, the ellipsis included.
+const summaryLimit = 160
+
+// summary is the first sentence of a description, for a card's subtitle:
+// the text up to the first '.', '!', '?' or '…' followed by whitespace or
+// the end, or up to the first line break, whichever comes first, with its
+// whitespace collapsed. Past summaryLimit runes it is cut at the last word
+// boundary and ends in "…". ponytail: a naive split, so "z. B." ends the
+// sentence after "z."; an abbreviation list if that shows on real cards.
+func summary(description string) string {
+	s := strings.TrimSpace(description)
+	if i := strings.IndexAny(s, "\r\n"); i >= 0 {
+		s = s[:i]
+	}
+	for i, r := range s {
+		if !strings.ContainsRune(".!?…", r) {
+			continue
+		}
+		end := i + utf8.RuneLen(r)
+		if next, _ := utf8.DecodeRuneInString(s[end:]); end == len(s) || unicode.IsSpace(next) {
+			s = s[:end]
+			break
+		}
+	}
+	s = strings.Join(strings.Fields(s), " ")
+	runes := []rune(s)
+	if len(runes) <= summaryLimit {
+		return s
+	}
+	head := string(runes[:summaryLimit-1])
+	if i := strings.LastIndex(head, " "); i > 0 {
+		head = head[:i]
+	}
+	return strings.TrimRight(head, " ,;:–-") + "…"
 }
 
 // totalMinutes adds prep and cook minutes when at least one is set,

@@ -385,6 +385,9 @@
           "slug": {
             "type": "string"
           },
+          "summary": {
+            "type": "string"
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -423,6 +426,7 @@
           "id",
           "slug",
           "title",
+          "summary",
           "tags",
           "totalMinutes",
           "coverImageId",

@@ -164,9 +164,13 @@ type Recipe struct {
 
 // Card is the summary of a recipe shown in listings.
 type Card struct {
-	ID           string    `json:"id"`
-	Slug         string    `json:"slug"`
-	Title        string    `json:"title"`
+	ID    string `json:"id"`
+	Slug  string `json:"slug"`
+	Title string `json:"title"`
+	// Summary is the description's first sentence, at most 160 characters,
+	// for the subtitle of a card without a photo; empty without a
+	// description.
+	Summary      string    `json:"summary"`
 	Tags         []string  `json:"tags"`
 	TotalMinutes *int      `json:"totalMinutes" nullable:"true"`
 	CoverImageID *string   `json:"coverImageId" nullable:"true"`
