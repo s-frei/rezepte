@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { refusedWith } from '#lib/validation/server-errors.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -15,15 +16,17 @@
 	import { session } from '#lib/auth.svelte.js';
 	import NewPasswordFields from '#lib/components/settings/NewPasswordFields.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
+	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
 	import PersonMark from '#lib/components/ui/PersonMark.svelte';
 	import { userColorLabel } from '#lib/user/color-label.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { announceSession } from '#lib/session-broadcast.js';
 	import {
+		newPasswordProblem,
 		passwordErrorsFromApi,
-		validateNewPassword,
-		type PasswordErrors
+		repeatProblem
 	} from '#lib/settings/password.js';
+	import { FormValidation } from '#lib/validation/form-state.svelte.js';
 
 	// Read once on mount and kept only in memory from then on: the address bar
 	// is stripped of the fragment immediately (below), whether or not the
@@ -70,7 +73,10 @@
 
 	let password = $state('');
 	let repeat = $state('');
-	let errors = $state<PasswordErrors>({});
+	const v = new FormValidation({
+		next: () => newPasswordProblem(password),
+		repeat: () => repeatProblem(password, repeat)
+	});
 	let submitting = $state(false);
 	let submitError = $state<string | null>(null);
 
@@ -86,7 +92,7 @@
 			color = info.color;
 			inviter = info.inviter;
 		} catch (e) {
-			if (e instanceof ApiError && e.status === 404) {
+			if (refusedWith(e, 'link_expired')) {
 				// Unknown, used or expired - one message for all three, so
 				// this page learns nothing a prober could not already tell
 				// from the response.
@@ -135,10 +141,7 @@
 			return;
 		}
 		submitError = null;
-		errors = validateNewPassword(password, repeat);
-		if (Object.keys(errors).length > 0) {
-			return;
-		}
+		if (v.submit().length > 0) return;
 		submitting = true;
 		try {
 			session.user = await redeemSetupLink(token, password);
@@ -146,12 +149,13 @@
 			// A full load, so nothing of a previous person on this device survives.
 			window.location.assign('/');
 		} catch (e) {
-			if (e instanceof ApiError && e.status === 404) {
+			if (refusedWith(e, 'link_expired')) {
 				// Used by another tab, or simply expired, while this one sat open.
 				invalid = true;
 			} else if (e instanceof ApiError && e.status === 422) {
-				errors = passwordErrorsFromApi(e.errors);
-				if (Object.keys(errors).length === 0) {
+				const refused = passwordErrorsFromApi(e.errors, password);
+				v.server(refused);
+				if (Object.keys(refused).length === 0) {
 					submitError = m.login_error_generic();
 				}
 			} else {
@@ -179,13 +183,21 @@
 >
 	{#if !loading}
 		{#if !token && oidc?.enabled && (oidcReturn === 'failed' || oidcReturn === 'taken')}
-			<div class="space-y-2 text-center lg:text-left">
-				<p role="alert" class="text-body font-medium text-destructive">
-					{oidcReturn === 'taken'
-						? m.oidc_taken({ name: oidc.name })
-						: m.oidc_failed({ name: oidc.name })}
-				</p>
-				<p class="text-body text-text-muted">{m.welcome_reopen()}</p>
+			<!-- Centered below lg, as the page's other states are. -->
+			<div role="alert" class="mx-auto w-fit max-w-full lg:mx-0">
+				<FieldBubble
+					id="welcome-oidc-error"
+					arrow="none"
+					problem={{
+						kind: 'app',
+						severity: 'error',
+						why:
+							oidcReturn === 'taken'
+								? m.oidc_taken({ name: oidc.name })
+								: m.oidc_failed({ name: oidc.name }),
+						how: m.welcome_reopen()
+					}}
+				/>
 			</div>
 		{:else if invalid}
 			<div class="space-y-2 text-center lg:text-left">
@@ -277,11 +289,17 @@
 					floating
 					bind:password
 					bind:repeat
-					bind:errors
+					form={v}
 					userInputs={[username, displayName]}
 				/>
 				{#if submitError}
-					<p role="alert" class="text-caption font-medium text-destructive">{submitError}</p>
+					<div role="alert">
+						<FieldBubble
+							id="welcome-error"
+							arrow="none"
+							problem={{ kind: 'app', severity: 'error', why: submitError, how: '' }}
+						/>
+					</div>
 				{/if}
 				<Button type="submit" size="lg" class="w-full" busy={submitting}>
 					{reset ? m.welcome_reset_submit() : m.welcome_submit()}

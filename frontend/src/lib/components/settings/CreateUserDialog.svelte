@@ -20,10 +20,14 @@
 	import Input from '#lib/components/ui/Input.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import { languageOptions } from '#lib/i18n/languages.js';
-	import { withoutErrors } from '#lib/form-errors.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { passwordErrorsFromApi, validateNewPassword } from '#lib/settings/password.js';
+	import { accountProblems } from '#lib/settings/account-problems.js';
+	import { newPasswordProblem, repeatProblem } from '#lib/settings/password.js';
+	import { check } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import { focusNext } from '#lib/validation/focus-next.js';
+	import { FormValidation } from '#lib/validation/form-state.svelte.js';
 	import { leastUsedColor, USER_COLORS, type UserColor } from '#lib/user/color.js';
 	import ColorPicker from './ColorPicker.svelte';
 	import NewPasswordFields from './NewPasswordFields.svelte';
@@ -69,8 +73,22 @@
 	// Held as a plain string because that is what the select binds; narrowed
 	// back to Locale on submit, where the API type demands it.
 	let locale = $state<string>(getLocale());
-	let errors = $state<{ username?: string; email?: string; next?: string; repeat?: string }>({});
 	let saving = $state(false);
+
+	const v = new FormValidation({
+		username: () => check(username, rules.users.username),
+		displayName: () => check(displayName, rules.users.displayName),
+		email: () => check(email, rules.users.email),
+		next: () => (mode === 'password' ? newPasswordProblem(password) : null),
+		repeat: () => (mode === 'password' ? repeatProblem(password, repeat) : null)
+	});
+	const ids = {
+		username: 'new-user-name',
+		displayName: 'new-user-display-name',
+		email: 'new-user-email',
+		next: 'new-user-password',
+		repeat: 'new-user-password-repeat'
+	};
 
 	const localeOptions = languageOptions();
 
@@ -101,58 +119,43 @@
 			role = 'user';
 			color = leastUsedColor(untrack(() => people));
 			locale = getLocale();
-			errors = {};
+			v.reset();
 		}
 	});
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		if (saving) return;
-		errors = {};
-		if (username.trim() === '') {
-			errors.username = m.users_validation_username();
-		}
-		if (mode === 'password') {
-			const pw = validateNewPassword(password, repeat);
-			if (pw.next) {
-				errors.next = pw.next;
-			}
-			if (pw.repeat) {
-				errors.repeat = pw.repeat;
-			}
-		}
-		if (Object.keys(errors).length > 0) {
-			return;
-		}
+		if (v.submit().length > 0) return;
 		saving = true;
+		const sent = {
+			username: username.trim(),
+			displayName: displayName.trim(),
+			email: email.trim(),
+			password
+		};
 		try {
 			const created = await createUser({
-				username: username.trim(),
-				displayName: displayName.trim(),
+				username: sent.username,
+				displayName: sent.displayName,
 				password: mode === 'password' ? password : undefined,
 				role: role as UserRole,
 				color,
 				locale: locale as Locale,
-				email: email.trim() || undefined
+				email: sent.email || undefined
 			});
 			toast.success(m.users_created({ username: created.username }));
 			open = false;
 			oncreated(created, created.setupLink ?? null);
 		} catch (error) {
-			if (error instanceof ApiError && error.status === 409) {
-				toast.error(m.users_username_taken());
-			} else if (error instanceof ApiError && error.status === 422) {
-				if (error.errors.some((e) => e.location === 'body.username')) {
-					errors.username = m.users_validation_username();
-				}
-				if (error.errors.some((e) => e.location === 'body.email')) {
-					errors.email = m.settings_profile_email_invalid();
-				}
-				const password = passwordErrorsFromApi(error.errors).next;
-				if (password) {
-					errors.next = password;
-				}
-				if (Object.keys(errors).length === 0) toast.error(m.users_create_error());
+			// A taken name (409) and a refused field (422) land on their field.
+			const { password: next, ...refused } =
+				error instanceof ApiError && (error.status === 409 || error.status === 422)
+					? accountProblems(error.errors, sent)
+					: {};
+			const problems = { ...refused, ...(next ? { next } : {}) };
+			if (Object.keys(problems).length > 0) {
+				v.server(problems);
 			} else if (!isSignedOut(error)) {
 				// 401 already redirects to the login page (see #lib/api/client).
 				toast.error(m.users_create_error());
@@ -193,9 +196,11 @@
 					label={m.login_username()}
 					autocomplete="off"
 					required
+					rule={rules.users.username}
 					bind:value={username}
-					oninput={() => (errors = withoutErrors(errors, ['username']))}
-					error={errors.username ?? null}
+					oninput={() => v.input('username')}
+					onblur={() => v.blur('username')}
+					problem={v.problem('username')}
 				/>
 				<!-- Optional: an empty one means the API keeps the login name, which is
 				     exactly what a small instance of first names wants. -->
@@ -203,9 +208,10 @@
 					id="new-user-display-name"
 					label={m.users_field_display_name()}
 					autocomplete="off"
-					maxlength={64}
-					counter={64}
+					rule={rules.users.displayName}
 					bind:value={displayName}
+					oninput={() => v.input('displayName')}
+					problem={v.problem('displayName')}
 				/>
 				<Input
 					id="new-user-email"
@@ -213,10 +219,11 @@
 					label="{m.users_field_email()} · {m.users_field_optional()}"
 					hint={mails ? undefined : m.users_field_email_hint()}
 					autocomplete="off"
-					maxlength={254}
+					rule={rules.users.email}
 					bind:value={email}
-					oninput={() => (errors = withoutErrors(errors, ['email']))}
-					error={errors.email ?? null}
+					oninput={() => v.input('email')}
+					onblur={() => v.blur('email')}
+					problem={v.problem('email')}
 				/>
 				<ColorPicker bind:value={color} {people} selfId="" label={m.users_field_color()} />
 				<div>
@@ -305,7 +312,7 @@
 						required
 						bind:password
 						bind:repeat
-						bind:errors
+						form={v}
 						userInputs={[username, displayName]}
 					/>
 				{/if}
@@ -320,7 +327,10 @@
 				address={email.trim()}
 			/>
 		{/if}
-		<DialogActions class="pt-2">
+		<DialogActions
+			class="pt-2"
+			problems={{ count: v.submitted ? v.open : 0, onnext: () => focusNext(v, ids) }}
+		>
 			<Button variant="ghost" onclick={() => (open = false)}>{m.common_cancel()}</Button>
 			<Button type="submit" busy={saving} aria-describedby={mails ? 'new-user-notice' : undefined}>
 				{!mails

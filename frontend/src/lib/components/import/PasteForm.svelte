@@ -19,7 +19,14 @@
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { slide } from 'svelte/transition';
 	import Button from '#lib/components/ui/Button.svelte';
+	import ExcessTwin from '#lib/components/ui/ExcessTwin.svelte';
+	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
+	import LimitEdge from '#lib/components/ui/LimitEdge.svelte';
 	import { narrow } from '#lib/ui/narrow.js';
+	import { scrollFades } from '#lib/ui/scroll-fades.svelte.js';
+	import { excessStart, shownProblem } from '#lib/validation/check.js';
+	import type { FieldCopy } from '#lib/validation/messages.js';
+	import type { Problem, Rule } from '#lib/validation/rule.js';
 
 	// The paste form both imports share, the recipe's and the shopping
 	// list's, inside a `ResponsiveDialog`: the title, a refusal in place of
@@ -32,6 +39,9 @@
 		title,
 		lead,
 		error,
+		rule,
+		problem,
+		copy,
 		fieldId,
 		fieldLabel,
 		placeholder,
@@ -51,6 +61,12 @@
 		lead: string;
 		/** Shown in place of the lead. */
 		error: string | null;
+		/** The field's schema rule: a `maxLength` draws its line and count. */
+		rule?: Rule;
+		/** What the field shows: a refusal of the paste, as a bubble under it. */
+		problem?: Problem | null;
+		/** The field's own "how" line. */
+		copy?: FieldCopy;
 		fieldId: string;
 		fieldLabel: string;
 		placeholder: string;
@@ -69,6 +85,10 @@
 
 	const sheet = $derived(narrow.current);
 	const DURATION = $derived(prefersReducedMotion.current ? 0 : 180);
+	const shown = $derived(shownProblem(problem, rule, value));
+	const invalid = $derived(shown?.severity === 'error');
+	const marked = $derived(excessStart(value, rule) !== null);
+	let area = $state<HTMLTextAreaElement>();
 </script>
 
 {#snippet field()}
@@ -76,18 +96,54 @@
 	<!-- Dashed like a drop area: a link dragged from the browser lands in it.
 	     In the sheet, text makes it grow with its lines instead of scrolling
 	     inside the sheet's scrolling body: two scrollers in one another move
-	     whichever the finger lands on. Empty, it is as tall as its rows. -->
-	<textarea
-		id={fieldId}
-		bind:value
-		{rows}
-		{placeholder}
-		{disabled}
-		style:min-height={sheet && value ? `calc(${rows}lh + 1.5rem + 4px)` : undefined}
-		class="{sheet && value
-			? 'field-sizing-content resize-none'
-			: 'resize-y'} mt-4 block w-full rounded-md border-2 border-dashed border-handle bg-surface-elevated px-3.5 py-3 text-body-sm transition outline-none focus:border-primary disabled:opacity-60"
-	></textarea>
+	     whichever the finger lands on. Empty, it is as tall as its rows. In
+	     the dialog it scrolls inside an inset, as `Textarea`: the thumb clear
+	     of the corners and ending above the count, faded where text runs
+	     out of sight. -->
+	<div
+		data-limit-box
+		style:--limit-border="2px"
+		style:--fade-top="4px"
+		style:--fade-bottom="12px"
+		class={[
+			'scroll-fades relative mt-4 rounded-md border-2 border-dashed bg-surface-elevated pt-1 pr-1 pb-3 transition',
+			invalid
+				? 'border-destructive shadow-[0_0_0_3px_var(--color-destructive-soft)]'
+				: 'border-handle focus-within:border-primary'
+		]}
+	>
+		<div class="relative">
+			<ExcessTwin
+				{value}
+				{rule}
+				{area}
+				class="pt-2 pr-2.5 pb-1.5 pl-3.5 text-body-sm wrap-break-word"
+			/>
+			<textarea
+				id={fieldId}
+				bind:this={area}
+				bind:value
+				{@attach scrollFades(() => value)}
+				{rows}
+				{placeholder}
+				{disabled}
+				aria-invalid={invalid ? 'true' : undefined}
+				aria-describedby={shown ? `${fieldId}-error` : undefined}
+				style:min-height={sheet && value ? `calc(${rows}lh + 0.875rem)` : undefined}
+				class="{sheet && value
+					? 'field-sizing-content resize-none'
+					: 'resize-y'} relative block w-full [scrollbar-gutter:stable] bg-transparent pt-2 pr-2.5 pb-1.5 pl-3.5 text-body-sm outline-none disabled:opacity-60"
+			></textarea>
+		</div>
+		{#if rule}
+			<LimitEdge {value} {rule} id={fieldId} />
+		{/if}
+	</div>
+	{#if shown}
+		<div class="pt-2">
+			<FieldBubble id="{fieldId}-error" problem={shown} field={fieldLabel} {copy} {marked} />
+		</div>
+	{/if}
 {/snippet}
 
 <!-- On a phone the sheet's handle closes it, so the submit stands alone and

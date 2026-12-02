@@ -8,7 +8,7 @@
 	import { toast } from 'svelte-sonner';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { isSignedOut } from '#lib/api/client.js';
+	import { ApiError, isSignedOut } from '#lib/api/client.js';
 	import {
 		createDraft,
 		draftFailure,
@@ -24,6 +24,10 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { putDraft } from '#lib/recipe/draft.js';
 	import { detectInput } from '#lib/recipe/import-input.js';
+	import { codePoints, sentLength } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import type { Problem } from '#lib/validation/rule.js';
+	import { serverProblems } from '#lib/validation/server-errors.js';
 
 	let {
 		ondone,
@@ -39,8 +43,14 @@
 	/** Set when a page had no recipe: the text pasted next keeps it as source. */
 	let fallback = $state<{ url: string; host: string } | null>(null);
 	let duplicate = $state<RecipeDraft | null>(null);
+	// A link or text the server refused by its schema (too long, say), on
+	// the field until the field changes.
+	let refusal = $state<{ raw: string; problem: Problem } | null>(null);
+	const refused = $derived(refusal?.raw === raw ? refusal.problem : null);
 
 	const input = $derived(detectInput(raw));
+	const rule = $derived(input.kind === 'link' ? rules.recipeImport.url : rules.recipeImport.text);
+	const overLimit = $derived(sentLength(raw) > (rule.maxLength ?? Infinity));
 	// The example shows whole in the empty field, as the list import's does,
 	// and text keeps that height; a link needs three lines.
 	const placeholder = $derived(`${m.import_field_placeholder()}\n\n${m.import_example()}`);
@@ -102,7 +112,8 @@
 	}
 
 	async function read() {
-		if (input.kind === 'empty' || reading) return;
+		// Over its limit the field says so already; nothing is sent.
+		if (input.kind === 'empty' || reading || overLimit) return;
 		reading = true;
 		failure = null;
 		// A new link is a new source; the old one stays only for text.
@@ -113,8 +124,12 @@
 				input.kind === 'link' ? { url: input.url } : { text: input.text },
 				signal
 			);
-			// The service drops a source over 500 characters; so does the import.
-			if (input.kind === 'text' && fallback && fallback.url.length <= 500) {
+			// The service drops a source over its limit; so does the import.
+			if (
+				input.kind === 'text' &&
+				fallback &&
+				codePoints(fallback.url) <= (rules.recipe.sourceUrl.maxLength ?? Infinity)
+			) {
 				draft.recipe.sourceUrl = fallback.url;
 			}
 			if (draft.duplicate) {
@@ -126,12 +141,15 @@
 		} catch (error) {
 			if (signal.aborted) return;
 			const reason = draftFailure(error);
-			if (!reason) {
+			const problem = reason ? null : schemaProblem(error);
+			if (problem) {
+				refusal = { raw, problem };
+			} else if (!reason) {
 				// 401 already redirects to the login page (see #lib/api/client).
 				if (!isSignedOut(error)) toast.error(m.import_error());
 			} else {
 				failure = reason;
-				if (reason === 'no-recipe' && input.kind === 'link') {
+				if (reason === 'no_recipe' && input.kind === 'link') {
 					fallback = { url: input.url, host: input.host };
 					raw = '';
 				}
@@ -141,6 +159,20 @@
 			if (reads.signal === signal) reading = false;
 		}
 		await focusField();
+	}
+
+	/** A 422 by the schema on what was sent: the length of the link or the text. */
+	function schemaProblem(error: unknown): Problem | null {
+		if (!(error instanceof ApiError) || error.status !== 422 || input.kind === 'empty') return null;
+		const sent = input.kind === 'link' ? input.url : input.text;
+		return (
+			serverProblems(
+				error.errors,
+				(path) => (path === 'url' || path === 'text' ? 'field' : null),
+				{ field: rule },
+				{ field: sent }
+			).field ?? null
+		);
 	}
 
 	async function open(draft: RecipeDraft, signal: AbortSignal) {
@@ -181,7 +213,7 @@
 
 	const DURATION = $derived(prefersReducedMotion.current ? 0 : 180);
 	const failureText = $derived(
-		failure === 'no-recipe'
+		failure === 'no_recipe'
 			? m.import_failed_no_recipe({ host: fallback?.host ?? '' })
 			: failure === 'unreachable'
 				? m.import_failed_unreachable()
@@ -204,6 +236,8 @@
 	title={m.import_title()}
 	lead={m.import_lead()}
 	error={failureText}
+	{rule}
+	problem={refused}
 	fieldId="import-field"
 	fieldLabel={m.import_field_label()}
 	{placeholder}

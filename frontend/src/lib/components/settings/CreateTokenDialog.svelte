@@ -12,10 +12,14 @@
 	import AccessLadder from '#lib/components/ui/AccessLadder.svelte';
 	import BaseDialog from '#lib/components/ui/BaseDialog.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
+	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
-	import { withoutErrors } from '#lib/form-errors.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { check } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import { FormValidation } from '#lib/validation/form-state.svelte.js';
+	import { serverProblems } from '#lib/validation/server-errors.js';
 
 	let {
 		open = $bindable(false),
@@ -32,8 +36,8 @@
 	let lists = $state<UserAccess>('none');
 	let plan = $state<UserAccess>('none');
 	let expiry = $state('90');
-	let errors = $state<{ name?: string }>({});
 	let saving = $state(false);
+	const v = new FormValidation({ name: () => check(name, rules.tokens.name) });
 
 	const accessOptions: { value: UserAccess; label: string }[] = [
 		{ value: 'none', label: m.tokens_access_none() },
@@ -109,20 +113,14 @@
 			lists = 'none';
 			plan = 'none';
 			expiry = '90';
-			errors = {};
+			v.reset();
 		}
 	});
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		if (saving) return;
-		errors = {};
-		if (name.trim() === '') {
-			errors.name = m.tokens_validation_name();
-		}
-		if (noAccess || Object.keys(errors).length > 0) {
-			return;
-		}
+		if (v.submit().length > 0 || noAccess) return;
 		saving = true;
 		try {
 			const expiresInDays: TokenExpiry =
@@ -132,13 +130,17 @@
 			open = false;
 			oncreated(created);
 		} catch (error) {
-			if (
-				error instanceof ApiError &&
-				error.status === 422 &&
-				error.errors.some((e) => e.location === 'body.name')
-			) {
-				// The client already refused an empty name, so the server's is the 64 limit.
-				errors.name = m.tokens_validation_name_too_long();
+			const refused =
+				error instanceof ApiError && error.status === 422
+					? serverProblems(
+							error.errors,
+							(path) => (path === 'name' ? 'name' : null),
+							rules.tokens,
+							{ name: name.trim() }
+						)
+					: {};
+			if (refused.name) {
+				v.server(refused);
 			} else if (!isSignedOut(error)) {
 				// 401 already redirects to the login page (see #lib/api/client).
 				toast.error(m.tokens_create_error());
@@ -161,9 +163,10 @@
 			hint={m.tokens_field_name_hint()}
 			autocomplete="off"
 			required
+			rule={rules.tokens.name}
 			bind:value={name}
-			oninput={() => (errors = withoutErrors(errors, ['name']))}
-			error={errors.name ?? null}
+			oninput={() => v.input('name')}
+			problem={v.problem('name')}
 		/>
 		<div class="space-y-3">
 			<div class="flex flex-col gap-1.5">
@@ -203,7 +206,18 @@
 				/>
 			</div>
 			{#if noAccess}
-				<p role="alert" class="text-caption text-destructive">{m.tokens_validation_scopes()}</p>
+				<div role="alert">
+					<FieldBubble
+						id="new-token-scopes-error"
+						arrow="none"
+						problem={{
+							kind: 'app',
+							severity: 'error',
+							why: m.tokens_validation_scopes(),
+							how: m.tokens_validation_scopes_how()
+						}}
+					/>
+				</div>
 			{/if}
 		</div>
 		<div class="flex flex-col gap-1.5">

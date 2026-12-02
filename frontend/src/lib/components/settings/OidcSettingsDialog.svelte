@@ -10,6 +10,12 @@
 	import Input from '#lib/components/ui/Input.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { connectedWarning, providerName, secretRequired } from '#lib/settings/sign-in.js';
+	import { check } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import { focusNext } from '#lib/validation/focus-next.js';
+	import { FormValidation } from '#lib/validation/form-state.svelte.js';
+	import type { Problem } from '#lib/validation/rule.js';
+	import { hasCode, serverProblems } from '#lib/validation/server-errors.js';
 	import ConnectedAccounts from './ConnectedAccounts.svelte';
 
 	let {
@@ -27,9 +33,6 @@
 	let clientId = $state('');
 	let secret = $state('');
 	let removeSecret = $state(false);
-	let issuerError = $state<string | null>(null);
-	let clientIdError = $state<string | null>(null);
-	let secretError = $state<string | null>(null);
 	let saving = $state(false);
 	let switchOpen = $state(false);
 
@@ -42,7 +45,7 @@
 		clientId = current.clientId;
 		secret = '';
 		removeSecret = false;
-		issuerError = clientIdError = secretError = null;
+		v.reset();
 	});
 
 	function config(): SignInConfig {
@@ -55,23 +58,31 @@
 		};
 	}
 
-	function submit(event: SubmitEvent) {
-		event.preventDefault();
-		issuerError = issuer.trim() ? null : m.settings_sign_in_field_required();
-		clientIdError = clientId.trim() ? null : m.settings_sign_in_field_required();
-		if (issuerError || clientIdError) return;
-		// The server would refuse this; say so before the switch warning.
-		if (
+	const secretMissing: Problem = {
+		kind: 'required',
+		severity: 'error',
+		why: m.settings_sign_in_field_secret_required_why(),
+		how: m.settings_sign_in_field_secret_required()
+	};
+	const v = new FormValidation({
+		issuer: () => check(issuer.trim(), rules.oidc.issuer),
+		clientId: () => check(clientId.trim(), rules.oidc.clientId),
+		// The server would refuse this; said on a save, before the switch warning.
+		secret: () =>
 			secretRequired(current, {
 				issuer: issuer.trim(),
 				clientId: clientId.trim(),
 				secret,
 				removeSecret
 			})
-		) {
-			secretError = m.settings_sign_in_field_secret_required();
-			return;
-		}
+				? secretMissing
+				: null
+	});
+	const ids = { issuer: 'sign-in-issuer', clientId: 'sign-in-client-id', secret: 'sign-in-secret' };
+
+	function submit(event: SubmitEvent) {
+		event.preventDefault();
+		if (v.submit().length > 0) return;
 		// Another issuer leaves the connected accounts behind; say so first.
 		const switching = current.source === 'settings' && issuer.trim() !== current.issuer;
 		if (switching && current.connected > 0) switchOpen = true;
@@ -87,14 +98,30 @@
 			open = false;
 		} catch (error) {
 			if (isSignedOut(error)) return;
-			const field = error instanceof ApiError && error.status === 422 ? error.errors[0] : undefined;
-			if (field?.location === 'body.issuer') {
-				issuerError = m.settings_sign_in_field_issuer_unreachable();
-			} else if (field?.location === 'body.clientSecret') {
-				secretError = m.settings_sign_in_field_secret_required();
-			} else {
-				toast.error(m.settings_sign_in_save_error());
+			// Every refused field at once; the provider's own answers have their copy.
+			const refused =
+				error instanceof ApiError && error.status === 422
+					? serverProblems(
+							error.errors.map((e) =>
+								e.location === 'body.clientSecret' ? { ...e, location: 'body.secret' } : e
+							),
+							(path) =>
+								path === 'issuer' || path === 'clientId' || path === 'secret' ? path : null,
+							rules.oidc,
+							{ issuer: issuer.trim(), clientId: clientId.trim() }
+						)
+					: {};
+			if (hasCode(refused.issuer, 'unreachable')) {
+				refused.issuer = {
+					kind: 'app',
+					severity: 'error',
+					why: m.settings_sign_in_field_issuer_unreachable(),
+					how: m.settings_sign_in_field_issuer_unreachable_how()
+				};
 			}
+			if (hasCode(refused.secret, 'required')) refused.secret = secretMissing;
+			if (Object.keys(refused).length > 0) v.server(refused);
+			else toast.error(m.settings_sign_in_save_error());
 		} finally {
 			saving = false;
 		}
@@ -149,8 +176,9 @@
 					autocomplete="off"
 					required
 					hint={m.settings_sign_in_field_issuer_hint()}
-					error={issuerError}
-					oninput={() => (issuerError = null)}
+					problem={v.problem('issuer')}
+					oninput={() => v.input('issuer')}
+					onblur={() => v.blur('issuer')}
 					bind:value={issuer}
 				/>
 				<Input
@@ -171,8 +199,9 @@
 					label={m.settings_sign_in_field_client_id()}
 					autocomplete="off"
 					required
-					error={clientIdError}
-					oninput={() => (clientIdError = null)}
+					problem={v.problem('clientId')}
+					oninput={() => v.input('clientId')}
+					onblur={() => v.blur('clientId')}
 					bind:value={clientId}
 				/>
 				<Input
@@ -184,13 +213,16 @@
 					hint={current.secretSet
 						? m.settings_sign_in_field_secret_hint()
 						: m.settings_sign_in_field_secret_hint_none()}
-					error={secretError}
-					oninput={() => ((secretError = null), (removeSecret = false))}
+					problem={v.problem('secret')}
+					oninput={() => (v.input('secret'), (removeSecret = false))}
 					bind:value={secret}
 				/>
 			</div>
 		</div>
-		<DialogActions class="border-t border-border pt-4">
+		<DialogActions
+			class="border-t border-border pt-4"
+			problems={{ count: v.submitted ? v.open : 0, onnext: () => focusNext(v, ids) }}
+		>
 			<Button variant="ghost" onclick={() => (open = false)}>{m.common_cancel()}</Button>
 			<Button type="submit" busy={saving}>{m.common_save()}</Button>
 		</DialogActions>

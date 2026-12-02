@@ -11,10 +11,20 @@
 	} from '#lib/api/mail.js';
 	import BaseDialog from '#lib/components/ui/BaseDialog.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
+	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import SegmentedControl from '#lib/components/ui/SegmentedControl.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { mailProblem } from '#lib/settings/mail-problem.js';
+	import {
+		fromProblem,
+		hostProblem,
+		mailFieldProblems,
+		mailProblem,
+		portProblem
+	} from '#lib/settings/mail-problem.js';
+	import { focusNext } from '#lib/validation/focus-next.js';
+	import { FormValidation } from '#lib/validation/form-state.svelte.js';
+	import type { Problem } from '#lib/validation/rule.js';
 	import TestMailRow, { type TestMailResult } from './TestMailRow.svelte';
 
 	let {
@@ -32,7 +42,22 @@
 	let security = $state<MailSecurity>('starttls');
 	let result = $state<TestMailResult | null>(null);
 	let saving = $state(false);
-	let portError = $state<string | null>(null);
+	// A password the server asked for: only a save can tell.
+	const v = new FormValidation({
+		from: () => fromProblem(from),
+		password: (): Problem | null => null,
+		host: () => hostProblem(host),
+		port: () => portProblem(port)
+	});
+	// The port's bubble points at the port: its left, measured, in the row.
+	let rowWidth = $state(0);
+	let portWidth = $state(0);
+	const ids = {
+		from: 'mail-from',
+		password: 'mail-password',
+		host: 'mail-host',
+		port: 'mail-port'
+	};
 
 	const securityOptions = $derived<{ value: MailSecurity; label: string }[]>([
 		{ value: 'starttls', label: 'STARTTLS' },
@@ -52,7 +77,7 @@
 		port = String(current.port);
 		security = current.security;
 		result = null;
-		portError = null;
+		v.reset();
 	});
 
 	function input(): MailConfigInput {
@@ -68,18 +93,18 @@
 		};
 	}
 
-	// Checked here, so a typo gets its own field error instead of the API's
-	// generic "validation failed".
-	function portOk(): boolean {
-		const n = Number(port.trim());
-		const ok = /^\d+$/.test(port.trim()) && n >= 1 && n <= 65535;
-		portError = ok ? null : m.settings_mail_field_port_invalid();
-		return ok;
+	// A test needs a port it can dial; a wrong one says so on its field.
+	function testConfig(): MailConfigInput | null {
+		if (portProblem(port)) {
+			v.blur('port');
+			return null;
+		}
+		return input();
 	}
 
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
-		if (saving || !portOk()) return;
+		if (saving || v.submit().length > 0) return;
 		saving = true;
 		try {
 			onsaved(await saveMailSettings(input()));
@@ -87,8 +112,12 @@
 			open = false;
 		} catch (error) {
 			if (isSignedOut(error)) return;
-			// A refused configuration goes where the test result goes, under the test row.
-			if (error instanceof ApiError && error.status === 422) {
+			// A refused setting goes on its field; one that names no field (the
+			// security, or none) where the test result goes, under the test row.
+			const refused = mailFieldProblems(error, { from, host, port });
+			if (Object.keys(refused).length > 0) {
+				v.server(refused);
+			} else if (error instanceof ApiError && error.status === 422) {
 				result = { ok: false, message: mailProblem(error, m.settings_mail_save_error()) };
 			} else {
 				toast.error(m.settings_mail_save_error());
@@ -128,6 +157,9 @@
 					autocomplete="off"
 					required
 					bind:value={from}
+					oninput={() => v.input('from')}
+					onblur={() => v.blur('from')}
+					problem={v.problem('from')}
 				/>
 				<Input
 					id="mail-from-name"
@@ -156,29 +188,56 @@
 					placeholder={current.passwordSet ? m.settings_mail_field_password_set() : undefined}
 					hint={current.passwordSet ? m.settings_mail_field_password_keep() : undefined}
 					bind:value={password}
+					oninput={() => v.input('password')}
+					problem={v.problem('password')}
 				/>
 			</div>
 			<div class="space-y-4">
 				{@render section(m.settings_mail_section_server())}
-				<div class="grid grid-cols-[2fr_1fr] gap-3">
+				<div class="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-3" bind:offsetWidth={rowWidth}>
 					<Input
 						id="mail-host"
 						label={m.settings_mail_field_host()}
 						autocomplete="off"
 						required
 						bind:value={host}
+						oninput={() => v.input('host')}
+						onblur={() => v.blur('host')}
+						problem={v.problem('host')}
+						bubble={false}
 					/>
-					<Input
-						id="mail-port"
-						label={m.settings_mail_field_port()}
-						inputmode="numeric"
-						autocomplete="off"
-						required
-						bind:value={port}
-						oninput={() => (portError = null)}
-						error={portError}
-					/>
+					<div bind:offsetWidth={portWidth}>
+						<Input
+							id="mail-port"
+							label={m.settings_mail_field_port()}
+							inputmode="numeric"
+							autocomplete="off"
+							required
+							bind:value={port}
+							oninput={() => v.input('port')}
+							onblur={() => v.blur('port')}
+							problem={v.problem('port')}
+							bubble={false}
+						/>
+					</div>
 				</div>
+				<!-- Host and port share a row; their problems stand under it, one
+				     each, pointing at their field and naming it. The port keeps
+				     room for five digits at any width. -->
+				{#each ['host', 'port'] as const as key (key)}
+					{@const problem = v.problem(key)}
+					{#if problem}
+						<!-- 14px under the row, as an `Input`'s own bubble under its field. -->
+						<div class="-mt-0.5">
+							<FieldBubble
+								id="{ids[key]}-error"
+								{problem}
+								name={key === 'host' ? m.settings_mail_field_host() : m.settings_mail_field_port()}
+								arrow={key === 'host' ? '22px' : `${rowWidth - portWidth + 22}px`}
+							/>
+						</div>
+					{/if}
+				{/each}
 				<div class="space-y-1.5">
 					<span class="block text-caption font-semibold">
 						{m.settings_mail_field_security()}
@@ -192,8 +251,11 @@
 				</div>
 			</div>
 		</div>
-		<div class="pt-2"><TestMailRow config={() => (portOk() ? input() : null)} bind:result /></div>
-		<DialogActions class="border-t border-border pt-4">
+		<div class="pt-2"><TestMailRow config={testConfig} bind:result /></div>
+		<DialogActions
+			class="border-t border-border pt-4"
+			problems={{ count: v.submitted ? v.open : 0, onnext: () => focusNext(v, ids) }}
+		>
 			<Button variant="ghost" onclick={() => (open = false)}>{m.common_cancel()}</Button>
 			<Button type="submit" busy={saving}>{m.common_save()}</Button>
 		</DialogActions>

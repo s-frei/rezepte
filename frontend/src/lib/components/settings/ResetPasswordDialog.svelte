@@ -8,10 +8,11 @@
 	import Button from '#lib/components/ui/Button.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import {
+		newPasswordProblem,
 		passwordErrorsFromApi,
-		validateNewPassword,
-		type PasswordErrors
+		repeatProblem
 	} from '#lib/settings/password.js';
+	import { FormValidation } from '#lib/validation/form-state.svelte.js';
 	import NewPasswordFields from './NewPasswordFields.svelte';
 
 	// Takes a nullable user and stays mounted: wrapping the dialog in an
@@ -33,15 +34,19 @@
 	// Typed twice, like the own password change: the admin passes this one on
 	// to someone else, and a typo nobody saw would lock that person out.
 	let repeat = $state('');
-	let errors = $state<PasswordErrors>({});
 	let saving = $state(false);
+
+	const v = new FormValidation({
+		next: () => newPasswordProblem(password),
+		repeat: () => repeatProblem(password, repeat)
+	});
 
 	// Fresh fields every time the dialog opens.
 	$effect(() => {
 		if (open) {
 			password = '';
 			repeat = '';
-			errors = {};
+			v.reset();
 		}
 	});
 
@@ -51,10 +56,7 @@
 		if (!user) {
 			return;
 		}
-		errors = validateNewPassword(password, repeat);
-		if (Object.keys(errors).length > 0) {
-			return;
-		}
+		if (v.submit().length > 0) return;
 		saving = true;
 		try {
 			await updateUser(user.id, { password });
@@ -63,8 +65,9 @@
 			open = false;
 		} catch (failure) {
 			if (failure instanceof ApiError && failure.status === 422) {
-				errors = passwordErrorsFromApi(failure.errors);
-				if (!errors.next) toast.error(m.users_update_error());
+				const refused = passwordErrorsFromApi(failure.errors, password);
+				v.server(refused);
+				if (!refused.next) toast.error(m.users_update_error());
 			} else if (!isSignedOut(failure)) {
 				// 401 already redirects to the login page (see #lib/api/client).
 				toast.error(m.users_update_error());
@@ -87,7 +90,7 @@
 			id="reset-password"
 			bind:password
 			bind:repeat
-			bind:errors
+			form={v}
 			userInputs={[user?.username ?? '', user?.displayName ?? '']}
 		/>
 		<DialogActions class="pt-2">

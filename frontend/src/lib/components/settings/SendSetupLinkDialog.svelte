@@ -7,6 +7,10 @@
 	import Button from '#lib/components/ui/Button.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { accountProblems } from '#lib/settings/account-problems.js';
+	import { check } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import type { Problem } from '#lib/validation/rule.js';
 
 	// The row action's step before a setup link goes out, shown only while
 	// mail is on: by mail to an address, or the link alone to pass on. The
@@ -31,32 +35,32 @@
 	let mode = $state<'mail' | 'self'>('mail');
 	let address = $state('');
 	let busy = $state(false);
-	let error = $state<string | null>(null);
+	let problem = $state<Problem | null>(null);
 
 	$effect(() => {
 		if (open) {
 			mode = 'mail';
 			address = email;
-			error = null;
+			problem = null;
 		}
 	});
 
 	async function run(action: () => Promise<void>) {
 		if (busy) return;
 		busy = true;
-		error = null;
+		problem = null;
 		try {
 			await action();
 			open = false;
 		} catch (e) {
 			// The caller toasts everything but a refused address, which
 			// belongs under the field it came from.
-			if (
-				e instanceof ApiError &&
-				e.status === 422 &&
-				e.errors.some((x) => x.location === 'body.email')
-			) {
-				error = m.settings_profile_email_invalid();
+			const refused =
+				e instanceof ApiError && e.status === 422
+					? accountProblems(e.errors, { email: address.trim() }).email
+					: undefined;
+			if (refused) {
+				problem = refused;
 			} else {
 				open = false;
 			}
@@ -67,6 +71,8 @@
 
 	function submit(event: SubmitEvent) {
 		event.preventDefault();
+		// Over the limit the field already says so.
+		if (mode === 'mail' && check(address.trim(), rules.settings.email)) return;
 		void run(mode === 'mail' ? () => onsend(address.trim()) : onshowonly);
 	}
 </script>
@@ -89,18 +95,19 @@
 		>
 			{@render option('mail', m.setup_link_choice_mail())}
 			{#if mode === 'mail'}
-				<div class="bg-accent px-4 pb-4">
+				<!-- The count notches through to the tint the field sits on. -->
+				<div class="bg-accent px-4 pb-4" style:--limit-ring="var(--color-accent)">
 					<Input
 						id="send-link-email"
 						type="email"
 						required
 						autocomplete="off"
-						maxlength={254}
+						rule={rules.settings.email}
 						label={m.users_field_email()}
 						hint={m.setup_link_send_email_hint({ name: displayName })}
 						bind:value={address}
-						oninput={() => (error = null)}
-						{error}
+						oninput={() => (problem = null)}
+						{problem}
 					/>
 					{#if email && !emailVerified && address.trim() === email}
 						<p class="mt-1.5 flex items-center gap-1 text-micro text-text-muted">

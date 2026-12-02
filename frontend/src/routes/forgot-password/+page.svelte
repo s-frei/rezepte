@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { forgotPassword, getPasswordReset } from '#lib/api/auth.js';
+	import { ApiError } from '#lib/api/client.js';
 	import AuthScene from '#lib/components/auth/AuthScene.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -42,8 +43,11 @@
 		try {
 			await forgotPassword(login.trim());
 			sentFor = login.trim();
-		} catch {
-			error = m.forgot_error();
+		} catch (e) {
+			// A name the server cannot take (too long) is answered like any
+			// unknown one: the page never tells which names exist.
+			if (e instanceof ApiError && e.status === 422) sentFor = login.trim();
+			else error = m.forgot_error();
 		} finally {
 			submitting = false;
 		}
@@ -68,12 +72,11 @@
 				id="forgot-login"
 				label={m.forgot_login_label()}
 				autocomplete="username"
-				maxlength={254}
 				required
 				floating
 				bind:value={login}
 				oninput={() => (error = null)}
-				{error}
+				problem={error ? { kind: 'app', severity: 'error', why: error, how: '' } : null}
 			/>
 			<Button type="submit" size="lg" class="w-full" disabled={!login.trim()} busy={submitting}>
 				{m.forgot_submit()}

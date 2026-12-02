@@ -1,6 +1,7 @@
 import type { ReadonlyURL } from '$app/state';
 import { normalizeTag } from './form';
 import { ingredientKey } from './key';
+import { rules } from '#lib/validation/fields.js';
 import { snapMaxMinutes } from './time-filter';
 
 /**
@@ -71,6 +72,13 @@ export type ListQuery = {
 
 /** The most chips the server ranks by, its `maxChips`. */
 export const MAX_CHIPS = 20;
+
+/**
+ * A search text cut to the most the server takes, in code points: a search
+ * field caps quietly rather than send a query the server refuses.
+ */
+export const capQuery = (text: string): string =>
+	[...text].slice(0, rules.recipeSearch.maxLength).join('');
 
 /**
  * Trimmed names without blanks or repeats by ingredient key ("Zwiebel" and

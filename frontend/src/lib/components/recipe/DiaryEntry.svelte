@@ -3,14 +3,14 @@
 	import { DropdownMenu } from 'bits-ui';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import { toast } from 'svelte-sonner';
-	import { ApiError } from '#lib/api/client.js';
 	import { commentImageUrl, type Comment } from '#lib/api/comments.js';
 	import Button from '#lib/components/ui/Button.svelte';
 	import PersonMark from '#lib/components/ui/PersonMark.svelte';
 	import { uploadErrorMessage } from '#lib/images/pick.js';
-	import { entryTime, sendable } from '#lib/recipe/diary.js';
+	import { bodyProblem, entryTime, photosRefused, sendable } from '#lib/recipe/diary.js';
 	import { stagePhotos, unstage, type PendingPhoto } from '#lib/recipe/photos.js';
 	import { userColorClasses } from '#lib/user/color.js';
+	import type { Problem } from '#lib/validation/rule.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import DiaryField from './DiaryField.svelte';
 	import DiaryPhotos from './DiaryPhotos.svelte';
@@ -46,6 +46,8 @@
 	// Editing swaps this bubble for the composer, prefilled, in place.
 	let editing = $state(false);
 	let draft = $state('');
+	// The server's refusal of the text sent; gone once the text changes.
+	let refusal = $state<{ body: string; problem: Problem } | null>(null);
 	let photos = $state<PendingPhoto[]>([]);
 	let busy = $state(false);
 	let progress = $state<{ n: number; count: number } | null>(null);
@@ -58,6 +60,7 @@
 	function startEdit() {
 		editChosen = true;
 		draft = entry.body;
+		refusal = null;
 		photos = entry.images.map((image) => ({
 			key: image.id,
 			preview: commentImageUrl(recipeId, image.id, 'thumb'),
@@ -88,16 +91,20 @@
 		event.preventDefault();
 		if (busy || !sendable(draft)) return;
 		busy = true;
+		const sent = draft;
 		try {
 			const ids = await stagePhotos(recipeId, photos, (n, count) => (progress = { n, count }));
 			progress = null;
-			await onsave(draft, ids);
+			await onsave(sent, ids);
 			await stopEdit();
 		} catch (error) {
 			// A failed save has been toasted by the caller; the draft stays for another try.
+			const refused = progress ? null : bodyProblem(error, sent);
 			if (progress) toast.error(uploadErrorMessage(error));
-			// 422: a picked photo's staged copy is gone; the next Save uploads them again.
-			else if (error instanceof ApiError && error.status === 422) unstage(photos);
+			// The text: said on the field.
+			else if (refused) refusal = { body: sent, problem: refused };
+			// A picked photo's staged copy is gone; the next Save uploads them again.
+			else if (photosRefused(error)) unstage(photos);
 		} finally {
 			busy = false;
 			progress = null;
@@ -122,9 +129,9 @@
 				bind:value={draft}
 				bind:element={field}
 				label={m.diary_edit_label()}
+				problem={refusal?.body === draft ? refusal.problem : null}
 				readonly={busy}
 				oncancel={busy ? undefined : stopEdit}
-				class="basis-full"
 			/>
 			<!-- Cancel drops the picked files; after a failed Save some may be up
 			     already, and the sweep takes those. While a save runs it waits. -->

@@ -17,7 +17,7 @@
 	import { matchedPart } from '#lib/recipe/step-references.js';
 	import { rankTags } from '#lib/recipe/tag-suggestions.js';
 	import { ingredientKey } from '#lib/recipe/key.js';
-	import { MAX_CHIPS } from '#lib/recipe/query.js';
+	import { capQuery, MAX_CHIPS } from '#lib/recipe/query.js';
 	import { notChips, tickCovers } from '#lib/recipe/ticks.js';
 	import { fitAboveKeyboard, softKeyboard } from '#lib/visible-area.js';
 
@@ -246,6 +246,8 @@
 	});
 
 	function handleInput() {
+		// The server's cap, quietly: no count on a search field.
+		value = capQuery(value);
 		open = true;
 		highlighted = null;
 		clearTimeout(debounceTimer);
@@ -557,7 +559,6 @@
 		inputmode="search"
 		autocomplete="off"
 		spellcheck="false"
-		maxlength="100"
 		{placeholder}
 		aria-label={m.overview_search_label()}
 		role="combobox"

@@ -37,7 +37,8 @@ export async function listComments(recipeId: string): Promise<Comment[]> {
 export function addComment(recipeId: string, body: string, imageIds?: string[]): Promise<Comment> {
 	return api<Comment>(recipePath(recipeId), {
 		method: 'POST',
-		body: JSON.stringify({ body, imageIds })
+		// Trimmed as every form trims, so the count the field shows is the one sent.
+		body: JSON.stringify({ body: body.trim(), imageIds })
 	});
 }
 
@@ -45,7 +46,7 @@ export function addComment(recipeId: string, body: string, imageIds?: string[]):
 export function editComment(id: number, body: string, imageIds?: string[]): Promise<Comment> {
 	return api<Comment>(`/comments/${id}`, {
 		method: 'PATCH',
-		body: JSON.stringify({ body, imageIds })
+		body: JSON.stringify({ body: body.trim(), imageIds })
 	});
 }
 

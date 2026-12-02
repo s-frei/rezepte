@@ -7,9 +7,13 @@
 	import Input from '#lib/components/ui/Input.svelte';
 	import PersonMark from '#lib/components/ui/PersonMark.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { accountProblems } from '#lib/settings/account-problems.js';
 	import { userColorLabel } from '#lib/user/color-label.js';
 	import { userColorClasses } from '#lib/user/color.js';
 	import type { Crop } from '#lib/user/crop.js';
+	import { check } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import type { Problem } from '#lib/validation/rule.js';
 	import AvatarControl from './AvatarControl.svelte';
 
 	let {
@@ -51,7 +55,7 @@
 
 	let editing = $state(false);
 	let name = $state('');
-	let nameError = $state<string | null>(null);
+	let nameProblem = $state<Problem | null>(null);
 	let saving = $state(false);
 	let pencil = $state<HTMLButtonElement>();
 
@@ -63,7 +67,7 @@
 
 	function startRename() {
 		name = person.displayName;
-		nameError = null;
+		nameProblem = null;
 		editing = true;
 	}
 
@@ -75,8 +79,9 @@
 
 	async function rename(event: SubmitEvent) {
 		event.preventDefault();
-		if (saving) return;
-		nameError = null;
+		// Over the limit Enter saves nothing: the field says why and stays open.
+		if (saving || check(name.trim(), rules.settings.displayName)) return;
+		nameProblem = null;
 		saving = true;
 		try {
 			// An empty name is not an error: the API falls back to the login name.
@@ -84,16 +89,13 @@
 			stopRename();
 		} catch (failure) {
 			// Too long or a control character (a pasted newline), both located at
-			// `body.displayName`; the name typed tells them apart (Go's
-			// unicode.IsControl is the Cc category).
-			const issue =
+			// `body.displayName`; the name sent tells them apart.
+			const refused =
 				failure instanceof ApiError && failure.status === 422
-					? failure.errors.find((e) => e.location === 'body.displayName')
+					? accountProblems(failure.errors, { displayName: name.trim() }).displayName
 					: undefined;
-			if (issue) {
-				nameError = /\p{Cc}/u.test(name)
-					? m.settings_profile_name_control_char()
-					: m.settings_profile_name_invalid();
+			if (refused) {
+				nameProblem = refused;
 			} else if (onerror) {
 				onerror(failure);
 			} else if (!isSignedOut(failure)) {
@@ -132,16 +134,14 @@
 		<div class="grid w-full justify-items-center gap-1">
 			{#if editing}
 				<form onsubmit={rename} class="grid w-full max-w-sm gap-3 text-left">
-					<!-- `maxlength` mirrors the API's 64-rune limit. -->
 					<Input
 						id="{uid}-name"
 						label={m.settings_profile_name_label()}
 						autocomplete="nickname"
-						maxlength={64}
-						counter={64}
+						rule={rules.settings.displayName}
 						bind:value={name}
-						oninput={() => (nameError = null)}
-						error={nameError}
+						oninput={() => (nameProblem = null)}
+						problem={nameProblem}
 						autofocus
 						onkeydown={(event) => {
 							if (event.key === 'Escape') stopRename();

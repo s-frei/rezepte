@@ -11,6 +11,7 @@
 	// Advisory only: nothing here blocks a submit. The API's length rule is
 	// the one rule a password has to pass, and a check that lived only in the
 	// browser would be one curl call away from not existing.
+	// A refused value (too long, say) gets no meter at all (NewPasswordFields).
 	let { password, userInputs = [] }: { password: string; userInputs?: string[] } = $props();
 
 	let strength = $state<Strength | null>(null);
@@ -38,7 +39,7 @@
 
 	const fill = $derived(
 		strength === null
-			? ''
+			? 'bg-border'
 			: strength <= 1
 				? 'bg-destructive'
 				: strength === 2

@@ -1,6 +1,11 @@
+import { ApiError } from '#lib/api/client.js';
 import type { Comment } from '#lib/api/comments.js';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
+import { check } from '#lib/validation/check.js';
+import type { Problem } from '#lib/validation/rule.js';
+import { hasCode, serverProblems } from '#lib/validation/server-errors.js';
+import { rules } from '#lib/validation/fields.js';
 import { formatDay } from './format';
 
 export type DiaryDay<T = Comment> = {
@@ -56,16 +61,45 @@ export function entryTime(iso: string): string {
 	);
 }
 
-/** The service's limit on an entry, in runes. */
-export const DIARY_MAX = 2000;
+/**
+ * Whether body can be written: not blank and within the limit, counted in
+ * code points on the text as sent, as the schema counts it.
+ */
+export const sendable = (body: string) =>
+	body.trim() !== '' && check(body, rules.diary.body) === null;
+
+const refusedAt = (error: unknown, location: string) =>
+	error instanceof ApiError &&
+	error.status === 422 &&
+	error.errors.some((e) => e.location === location);
 
 /**
- * Code points over the limit once trimmed (zero or less when it fits).
- * `[...s]` counts code points, the same way the service counts runes.
+ * A 422 on the entry's text, as the field shows it: the schema's length, or
+ * `invalid` for characters the service will not store (control and
+ * invisible format characters). Null for any other failure.
  */
-export function overLimit(body: string): number {
-	return [...body.trim()].length - DIARY_MAX;
+export function bodyProblem(error: unknown, body: string): Problem | null {
+	if (!(error instanceof ApiError) || !refusedAt(error, 'body.body')) return null;
+	const { body: problem } = serverProblems(
+		error.errors,
+		(path) => (path === 'body' ? 'body' : null),
+		rules.diary,
+		{ body }
+	);
+	return hasCode(problem, 'invalid_characters')
+		? { kind: 'app', severity: 'error', why: m.diary_invalid_why(), how: m.diary_invalid_how() }
+		: (problem ?? null);
 }
 
-/** Whether body can be written: not blank and within the limit. */
-export const sendable = (body: string) => body.trim() !== '' && overLimit(body) <= 0;
+/** The over-limit bubble's how line: shorten the marked part, or a second comment takes the rest. */
+export const diaryCopy = {
+	get tooLong() {
+		return m.diary_too_long_how({ max: rules.diary.body.maxLength.toLocaleString(getLocale()) });
+	}
+};
+
+/** A 422 that says a staged photo is gone (evicted or swept), by its code. */
+export const photosRefused = (error: unknown) =>
+	error instanceof ApiError &&
+	error.status === 422 &&
+	error.errors.some((e) => hasCode(e, 'unknown_photo'));

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '#lib/api/client.js';
 import type { Comment } from '#lib/api/comments.js';
 
 let locale: 'en' | 'de' = 'de';
@@ -7,7 +8,7 @@ vi.mock('#lib/paraglide/runtime.js', () => ({
 	experimentalStaticLocale: undefined
 }));
 
-const { entryTime, groupByDay, overLimit } = await import('./diary');
+const { bodyProblem, entryTime, groupByDay, photosRefused, sendable } = await import('./diary');
 
 beforeEach(() => {
 	locale = 'de';
@@ -62,10 +63,40 @@ describe('entryTime', () => {
 	});
 });
 
-describe('overLimit', () => {
-	it('counts code points after trimming, like the service', () => {
-		expect(overLimit(`  ${'ä'.repeat(2000)}  `)).toBe(0);
-		expect(overLimit('ä'.repeat(2001))).toBe(1);
-		expect(overLimit('🍋'.repeat(2000))).toBe(0);
+describe('sendable', () => {
+	it('counts code points of the text as sent, like the schema', () => {
+		expect(sendable('ä'.repeat(2000))).toBe(true);
+		expect(sendable(`  ${'ä'.repeat(2000)}\n`)).toBe(true);
+		expect(sendable('ä'.repeat(2001))).toBe(false);
+		expect(sendable('🍋'.repeat(2000))).toBe(true);
+	});
+	it('refuses a blank entry', () => {
+		expect(sendable(' \n ')).toBe(false);
+	});
+});
+
+describe('bodyProblem', () => {
+	const refused = (location: string, code: string, limit?: number) =>
+		new ApiError(422, { errors: [{ location, code, limit }] });
+
+	it('reads the schema’s length on the text sent', () => {
+		expect(bodyProblem(refused('body.body', 'too_long', 2000), 'a'.repeat(2003))).toMatchObject({
+			kind: 'tooLong',
+			limit: 2000,
+			actual: 2003
+		});
+	});
+	it('names characters the service will not store', () => {
+		expect(bodyProblem(refused('body.body', 'invalid_characters'), 'a​b')).toMatchObject({
+			kind: 'app',
+			why: expect.stringMatching(/characters|Zeichen/)
+		});
+	});
+	it('leaves a refused photo to the photos', () => {
+		expect(bodyProblem(refused('body.imageIds', 'unknown_photo'), 'a')).toBeNull();
+		expect(photosRefused(refused('body.imageIds', 'unknown_photo'))).toBe(true);
+		// By the code, not by the field: too many photos is another matter.
+		expect(photosRefused(refused('body.imageIds', 'too_many', 4))).toBe(false);
+		expect(photosRefused(refused('body.body', 'invalid_characters'))).toBe(false);
 	});
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { refusedWith } from '#lib/validation/server-errors.js';
 	import { onDestroy, tick } from 'svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -9,7 +10,6 @@
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import Send from '@lucide/svelte/icons/send';
-	import { ApiError } from '#lib/api/client.js';
 	import {
 		addComment,
 		addCommentImageToRecipe,
@@ -30,6 +30,8 @@
 	import { groupByDay, sendable } from '#lib/recipe/diary.js';
 	import { revokePreviews, stagePhotos, unstage, type PendingPhoto } from '#lib/recipe/photos.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { Problem } from '#lib/validation/rule.js';
+	import { bodyProblem, photosRefused } from '#lib/recipe/diary.js';
 	import DiaryEntry from './DiaryEntry.svelte';
 	import DiaryField from './DiaryField.svelte';
 	import DiaryPhotos from './DiaryPhotos.svelte';
@@ -59,6 +61,8 @@
 	const failedText = (number: number) =>
 		(coarse.current ? m.comments_photo_failed : m.comments_photo_failed_mouse)({ number });
 	let draft = $state('');
+	// The server's refusal of the text sent; gone once the text changes.
+	let refusal = $state<{ body: string; problem: Problem } | null>(null);
 	let photos = $state<PendingPhoto[]>([]);
 	let busy = $state(false);
 	// The upload running during a send, for the Send button's label.
@@ -117,10 +121,6 @@
 		}
 	}
 
-	function rejected(error: unknown) {
-		return error instanceof ApiError && error.status === 422;
-	}
-
 	/** Send, and the retry of a failed photo: uploads what is not up yet, then posts. */
 	async function send(event: SubmitEvent) {
 		event.preventDefault();
@@ -145,11 +145,15 @@
 			photos = [];
 			announcement = m.diary_added();
 		} catch (error) {
+			const refused = bodyProblem(error, sent);
 			if (progress) {
 				// The upload's own 422 (a photo too small, say) stays on its tile.
 				toast.error(uploadErrorMessage(error));
-			} else if (rejected(error)) {
-				// The comment's 422: a photo id is gone (evicted or swept); the next Send uploads them again.
+			} else if (refused) {
+				// The text: said on the field, the photos stay staged.
+				refusal = { body: sent, problem: refused };
+			} else if (photosRefused(error)) {
+				// A photo id is gone (evicted or swept); the next Send uploads them again.
 				toast.error(m.diary_error_add());
 				unstage(photos);
 				await reload();
@@ -172,9 +176,10 @@
 			if (destroyed) return;
 			entries = entries.map((e) => (e.id === saved.id ? { ...saved, new: e.new } : e));
 		} catch (error) {
-			toast.error(m.diary_error_edit());
-			// The bubble unstages its photos (DiaryEntry).
-			if (rejected(error)) await reload();
+			// A refused text shows on the field (DiaryEntry); a gone photo is
+			// unstaged by the bubble and the list reloaded.
+			if (!bodyProblem(error, body)) toast.error(m.diary_error_edit());
+			if (photosRefused(error)) await reload();
 			throw error;
 		}
 	}
@@ -220,11 +225,11 @@
 			toast.success(m.diary_photo_to_recipe_done());
 			onrecipephoto?.();
 		} catch (error) {
-			// 409: someone else was quicker; the photo is there either way.
-			if (error instanceof ApiError && error.status === 409) {
+			// Someone else was quicker; the photo is there either way.
+			if (refusedWith(error, 'already_added')) {
 				markInRecipe(entry.id, image.id);
 				close?.focus();
-			} else if (error instanceof ApiError && error.status === 422) {
+			} else if (refusedWith(error, 'too_many')) {
 				toast.error(m.images_limit_reached({ count: MAX_IMAGES }));
 			} else {
 				toast.error(refusalOr(error, m.diary_photo_to_recipe_error()));
@@ -295,33 +300,35 @@
 	     will become. Send stays primary - the color marks a person, never an
 	     action. -->
 	<form class="mt-5" onsubmit={send}>
-		<div class="flex items-end gap-2.5">
-			<!-- From 400px: on a narrower phone its 38px broke the placeholder
-			     onto a second line, and a composer is plainly the viewer's own. -->
-			{#if session.user}
-				<span class="mb-3 hidden shrink-0 min-[25rem]:block md:mb-3.5">
-					<PersonMark person={session.user} size="sm" />
-				</span>
-			{/if}
-			<!-- With photos the collage runs nearly edge to edge and the text starts flush under it. -->
-			<div
-				class="flex min-w-0 flex-1 flex-wrap items-end gap-x-2 gap-y-1 rounded-3xl border border-border bg-surface-elevated shadow-card transition-colors has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-primary {photos.length
-					? 'p-2.5 pb-1.5'
-					: 'py-1.5 pr-1.5 pl-4 md:py-2 md:pr-2 md:pl-4.5'}"
-			>
+		<!-- With photos the collage runs nearly edge to edge and the text starts flush under it. -->
+		<DiaryField
+			id="diary-composer"
+			bind:value={draft}
+			bind:element={composer}
+			problem={refusal?.body === draft ? refusal.problem : null}
+			readonly={busy}
+			label={photos.length ? m.diary_placeholder_photo() : m.diary_placeholder()}
+			describedby={fine ? hintId : undefined}
+			class={photos.length ? 'pl-1.5' : ''}
+			boxClass={photos.length ? 'p-2.5 pb-1.5' : 'py-1.5 pr-1.5 pl-4 md:py-2 md:pr-2 md:pl-4.5'}
+			bubbleClass="mt-3 min-[25rem]:ml-9.5"
+		>
+			{#snippet lead()}
+				<!-- From 400px: on a narrower phone its 38px broke the placeholder
+				     onto a second line, and a composer is plainly the viewer's own. -->
+				{#if session.user}
+					<span class="mb-3 hidden shrink-0 min-[25rem]:block md:mb-3.5">
+						<PersonMark person={session.user} size="sm" />
+					</span>
+				{/if}
+			{/snippet}
+			{#snippet before()}
 				<!-- The collage takes a row of its own above; without photos the picker sits before the field. -->
 				<DiaryPhotos bind:photos {busy} {title} hint={false} />
-				<DiaryField
-					bind:value={draft}
-					bind:element={composer}
-					readonly={busy}
-					label={photos.length ? m.diary_placeholder_photo() : m.diary_placeholder()}
-					describedby={fine ? hintId : undefined}
-					plain
-					class={photos.length ? 'pl-1.5' : ''}
-				/>
+			{/snippet}
+			{#snippet after()}
 				<!-- A round icon on a phone, the icon and its word from md; while
-			     photos go up it spins, and the collage shows each one's state. -->
+				     photos go up it spins, and the collage shows each one's state. -->
 				<Button
 					type="submit"
 					size="sm"
@@ -342,8 +349,8 @@
 							: m.diary_add()}
 					</span>
 				</Button>
-			</div>
-		</div>
+			{/snippet}
+		</DiaryField>
 		{#if failedAt >= 0 && !busy}
 			<p
 				role="alert"

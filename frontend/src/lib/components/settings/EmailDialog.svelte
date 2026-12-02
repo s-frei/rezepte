@@ -10,7 +10,11 @@
 	import Input from '#lib/components/ui/Input.svelte';
 	import MailNotice from '#lib/components/settings/MailNotice.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { accountProblems } from '#lib/settings/account-problems.js';
 	import { mailNotice, mailWentOut } from '#lib/user/mail-notice.js';
+	import { check } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import type { Problem } from '#lib/validation/rule.js';
 
 	let {
 		open = $bindable(false),
@@ -39,7 +43,7 @@
 	const uid = $props.id();
 
 	let address = $state('');
-	let error = $state<string | null>(null);
+	let problem = $state<Problem | null>(null);
 	let saving = $state(false);
 
 	const typed = $derived(address.trim());
@@ -52,7 +56,7 @@
 		if (open) {
 			untrack(() => {
 				address = email;
-				error = null;
+				problem = null;
 				saving = false;
 			});
 		}
@@ -65,7 +69,9 @@
 			open = false;
 			return;
 		}
-		error = null;
+		// Over the limit the field already says so.
+		if (check(typed, rules.settings.email)) return;
+		problem = null;
 		saving = true;
 		try {
 			// Read before saving: the caller updates the account, and with it
@@ -80,12 +86,12 @@
 			);
 			open = false;
 		} catch (failure) {
-			if (
-				failure instanceof ApiError &&
-				failure.status === 422 &&
-				failure.errors.some((e) => e.location === 'body.email')
-			) {
-				error = m.settings_profile_email_invalid();
+			const refused =
+				failure instanceof ApiError && failure.status === 422
+					? accountProblems(failure.errors, { email: typed }).email
+					: undefined;
+			if (refused) {
+				problem = refused;
 			} else if (onerror) {
 				onerror(failure);
 			} else if (!isSignedOut(failure)) {
@@ -112,10 +118,10 @@
 				label={m.settings_profile_email_label()}
 				type="email"
 				autocomplete="email"
-				maxlength={254}
+				rule={rules.settings.email}
 				bind:value={address}
-				oninput={() => (error = null)}
-				{error}
+				oninput={() => (problem = null)}
+				{problem}
 			/>
 		</div>
 		{#if notice === 'send'}

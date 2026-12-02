@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	buildListQuery,
+	capQuery,
 	DEFAULT_SORT,
 	MAX_CHIPS,
 	parseListQuery,
@@ -634,5 +635,12 @@ describe('shownSort', () => {
 		expect(shownSort('updated', false)).toBe('updated');
 		expect(shownSort('created', true)).toBe('created');
 		expect(shownSort(DEFAULT_SORT, true)).toBe(DEFAULT_SORT);
+	});
+});
+
+describe('capQuery', () => {
+	it('keeps the first 100 code points', () => {
+		expect(capQuery('🍋'.repeat(150))).toBe('🍋'.repeat(100));
+		expect(capQuery('short')).toBe('short');
 	});
 });

@@ -1,12 +1,13 @@
 <script lang="ts">
+	import { importFailure } from '#lib/settings/import-failure.js';
 	import { onDestroy } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { SvelteMap } from 'svelte/reactivity';
-	import { ApiError } from '#lib/api/client.js';
 	import type { RecipeCard } from '#lib/api/recipes.js';
 	import { importZip } from '#lib/api/transfer.js';
 	import { normalizeTitle, packFolder, readExport, type ImportRow } from '#lib/transfer/zip.js';
 	import Button from '#lib/components/ui/Button.svelte';
+	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import TransferRow from './TransferRow.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -134,7 +135,7 @@
 				imported.set(normalizeTitle(r.title), slug);
 				announcement = `${r.title}: ${m.settings_transfer_state_done()}`;
 			} catch (error) {
-				const message = failureText(error);
+				const message = importFailure(error);
 				status[r.folder] = { kind: 'failed', message };
 				announcement = `${r.title}: ${m.settings_transfer_state_failed()} – ${message}`;
 				for (const rest of queue)
@@ -143,16 +144,6 @@
 			}
 		}
 		running = false;
-	}
-
-	// Catalog copy per failure kind, never the server's English text.
-	function failureText(error: unknown) {
-		const status = error instanceof ApiError ? error.status : -1;
-		if (status === 0) return m.settings_transfer_import_error_network();
-		if (status === 403) return m.settings_transfer_import_error_forbidden();
-		if (status === 413) return m.settings_transfer_import_error_too_large();
-		if (status === 400 || status === 422) return m.settings_transfer_import_error_invalid();
-		return m.settings_transfer_import_error_failed();
 	}
 
 	function errorText(e: ImportRow['error']) {
@@ -187,7 +178,11 @@
 		{#if rows.length === 0}
 			<div
 				role="presentation"
-				class="rounded-lg border-[1.5px] border-dashed border-border bg-surface-elevated p-6 text-center text-body-sm text-text-muted"
+				id="import-drop"
+				class={[
+					'rounded-lg border-[1.5px] border-dashed bg-surface-elevated p-6 text-center text-body-sm text-text-muted',
+					fileError ? 'border-destructive' : 'border-border'
+				]}
 				ondragover={(e) => e.preventDefault()}
 				ondrop={(e) => {
 					e.preventDefault();
@@ -203,10 +198,21 @@
 				>
 					{m.settings_transfer_choose_file()}
 				</button>
-				{#if fileError}
-					<p class="mt-2 text-destructive" role="alert">{fileError}</p>
-				{/if}
 			</div>
+			<!-- Under the drop zone, pointing into it, like any field's bubble. -->
+			{#if fileError}
+				<div role="alert" class="pt-2">
+					<FieldBubble
+						id="import-file-error"
+						problem={{
+							kind: 'app',
+							severity: 'error',
+							why: fileError,
+							how: m.settings_transfer_error_file_how()
+						}}
+					/>
+				</div>
+			{/if}
 		{:else}
 			<!-- The delivery slip: what arrived, on paper, before any of it is kept. -->
 			<div

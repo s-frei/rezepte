@@ -56,6 +56,15 @@ it('sends imageIds only when given', async () => {
 	expect(sent(fetch)[1].body).toBe('{"body":"hi"}');
 });
 
+it('sends the body trimmed, as the field counts it', async () => {
+	let fetch = mockFetch(200, {});
+	await addComment('r1', ' hi\n ');
+	expect(sent(fetch)[1].body).toBe('{"body":"hi"}');
+	fetch = mockFetch(200, {});
+	await editComment(3, '\nhi ');
+	expect(sent(fetch)[1].body).toBe('{"body":"hi"}');
+});
+
 it('uploads a photo as multipart without a Content-Type', async () => {
 	await uploadCommentImage('r/1', new File(['x'], 'a.png', { type: 'image/png' }));
 	const [path, body, opts] = vi.mocked(uploadWithProgress).mock.calls[0];

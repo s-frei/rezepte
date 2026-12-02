@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { refusedWith } from '#lib/validation/server-errors.js';
 	import { flushSync, onMount } from 'svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -7,7 +8,6 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { login, safeNext, type User } from '#lib/api/auth.js';
-	import { ApiError } from '#lib/api/client.js';
 	import type { OidcInfo } from '#lib/api/oidc.js';
 	import { session } from '#lib/auth.svelte.js';
 	import { wait } from '#lib/page-transition.js';
@@ -16,6 +16,7 @@
 	import HelloSplash, { arriveAs, grow } from '#lib/components/switch/HelloSplash.svelte';
 	import ProviderButton from '#lib/components/auth/ProviderButton.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
+	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import PersonMark from '#lib/components/ui/PersonMark.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -50,6 +51,7 @@
 	let username = $state(page.url.searchParams.get('username') ?? '');
 	let password = $state('');
 	let error = $state<string | null>(null);
+	let throttled = $state(false);
 	// Which fields a refused sign-in marked; typing into one clears it, and
 	// the message goes with the last of them.
 	let wrong = $state({ username: false, password: false });
@@ -112,9 +114,14 @@
 		return null;
 	});
 
+	// A name or password the server cannot take at all (too long, say) is,
+	// to the person signing in, as wrong as a refused one.
+	const refusal = (e: unknown) =>
+		refusedWith(e, 'bad_credentials', 'too_long', 'too_short', 'required');
+
 	function loginError(e: unknown): string {
-		if (e instanceof ApiError && e.status === 401) return m.login_failed();
-		if (e instanceof ApiError && e.status === 429) return m.login_throttled();
+		if (refusal(e)) return m.login_failed();
+		if (refusedWith(e, 'rate_limited')) return m.login_throttled();
 		return m.login_error_generic();
 	}
 
@@ -137,7 +144,8 @@
 			user = await login(username, password);
 		} catch (e) {
 			error = loginError(e);
-			const refused = e instanceof ApiError && e.status === 401;
+			throttled = refusedWith(e, 'rate_limited');
+			const refused = refusal(e);
 			wrong = { username: refused, password: refused };
 			scene.shake();
 			if (refused) {
@@ -278,27 +286,41 @@
 			bind:value={username}
 			oninput={() => clear('username')}
 			aria-invalid={wrong.username || undefined}
+			aria-describedby={error ? 'login-error' : undefined}
 		/>
-		<!-- One message under both fields, so each field only says it is wrong. -->
-		<Input
-			id="password"
-			name="password"
-			type="password"
-			label={m.login_password()}
-			floating
-			autofocus={wide.current && !!username}
-			autocomplete="current-password"
-			enterkeyhint="go"
-			bind:value={password}
-			oninput={() => clear('password')}
-			aria-invalid={wrong.password || undefined}
-		/>
-
-		{#if error}
-			<p role="alert" in:unfold class="text-caption font-semibold text-destructive">
-				{error}
-			</p>
-		{/if}
+		<!-- One message under both fields, so each field only says it is wrong.
+		     It hangs off the password, the field a refusal selects, with its
+		     arrow pointing in: a refusal never says which of the two was
+		     wrong. A lock is news, not a mistake. -->
+		<div class="space-y-2">
+			<Input
+				id="password"
+				name="password"
+				type="password"
+				label={m.login_password()}
+				floating
+				autofocus={wide.current && !!username}
+				autocomplete="current-password"
+				enterkeyhint="go"
+				bind:value={password}
+				oninput={() => clear('password')}
+				aria-invalid={wrong.password || undefined}
+				aria-describedby={error ? 'login-error' : undefined}
+			/>
+			{#if error}
+				<div role="alert" in:unfold>
+					<FieldBubble
+						id="login-error"
+						problem={{
+							kind: 'app',
+							severity: throttled ? 'info' : 'error',
+							why: error,
+							how: wrong.password ? m.login_failed_how() : ''
+						}}
+					/>
+				</div>
+			{/if}
+		</div>
 
 		<Button type="submit" size="lg" class="w-full" busy={submitting}>
 			{submitting ? m.login_submitting() : m.login_submit()}
