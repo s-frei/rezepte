@@ -359,3 +359,37 @@ func TestImportMalformedImageFocus(t *testing.T) {
 		t.Errorf("incomplete entries: focus = %v, want both centered", got)
 	}
 }
+
+// An export from before blanks were refused may carry an ingredient without
+// a name or a step without text, Unicode spaces included; Import drops them
+// the way the editor does instead of refusing the archive.
+func TestImportDropsBlankIngredientsAndSteps(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, err := zw.Create("focaccia/recipe.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte(`{"format":"` + transfer.Format + `","version":` + strconv.Itoa(transfer.Version) + `,"title":" Focaccia ","description":"","servings":2,"tags":[],` +
+		`"steps":[{"text":" "},{"text":"Backen. "},{"text":" "}],` +
+		`"ingredientGroups":[{"name":null,"ingredients":[{"name":"   "},{"name":"Mehl"}]}],"images":[],"cover":null}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	created, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.recipes.ByID(ctx, created[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ings := got.IngredientGroups[0].Ingredients
+	if got.Title != "Focaccia" || len(ings) != 1 || ings[0].Name != "Mehl" || len(got.Steps) != 1 || got.Steps[0].Text != "Backen." {
+		t.Fatalf("title %q, ingredients %+v, steps %+v", got.Title, ings, got.Steps)
+	}
+}

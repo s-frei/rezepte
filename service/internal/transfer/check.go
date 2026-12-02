@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 )
 
@@ -105,11 +106,16 @@ func (s *Service) readFile(dir string, zf *zip.File) (File, error) {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return File{}, &Error{Location: loc, Msg: "not valid JSON"}
 	}
+	dropBlanks(m)
+	// The File below decodes what dropBlanks left, not the bytes as read.
+	if raw, err = json.Marshal(m); err != nil {
+		return File{}, &Error{Location: loc, Msg: err.Error()}
+	}
 	for _, k := range []string{"format", "version", "images", "cover", "imageFocus", "editPolicy"} {
 		delete(m, k)
 	}
 	if errs := s.validate(m); len(errs) > 0 {
-		return File{}, &Error{Location: loc + ": " + errs[0].Location, Msg: errs[0].Message}
+		return File{}, &Error{Location: loc + ": " + errs[0].Location, Msg: errs[0].Message, Detail: problem.FromHuma(errs[0])}
 	}
 	var file File
 	if err := json.Unmarshal(raw, &file); err != nil {
@@ -136,6 +142,47 @@ func (s *Service) readFile(dir string, zf *zip.File) (File, error) {
 		return File{}, &Error{Location: loc, Msg: err.Error()}
 	}
 	return file, nil
+}
+
+// dropBlanks trims the title, ingredient names and step texts the way the
+// editor does before it saves, and drops an ingredient without a name and a
+// step without text: an export from before blanks were refused may carry
+// them, and they would fail the schema or roll back the whole import. A
+// value of the wrong type, and a title left empty, is for the schema to
+// refuse.
+func dropBlanks(m map[string]any) {
+	if t, ok := m["title"].(string); ok {
+		m["title"] = recipe.TrimText(t)
+	}
+	if groups, ok := m["ingredientGroups"].([]any); ok {
+		for _, g := range groups {
+			if g, ok := g.(map[string]any); ok {
+				if list, ok := g["ingredients"].([]any); ok {
+					g["ingredients"] = keepFilled(list, "name")
+				}
+			}
+		}
+	}
+	if steps, ok := m["steps"].([]any); ok {
+		m["steps"] = keepFilled(steps, "text")
+	}
+}
+
+// keepFilled trims key in each object of list and drops the objects left
+// with an empty string there.
+func keepFilled(list []any, key string) []any {
+	out := make([]any, 0, len(list))
+	for _, item := range list {
+		if o, ok := item.(map[string]any); ok {
+			if s, ok := o[key].(string); ok {
+				if o[key] = recipe.TrimText(s); o[key] == "" {
+					continue
+				}
+			}
+		}
+		out = append(out, item)
+	}
+	return out
 }
 
 func checkPhotos(dir string, file File, photos map[string]*zip.File) error {

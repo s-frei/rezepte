@@ -114,6 +114,7 @@ func TestCheckRejects(t *testing.T) {
 		{"string version", []string{"a/recipe.json"}, map[string][]byte{"a/recipe.json": recipeJSON(t, func(m map[string]any) { noPhotos(m); m["version"] = "1" })}, "a/recipe.json", "unsupported version"},
 		{"zero version", []string{"a/recipe.json"}, map[string][]byte{"a/recipe.json": recipeJSON(t, func(m map[string]any) { noPhotos(m); m["version"] = 0 })}, "a/recipe.json", "unsupported version"},
 		{"schema", []string{"a/recipe.json"}, map[string][]byte{"a/recipe.json": recipeJSON(t, func(m map[string]any) { noPhotos(m); m["title"] = "" })}, "a/recipe.json: body.title", "expected length"},
+		{"blank title", []string{"a/recipe.json"}, map[string][]byte{"a/recipe.json": recipeJSON(t, func(m map[string]any) { noPhotos(m); m["title"] = "\u00a0 " })}, "a/recipe.json: body.title", "expected length"},
 		{"unresolved reference", []string{"a/recipe.json"}, map[string][]byte{"a/recipe.json": recipeJSON(t, func(m map[string]any) {
 			noPhotos(m)
 			m["steps"] = []any{map[string]any{"text": "Salz dazu.", "references": []any{map[string]any{"word": "Salz", "groupName": nil, "ingredientName": "Salz"}}}}
