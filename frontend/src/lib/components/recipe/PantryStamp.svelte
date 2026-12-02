@@ -27,13 +27,13 @@
 				: m.pantry_missing_count({ count: missing })
 	);
 	const look = $derived(
-		`inline-flex h-6 shrink-0 items-center gap-1 rounded-pill text-micro font-bold whitespace-nowrap shadow-card desk:h-7 ${
+		`inline-flex h-6 shrink-0 items-center gap-1 rounded-pill text-micro font-bold whitespace-nowrap shadow-card desk:h-7.5 roomy:h-9 roomy:text-caption ${
 			pressed
 				? 'bg-primary text-primary-foreground'
 				: all
 					? 'bg-success-soft text-success-foreground'
 					: 'bg-surface text-text'
-		} ${all ? 'pr-2.5 pl-2' : 'pr-2.5 pl-1.5'}`
+		} pr-2 desk:pr-2.5 roomy:pr-3 ${all ? 'pl-2 roomy:pl-2.5' : 'pl-1.5 roomy:pl-2'}`
 	);
 </script>
 
@@ -63,7 +63,7 @@
 			event.stopPropagation();
 			onpress();
 		}}
-		class="{look} relative hover-tint transition after:absolute after:-inset-x-1.5 after:-inset-y-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+		class="{look} relative hover-tint transition after:absolute after:-inset-x-1 after:-inset-y-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
 	>
 		{@render content()}
 	</button>

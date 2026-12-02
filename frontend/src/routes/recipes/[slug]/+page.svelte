@@ -501,10 +501,12 @@
 	outlasts the background. It covers the top (`data-covers-top`) at its
 	filled height of 4rem, also before it fills: a step's photo sheet keeps
 	the step's light below it, and the sheet's reveal scroll may fill it.
+	Named (`recipe-bar`), so a page change fades it in and out with the page
+	above the gliding photo, rather than under it until the photo lands.
 -->
 	<div
 		data-covers-top="4"
-		class="fixed inset-x-0 top-0 z-40 flex gap-3 border-b transition-all md:hidden {scrolled
+		class="fixed inset-x-0 top-0 z-40 flex gap-3 border-b transition-all [view-transition-name:recipe-bar] md:hidden {scrolled
 			? 'h-16 items-center border-border bg-background/80 px-[min(1.25rem,20px)] backdrop-blur'
 			: 'pointer-events-none h-28 items-start border-transparent px-5 pt-5'}"
 	>

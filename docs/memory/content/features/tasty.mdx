@@ -25,23 +25,25 @@ A favorite is for the person who sets it; a tasty mark is for the person who wro
 
 ### The heart and the faces
 
-**The heart mirrors the star.** `TastyButton.svelte` is optimistic with rollback and a toast like `FavoriteStar.svelte`, moving the count with the heart. Its `readonly` mode has nothing to press, and `accent` paints the read-only count in the accent's sand instead of the light surface.
+**The heart mirrors the star.** `TastyButton.svelte` is optimistic with rollback and a toast like `FavoriteStar.svelte`, moving the count with the heart. Its `readonly` mode has nothing to press; `compact` sizes it to the card's corner chip, whose ground the card lays.
 
-- On a card from `md` up it is the button in the image's bottom-left corner, opposite the star, painted over the card's stretched link because it comes later in the document; on the author's own recipe it is the read-only pill there, with `pointer-events-none` so a tap falls through to the link. Below `md` it is the read-only pill in the footer (see below), shown only once somebody marked the recipe, and not positioned, so a tap reaches the link. Which of the two a card shows follows the layout (`md`), never the card's width, and the grid keeps a desktop card at 220px or wider so the button and the star leave the photo visible (see [Favorites](/features/favorites)).
+- On a card it is a chip in the top-left corner, mirroring the star (see below). Which form it takes follows the layout (`md`), never the card's width or its look (`desk:`), so a one-column phone keeps the phone's read-only mark.
 - On the recipe page the button sits beside the star in the line under the title (`RecipeView`'s `byline` snippet), followed by `TastyPeople.svelte`: the faces and one popover listing every marking person, the author initials' pattern. One popover for the row rather than one per face, because the row shows at most four faces and "+N", and a per-face popover could not reach the people behind the count. The line under the title holds them so the title keeps the whole width; beside it the pair would break even "Königsberger Klopse" into three lines on a phone.
 - After a toggle the page adds or removes the reader's own circle from `tastyBy` locally rather than reloading the recipe, and names it `changed` (a writable `$derived` on the recipe, so another recipe starts without one): only that circle moves. It pops in after the heart's first beat while the others make room; when the tap starts or empties the stack, "Tasty by" comes and goes with the circle.
 
 ### On the card
 
-**The corner is anchored to the photo box.** The photo keeps its own ratio (4:5 to 16:9), so its bottom edge is not a fixed distance below the card's top; the pill sits in a wrapper that is exactly the photo's box, in its bottom-left corner. From `md` up the heart on a photo is centered on the photo's bottom-left corner as the star is on its top-right one ([Design system](/architecture/design-system) states the rule). A card without a photo has no corner to anchor to: there the button moves into the footer, before the author initials, as tall as them with their ring.
+**The mark is a chip in the card's top-left corner, the star's twin in the top-right.** Same height, same inset (concentric with the corner), same ground: the card's surface on a text card, the same surface raised by `shadow-chip` over a photo, without a blur, so a filled heart keeps the primary in both themes. Without a count the heart is a circle like the star, on the card and on the recipe page: a pill's padding around a lone heart made an oval (`a tasty button without a count is as round as the star` in `e2e/tasty.test.ts`). [Recipe card](/architecture/design-system#recipe-card) owns the pair.
 
-**On a phone the count sits in the card's bottom-left corner.** A phone card's footer gives the tags a line of their own and puts the count and the initials on the line below, the count's end cap centered on the card's corner as the initials are on the other one, and as tall as the initials with their ring: in the accent's sand on a photo card, whose light surface would swallow a light pill in dark mode, light on a text card's tint. Taking the count off the photo is what leaves the photo's top-right corner to the [star](/features/favorites).
+**On a phone it is display only, and only from the first mark.** A filled heart and the count, transparent to taps (`pointer-events-none`), so a tap there opens the recipe: tasty is a verdict given on the recipe page after cooking, not while scrolling. From `md` up it is the button, shown at 0 too as an outline heart so a member can set it; on the author's own recipe it is the read-only count, from 1, and lets clicks through as well.
+
+**In an ingredient search the pantry stamp holds the corner**, so the mark sits right of the stamp, at its top, from `md` up; a phone card has no room beside the stamp and the star, and leaves the mark out there.
 
 ## Why it is this way
 
 Feedback to the author is the point, so the author marking their own recipe would only inflate the number everyone reads. Showing who, not only how many, is what makes the mark worth leaving among invited people: the author knows the people behind it. The minute before telling the author is for a mis-tap: a heart pressed and taken back should not reach anybody's phone.
 
-On a phone the card image is about 150px wide, and a 36px button over it covers a large part of the photo; a card is also mostly tapped to open the recipe, where a stray tap on a button costs a toggle. So phone cards show the count and the recipe page takes the input.
+On a phone the card image is about 150px wide, and a 36px button over it covers a large part of the photo; a card is also mostly tapped to open the recipe, where a stray tap on a button costs a toggle. So phone cards show the count, let a tap through to the recipe, and the recipe page takes the input.
 
 Counting in a subquery rather than keeping a counter column is cheap at a small instance's scale and leaves one source of truth: a counter on `recipes` would be one more value every mark, clear, and user deletion has to keep in step.
 

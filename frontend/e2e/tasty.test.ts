@@ -98,11 +98,14 @@ test('a tap on the count of a phone card opens the recipe', async ({ page, brows
 	await other.close();
 
 	await page.goto(`/?q=${token}`);
-	await page
+	// A real tap at the mark's center, not a click on the mark: the mark
+	// lets taps through, so the card's link under it is what takes it.
+	const mark = page
 		.getByRole('main')
-		.getByText('1 person finds this tasty')
-		.filter({ visible: true })
-		.click({ force: true });
+		.getByTitle('1 person finds this tasty')
+		.filter({ visible: true });
+	const box = (await mark.boundingBox())!;
+	await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 	await expect(page).toHaveURL(`/recipes/${recipe.slug}`);
 });
 
@@ -140,15 +143,27 @@ test('sorts the overview by the most tasty marks', async ({ page, browser, isMob
 	await expect(cards(page)).toHaveText([`Twice ${token}`, `Once ${token}`, `Never ${token}`]);
 });
 
-// The count on a photo sits in the photo's bottom-left corner and shares its
-// center (RecipeCard): 24px in the phone photo's 18px corner, 28px in the
-// desktop photo's 20px one, each 6px in - at every width, also on both sides
-// of md, where the corner and the count change together. A text card's count
-// sits beside the initials and takes their size (see "a text card shows the
-// tasty count …").
-// The count shares a corner's center: on a phone the card's bottom-left
-// one, across from the initials, from md up the photo's bottom-left one.
-test('the count on a photo card shares the center of its corner', async ({
+/** Where the tasty mark and the star sit on a card: their tops, heights,
+ * and each one's inset from its own side. */
+async function corners(page: Page, title: string) {
+	return page.getByRole('article', { name: title }).evaluate((card) => {
+		const c = card.getBoundingClientRect();
+		const mark = [...card.querySelectorAll<HTMLElement>('[title$="finds this tasty"]')]
+			.find((el) => el.checkVisibility())!
+			.getBoundingClientRect();
+		const star = card.querySelector('button[aria-label="Favorite"]')!.getBoundingClientRect();
+		return {
+			tops: [mark.top - c.top, star.top - c.top],
+			heights: [mark.height, star.height],
+			insets: [mark.left - c.left, c.right - star.right]
+		};
+	});
+}
+
+// The tasty mark mirrors the star in the opposite corner - same top, same
+// height, same inset - at every width, also on both sides of md, where the
+// card's look changes.
+test('the tasty mark mirrors the star across the top corners', async ({
 	page,
 	browser
 }, testInfo) => {
@@ -167,30 +182,133 @@ test('the count on a photo card shares the center of its corner', async ({
 	await other.close();
 
 	await page.goto(`/?q=${token}`);
+	await expect(cards(page)).toHaveText([`Grow ${token}`]);
 	for (const width of [320, 360, 412, 480, 600, 700, 767, 768, 900, 1023, 1024, 1280]) {
 		await page.setViewportSize({ width, height: 900 });
-		const label = page
-			.getByRole('main')
-			.getByText('1 person finds this tasty')
-			.filter({ visible: true });
-		await expect(label).toHaveCount(1);
-		const { pill, radius, x, y } = await label.evaluate((el, phone) => {
-			const box = el.parentElement!.getBoundingClientRect();
-			const card = el.closest('article')!;
-			const corner = phone ? card : card.querySelector('img[src*="/images/"]')!;
-			const frame = corner.getBoundingClientRect();
-			return {
-				pill: box.height,
-				radius: parseFloat(getComputedStyle(corner).borderBottomLeftRadius),
-				// The center of the pill's round left end, from the corner.
-				x: box.left + box.height / 2 - frame.left,
-				y: frame.bottom - (box.top + box.height / 2)
-			};
-		}, width < 768);
-		expect(pill, `pill at ${width}px`).toBe(28);
-		expect(Math.abs(x - radius), `x at ${width}px`).toBeLessThanOrEqual(0.5);
-		expect(Math.abs(y - radius), `y at ${width}px`).toBeLessThanOrEqual(0.5);
+		const { tops, heights, insets } = await corners(page, `Grow ${token}`);
+		const size = width < 768 ? 24 : 30;
+		expect(heights, `heights at ${width}px`).toEqual([size, size]);
+		expect(tops[0], `top at ${width}px`).toBeCloseTo(tops[1], 0);
+		expect(insets[0], `inset at ${width}px`).toBeCloseTo(insets[1], 0);
 	}
+});
+
+// The author circle closes the bottom-right corner as the star opens the
+// top-right one: the same diameter, as far in from the side and the foot as
+// the star is from the side and the top - on a photo card, a text card and a
+// card without facts, whose circle hangs on its last line, at every width.
+// The set takes three sizes with the card (24px on a phone's two columns,
+// 30px on the desktop's small and medium cards, 36px on its large ones and a
+// phone's single column), each concentric with the card's corner.
+test('the author circle mirrors the star down the right edge', async ({ page }, testInfo) => {
+	test.skip(testInfo.project.name.startsWith('mobile'), 'the sweep covers the phone widths itself');
+	const token = uniqueToken();
+	await login(page);
+	const photo = await createRecipe(page, { ...loadFixture(3), title: `Photo ${token}` });
+	await uploadImage(page, photo.id, tinyPng([200, 120, 40], 400, 300));
+	await createRecipe(page, { ...loadFixture(3), title: `Text ${token}` });
+	const bare = { ...loadFixture(2), prepMinutes: null, cookMinutes: null, tags: [] };
+	await createRecipe(page, { ...bare, title: `Bare ${token}` });
+	await createRecipe(page, { ...bare, title: `Bare plain ${token}`, description: '' });
+	// Edited by somebody else: two circles, the editor's overlapping the author's.
+	const pair = await createRecipe(page, { ...loadFixture(3), title: `Pair ${token}` });
+	await uploadImage(page, pair.id, tinyPng([90, 140, 60], 300, 400));
+	const kim = `kim${token}`.slice(0, 20);
+	await createUser(page, { username: kim, role: 'user' });
+	await switchTo(page, kim);
+	await page.goto(`/recipes/${pair.slug}/edit`);
+	await page.getByRole('textbox', { name: 'Title', exact: true }).fill(`Pair ${token} new`);
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(page).toHaveURL(`/recipes/${pair.slug}`);
+
+	await page.goto(`/?q=${token}`);
+	await expect(cards(page)).toHaveCount(5);
+	const sweep: [number, string | null, string | null, number][] = [
+		[320, null, null, 24],
+		[360, null, null, 24],
+		[412, null, null, 24],
+		[767, null, null, 24],
+		[768, null, null, 30],
+		[1024, null, null, 30],
+		[1280, null, null, 30],
+		[1024, 'large', null, 36],
+		[1280, 'large', null, 36],
+		[360, null, '1', 36],
+		[412, null, '1', 36]
+	];
+	for (const [width, size, columns, diameter] of sweep) {
+		if (size || columns) {
+			await page.evaluate(
+				([s, c]) => {
+					localStorage.setItem('rezepte-card-size', s ?? 'medium');
+					localStorage.setItem('rezepte-phone-columns', c ?? '2');
+				},
+				[size, columns]
+			);
+			await page.reload();
+		}
+		await page.setViewportSize({ width, height: 900 });
+		for (const title of [
+			`Photo ${token}`,
+			`Text ${token}`,
+			`Bare ${token}`,
+			`Bare plain ${token}`,
+			`Pair ${token} new`
+		]) {
+			const at = `${title} at ${width}px${size ? `, ${size}` : ''}${columns ? ', one column' : ''}`;
+			// The card settles over a frame or two after a resize: the tags
+			// line comes or goes, and the marks follow it.
+			await expect(async () => {
+				const m = await page.getByRole('article', { name: title }).evaluate((card) => {
+					const c = card.getBoundingClientRect();
+					const star = card.querySelector('button[aria-label="Favorite"]')!.getBoundingClientRect();
+					const marks = card.querySelector('[data-marks] button')!;
+					const circle = marks.firstElementChild!.getBoundingClientRect();
+					const row = marks.getBoundingClientRect();
+					return {
+						radius: parseFloat(getComputedStyle(card).borderTopRightRadius),
+						sizes: [circle.width, circle.height, star.height],
+						sides: [c.right - row.right, c.right - star.right],
+						ends: [c.bottom - row.bottom, star.top - c.top]
+					};
+				});
+				expect(m.sizes[0], `diameter, ${at}`).toBeCloseTo(m.sizes[2], 0);
+				expect(m.sizes[1], `diameter, ${at}`).toBeCloseTo(m.sizes[2], 0);
+				expect(m.sides[0], `side, ${at}`).toBeCloseTo(m.sides[1], 0);
+				expect(m.ends[0], `foot, ${at}`).toBeCloseTo(m.ends[1], 0);
+				expect(m.sizes[2], `star, ${at}`).toBeCloseTo(diameter, 0);
+				expect(m.radius, `corner, ${at}`).toBeCloseTo(m.sizes[2] / 2 + m.sides[1], 0);
+			}).toPass({ timeout: 2000 });
+		}
+	}
+});
+
+// Without a count the heart is a circle, as the star is: a pill's padding
+// around a lone heart made it an oval, on the card and on the recipe page.
+test('a tasty button without a count is as round as the star', async ({ page, isMobile }) => {
+	const token = uniqueToken();
+	const kai = `kai${token}`.slice(0, 20);
+
+	await login(page);
+	await createUser(page, { username: kai, role: 'user' });
+	const recipe = await createRecipe(page, { ...loadFixture(3), title: `Round ${token}` });
+	await uploadImage(page, recipe.id, tinyPng([200, 120, 40], 400, 300));
+	await switchTo(page, kai);
+
+	const round = async (where: string) => {
+		const tasty = await page.getByRole('button', { name: 'Tasty', exact: true }).boundingBox();
+		const star = await page.getByRole('button', { name: 'Favorite', exact: true }).boundingBox();
+		expect(tasty!.width, where).toBeCloseTo(tasty!.height, 0);
+		expect(tasty!.height, where).toBeCloseTo(star!.height, 0);
+	};
+	// The card's button shows from md up only.
+	if (!isMobile) {
+		await page.goto(`/?q=${token}`);
+		await expect(cards(page)).toHaveText([`Round ${token}`]);
+		await round('card');
+	}
+	await page.goto(`/recipes/${recipe.slug}`);
+	await round('recipe page');
 });
 
 // On a phone the recipe page is where both marks are set, so the star and the
@@ -216,7 +334,7 @@ test('the star and the heart on the recipe page are thumb-sized on a phone', asy
 	}
 });
 
-test('a text card shows the tasty count before the initials', async ({
+test('a text card shows the tasty count in its top-left corner', async ({
 	page,
 	browser,
 	isMobile
@@ -227,6 +345,7 @@ test('a text card shows the tasty count before the initials', async ({
 	await login(page);
 	await createUser(page, { username: lu, role: 'user' });
 	const recipe = await createRecipe(page, { ...loadFixture(2), title: `Plain ${token}` });
+	await createRecipe(page, { ...loadFixture(2), title: `Unmarked ${token}` });
 
 	const other = await browser.newContext();
 	const luPage = await other.newPage();
@@ -235,14 +354,19 @@ test('a text card shows the tasty count before the initials', async ({
 	await other.close();
 
 	await page.goto(`/?q=${token}`);
-	const card = page.getByRole('article', { name: `Plain ${token}` });
-	// The author's own recipe: the count alone, on both widths.
-	const pill = card.getByTitle('1 person finds this tasty').filter({ visible: true });
-	const initials = card.getByRole('button', { name: /^Added by admin/ });
-	const [pillBox, initialsBox] = [await pill.boundingBox(), await initials.boundingBox()];
-	expect(pillBox!.x + pillBox!.width).toBeLessThanOrEqual(initialsBox!.x);
-	const center = (box: { y: number; height: number }) => box.y + box.height / 2;
-	expect(Math.abs(center(pillBox!) - center(initialsBox!))).toBeLessThan(2);
-	// As tall as the initials with their 2px ring: 24 + 4 on a phone, 28 + 4 from md.
-	expect(pillBox!.height).toBe(isMobile ? 28 : 32);
+	await expect(cards(page)).toHaveCount(2);
+	// The author's own recipe: the count alone, on both widths, as tall as
+	// the star and as far in from its corner.
+	const { tops, heights, insets } = await corners(page, `Plain ${token}`);
+	const size = isMobile ? 24 : 30;
+	expect(heights).toEqual([size, size]);
+	expect(tops[0]).toBeCloseTo(tops[1], 0);
+	expect(insets[0]).toBeCloseTo(insets[1], 0);
+	// Nobody finds the other one tasty yet, and it is the viewer's own: no mark.
+	await expect(
+		page
+			.getByRole('article', { name: `Unmarked ${token}` })
+			.getByTitle(/finds this tasty/)
+			.filter({ visible: true })
+	).toHaveCount(0);
 });

@@ -11,7 +11,8 @@
 		createdBy,
 		updatedBy,
 		anchor = null,
-		fresh = false
+		fresh = false,
+		scrim = false
 	}: {
 		createdBy: Person;
 		updatedBy: Person;
@@ -21,6 +22,9 @@
 		anchor?: HTMLElement | null;
 		/** Unseen diary entries: a dot on the circles, and the label says so. */
 		fresh?: boolean;
+		/** On a photo card's scrim: the circles raised off it by the chips'
+		 * shadow, an initial on the surface like the chips (see PersonMark). */
+		scrim?: boolean;
 	} = $props();
 
 	// One circle per person involved, the author first. A recipe its own
@@ -63,14 +67,21 @@
 
 <!-- The new-entries dot is positioned on the trigger, which is `relative`,
 	so the circles stay its first children with no wrapper around them.
-	Each size is the card corner's: the circles' center is the center of the
-	card's bottom-right corner, so 24px in a phone card's 24px corner at a
-	12px gap, 28px in the desktop card's 28px corner at 14px (see RecipeCard).
-	`desk:`, not the screen width: a phone showing one card per row shows the
-	desktop card. -->
+	24px on a phone card, 30px in the desktop card's look, 36px in the large size (`desk:`, not the
+	screen width: a phone showing one card per row shows the desktop card):
+	the star's and the tasty mark's size, with their edge too - the chips'
+	shadow on a photo, their hairline and shadow on a text card - so the
+	three read as one set. -->
 {#snippet circles()}
 	{#each people as person, index (person.id)}
-		<PersonMark {person} size="corner" class="ring-2 ring-surface {index > 0 ? '-ml-1.5' : ''}" />
+		<PersonMark
+			{person}
+			size="corner"
+			{scrim}
+			class="{scrim ? 'shadow-chip' : 'shadow-card ring-1 ring-border'} {index > 0
+				? '-ml-1.5 roomy:-ml-2'
+				: ''}"
+		/>
 	{/each}
 	{#if fresh}
 		<span

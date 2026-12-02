@@ -51,6 +51,7 @@
 		type PhoneColumns
 	} from '#lib/recipe/card-size.svelte.js';
 	import { missingAfterTicks } from '#lib/recipe/finds.js';
+	import { coverMotifs } from '#lib/recipe/motif.js';
 	import { formatDay } from '#lib/recipe/format.js';
 	import { overviewViewState } from '#lib/recipe/overview-state.js';
 	import { ingredientKey } from '#lib/recipe/key.js';
@@ -104,6 +105,9 @@
 	const todayIso = today.toLocaleDateString('sv');
 
 	let items = $state<RecipeCardData[]>([]);
+	// The drawings on the text cards, decided over the whole list so that
+	// neighbors differ and a card's drawing is known before it paints.
+	const motifs = $derived(coverMotifs(items));
 	let total = $state(0);
 	let lastPage = $state(false);
 	/** A search's results counted by section; absent without a search. */
@@ -1650,6 +1654,7 @@
 			{#snippet card(recipe: RecipeCardData, at: number)}
 				<RecipeCard
 					{recipe}
+					motif={motifs.get(recipe.id)}
 					rise={at >= appendedFrom ? at - appendedFrom : null}
 					ticked={have}
 					focused={recipe.id === focusedId}

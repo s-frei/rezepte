@@ -7,17 +7,14 @@
 	let {
 		id,
 		active = $bindable(false),
-		card = false,
-		photo = false
+		card = false
 	}: {
 		id: string;
 		active?: boolean;
-		/** The small disc in a card's top-right corner, concentric with the
-		 * corner (see RecipeCard): 24px with a 14px star on a phone, 28px with
-		 * a 16px star in the desktop look. */
+		/** The chip in a card's top-right corner, concentric with the corner
+		 * (see RecipeCard): 24px with a 14px star on a phone, 30px with an 18px
+		 * star in the desktop look. The card lays the chip's ground. */
 		card?: boolean;
-		/** On a phone card's photo: the lightbox's translucent near-black. */
-		photo?: boolean;
 	} = $props();
 
 	let busy = $state(false);
@@ -51,31 +48,22 @@
 </script>
 
 <!-- 44px on a phone, the floor for an action there; 36px from md up. On a
-     card the disc is smaller and its `::after` grows the target to 44px
-     below `md`, whichever look the card has there. On a photo the phone disc reads like a caption: the lightbox's
-     near-black, the same in both themes, translucent over a blurred patch,
-     and a set star in the lighter orange, which keeps 3:1 against it where
-     the light theme's primary does not. A toggle: the name stays,
-     `aria-pressed` carries the state. -->
+     card the chip is smaller and its `::after` grows the target to 44px
+     below `md`, whichever look the card has there. A toggle: the name
+     stays, `aria-pressed` carries the state. -->
 <button
 	type="button"
 	onclick={toggle}
 	aria-pressed={active}
 	aria-label={m.recipe_favorite()}
-	class="relative inline-flex items-center justify-center rounded-pill hover-tint transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary {!card
-		? 'size-11 bg-surface shadow-card desk:size-9'
-		: photo
-			? 'size-6 bg-lightbox/60 backdrop-blur-sm after:absolute after:-inset-2.5 md:after:hidden desk:size-7 desk:bg-surface desk:shadow-card desk:backdrop-blur-none desk:after:-inset-2'
-			: 'size-6 bg-surface shadow-card after:absolute after:-inset-2.5 md:after:hidden desk:size-7 desk:after:-inset-2'}"
+	class="relative inline-flex items-center justify-center rounded-pill hover-tint transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary {card
+		? 'size-6 after:absolute after:-inset-2.5 md:after:hidden desk:size-7.5 desk:after:-inset-2 roomy:size-9 roomy:after:-inset-1'
+		: 'size-11 bg-surface shadow-card desk:size-9'}"
 >
 	<StarIcon
 		bind:this={star}
-		class="{!card ? 'size-5' : 'size-3.5 desk:size-4'} {!photo
-			? active
-				? 'fill-primary text-primary'
-				: 'text-text-muted'
-			: active
-				? 'fill-lightbox-primary text-lightbox-primary desk:fill-primary desk:text-primary'
-				: 'text-lightbox-foreground desk:text-text-muted'}"
+		class="{card ? 'size-3.5 desk:size-4.5 roomy:size-5' : 'size-5'} {active
+			? 'fill-primary text-primary'
+			: 'text-text-muted'}"
 	/>
 </button>

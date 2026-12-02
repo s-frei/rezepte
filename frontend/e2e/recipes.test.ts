@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { Editor } from '@tiptap/core';
+import { coverMotifs } from '../src/lib/recipe/motif';
 import {
 	cards,
 	createRecipe,
@@ -1063,7 +1064,7 @@ test('one card per row on a phone shows the desktop card, and stays', async ({
 }) => {
 	test.skip(!isMobile, 'the desktop chooses between three card sizes');
 	const token = uniqueToken();
-	// Somebody else's recipe, so the card has a tasty button to press.
+	// Somebody else's recipe, so a desktop card would have a tasty button.
 	const ola = `ola${token}`.slice(0, 20);
 	await createUser(page, { username: ola, role: 'user' });
 	const other = await browser.newContext();
@@ -1079,20 +1080,22 @@ test('one card per row on a phone shows the desktop card, and stays', async ({
 
 	await page.getByRole('radio', { name: 'One per row' }).click();
 	await expect.poll(() => columnCount(page)).toBe(1);
-	// The desktop card: the 28px star and 28px initials of the 28px corner.
+	// The desktop card in its large step: the 36px star and 36px initials of
+	// the 34px corner.
 	for (const title of [`Wide ${token}`, `Wide plain ${token}`]) {
 		const article = card(page, title);
 		const star = await article.getByRole('button', { name: 'Favorite' }).boundingBox();
-		expect(star!.width, title).toBe(28);
+		expect(star!.width, title).toBe(36);
 		const initials = await article.getByRole('button', { name: /^Added by/ }).boundingBox();
-		expect(initials!.height, title).toBe(28);
+		expect(initials!.height, title).toBe(36);
 	}
-	// Still a phone: the star and the heart are 28px discs, and their
-	// `::after` makes each a 44px target.
+	// Still a phone: the star is a 36px disc whose `::after` makes it a 44px
+	// target, and the tasty mark is not a button - a phone gives it on the
+	// recipe page, and somebody else's recipe nobody marked yet shows none.
 	const photoCard = card(page, `Wide ${token}`);
+	await expect(photoCard.getByRole('button', { name: 'Tasty', exact: true })).toBeHidden();
 	for (const button of [
 		photoCard.getByRole('button', { name: 'Favorite' }),
-		photoCard.getByRole('button', { name: 'Tasty', exact: true }),
 		card(page, `Wide plain ${token}`).getByRole('button', { name: 'Favorite' })
 	]) {
 		const target = await button.evaluate((el: HTMLElement) => {
@@ -3017,7 +3020,7 @@ function card(page: Page, title: string): Locator {
 	return page.getByRole('article', { name: title, exact: true });
 }
 
-test('a recipe without a photo is a text card', async ({ page }) => {
+test('a recipe without a photo is a text card', async ({ page, isMobile }) => {
 	const token = uniqueToken();
 	await createRecipe(page, { ...loadFixture(2), title: `Pesto ${token}`, tags: [`${token}t`] });
 	const photo = await createRecipe(page, { ...loadFixture(3), title: `Photo ${token}` });
@@ -3036,13 +3039,69 @@ test('a recipe without a photo is a text card', async ({ page }) => {
 	const text = card(page, `Pesto ${token}`);
 	await expect(text).toBeVisible();
 	await expect(text.locator('img[src*="/images/"]')).toHaveCount(0);
-	await expect(text.locator('[aria-hidden="true"]', { hasText: /^P$/ })).toBeVisible();
+	const drawing = await text.locator('svg[data-motif]').boundingBox();
+	// On a two-column phone the drawing keeps to a fixed height, so it never
+	// makes the cover the tallest card.
+	if (isMobile) expect(drawing!.height).toBeLessThanOrEqual(64);
 	await expect(text.getByText(`${token}t`)).toBeVisible();
+	// The summary stands under a text card's title, two lines at most; a
+	// photo card leaves it out. A cut subtitle keeps an invisible copy of
+	// the whole text beside it, which holds the card's height.
+	const subtitle = text.locator('p.italic:not([aria-hidden])');
+	await expect(subtitle).toBeVisible();
+	expect(await subtitle.evaluate((p) => getComputedStyle(p).webkitLineClamp)).toBe('2');
 
 	const pictured = card(page, `Photo ${token}`);
 	await expect(pictured.locator('img[src*="/images/"]')).toBeVisible();
-	const [textBox, photoBox] = [await text.boundingBox(), await pictured.boundingBox()];
-	expect(textBox!.height).toBeLessThan(photoBox!.height);
+	await expect(pictured.locator('p.italic')).toHaveCount(0);
+});
+
+// A title that needs more than three lines is cut by hand (RecipeCard's
+// `watchCut`): the cut fills all three lines, ends in "…" never right after
+// a hyphen, and the whole title stays the link's name. The subtitle is cut
+// the same way at two lines.
+test('a title too long for its card is cut and fills its lines', async ({ page }) => {
+	const token = uniqueToken();
+	const words =
+		'Sauerkrautauflauf mit Kartoffelpüree, Speckwürfeln, Röstzwiebeln, Bergkäse und Schnittlauch';
+	const word = 'Grundstücksverkehrsgenehmigungszuständigkeitsübertragung';
+	for (const title of [words, word]) {
+		await createRecipe(page, {
+			...loadFixture(2),
+			title,
+			tags: [token],
+			description:
+				'Ein langer erster Satz über das Gericht, der beschreibt, wie es schmeckt und wann man es kocht, und noch weiter geht.'
+		});
+	}
+	await page.setViewportSize({ width: 320, height: 900 });
+	await page.goto(`/?tags=${token}`);
+	await expect(cards(page)).toHaveCount(2);
+
+	for (const title of [words, word]) {
+		const article = page.getByRole('article', { name: title, exact: true });
+		await expect(article.getByRole('link', { name: title, exact: true })).toBeVisible();
+		const cut = article.locator('p[data-cut]').first();
+		await expect(cut).toHaveText(/…$/);
+		expect(await cut.textContent(), title).not.toMatch(/[-‐‑]\s*…$/);
+		const measured = await article.evaluate((card) => {
+			const lines = (el: Element) => {
+				const style = getComputedStyle(el);
+				return (el.clientHeight - parseFloat(style.paddingBottom)) / parseFloat(style.lineHeight);
+			};
+			const h3 = card.querySelector('h3')!;
+			const subtitle = card.querySelector('p.italic:not([aria-hidden])')!;
+			return {
+				title: lines(h3),
+				subtitle: lines(subtitle),
+				layers: [...card.querySelectorAll('p[data-cut]')].map((el) => Math.round(lines(el)))
+			};
+		});
+		expect(measured.title, title).toBeLessThanOrEqual(3.05);
+		expect(measured.subtitle, title).toBeLessThanOrEqual(2.05);
+		// The title's cut and the subtitle's, each filling every line.
+		expect(measured.layers, title).toEqual([3, 2]);
+	}
 });
 
 test('photo cards keep their photo’s shape', async ({ page }) => {
@@ -3053,7 +3112,8 @@ test('photo cards keep their photo’s shape', async ({ page }) => {
 	await page.goto(`/?q=${token}`);
 	const img = card(page, `Tall ${token}`).locator('img[src*="/images/"]');
 	await expect(img).toBeVisible();
-	// 3:4 is taller than the 4:5 a card allows, so the box stops at 4:5.
+	// 3:4 is taller than the 4:5 a card allows, so the tile stops at 4:5, on
+	// a phone as on a desktop.
 	const { width, height } = await img.evaluate((el) => ({
 		width: el.getBoundingClientRect().width,
 		height: el.getBoundingClientRect().height
@@ -3152,7 +3212,7 @@ test('a broken cover becomes a text card', async ({ page }) => {
 
 	await page.goto(`/?q=${token}`);
 	const text = card(page, `Broken ${token}`);
-	await expect(text.locator('[aria-hidden="true"]', { hasText: /^B$/ })).toBeVisible();
+	await expect(text.locator('svg[data-motif]')).toBeVisible();
 	await expect(text.locator('img[src*="/images/"]')).toHaveCount(0);
 	expectNoOverlap(await settledBoxes(page));
 });
@@ -3216,87 +3276,207 @@ test('cards re-flow when a filter shortens the list', async ({ page, isMobile })
 	expect(Math.min(...boxes.map((box) => box.y))).toBe(0);
 });
 
-// A round mark in a rounded corner shares the corner's center (RecipeCard):
-// the initials' last circle is centered on the card's bottom-right corner,
-// whatever the tags beside them do, so it sits as far from the right edge as
-// from the bottom one, on the star's axis.
-async function initialsCenter(card: Locator) {
-	return card.evaluate((article) => {
-		const box = article.getBoundingClientRect();
-		const circles = [...article.querySelectorAll('button[aria-label^="Added by"] > *')].filter(
-			(el) => el.getBoundingClientRect().width > 10
-		);
-		const mark = circles[circles.length - 1].getBoundingClientRect();
-		return {
-			radius: parseFloat(getComputedStyle(article).borderBottomRightRadius),
-			size: mark.width,
-			right: box.right - (mark.left + mark.width / 2),
-			bottom: box.bottom - (mark.top + mark.height / 2)
-		};
-	});
-}
-
-test('the initials sit on the center of the card’s bottom-right corner', async ({
-	page,
-	isMobile
-}) => {
+// The facts (RecipeCard): the time whole with its clock, the marks at the
+// right end of its line or of the tags' line, and only whole tags, the rest
+// counted as "+n".
+test('the marks end the facts and the tags show whole', async ({ page, isMobile }) => {
 	const token = uniqueToken();
-	const tags = ['soup', 'weeknight', 'one pot', 'vegetarian', 'freezes well', 'for guests'].map(
-		(tag) => `${tag} ${token}`
+	// Short enough that a phone's text card shows at least one whole tag.
+	const tags = ['soup', 'stew', 'pot', 'veg', 'easy', 'fish'].map(
+		(tag) => `${tag}${token.slice(-4)}`
 	);
 	const photo = await createRecipe(page, { ...loadFixture(3), title: `Gap ${token}`, tags });
 	await uploadImage(page, photo.id, tinyPng([200, 120, 40], 400, 300));
 	await createRecipe(page, { ...loadFixture(2), title: `Gap plain ${token}`, tags });
 	await page.goto(`/?q=${token}`);
 
-	if (!isMobile) {
-		// The tags wrap to two lines beside the initials, so the bottom
-		// alignment is really exercised: a one-line row would pass by luck.
-		const tagLines = await card(page, `Gap ${token}`)
-			.locator('p', { hasText: tags[0] })
-			.evaluate(
-				(p) => p.getBoundingClientRect().height / parseFloat(getComputedStyle(p).lineHeight)
-			);
-		expect(tagLines, 'tag lines').toBeGreaterThanOrEqual(2);
-	}
 	for (const title of [`Gap ${token}`, `Gap plain ${token}`]) {
-		const mark = await initialsCenter(card(page, title));
-		expect(mark.radius, title).toBe(isMobile ? 24 : 28);
-		expect(mark.size, title).toBe(isMobile ? 24 : 28);
-		expect(Math.abs(mark.right - mark.radius), title).toBeLessThanOrEqual(0.5);
-		expect(Math.abs(mark.bottom - mark.radius), title).toBeLessThanOrEqual(0.5);
-		// The star above shares the axis.
-		const star = await card(page, title).getByRole('button', { name: 'Favorite' }).boundingBox();
-		const box = await card(page, title).boundingBox();
-		expect(
-			Math.abs(box!.x + box!.width - (star!.x + star!.width / 2) - mark.right),
-			title
-		).toBeLessThanOrEqual(0.5);
+		const article = card(page, title);
+		const time = article.locator('[data-time]');
+		await expect(time, title).toBeVisible();
+		expect(await time.evaluate((el) => el.scrollWidth <= el.clientWidth), title).toBe(true);
+		const timeBox = await time.boundingBox();
+		const initials = await article.getByRole('button', { name: /^Added by/ }).boundingBox();
+		expect(initials!.x, title).toBeGreaterThanOrEqual(timeBox!.x + timeBox!.width);
+		const box = await article.boundingBox();
+		expect(initials!.x + initials!.width, title).toBeLessThanOrEqual(box!.x + box!.width);
+		// A phone's photo card leaves the tags out.
+		if (isMobile && title === `Gap ${token}`) continue;
+		const line = article.locator('p:has([data-tag])');
+		const { shown, inside, more } = await line.evaluate((p) => {
+			const visible = [...p.querySelectorAll<HTMLElement>('[data-tag]')].filter(
+				(tag) => getComputedStyle(tag).visibility === 'visible'
+			);
+			const right = p.getBoundingClientRect().right;
+			const plus = p.querySelector<HTMLElement>('[data-more]')!;
+			return {
+				shown: visible.length,
+				inside: visible.every((tag) => tag.getBoundingClientRect().right <= right + 0.5),
+				more: getComputedStyle(plus).visibility === 'visible' ? plus.textContent : null
+			};
+		});
+		expect(inside, title).toBe(true);
+		expect(shown, title).toBeGreaterThan(0);
+		expect(more, title).toBe(shown < tags.length ? `+${tags.length - shown}` : null);
 	}
 });
 
-test('the star is a disc on the photo corner’s center', async ({ page, isMobile }) => {
+// Without time and tags the marks have no facts line: they end the last
+// line - the subtitle's, or the title's without one - or stand below it,
+// inside the card and never over the text; the subtitle keeps its width.
+// Centered on a subtitle's last line, the marks are taller than it and may
+// reach a few pixels into the line above's descender room, never further.
+test('a card without facts sets its marks after its last line', async ({ page }) => {
+	const token = uniqueToken();
+	const bare = {
+		...loadFixture(2),
+		prepMinutes: null,
+		cookMinutes: null,
+		tags: []
+	};
+	const long = `Grandmother's slow Sunday roast with dumplings and red cabbage ${token}`;
+	await createRecipe(page, { ...bare, title: long, description: '' });
+	const sub = `Subtitled roast with dumplings and red cabbage ${token}`;
+	await createRecipe(page, { ...bare, title: sub });
+	await page.goto(`/?q=${token}`);
+
+	for (const [title, text] of [
+		[long, 'h3'],
+		[sub, 'p.italic']
+	]) {
+		const article = card(page, title);
+		await expect(article.locator('h3')).toBeVisible();
+		await expect(article.locator('[data-time]')).toHaveCount(0);
+		const result = await article.evaluate((el, selector) => {
+			const box = el.getBoundingClientRect();
+			const marks = el.querySelector('button[aria-label^="Added by"]')!.getBoundingClientRect();
+			// What the reader sees: a title cut to three lines shows its cut on a
+			// layer of its own, while the full title below it stays transparent
+			// and runs past the clamp.
+			const words =
+				(selector === 'h3' ? el.querySelector<HTMLElement>('p[data-cut]') : null) ??
+				el.querySelector<HTMLElement>(selector)!;
+			const range = document.createRange();
+			range.selectNodeContents(words);
+			const overlaps = [...range.getClientRects()].some(
+				(line) =>
+					line.width > 0 &&
+					line.right > marks.left &&
+					line.left < marks.right &&
+					Math.min(line.bottom, marks.bottom) - Math.max(line.top, marks.top) > 6
+			);
+			return {
+				inside: marks.right <= box.right && marks.bottom <= box.bottom,
+				below: marks.top >= el.querySelector('h3')!.getBoundingClientRect().top,
+				overlaps,
+				fullWidth: words.getBoundingClientRect().width >= words.parentElement!.clientWidth - 1
+			};
+		}, text);
+		expect(result, title).toEqual({ inside: true, below: true, overlaps: false, fullWidth: true });
+	}
+});
+
+// On a 320px phone the drawing is centered on the card and still stays 12px
+// clear of the star's disc: every shape's outline is sampled against it.
+test('a text card’s drawing clears the star on a 320px phone', async ({ page, isMobile }) => {
+	test.skip(!isMobile, 'the two-column phone card');
+	const token = uniqueToken();
+	await createRecipe(page, { ...loadFixture(2), title: `Drawing ${token}`, tags: [] });
+	// All eleven drawings, decided rather than left to chance: six named by
+	// their titles, and five neutral ones whose ids are picked so that
+	// `coverMotifs` hands each of them a different one.
+	await page.route(
+		(url) => url.pathname === '/api/v1/recipes',
+		async (route) => {
+			const body = await (await route.fetch()).json();
+			const source = body.items[0];
+			const items: (typeof source)[] = [];
+			const card = (title: string, n: number) => ({
+				...source,
+				id: `${source.id.slice(0, -4)}${String(n).padStart(4, '0')}`,
+				slug: `${source.slug}-${n}`,
+				title: `${title} ${token}`
+			});
+			for (const [i, title] of ['Tea', 'Soup', 'Cake', 'Bread', 'Salad', 'Pasta'].entries()) {
+				items.push(card(title, i));
+			}
+			let n = 10;
+			for (const want of ['plate', 'cloche', 'pot', 'pan', 'whisk']) {
+				for (;;) {
+					const candidate = card(`Dish ${want}`, n++);
+					if (coverMotifs([...items, candidate]).get(candidate.id) === want) {
+						items.push(candidate);
+						break;
+					}
+				}
+			}
+			await route.fulfill({ json: { ...body, items, total: items.length } });
+		}
+	);
+	await page.setViewportSize({ width: 320, height: 900 });
+	await page.goto(`/?q=${token}`);
+	await expect(cards(page)).toHaveCount(11);
+	const drawn = await page
+		.locator('svg[data-motif]')
+		.evaluateAll((svgs) => svgs.map((svg) => (svg as SVGElement).dataset.motif));
+	expect(new Set(drawn).size).toBe(11);
+	const gaps = await page.evaluate(() =>
+		[...document.querySelectorAll<HTMLElement>('article[data-card]')].map((card) => {
+			const svg = card.querySelector<SVGSVGElement>('svg[data-motif]')!;
+			const star = card.querySelector('button[aria-label="Favorite"]')!.getBoundingClientRect();
+			const [cx, cy, r] = [star.x + star.width / 2, star.y + star.height / 2, star.width / 2];
+			let min = Infinity;
+			for (const shape of svg.querySelectorAll<SVGGeometryElement>('path, circle, ellipse')) {
+				if (shape.classList.contains('shade')) continue;
+				const m = shape.getScreenCTM()!;
+				const length = shape.getTotalLength();
+				for (let i = 0; i <= 100; i++) {
+					const p = shape.getPointAtLength((length * i) / 100);
+					const x = m.a * p.x + m.c * p.y + m.e;
+					const y = m.b * p.x + m.d * p.y + m.f;
+					min = Math.min(min, Math.hypot(x - cx, y - cy) - r - 1);
+				}
+			}
+			return { motif: svg.dataset.motif, gap: min };
+		})
+	);
+	for (const { motif, gap } of gaps) expect(gap, motif).toBeGreaterThanOrEqual(12);
+});
+
+// A round mark in a rounded corner shares the corner's center (RecipeCard):
+// the star sits as far from the card's right edge as from its top, the
+// corner's radius.
+test('the star is a disc on the card corner’s center', async ({ page, isMobile }) => {
 	const token = uniqueToken();
 	const recipe = await createRecipe(page, { ...loadFixture(3), title: `Corner ${token}` });
 	await uploadImage(page, recipe.id, tinyPng([200, 120, 40], 400, 300));
+	await createRecipe(page, { ...loadFixture(2), title: `Corner plain ${token}` });
 	await page.goto(`/?q=${token}`);
 
-	const article = card(page, `Corner ${token}`);
-	const button = article.getByRole('button', { name: 'Favorite' });
-	const star = await button.boundingBox();
-	const img = await article.locator('img[src*="/images/"]').boundingBox();
-	// 24px on a phone's 18px photo corner, 28px on the 20px one from md up.
-	const [size, radius] = isMobile ? [24, 18] : [28, 20];
-	expect(star!.width).toBe(size);
-	expect(star!.height).toBe(size);
-	expect(Math.abs(star!.x + size / 2 - (img!.x + img!.width - radius))).toBeLessThanOrEqual(0.5);
-	expect(Math.abs(star!.y + size / 2 - (img!.y + radius))).toBeLessThanOrEqual(0.5);
-	if (isMobile) {
-		// The disc is small; its `::after` makes the target thumb-sized.
-		const target = await button.evaluate(
-			(el: HTMLElement) => el.offsetWidth - 2 * parseFloat(getComputedStyle(el, '::after').left)
+	for (const title of [`Corner ${token}`, `Corner plain ${token}`]) {
+		const article = card(page, title);
+		const button = article.getByRole('button', { name: 'Favorite' });
+		const star = await button.boundingBox();
+		const box = await article.boundingBox();
+		const radius = await article.evaluate((el) =>
+			parseFloat(getComputedStyle(el).borderTopRightRadius)
 		);
-		expect(target).toBeGreaterThanOrEqual(44);
+		// 24px in a phone's 24px corner, 30px in the 30px one from md up.
+		const size = isMobile ? 24 : 30;
+		expect(star!.width, title).toBe(size);
+		expect(radius, title).toBe(size);
+		expect(
+			Math.abs(box!.x + box!.width - (star!.x + size / 2) - radius),
+			title
+		).toBeLessThanOrEqual(0.5);
+		expect(Math.abs(star!.y + size / 2 - box!.y - radius), title).toBeLessThanOrEqual(0.5);
+		if (isMobile) {
+			// The disc is small; its `::after` makes the target thumb-sized.
+			const target = await button.evaluate(
+				(el: HTMLElement) => el.offsetWidth - 2 * parseFloat(getComputedStyle(el, '::after').left)
+			);
+			expect(target, title).toBeGreaterThanOrEqual(44);
+		}
 	}
 });
 

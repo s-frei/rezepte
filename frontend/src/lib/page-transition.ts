@@ -9,6 +9,9 @@ const SIDES = ['/lists', '/plans'];
 /** The view-transition name the overview card's photo and the detail cover share. */
 const COVER = 'recipe-cover';
 
+/** The scrim and text over the card's photo (`data-cover-over`), which slide on their own. */
+const OVER = 'recipe-cover-over';
+
 /**
  * The photo that stands for the recipe on this page: the card's photo on the
  * overview (`data-cover` carries the slug), the gallery's cover on the
@@ -57,6 +60,44 @@ function sheetOver(el: HTMLElement): DOMRect | null {
 function footCovered(el: HTMLElement): number {
 	const sheet = sheetOver(el);
 	return sheet ? Math.max(0, el.getBoundingClientRect().bottom - sheet.top) : 0;
+}
+
+/**
+ * `el`'s four corner radii, as `border-radius` takes them: on the overview
+ * the card's, whose rounding clips the photo - at the photo's foot only
+ * where it is the card's foot too, not above a search's finds.
+ */
+function corners(el: HTMLElement): string {
+	const card = el.closest<HTMLElement>('[data-card]');
+	const style = getComputedStyle(card ?? el);
+	const foot =
+		!card || Math.abs(el.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom) < 1;
+	return [
+		style.borderTopLeftRadius,
+		style.borderTopRightRadius,
+		foot ? style.borderBottomRightRadius : '0px',
+		foot ? style.borderBottomLeftRadius : '0px'
+	].join(' ');
+}
+
+/**
+ * The gliding photo's corners turn from the card's into the cover's as it
+ * glides. Both pictures are taken square (`name` sets the element's radius
+ * to 0 for the transition) and the group rounds them: a picture keeps the
+ * corners it was taken with and scales them with the glide, so the card's
+ * small photo grew huge corners on its way to the cover, and the cross-over
+ * swapped them for the cover's halfway.
+ */
+function round(from: string, to: string): void {
+	const pseudoElement = `::view-transition-group(${COVER})`;
+	const root = document.documentElement;
+	const group = getComputedStyle(root, pseudoElement);
+	root.animate([{ borderRadius: from }, { borderRadius: to }], {
+		duration: parseFloat(group.animationDuration) * 1000,
+		easing: group.animationTimingFunction,
+		fill: 'both',
+		pseudoElement
+	});
 }
 
 /** The newest page transition: only it may clear the root's state. */
@@ -172,14 +213,38 @@ function transitionFor(navigation: OnNavigate, tapped: boolean): Promise<void> |
 		((from.route.id === OVERVIEW && to.route.id === DETAIL) ||
 			(from.route.id === DETAIL && to.route.id === OVERVIEW));
 	const named: HTMLElement[] = [];
+	// Each side's corners, read before `name` squares them (see `corners`).
+	const radii: string[] = [];
 	const name = (el: HTMLElement | null) => {
 		if (el) {
+			radii.push(corners(el));
 			el.style.setProperty('view-transition-name', COVER);
+			el.style.setProperty('border-radius', '0');
 			named.push(el);
 		}
 	};
 
 	const root = document.documentElement;
+	/**
+	 * Names the scrim and text over `el` when it is a card's photo: they
+	 * vanish as the photo leaves the card and slide up into it once the photo
+	 * has landed (app.css), rather than pop in over it at the glide's end;
+	 * the corner chips (`data-cover-chip`) with them.
+	 * Rounded at the foot like the card when they end where it does.
+	 */
+	const over = (el: HTMLElement | null) => {
+		const card = el?.closest<HTMLElement>('[data-card]');
+		const box = card?.querySelector<HTMLElement>('[data-cover-over]');
+		if (!card || !box) return;
+		root.style.setProperty('--cover-over-radius', corners(box).split(' ')[3]);
+		box.style.setProperty('view-transition-name', OVER);
+		named.push(box);
+		// The star and the tasty mark follow the scrim, fading in.
+		for (const [i, chip] of card.querySelectorAll<HTMLElement>('[data-cover-chip]').entries()) {
+			chip.style.setProperty('view-transition-name', `${OVER}-chip-${i}`);
+			named.push(chip);
+		}
+	};
 	/** Sets the covered strip of the photo on one side of the glide. */
 	const lip = (side: 'old' | 'new', el: HTMLElement | null) => {
 		const px = el ? footCovered(el) : 0;
@@ -190,6 +255,7 @@ function transitionFor(navigation: OnNavigate, tapped: boolean): Promise<void> |
 		if (pair) {
 			const el = cover(from.route.id, slug);
 			name(el);
+			over(el);
 			lip('old', el);
 		}
 		root.dataset.pageTransition = '';
@@ -198,15 +264,25 @@ function transitionFor(navigation: OnNavigate, tapped: boolean): Promise<void> |
 			await navigation.complete;
 			// Only a pair the old page started can be finished on the new one.
 			if (named.length) {
-				named[0].style.removeProperty('view-transition-name');
+				for (const el of named) {
+					el.style.removeProperty('view-transition-name');
+				}
 				const target = await arrived(to.route.id!, slug!);
 				name(target);
+				over(target);
 				lip('new', target);
 			}
 		});
 		current = transition;
-		// An aborted transition rejects `ready` too; the page still changes.
-		transition.ready.catch(() => {});
+		// An aborted navigation rejects the update (`navigation.complete`), and
+		// with it `updateCallbackDone` and `ready`; the page still changes, and
+		// unhandled the rejection surfaced as "navigation aborted".
+		transition.updateCallbackDone.catch(() => {});
+		transition.ready
+			.then(() => {
+				if (radii.length) round(radii[0], radii[1] ?? radii[0]);
+			})
+			.catch(() => {});
 		transition.finished
 			.catch(() => {})
 			.finally(() => {
@@ -215,9 +291,11 @@ function transitionFor(navigation: OnNavigate, tapped: boolean): Promise<void> |
 					delete root.dataset.pageTransition;
 					root.style.removeProperty('--cover-lip-old');
 					root.style.removeProperty('--cover-lip-new');
+					root.style.removeProperty('--cover-over-radius');
 				}
 				for (const el of named) {
 					el.style.removeProperty('view-transition-name');
+					el.style.removeProperty('border-radius');
 				}
 			});
 	});

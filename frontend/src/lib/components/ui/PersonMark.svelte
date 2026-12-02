@@ -22,6 +22,7 @@
 		inverse = false,
 		strong = false,
 		ownGround = false,
+		scrim = false,
 		src: srcOverride,
 		class: extra = ''
 	}: {
@@ -39,6 +40,11 @@
 		/** On a ground in the person's own color (a colored PersonCard): no
 		 * ring, the ground already says whose it is. */
 		ownGround?: boolean;
+		/** On a photo card's scrim: an initial on the surface, as the card's
+		 * star and tasty chips are, rather than a colored disc that would
+		 * shout over the dark; opaque, so two overlapping circles do not show
+		 * through each other. A picture keeps its picture. */
+		scrim?: boolean;
 		/** The picture's address when it is not the session's `/avatars/...`:
 		 * the public page's share-scoped one. */
 		src?: string | null;
@@ -56,8 +62,8 @@
 		xs: 'size-[calc(20em/12)] text-micro',
 		'xs-plus': 'size-[2em] text-micro',
 		// A recipe card's author circles: sized by the card's corner, not by
-		// a line of text, so they stay px - 24px, 28px on the desktop card.
-		corner: 'size-6 text-micro desk:size-7',
+		// a line of text, so they stay px - 24px, 30px on the desktop card, 36px on a large one.
+		corner: 'size-6 text-micro desk:size-7.5 roomy:size-9 roomy:text-caption',
 		sm: 'size-7 text-micro',
 		md: 'size-8',
 		lg: 'size-9',
@@ -87,7 +93,6 @@
 	};
 
 	const initial = $derived(person.displayName.charAt(0).toUpperCase());
-	const colors = $derived(userColorClasses(person.color, strong));
 
 	const src = $derived(srcOverride !== undefined ? srcOverride : avatarUrl(person));
 	// The address whose file failed to load. Keyed by address rather than a
@@ -95,6 +100,9 @@
 	// resetting it.
 	let failed = $state<string | null>(null);
 	const showImage = $derived(src !== null && failed !== src);
+	const colors = $derived(
+		scrim && !showImage ? 'bg-surface text-text' : userColorClasses(person.color, strong)
+	);
 	// `ringed` draws the top bar's finer line, a hairline on a 1x screen.
 	const geometry = $derived(
 		ringed ? 'outline-[1.5px] outline-offset-2' : showImage && !ownGround ? RINGS[size] : undefined

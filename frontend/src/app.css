@@ -19,6 +19,18 @@
 	--color-background: #f4ede2;
 	--color-surface: #fdf9f2;
 	--color-surface-elevated: #ffffff;
+	/* The cover drawings (CoverArt): china, spaghetti and a glint, lifted
+	   above the dark cloths in dark. Tokens rather than `light-dark()`, which
+	   the build rewrites into a fallback that leaves an SVG fill black. */
+	--color-art-dish: var(--color-surface-elevated);
+	--color-art-noodle: color-mix(in srgb, var(--color-primary) 18%, var(--color-plan-soft));
+	--color-art-gloss: var(--color-surface-elevated);
+	/* How much of a photo's own color the scrim under a photo card's title
+	   takes, and its chroma cap (`.tinted` in RecipeCard): about two thirds on
+	   the light paper, where a full deep tint reads muddy beside cream, a
+	   little more in dark, where it glows. */
+	--photo-tint: 70%;
+	--photo-tint-chroma: 0.06;
 	--color-border: #e3d7c3;
 	/* Lists that open over form fields (select, tag and unit suggestions).
 	   In light the shadow sets them apart; in dark it does not read, so the
@@ -108,7 +120,11 @@
 	--radius-xl: 18px;
 	--radius-2xl: 20px;
 	--radius-3xl: 24px;
-	--radius-4xl: 28px;
+	--radius-4xl: 30px;
+	/* The recipe card's corners: 4xl for the desktop look's 30px chips at a
+	   15px inset, 5xl for the large size's 36px chips at 16px, so the chips
+	   sit concentric (RecipeCard, the `desk` and `roomy` variants). */
+	--radius-5xl: 34px;
 	--radius-pill: 9999px;
 	/* Below the sm/md/lg scale on purpose: this rounds the highlight behind a
 	   single word inside running text, where 10px already reads as a button
@@ -147,6 +163,10 @@
 	--inset-shadow-hole: inset 0 2px 4px rgb(80 50 20 / 0.12);
 	/* A recipe card picked up off the table: shadow-card, lifted further. */
 	--shadow-lift: 0 2px 4px rgb(80 50 20 / 0.06), 0 18px 36px -14px rgb(80 50 20 / 0.32);
+	/* A chip or an author's circle on a recipe card's photo, raised off it
+	   rather than outlined: black, since it lies on the photo, not on the
+	   paper, and so the same in both themes. */
+	--shadow-chip: 0 1px 2px rgb(0 0 0 / 0.3), 0 3px 8px -2px rgb(0 0 0 / 0.35);
 	/* shadow-lift as a filter, for a shape with holes cut out of it (the
 	   pass-on ticket): a box-shadow would be cut away with the holes. */
 	--drop-shadow-lift: 0 10px 12px rgb(80 50 20 / 0.24);
@@ -292,8 +312,6 @@
 	--text-card: 19px;
 	--text-card--line-height: 1.2;
 	--text-card-sm: 16px;
-	--text-card-cover: clamp(16px, 12.5cqw, 30px);
-	--text-card-cover--line-height: 1.25;
 	--text-initial-sm: 93px;
 	--text-initial: 150px;
 	/* The initial a photo-less recipe shows in place of its photo
@@ -344,6 +362,11 @@
  */
 :root[data-theme='dark'] {
 	color-scheme: dark;
+	--photo-tint: 85%;
+	--photo-tint-chroma: 0.07;
+	--color-art-dish: color-mix(in srgb, var(--color-text) 6%, var(--color-popover));
+	--color-art-noodle: color-mix(in srgb, var(--color-primary) 40%, var(--color-popover));
+	--color-art-gloss: var(--color-text);
 	--color-background: #1c1612;
 	--color-surface: #26201a;
 	--color-surface-elevated: #2f2822;
@@ -402,6 +425,11 @@
 	:root:not([data-theme='light']) {
 		color-scheme: dark;
 		/* identical to the :root[data-theme='dark'] block above */
+		--photo-tint: 85%;
+		--photo-tint-chroma: 0.07;
+		--color-art-dish: color-mix(in srgb, var(--color-text) 6%, var(--color-popover));
+		--color-art-noodle: color-mix(in srgb, var(--color-primary) 40%, var(--color-popover));
+		--color-art-gloss: var(--color-text);
 		--color-background: #1c1612;
 		--color-surface: #26201a;
 		--color-surface-elevated: #2f2822;
@@ -855,7 +883,8 @@
    bar has its name for a page change (below). */
 ::view-transition-group(top-bar),
 ::view-transition-group(bottom-nav),
-::view-transition-group(timers) {
+::view-transition-group(timers),
+::view-transition-group(recipe-bar) {
 	z-index: 2;
 }
 
@@ -914,12 +943,26 @@ html[data-page-transition] [data-timer-indicator] {
 	view-transition-name: none;
 }
 
-html[data-page-transition]::view-transition-old(root) {
+/* The card's photo shows at once on a page change: its fade-in on load
+   (RecipeCard) would otherwise be pictured half done, and the photo glided
+   back into the card see-through, the list showing through it. */
+html[data-page-transition] img[data-cover] {
+	transition: none;
+}
+
+/* The recipe page's phone bar fades with the page, and so does the bottom
+   nav where only one side has it (a recipe hides it): on its own default
+   fade it lingered over the recipe. Where both have it, it holds still. */
+html[data-page-transition]::view-transition-old(root),
+html[data-page-transition]::view-transition-old(recipe-bar),
+html[data-page-transition]::view-transition-old(bottom-nav):only-child {
 	animation-duration: 80ms;
 	animation-timing-function: ease-out;
 }
 
-html[data-page-transition]::view-transition-new(root) {
+html[data-page-transition]::view-transition-new(root),
+html[data-page-transition]::view-transition-new(recipe-bar),
+html[data-page-transition]::view-transition-new(bottom-nav):only-child {
 	animation-duration: 160ms;
 	animation-delay: 60ms;
 	animation-timing-function: var(--ease-glide);
@@ -969,6 +1012,9 @@ html[data-theme-transition]::view-transition-new(root) {
 ::view-transition-group(recipe-cover) {
 	animation-duration: 420ms;
 	animation-timing-function: var(--ease-glide);
+	/* Rounds the square pictures, from the card's corners to the cover's
+	   (`round` in page-transition.ts). */
+	overflow: clip;
 }
 
 ::view-transition-old(recipe-cover),
@@ -976,6 +1022,53 @@ html[data-theme-transition]::view-transition-new(root) {
 	height: 100%;
 	object-fit: cover;
 	animation-duration: 200ms;
+}
+
+/* The card's scrim and text (`over` in page-transition.ts) are gone the
+   moment the page changes, so only the photo glides to the recipe, and on
+   the way back they slide up into the card from its foot once the photo
+   has landed (the group's 420ms); inside their own box, rounded at the foot
+   like the card. Slid out, the scrim still lay over the recipe page for a
+   moment; slid in during the glide, it landed before the photo had. */
+::view-transition-group(recipe-cover-over) {
+	overflow: clip;
+	border-radius: 0 0 var(--cover-over-radius, 0px) var(--cover-over-radius, 0px);
+}
+
+::view-transition-new(recipe-cover-over):only-child {
+	animation: cover-over-in 240ms 420ms var(--ease-glide) both;
+}
+
+::view-transition-old(recipe-cover-over):only-child {
+	display: none;
+}
+
+/* The corner chips (star, tasty mark, pantry stamp: at most three) come and
+   go with the scrim, fading in. Named one by one rather than by a
+   `view-transition-class`, which browsers before Chrome 125 and Safari 18.2
+   ignore. */
+::view-transition-new(recipe-cover-over-chip-0):only-child,
+::view-transition-new(recipe-cover-over-chip-1):only-child,
+::view-transition-new(recipe-cover-over-chip-2):only-child {
+	animation: cover-chip-in 200ms 420ms ease-out both;
+}
+
+::view-transition-old(recipe-cover-over-chip-0):only-child,
+::view-transition-old(recipe-cover-over-chip-1):only-child,
+::view-transition-old(recipe-cover-over-chip-2):only-child {
+	display: none;
+}
+
+@keyframes cover-chip-in {
+	from {
+		opacity: 0;
+	}
+}
+
+@keyframes cover-over-in {
+	from {
+		translate: 0 100%;
+	}
 }
 
 /* The gliding photo leaves out the strip of its foot the recipe page's sheet
@@ -1083,6 +1176,27 @@ html[data-arrival='closing'] [data-arrival-target] {
 	}
 	&:where([data-wide] *) {
 		@slot;
+	}
+}
+
+/*
+ * A recipe card in the large size: the desktop's "large" and a phone's one
+ * card per row. Its corner marks (star, tasty mark, author circles, pantry
+ * stamp) take a step up from the desktop look's, with the card's corner and
+ * padding to match; a phone's two columns stay small, the desktop's small
+ * and medium in between. Keyed to the size setting, not measured, so the
+ * card's own corner can follow it too.
+ */
+@custom-variant roomy {
+	@media (width >= 48rem) {
+		&:where([data-size='large'] *) {
+			@slot;
+		}
+	}
+	@media (width < 48rem) {
+		&:where([data-wide] *) {
+			@slot;
+		}
 	}
 }
 
@@ -1291,4 +1405,33 @@ body {
 	float: left;
 	height: 0;
 	pointer-events: none;
+}
+
+/*
+ * A recipe card narrower than 9.5rem - a 320px phone's two columns - where
+ * the type and the padding take one step down.
+ */
+@custom-variant narrow-card {
+	@container (width < 9.5rem) {
+		@slot;
+	}
+}
+
+/*
+ * Hyphenation for a card's title and subtitle: only words of ten letters or
+ * more, with four on each side, so short words never split.
+ */
+@utility hyphenate-words {
+	hyphens: auto;
+	hyphenate-limit-chars: 10 4 4;
+}
+
+/*
+ * A clamped title's room for its descenders: the display face's reach below
+ * the line box, which still clips a fourth line's accents (Ä, Ö, Ü) above
+ * it. The negative margin gives the padding back.
+ */
+@utility clamp-descenders {
+	padding-bottom: 0.08em;
+	margin-bottom: -0.08em;
 }
