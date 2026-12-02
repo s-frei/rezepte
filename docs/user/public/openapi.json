@@ -172,6 +172,7 @@
           "url": {
             "description": "The page a click opens; starts with /recipes/",
             "maxLength": 300,
+            "pattern": "^/recipes/",
             "type": "string"
           }
         },
@@ -667,7 +668,9 @@
             "type": "string"
           },
           "body": {
-            "description": "Plain text, 1 to 2000 characters after trimming",
+            "description": "Plain text, 1 to 2000 characters; surrounding whitespace is trimmed",
+            "maxLength": 2000,
+            "minLength": 1,
             "type": "string"
           },
           "imageIds": {
@@ -676,7 +679,8 @@
               "type": "string"
             },
             "maxItems": 4,
-            "type": "array"
+            "type": "array",
+            "uniqueItems": true
           }
         },
         "required": [
@@ -860,6 +864,7 @@
           "password": {
             "description": "Omitted creates the account without a password and returns a setupLink the person uses to set their own",
             "maxLength": 128,
+            "minLength": 8,
             "type": "string"
           },
           "role": {
@@ -872,6 +877,7 @@
           "username": {
             "maxLength": 64,
             "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           }
         },
@@ -905,6 +911,7 @@
           "name": {
             "maxLength": 64,
             "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           },
           "scopes": {
@@ -1258,6 +1265,7 @@
           "name": {
             "maxLength": 200,
             "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           }
         },
@@ -1341,6 +1349,7 @@
           "url": {
             "description": "Address of a recipe page; give this or text",
             "maxLength": 2000,
+            "pattern": "^https?://",
             "type": "string"
           }
         },
@@ -1594,18 +1603,109 @@
       "ErrorDetail": {
         "additionalProperties": false,
         "properties": {
+          "code": {
+            "description": "What was refused; stable, and what a client picks its message by",
+            "enum": [
+              "invalid",
+              "required",
+              "blank",
+              "too_short",
+              "too_long",
+              "below_min",
+              "not_above_min",
+              "above_max",
+              "too_few",
+              "too_many",
+              "not_unique",
+              "not_one_of",
+              "not_email",
+              "not_url",
+              "not_date",
+              "not_number",
+              "wrong_type",
+              "unknown_field",
+              "taken",
+              "wrong_password",
+              "invalid_characters",
+              "unreachable",
+              "no_recipe",
+              "no_recipe_in_text",
+              "no_items",
+              "line_too_long",
+              "image_too_small",
+              "image_too_large",
+              "file_too_large",
+              "unsupported_type",
+              "unreadable_file",
+              "unauthenticated",
+              "forbidden",
+              "not_found",
+              "conflict",
+              "gone",
+              "request_too_large",
+              "rate_limited",
+              "not_allowed",
+              "nothing_to_change",
+              "needs_exactly_one",
+              "range_reversed",
+              "range_too_long",
+              "stale_link",
+              "unknown_photo",
+              "order_mismatch",
+              "bad_crop",
+              "needs_tls",
+              "bad_credentials",
+              "token_required",
+              "session_only",
+              "scope_missing",
+              "role_required",
+              "origin_not_allowed",
+              "link_expired",
+              "locked",
+              "not_author",
+              "own_recipe",
+              "sharing_off",
+              "sharing_not_allowed",
+              "already_shared",
+              "already_added",
+              "owner_protected",
+              "cannot_delete_self",
+              "own_address",
+              "no_pending_address",
+              "mail_off",
+              "needs_password",
+              "env_locked",
+              "public_url_missing",
+              "session_ended",
+              "active_account"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "description": "The bound the value broke: characters, items or the number itself",
+            "format": "double",
+            "type": "number"
+          },
+          "line": {
+            "description": "The 1-based line of the text the code is about",
+            "format": "int64",
+            "type": "integer"
+          },
           "location": {
             "description": "Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'",
             "type": "string"
           },
           "message": {
-            "description": "Error message text",
+            "description": "The refusal in English, for a person reading a log; it may change, so never branch on it",
             "type": "string"
           },
           "value": {
             "description": "The value at the given location"
           }
         },
+        "required": [
+          "code"
+        ],
         "type": "object"
       },
       "ErrorModel": {
@@ -2132,6 +2232,7 @@
             "description": "List name when neither name nor a name line gives one",
             "maxLength": 80,
             "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           },
           "name": {
@@ -2184,6 +2285,7 @@
           "name": {
             "maxLength": 120,
             "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           },
           "note": {
@@ -2202,7 +2304,7 @@
             ]
           },
           "unit": {
-            "maxLength": 20,
+            "maxLength": 30,
             "type": [
               "string",
               "null"
@@ -2442,6 +2544,7 @@
           "title": {
             "maxLength": 200,
             "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           }
         },
@@ -3145,6 +3248,7 @@
             "type": "string"
           },
           "from": {
+            "format": "email",
             "minLength": 1,
             "type": "string"
           },
@@ -3458,6 +3562,7 @@
             "description": "List name; surrounding whitespace is trimmed",
             "maxLength": 80,
             "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           }
         },
@@ -3625,6 +3730,10 @@
           },
           "locale": {
             "description": "One of the instance's interface languages",
+            "enum": [
+              "en",
+              "de"
+            ],
             "type": "string"
           },
           "options": {
@@ -4091,6 +4200,7 @@
           "title": {
             "description": "A free text such as \"Reste\"; give this or recipeId",
             "maxLength": 120,
+            "pattern": "\\S",
             "type": "string"
           }
         },
@@ -4269,6 +4379,7 @@
             "description": "Plan name; surrounding whitespace is trimmed",
             "maxLength": 80,
             "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           }
         },
@@ -4362,6 +4473,7 @@
           "newListName": {
             "description": "The name of a new list of the caller's",
             "maxLength": 80,
+            "pattern": "\\S",
             "type": "string"
           },
           "picks": {
@@ -4396,6 +4508,7 @@
           "name": {
             "maxLength": 200,
             "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           },
           "staple": {
@@ -4862,6 +4975,7 @@
           "title": {
             "maxLength": 200,
             "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           },
           "updatedAt": {
@@ -5845,6 +5959,7 @@
           "text": {
             "maxLength": 2000,
             "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           },
           "times": {
@@ -6187,6 +6302,7 @@
             "description": "Unsaved values to test instead of the stored configuration"
           },
           "to": {
+            "format": "email",
             "minLength": 1,
             "type": "string"
           }
@@ -6219,6 +6335,7 @@
             "description": "Free text such as \"2 l Milch\", or only the name when quantity or unit is given",
             "maxLength": 200,
             "minLength": 1,
+            "pattern": "\\S",
             "type": "string"
           },
           "unit": {
@@ -6495,6 +6612,8 @@
           "recipeDigestHour": {
             "description": "Hour, 0 to 23 in the server's time zone, of the daily new-recipes notification, by mail and push",
             "format": "int64",
+            "maximum": 23,
+            "minimum": 0,
             "type": "integer"
           },
           "recipesLockedByDefault": {
@@ -12026,7 +12145,7 @@
             "name": "author",
             "schema": {
               "description": "Restrict to recipes written by this username",
-              "maxLength": 50,
+              "maxLength": 64,
               "type": "string"
             }
           },
@@ -16342,7 +16461,7 @@
             "name": "author",
             "schema": {
               "description": "Count only recipes written by this username",
-              "maxLength": 50,
+              "maxLength": 64,
               "type": "string"
             }
           }
