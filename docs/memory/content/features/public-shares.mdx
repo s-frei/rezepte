@@ -25,7 +25,7 @@ A member shares a recipe with people outside the instance through a link that op
 
 **Any recipe, whoever wrote it.** Those two switches are the whole check `Service.Create` makes: a member whose `canSharePublicly` is on, on an instance with sharing on, may create a link for any recipe, including one somebody else wrote and one its author locked. [Editing rights](/features/editing-rights) play no part.
 
-**Lifetimes and the validity rule.** A link's own lifetime is one of `settings.ShareLifetimes` (1, 7, 30 or 365 days) or permanent; the owner also sets `public_share_default_days` (preselected when a member creates a link) and `public_share_max_days` (the longest a link may run), each independently permanent or one of the same four counts. `share.evaluate` decides a share's `Status` on every read:
+**Lifetimes and the validity rule.** A link's own lifetime is one of `settings.ShareLifetimes` (1, 7, 30 or 365 days) or permanent; the owner also sets `public_share_default_days` (preselected when a member creates a link) and `public_share_max_days` (the longest a link may run), each independently permanent or one of the same four counts. `share.evaluate` decides a share's `Status` on every read: A lifetime on offer that runs past the owner's maximum is refused as `above_max` with that maximum (`share.LifetimeError`), one not on offer as `not_one_of`.
 
 - **paused** when the instance switch is off or the creator's own right is withdrawn. This takes priority over everything else, so a link is never "limited" while it is also switched off.
 - **limited** when `public_share_max_days`, counted from the link's `starts_at` (not `created_at`), has passed.

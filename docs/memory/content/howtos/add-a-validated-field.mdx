@@ -1,0 +1,54 @@
+---
+title: Add a validated field
+description: Bind a schema rule, show its problems, add a message or a fix
+---
+
+<Callout type="warn" title="Traps">
+
+- Never read the server's `message` or `detail` to decide anything, and never put a word a client must tell apart into them: the server names a refusal with a `code` and the app picks its copy by that code ([Errors](/architecture/api#errors)).
+- Never type a limit into a component or pass native `maxlength`: the number comes from the API schema through `rules.*`, and `maxlength` cuts pasted text without a word.
+- Count with `ruleLength` (or `sentLength`), never `.length`: the server counts runes, and an emoji is two UTF-16 units.
+- A field's count, bubble and save check all measure the trimmed text (`sentLength` in `#lib/validation/check.ts`), so the field must send it trimmed, or its count says less than the server counts. Every form trims, as do `addComment`, `editComment` and the shopping imports in `#lib/api`. A field sent as typed (the password) sets `trim: false` on its rule in `fields.ts`, and `ruleLength` then counts every character, so its count, bubble and save check agree.
+- A typed number goes through `parseNumber` (`#lib/recipe/form.ts`), where a dot is always the decimal point: a German "1.000" reads as 1, not a thousand, so a range check on it passes. A comma is the decimal point too, except an en-style "1,000".
+- Never name a module the browser imports `server.ts` (or `*.server.ts`, or put it in a `server/` folder): SvelteKit takes it for server-only code and the build refuses every page that imports it, while `svelte-check` and the unit tests stay green.
+- A search field gets no count: it caps quietly at its rule (`capQuery` in `#lib/recipe/query.ts`), so a long query never ends in a swallowed `422`.
+- A list that opens under a counted box from a plain `relative` wrapper covers the count: the box's room below (the margin `app.css` gives every counted box) collapses through the wrapper. Give the wrapper `flow-root`, as `TagInput` does.
+- A line number from the server counts lines of the trimmed text; add back the blank lines the trim took off the start before showing it (`pastedLine` in `#lib/api/shopping.ts`).
+- Put a bubble above anything that changes height when the field loses focus (a step's links line): pressing its fix takes the focus first, the bubble moves under the pointer, and the click lands on nothing.
+
+</Callout>
+
+The field pattern itself (line, count, bubble, scroll inset, jump bar and when each shows) is described in [Design system](/architecture/design-system#primitives-in-frontendsrclibcomponentsui).
+
+<Steps>
+  <Step>
+
+    ### Bind the rule
+    Add the field to `rules` in `frontend/src/lib/validation/fields.ts`, keyed from the generated `limits` (`frontend/src/lib/api/limits.gen.ts`). A limit the schema does not carry yet goes into the Go struct tag first, then [Regenerate the API reference](/howtos/regenerate-api-reference) brings it here.
+
+  </Step>
+  <Step>
+
+    ### Pass `rule` and `problem`
+    Give `Input` or `Textarea` `rule={rules.<form>.<field>}`; a `maxLength` draws the line and count and shows the over-limit bubble by itself. A counted field of your own puts `LimitEdge` as a direct child of its `data-limit-box`; a multi-line one also marks its excess with `ExcessTwin` before its text area and passes `marked` to its `FieldBubble`. For the other problems, hold a `FormValidation` with one check per field (`check(value, rule)` from `frontend/src/lib/validation/check.ts`, or an app rule returning a `Problem`), call `input`, `blur` and `submit` from the form, and pass `problem={v.problem(key)}`. A dialog keeps one instance and calls `v.reset()` each time it opens, so nothing from the last opening shows. Server refusals go through `serverProblems` (`frontend/src/lib/validation/server-errors.ts`) into `v.server(...)`: it reads each refusal's `code`, and a form with words of its own for one asks `hasCode(problem, '<code>')`. A refusal the schema cannot express is given its code in the handler with `problem.At` ([Where a code comes from](/architecture/api#where-a-code-comes-from)). A field in a row of several fields (the editor's numbers and ingredient rows, the mail server's host and port, the shopping add row) passes `bubble={false}`; the row renders one `FieldBubble` per problem with the `<id>-error` id, its arrow at that field's column (measured, or computed from the container's width), `name` set at every width (the lead names a field exactly where its bubble does not stand under that field alone) and `row` set, in a wrapper exactly as wide as the row's fields, with as much room below it as above. A field repeated in every row of a list passes `quiet` to its `LimitEdge`. A form with more than one field renders `ProblemBar` for its whole life with `count={v.submitted ? v.open : 0}`, never behind an `{#if}`: its status line has to be in the page before its text changes.
+
+  </Step>
+  <Step>
+
+    ### Say it well
+    Each problem kind has its why and how in `describe` (`frontend/src/lib/validation/messages.ts`) with `validation_*` keys in both catalogs ([Add a translation](/howtos/add-translation)). A field that knows a better fix for text over its limit passes `copy={{ tooLong: m.<key>() }}`; every other kind keeps the general how, so no guard on the kind is needed. A new kind is added to `ProblemKind` in `frontend/src/lib/validation/rule.ts` and to `describe`; a new server code gets its reading in `readings` (`server-errors.ts`): a kind, or words of its own. A server refusal never falls back to the general "does not fit" on a field a person filled in; the test of `generic` holds that.
+
+  </Step>
+  <Step>
+
+    ### Offer a fix
+    Only where the fix is unambiguous: attach a `fix` from `frontend/src/lib/validation/fixes.ts` (or a new function there, tested in `fixes.test.ts`) to the problem, named by its result ("Enter 99"). Never for shortening text.
+
+  </Step>
+  <Step>
+
+    ### Test it
+    Add the field's id to `gallery` in `frontend/e2e/field-limits.test.ts`, and a test of its own message in the spec for its area.
+
+  </Step>
+</Steps>

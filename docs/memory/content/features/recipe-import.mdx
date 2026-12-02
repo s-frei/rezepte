@@ -28,11 +28,12 @@ Every member can turn a recipe on a website, or recipe text copied out of a mail
 
 **The dialog.** One field takes a link or text. `detectInput` in `frontend/src/lib/recipe/import-input.ts` decides which: a single token that `URL` parses with `http:` or `https:` is a link, anything else is text, and the line under the field says which. A short example recipe, the message `import_example`, shows how text should look - in the empty field's placeholder, which the field's rows match so it never scrolls (text keeps that height, a link takes three rows; in a phone's sheet the field holding text grows with it, [Sheets](/architecture/design-system#sheets)), and once the field holds text in a disclosure. Each language writes it with its own import table's headings, and `TestEveryAppLanguageExampleImportsCleanly` reads every catalog's example with that table and fails unless it imports with a title, two ingredients that need no check and a step. The answers it can get:
 
-| Reason (`422`, `errors[0].message`) | The dialog |
+| Reason (`422`, `errors[0].code`) | The dialog |
 |---|---|
-| `no-recipe` | "We found no recipe on …"; the field empties for the page's text and the link stays as "Source:", becoming the draft's `sourceUrl` when the text is imported |
+| `no_recipe` | "We found no recipe on …"; the field empties for the page's text and the link stays as "Source:", becoming the draft's `sourceUrl` when the text is imported |
 | `unreachable` | "We couldn't open this page."; the field keeps the link |
-| `no-recipe-in-text` | "We couldn't find a recipe in this text." |
+| `no_recipe_in_text` | "We couldn't find a recipe in this text." |
+| a schema refusal (`422` at `body.url` or `body.text`, too long) | on the field, like a typed length: `serverProblems` makes it the field's bubble (`PasteForm`'s `problem`), and the field's `rules.recipeImport` rule shows its length live; a value over it is never sent |
 | a `duplicate` in the draft | "This recipe is already here: … · by …" with Back (to the field, text kept), View and Import anyway (disabled while the photo loads) |
 
 Admins also see a row linking to the zip import at `/settings/transfer#import`.

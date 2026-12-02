@@ -176,6 +176,22 @@ Three assertions catch most layout bugs:
 
 For stacking bugs (something hidden behind a fixed bar), `document.elementFromPoint(x, y)` names the element that actually paints there, and `getComputedStyle` gives you `zIndex`, `position` and `backdropFilter` of both sides.
 
+## The field gallery
+
+**Every validated field is photographed and measured by one spec, run on its own.** The `gallery` block in `frontend/e2e/field-limits.test.ts` walks one entry per field of the input-validation inventory (near and over its limit, its format, count, server and jump-bar states) at seven widths from 320 to 1920, light and dark, in German, with the editor's basics in English as well. It is skipped unless `GALLERY=1`, sets its own viewports, and writes `<area>/<field>-<state>-<width>-<theme>.png` and an `index.html` to `GALLERY_DIR`. A field moved onto the pattern gets an entry there.
+
+### Running it
+
+- One area per run, one worker: `GALLERY=1 GALLERY_DIR=<dir> mise run e2e -- field-limits --grep "gallery editor at" --project desktop --workers=1`. The whole gallery in one run at several workers was killed for memory.
+- `GALLERY_ONLY=<field>,<field>` narrows a run to those entries while fixing one; a state it cannot reach leaves a full-page picture in `_unreached/`.
+- Mail and sign-in are the owner's pages alone, so the run switches `admin` to German, which only a run of the gallery by itself can afford.
+
+Before each shot a text area is scrolled to its end, where its excess is, any selection is cleared (a refused sign-in selects its password), and a count is scrolled into view with 12px of room, as someone at the end of a sheet sees it. A jump-bar shot shows the open field it names (the one nearest the bar) with its label and bubble above the bar where both fit whole, and the bar alone where they do not; nothing enters the picture cut.
+
+### What it asserts
+
+Each shot fails on a count outside the viewport, over another control (a chevron or close button at the box's end needs `--limit-tip-inset`; a bare icon button counts by its glyph, since the count takes no taps and may hang under the rest of its hit area), or in a text area's scrollbar lane; on a bubble outside the viewport, covered by anything (a suggestion list), or whose arrow misses its field; on a button in a bubble or bar whose label spills out; and on any sideways page scroll. A failure is a layout bug to fix in the component, never a check to loosen.
+
 ## What Playwright cannot do
 
 Headless Chromium lacks a few things the app depends on, and each has a stand-in. A test that ignores the gap passes for the wrong reason.
@@ -256,7 +272,7 @@ Without a command, `mise run demo` keeps that instance up until Ctrl-C, which is
 Two traps worth knowing:
 
 - Every `mise run e2e` empties `frontend/test-results/` before it runs - Playwright clears its output directory - and takes every probe and screenshot in it along. Anything there that has to outlive the next test run (a mockup someone approved, a probe to run again) gets copied somewhere else first.
-- Both `mise run e2e` and `mise run demo` refuse to start on a busy port. Without that guard a stale process answers `/healthz` instead, and every test that logs in fails with "That username or password is wrong." while the ones that do not log in pass. That failure shape means the port, not your change: check `lsof -nP -iTCP:<port> -sTCP:LISTEN`, with the port from `mise run ports`.
+- Both `mise run e2e` and `mise run demo` refuse to start on a busy port. Without that guard a stale process answers `/healthz` instead, and every test that logs in fails with "That username or password is wrong" while the ones that do not log in pass. That failure shape means the port, not your change: check `lsof -nP -iTCP:<port> -sTCP:LISTEN`, with the port from `mise run ports`.
 
 ## Handing a running demo to the owner
 

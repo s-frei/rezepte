@@ -52,6 +52,8 @@ description: huma operations, security, errors
 
     Get the current user with `auth.CurrentUser(ctx)`, or only its ID with `auth.CurrentUserID(ctx)`, both already the `401` when there is none (`auth.UserFrom(ctx)` gives the bare `ok`).
 
+    A refusal of a value the schema lets through is a `422` that names the field and a code: `huma.Error422UnprocessableEntity("validation failed", problem.At("body.name", problem.Taken, "name already taken"))`. The message is English for a log; a client reads only the code ([Errors](/architecture/api#errors)). A `422` with no field to name is `problem.Refuse(code, message)`; one with no code at all panics under `go test`.
+
   </Step>
   <Step>
 

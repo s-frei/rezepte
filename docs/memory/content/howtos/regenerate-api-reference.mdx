@@ -29,6 +29,8 @@ mise run //docs/user:openapi
 
 Run it whenever an endpoint, parameter or schema changes - see [Keep the user docs in step with the UI](/howtos/update-user-docs). CI runs the same task and then `git diff --exit-code`, so a forgotten regeneration fails the build, not just a review.
 
+**Then regenerate the form limits.** After `openapi.json` changes, run `mise run //frontend:limits`: `frontend/scripts/limits.ts` reads the document and writes `frontend/src/lib/api/limits.gen.ts`, the request-side constraints (lengths, bounds, item counts, patterns) keyed by `operationId` and JSON path that the forms check before they send, and `errorCodes`, the enum of `ErrorDetail.code` the app holds copy for ([Errors](/architecture/api#errors)). `mise run check` compares it with a fresh generation without writing and fails on a difference, so a schema change without it does not land.
+
 **A removed operation leaves its page behind.** `generateFiles` writes pages, it never deletes one, so after an endpoint goes its `content/api/reference/<tag>/<operation-id>.mdx` stays on disk while the regenerated `meta.json` and card page no longer list it - and CI's `git diff --exit-code` passes, since nothing regenerated changed it. Delete that page by hand in the same commit.
 
 ## A new tag still needs a declaration
