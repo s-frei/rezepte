@@ -1,4 +1,5 @@
 import { api, ApiError } from './client';
+import type { ErrorCode } from './limits.gen';
 import type { Person, RecipeInput } from './recipes';
 
 /** An ingredient line the parser was not sure about: group and row in `recipe`. */
@@ -12,7 +13,7 @@ export type RecipeDraft = {
 	duplicate: DraftDuplicate | null;
 	truncated: boolean;
 };
-const FAILURES = ['no-recipe', 'unreachable', 'no-recipe-in-text'] as const;
+const FAILURES = ['no_recipe', 'unreachable', 'no_recipe_in_text'] as const satisfies ErrorCode[];
 export type DraftFailure = (typeof FAILURES)[number];
 
 export function createDraft(
@@ -26,11 +27,11 @@ export function createDraft(
 	});
 }
 
-/** The import's own reason for a 422, or null for any other error. */
+/** The import's own reason for a 422 by its code, or null for any other error. */
 export function draftFailure(error: unknown): DraftFailure | null {
 	if (!(error instanceof ApiError) || error.status !== 422) return null;
-	const message = error.errors[0]?.message;
-	return FAILURES.find((f) => f === message) ?? null;
+	const code = error.errors[0]?.code;
+	return FAILURES.find((f) => f === code) ?? null;
 }
 
 /** Redeems a draft's photo link; the result goes into the editor's queue. */

@@ -62,7 +62,7 @@ describe('api', () => {
 			{
 				title: 'Unprocessable Entity',
 				detail: 'validation failed',
-				errors: [{ location: 'body.title', message: 'required' }]
+				errors: [{ location: 'body.title', code: 'too_long', limit: 200, message: 'prose' }]
 			},
 			'application/problem+json'
 		);
@@ -70,7 +70,8 @@ describe('api', () => {
 		expect(err).toBeInstanceOf(ApiError);
 		expect(err.status).toBe(422);
 		expect(err.detail).toBe('validation failed');
-		expect(err.errors).toEqual([{ location: 'body.title', message: 'required' }]);
+		// The server's prose does not reach the app.
+		expect(err.errors).toEqual([{ location: 'body.title', code: 'too_long', limit: 200 }]);
 	});
 
 	it('handles 204 without body', async () => {

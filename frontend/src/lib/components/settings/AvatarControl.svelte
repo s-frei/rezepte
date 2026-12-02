@@ -7,6 +7,7 @@
 	import { MAX_IMAGE_BYTES } from '#lib/api/recipes.js';
 	import PersonMark from '#lib/components/ui/PersonMark.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { hasCode, uploadRefusal } from '#lib/validation/server-errors.js';
 	import type { Crop } from '#lib/user/crop.js';
 	import AvatarCropDialog from './AvatarCropDialog.svelte';
 
@@ -44,11 +45,19 @@
 		if (file) cropOpen = true;
 	}
 
+	/** By the refusal's code, in the avatar's own words where it has some. */
 	function message(error: unknown): string {
 		if (error instanceof ApiError) {
-			if (error.status === 413) return m.avatar_error_too_large();
-			if (error.status === 415) return m.avatar_error_format();
-			if (error.status === 422) return m.avatar_error_invalid();
+			const first = error.errors[0];
+			// A 413 with no code at all is a reverse proxy's, not the API's.
+			const tooLarge = hasCode(first, 'file_too_large') || hasCode(first, 'request_too_large');
+			if (tooLarge || (!first && error.status === 413)) return m.avatar_error_too_large();
+			if (hasCode(first, 'unsupported_type')) return m.avatar_error_format();
+			if (hasCode(first, 'bad_crop') || hasCode(first, 'image_too_small')) {
+				return m.avatar_error_invalid();
+			}
+			const said = uploadRefusal(first);
+			if (said) return said;
 		}
 		return m.avatar_error();
 	}

@@ -1,8 +1,9 @@
 import { toast } from 'svelte-sonner';
 import { ApiError } from '#lib/api/client.js';
-import { ACCEPTED_IMAGE_TYPES, MAX_IMAGE_BYTES } from '#lib/api/recipes.js';
+import { ACCEPTED_IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from '#lib/api/recipes.js';
 import { m } from '#lib/paraglide/messages.js';
 import { refusalOr } from '#lib/recipe/access.js';
+import { hasCode, uploadRefusal } from '#lib/validation/server-errors.js';
 
 /**
  * Keeps the picked files that may be uploaded and toasts once per reason for
@@ -20,19 +21,24 @@ export function acceptFiles(files: File[], room: number, limitMessage: string): 
 }
 
 /**
- * What went wrong with an upload, in the user's terms. 413 and 415 are the
- * rejections the pre-checks can still miss - a file whose reported type is
- * one thing and whose bytes are another, or a body that grew past the cap
- * on the way - so they name the actual limit instead of failing vaguely.
+ * What went wrong with an upload, in the user's terms: what the refusal's
+ * code says (too small, too many pixels, too large a file, not a photo
+ * format, unreadable), never the status alone.
  */
 export function uploadErrorMessage(error: unknown): string {
 	if (error instanceof ApiError) {
-		if (error.status === 413) {
-			return m.images_rejected_size();
+		const first = error.errors[0];
+		// The two the browser's own pre-check words, in the same words.
+		// A 413 with no code at all is not the API's answer but a reverse
+		// proxy's, cutting the upload at a cap of its own.
+		const tooLarge = hasCode(first, 'file_too_large') || hasCode(first, 'request_too_large');
+		if (tooLarge || (!first && error.status === 413)) return m.images_rejected_size();
+		if (hasCode(first, 'unsupported_type')) return m.images_rejected_type();
+		if (hasCode(first, 'too_many')) {
+			return m.images_limit_reached({ count: first?.limit ?? MAX_IMAGES });
 		}
-		if (error.status === 415) {
-			return m.images_rejected_type();
-		}
+		const said = uploadRefusal(first);
+		if (said) return said;
 	}
 	return refusalOr(error, m.images_upload_error());
 }

@@ -1,4 +1,4 @@
-import { ApiError } from '#lib/api/client.js';
+import { refusedWith } from '#lib/validation/server-errors.js';
 import { getUnsubscribe, type Unsubscribe } from '#lib/api/notifications.js';
 import type { PageLoad } from './$types';
 
@@ -19,7 +19,7 @@ export const load: PageLoad = async ({ url }) => {
 	try {
 		info = await getUnsubscribe(link);
 	} catch (e) {
-		failure = e instanceof ApiError && (e.status === 410 || e.status === 422) ? 'gone' : 'error';
+		failure = refusedWith(e, 'link_expired') ? 'gone' : 'error';
 	}
 	return { link, scope, info, failure };
 };

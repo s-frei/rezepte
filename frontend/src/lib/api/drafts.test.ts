@@ -38,12 +38,12 @@ describe('draftFailure', () => {
 	it("names the import's reason for a 422", () => {
 		const error = new ApiError(422, {
 			title: 'Unprocessable Entity',
-			errors: [{ location: 'body.url', message: 'no-recipe' }]
+			errors: [{ location: 'body.url', code: 'no_recipe' }]
 		});
-		expect(draftFailure(error)).toBe('no-recipe');
+		expect(draftFailure(error)).toBe('no_recipe');
 	});
 	it('is null for an unknown message and for other errors', () => {
-		const error = new ApiError(422, { errors: [{ location: 'body.url', message: 'required' }] });
+		const error = new ApiError(422, { errors: [{ location: 'body.url', code: 'required' }] });
 		expect(draftFailure(error)).toBeNull();
 		expect(draftFailure(new ApiError(500, { title: 'Internal Server Error' }))).toBeNull();
 		expect(draftFailure(new TypeError('offline'))).toBeNull();

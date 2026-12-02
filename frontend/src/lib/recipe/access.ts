@@ -1,4 +1,4 @@
-import { ApiError } from '#lib/api/client.js';
+import { refusedWith } from '#lib/validation/server-errors.js';
 import type { EditPolicy, Recipe } from '#lib/api/recipes.js';
 import { m } from '#lib/paraglide/messages.js';
 
@@ -49,11 +49,11 @@ export function policyHint(
 }
 
 /**
- * The toast for a failed write from the editor. A 403 means the right to
+ * The toast for a failed write from the editor. `locked` means the right to
  * edit went away while the editor was open - the author locked the recipe,
  * or the owner locked the instance - so it says that instead of the
  * operation's generic failure.
  */
 export function refusalOr(error: unknown, fallback: string): string {
-	return error instanceof ApiError && error.status === 403 ? m.editor_forbidden() : fallback;
+	return refusedWith(error, 'locked') ? m.editor_forbidden() : fallback;
 }

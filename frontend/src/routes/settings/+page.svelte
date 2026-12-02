@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { refusedWith } from '#lib/validation/server-errors.js';
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import KeyRound from '@lucide/svelte/icons/key-round';
 	import Languages from '@lucide/svelte/icons/languages';
@@ -16,7 +17,7 @@
 		setOwnAvatar,
 		updateOwnProfile
 	} from '#lib/api/auth.js';
-	import { ApiError, isSignedOut } from '#lib/api/client.js';
+	import { isSignedOut } from '#lib/api/client.js';
 	import { getOidc, getOwnIdentity, unlinkOwnIdentity, type OidcInfo } from '#lib/api/oidc.js';
 	import { getSettings } from '#lib/api/settings.js';
 	import { listPeople, type PersonEntry } from '#lib/api/users.js';
@@ -121,9 +122,9 @@
 			await unlinkOwnIdentity();
 			linkedAt = null;
 		} catch (e) {
-			// Without a password the service refuses (409): the account would
-			// be locked out. The button is off then too; this is the race.
-			if (e instanceof ApiError && e.status === 409) {
+			// Without a password the service refuses: the account would be
+			// locked out. The button is off then too; this is the race.
+			if (refusedWith(e, 'needs_password')) {
 				toast.error(m.settings_signin_need_password());
 			} else if (!isSignedOut(e)) {
 				toast.error(m.users_update_error());

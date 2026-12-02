@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { refusedWith } from '#lib/validation/server-errors.js';
 	import type { Component } from 'svelte';
 	import type { LucideProps } from '@lucide/svelte';
 	import Bell from '@lucide/svelte/icons/bell';
@@ -11,7 +12,7 @@
 	import Send from '@lucide/svelte/icons/send';
 	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
-	import { ApiError, isSignedOut } from '#lib/api/client.js';
+	import { isSignedOut } from '#lib/api/client.js';
 	import {
 		KIND_GROUP,
 		setNotificationPrefs,
@@ -196,7 +197,7 @@
 		} catch (error) {
 			if (isSignedOut(error)) return;
 			toast.error(
-				error instanceof ApiError && error.status === 429
+				refusedWith(error, 'rate_limited')
 					? m.settings_notifications_test_wait()
 					: m.settings_notifications_test_error()
 			);

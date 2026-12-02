@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { refusedWith } from '#lib/validation/server-errors.js';
 	import Mail from '@lucide/svelte/icons/mail';
 	import type { Snippet } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -59,9 +60,9 @@
 			toast.success(m.settings_profile_email_resent({ address: email }));
 			onchanged();
 		} catch (failure) {
-			if (failure instanceof ApiError && failure.status === 429) {
+			if (refusedWith(failure, 'rate_limited')) {
 				toast.error(m.settings_profile_email_throttled());
-			} else if (failure instanceof ApiError && failure.status === 409) {
+			} else if (refusedWith(failure, 'no_pending_address', 'mail_off')) {
 				// Confirmed meanwhile, or mail turned off: nothing failed here.
 				onchanged();
 			} else if (failure instanceof ApiError && failure.status === 502) {

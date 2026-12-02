@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { refusedWith } from '#lib/validation/server-errors.js';
 	import Check from '@lucide/svelte/icons/check';
 	import { toast } from 'svelte-sonner';
 	import type { ListPerson } from '#lib/api/shopping.js';
-	import { ApiError, isSignedOut } from '#lib/api/client.js';
+	import { isSignedOut } from '#lib/api/client.js';
 	import Button from '#lib/components/ui/Button.svelte';
 	import PersonMark from '#lib/components/ui/PersonMark.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -45,7 +46,7 @@
 				ondone();
 			}
 		} catch (error) {
-			if (error instanceof ApiError && error.status === 404) {
+			if (refusedWith(error, 'not_found')) {
 				toast.error(gone);
 				ondone();
 			} else if (!isSignedOut(error)) toast.error(m.lists_invite_error());

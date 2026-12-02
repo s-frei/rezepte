@@ -35,7 +35,21 @@ it('keeps what fits and toasts each reason once, in order', () => {
 	]);
 });
 
-it('maps 413 and 415 to the limits', () => {
+it('says what the code of a refused upload says', () => {
+	const refused = (status: number, code: string, limit?: number) =>
+		new ApiError(status, { errors: [{ location: 'body.file', code, limit }] });
+	expect(uploadErrorMessage(refused(413, 'file_too_large', 10 * 2 ** 20))).toBe(
+		m.images_rejected_size()
+	);
+	expect(uploadErrorMessage(refused(415, 'unsupported_type'))).toBe(m.images_rejected_type());
+	expect(uploadErrorMessage(refused(422, 'image_too_small', 64))).toBe(
+		'This photo is too small. Use one with at least 64\u00a0pixels on each side.'
+	);
+	expect(uploadErrorMessage(refused(422, 'unreadable_file'))).toBe(
+		'This photo cannot be read. It may be damaged. Pick another one.'
+	);
+	// Not an upload's refusal: the general failure, never the code's own sentence.
+	expect(uploadErrorMessage(refused(404, 'not_found'))).toBe(m.images_upload_error());
+	// A reverse proxy's 413 carries no code.
 	expect(uploadErrorMessage(new ApiError(413, {}))).toBe(m.images_rejected_size());
-	expect(uploadErrorMessage(new ApiError(415, {}))).toBe(m.images_rejected_type());
 });

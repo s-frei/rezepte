@@ -1,9 +1,9 @@
 <script lang="ts">
+	import { refusedWith } from '#lib/validation/server-errors.js';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { confirmEmail, me } from '#lib/api/auth.js';
-	import { ApiError } from '#lib/api/client.js';
 	import { session } from '#lib/auth.svelte.js';
 	import AuthScene from '#lib/components/auth/AuthScene.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -32,7 +32,7 @@
 			// A signed-in profile shows the confirmed line right away.
 			if (session.user) session.user = await me().catch(() => session.user);
 		} catch (e) {
-			phase = e instanceof ApiError && e.status === 404 ? 'invalid' : 'error';
+			phase = refusedWith(e, 'link_expired') ? 'invalid' : 'error';
 		}
 	});
 </script>

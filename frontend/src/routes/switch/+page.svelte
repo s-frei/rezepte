@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { refusedWith } from '#lib/validation/server-errors.js';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import X from '@lucide/svelte/icons/x';
 	import { flushSync, tick } from 'svelte';
@@ -11,7 +12,6 @@
 	import { wait } from '#lib/page-transition.js';
 	import { announceSession } from '#lib/session-broadcast.js';
 	import mascot from '$brand/lockups/rezepte-mascot-switch.webp?url';
-	import { ApiError } from '#lib/api/client.js';
 	import {
 		listDeviceAccounts,
 		removeDeviceAccount,
@@ -130,8 +130,8 @@
 			chosen = null;
 			pending = null;
 			picking = false;
-			if (error instanceof ApiError && error.status === 409) signInAgain(account);
-			else if (error instanceof ApiError && error.status === 404) await reload();
+			if (refusedWith(error, 'session_ended')) signInAgain(account);
+			else if (refusedWith(error, 'not_found')) await reload();
 			else toast.error(m.switch_error());
 		}
 	}

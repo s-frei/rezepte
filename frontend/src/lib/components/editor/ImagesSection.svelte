@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { CENTER } from '#lib/images/focus.js';
+	import { refusedWith, refusalSentence } from '#lib/validation/server-errors.js';
 
 	const rest = {
 		state: 'stored' as const,
@@ -330,10 +331,13 @@
 				savedKeys = sent.map((tile) => tile.key);
 			});
 		} catch (err) {
-			toast.error(refusalOr(err, error));
-			// A 422: the server holds other photos than the ones sent (another
-			// member added or removed some), so `savedKeys` is stale too.
-			if (err instanceof ApiError && err.status === 422) {
+			// The server holds other photos than the ones sent (another member
+			// added or removed some), so `savedKeys` is stale too: it says so,
+			// and the photos it holds are loaded.
+			const stale = refusedWith(err, 'order_mismatch');
+			const said = stale && err instanceof ApiError ? refusalSentence(err.errors[0]) : null;
+			toast.error(said ?? refusalOr(err, error));
+			if (stale) {
 				try {
 					await serial(reload);
 					return;

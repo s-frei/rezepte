@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { refusedWith } from '#lib/validation/server-errors.js';
 	import { RadioGroup } from 'bits-ui';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Copy from '@lucide/svelte/icons/copy';
@@ -160,13 +161,11 @@
 
 	// A refusal the service gives create and re-time alike.
 	function refused(error: unknown, fallback: string) {
-		if (error instanceof ApiError && error.status === 403) {
-			toast.error(
-				error.body.reason === 'sharing-off'
-					? m.public_share_error_off()
-					: m.public_share_error_not_allowed()
-			);
-		} else if (error instanceof ApiError && error.status === 422) {
+		if (refusedWith(error, 'sharing_off')) {
+			toast.error(m.public_share_error_off());
+		} else if (refusedWith(error, 'sharing_not_allowed')) {
+			toast.error(m.public_share_error_not_allowed());
+		} else if (refusedWith(error, 'above_max', 'not_one_of')) {
 			toast.error(m.public_share_error_lifetime());
 		} else {
 			toast.error(fallback);
@@ -194,7 +193,7 @@
 			// A second tab (or a double tap) got there first: the problem
 			// carries that link, so this shows it instead of failing.
 			const existing =
-				error instanceof ApiError && error.status === 409
+				error instanceof ApiError && refusedWith(error, 'already_shared')
 					? (error.body.share as PublicShare | undefined)
 					: undefined;
 			if (existing) share = existing;
@@ -216,14 +215,14 @@
 		try {
 			share = await retimeShare(share.id, days);
 		} catch (error) {
-			if (error instanceof ApiError && error.status === 404) {
+			if (refusedWith(error, 'not_found')) {
 				// Revoked meanwhile, in another tab or from Shared links.
 				toast.error(m.share_retime_error());
 				await backToUs();
 			} else {
 				// Sharing switched off or the right withdrawn meanwhile: the
 				// link is paused now, so nothing hands it on or re-times it.
-				if (error instanceof ApiError && error.status === 403 && share) {
+				if (refusedWith(error, 'sharing_off', 'sharing_not_allowed') && share) {
 					share = { ...share, status: 'paused' };
 				}
 				refused(error, m.share_retime_error());
@@ -238,9 +237,9 @@
 		try {
 			await revokeShare(share.id);
 		} catch (error) {
-			// A 404 is a link already revoked, in another tab or from Shared
-			// links: gone either way, so the sheet lets go of it too.
-			if (!(error instanceof ApiError && error.status === 404)) {
+			// Not found is a link already revoked, in another tab or from
+			// Shared links: gone either way, so the sheet lets go of it too.
+			if (!refusedWith(error, 'not_found')) {
 				toast.error(m.public_share_revoke_error());
 				return;
 			}

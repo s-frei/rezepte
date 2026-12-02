@@ -9,7 +9,13 @@ const LOGIN_PATH = '/api/v1/auth/login';
 const ME_PATH = '/api/v1/auth/me';
 const LOGOUT_PATH = '/api/v1/auth/logout';
 
-export type FieldError = { location: string; message: string };
+/**
+ * One refused value of a problem body: where, and why as the server's
+ * `code` (an `ErrorCode` of `limits.gen.ts`, or one a newer server knows)
+ * with its parameters. The server's English `message` is deliberately not
+ * here: the app picks its words by code and never reads server prose.
+ */
+export type ErrorDetail = { location: string; code: string; limit?: number; line?: number };
 
 // & Record<string, unknown> rather than a closed shape: a handler can attach
 // an extra field to its problem+json body (create-public-share's 409 carries
@@ -19,14 +25,14 @@ export type Problem = {
 	title?: string;
 	detail?: string;
 	status?: number;
-	errors?: Array<{ location?: string; message?: string }>;
+	errors?: Array<Partial<ErrorDetail>>;
 } & Record<string, unknown>;
 
 export class ApiError extends Error {
 	readonly status: number;
 	readonly title: string;
 	readonly detail?: string;
-	readonly errors: FieldError[];
+	readonly errors: ErrorDetail[];
 	/** The raw problem+json body, for a caller that needs a field beyond the ones above. */
 	readonly body: Problem;
 
@@ -38,7 +44,9 @@ export class ApiError extends Error {
 		this.detail = problem.detail;
 		this.errors = (problem.errors ?? []).map((e) => ({
 			location: e.location ?? '',
-			message: e.message ?? ''
+			code: e.code ?? '',
+			limit: e.limit,
+			line: e.line
 		}));
 		this.body = problem;
 	}

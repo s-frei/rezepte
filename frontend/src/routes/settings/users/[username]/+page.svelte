@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { refusedWith } from '#lib/validation/server-errors.js';
 	import { DropdownMenu } from 'bits-ui';
 	import { tick, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -195,9 +196,9 @@
 
 	/** The toast for a refused write on someone else's account. */
 	function refused(error: unknown) {
-		if (error instanceof ApiError && error.status === 409) {
+		if (refusedWith(error, 'owner_protected')) {
 			toast.error(m.users_owner_protected());
-		} else if (error instanceof ApiError && error.status === 403) {
+		} else if (refusedWith(error, 'role_required')) {
 			toast.error(m.users_rank_required());
 		} else if (!isSignedOut(error)) {
 			toast.error(m.users_update_error());
@@ -458,9 +459,9 @@
 			await goto(resolve('/settings/users'), { replaceState: true });
 			toast.success(m.users_deleted({ username }));
 		} catch (error) {
-			if (error instanceof ApiError && error.status === 409) {
+			if (refusedWith(error, 'cannot_delete_self', 'owner_protected')) {
 				toast.error(m.users_delete_conflict());
-			} else if (error instanceof ApiError && error.status === 403) {
+			} else if (refusedWith(error, 'role_required')) {
 				toast.error(m.users_rank_required());
 			} else if (!isSignedOut(error)) {
 				toast.error(m.users_delete_error());
