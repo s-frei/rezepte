@@ -1,12 +1,20 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import ProblemBar from './ProblemBar.svelte';
 
 	let {
 		class: className = '',
+		problems,
 		children
 	}: {
 		/** Placement only: the gap above, a hairline. */
 		class?: string;
+		/**
+		 * What a save attempt left to fix in a dialog of several fields, passed
+		 * from the start with `count` 0 until a save attempt: the bar stands
+		 * above the buttons while `count > 0`.
+		 */
+		problems?: { count: number; onnext: () => void };
 		children: Snippet;
 	} = $props();
 </script>
@@ -18,8 +26,13 @@
 	dialog's left edge. Below md each grows to fill its line and is 44px
 	tall; from md they sit content-sized at the end.
 -->
-<div
-	class="flex flex-wrap justify-end gap-3 *:shrink-0 *:grow *:whitespace-nowrap max-md:*:h-11 md:*:grow-0 {className}"
->
-	{@render children()}
+<div class={className}>
+	{#if problems}
+		<ProblemBar class="mb-3" count={problems.count} onnext={problems.onnext} />
+	{/if}
+	<div
+		class="flex flex-wrap justify-end gap-3 *:shrink-0 *:grow *:whitespace-nowrap max-md:*:h-11 md:*:grow-0"
+	>
+		{@render children()}
+	</div>
 </div>

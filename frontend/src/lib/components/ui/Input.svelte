@@ -2,17 +2,24 @@
 	import type { Snippet } from 'svelte';
 	import { Label } from 'bits-ui';
 	import type { HTMLInputAttributes } from 'svelte/elements';
-	import FieldError from './FieldError.svelte';
+	import { shownProblem } from '#lib/validation/check.js';
+	import type { FieldCopy } from '#lib/validation/messages.js';
+	import type { Problem, Rule } from '#lib/validation/rule.js';
+	import FieldBubble from './FieldBubble.svelte';
+	import LimitEdge from './LimitEdge.svelte';
 	import RequiredMark, { requiredState } from './RequiredMark.svelte';
 
 	let {
 		id,
 		label,
-		error = null,
+		rule,
+		problem,
+		copy,
+		arrow,
+		bubble = true,
 		hint,
 		prefix,
 		suffix,
-		counter,
 		aside,
 		required = false,
 		satisfied,
@@ -23,7 +30,24 @@
 	}: {
 		id: string;
 		label: string;
-		error?: string | null;
+		/**
+		 * The field's schema rule (`rules.*` in `#lib/validation/fields`). A
+		 * `maxLength` draws the fill line and count, and a value over it
+		 * shows its bubble at once, whatever the form passes as `problem`.
+		 */
+		rule?: Rule;
+		/** What the form shows on this field now (`FormValidation.problem`). */
+		problem?: Problem | null;
+		/** The field's own "how" line, where it knows a better fix. */
+		copy?: FieldCopy;
+		/** CSS `left` of the bubble's arrow (see `FieldBubble`). */
+		arrow?: string;
+		/**
+		 * Draws the bubble under the field. A row of narrow fields passes
+		 * false and renders one `FieldBubble` for the row itself, with the
+		 * id `<id>-error` the field's `aria-describedby` points at.
+		 */
+		bubble?: boolean;
 		/** Helper text below the field, hidden while an error takes its place. */
 		hint?: string;
 		/**
@@ -37,11 +61,6 @@
 		 * a breath, and not a pixel more - every one is taken from the value.
 		 */
 		suffix?: string;
-		/**
-		 * Character limit to count towards, shown at the end of the hint line
-		 * once the value approaches it. Pass the same number as `maxlength`.
-		 */
-		counter?: number;
 		/** Small text or links at the end of the label's line ("set · remove"). */
 		aside?: Snippet;
 		/**
@@ -61,7 +80,7 @@
 		/**
 		 * The sign-in pages' field (AuthScene): the label sits inside it and
 		 * floats up on focus or once it holds a value, and a field marked
-		 * `aria-invalid` (the `error` prop, or the attribute passed straight
+		 * `aria-invalid` (a `problem`, or the attribute passed straight
 		 * through for one message under several fields) has its outline
 		 * traced in red. Its moves wait for `data-ready` on an ancestor, so
 		 * whatever is focused or filled when the page opens is simply there.
@@ -71,19 +90,10 @@
 		class?: string;
 	} & Omit<HTMLInputAttributes, 'id' | 'value' | 'class'> = $props();
 
-	// Code points, not UTF-16 units. The limit these count towards is counted
-	// in runes on the server, and `.length` says 2 for one emoji - a counter
-	// that disagrees with the limit it displays is worse than none.
-	const counted = $derived(counter === undefined ? 0 : [...value].length);
-	// Quiet until three quarters full. Most values sit nowhere near the
-	// limit, and a number that never changes meaningfully is noise competing
-	// with the text someone is actually typing.
-	const showCounter = $derived(counter !== undefined && counted >= counter * 0.75);
-	const atLimit = $derived(counter !== undefined && counted >= counter);
-	// The counter sits on the line below the field so typing never reflows;
-	// a counting field with no hint gains that line once, at three quarters.
+	const shown = $derived(shownProblem(problem, rule, value));
+	const invalid = $derived(shown?.severity === 'error');
 
-	const status = $derived(requiredState(satisfied ?? value.trim() !== '', !!error));
+	const status = $derived(requiredState(satisfied ?? value.trim() !== '', invalid));
 
 	// Measured, not fixed: the prefix is a word in the reader's language,
 	// "Nach" in one and "Adapted from" in another, and typed text must never
@@ -92,7 +102,7 @@
 
 	// The floating field keeps its own soft ring (see the styles below).
 	const classes = $derived(
-		`${floating ? 'h-14.5 border-border pt-5.5 pb-1.5 outline-none' : `h-11 transition focus-visible:outline-2 focus-visible:outline-offset-2 ${error ? 'focus-visible:outline-destructive' : 'focus-visible:outline-primary'} ${error ? 'border-[1.5px] border-destructive' : 'border-border'}`} w-full rounded-md border bg-surface-elevated px-4 text-input text-text placeholder:text-text-muted ${error ? 'focus:border-destructive' : 'focus:border-primary'} ${suffix ? 'pr-11' : ''} ${className}`
+		`${floating ? 'h-14.5 border-border pt-5.5 pb-1.5 outline-none' : `h-11 transition focus-visible:outline-2 focus-visible:outline-offset-2 ${invalid ? 'border-[1.5px] border-destructive shadow-[0_0_0_3px_var(--color-destructive-soft)] focus-visible:outline-destructive' : 'border-border focus-visible:outline-primary'}`} block w-full rounded-md border bg-surface-elevated px-4 text-input text-text placeholder:text-text-muted ${invalid ? 'focus:border-destructive' : 'focus:border-primary'} ${suffix ? 'pr-11' : ''} ${className}`
 	);
 
 	// Prefix and suffix are part of what the field means ("30" is 30 minutes,
@@ -101,7 +111,7 @@
 	const describedBy = $derived(
 		[
 			prefix ? `${id}-prefix` : null,
-			error ? `${id}-error` : hint ? `${id}-hint` : null,
+			shown ? `${id}-error` : hint ? `${id}-hint` : null,
 			suffix ? `${id}-suffix` : null
 		]
 			.filter(Boolean)
@@ -129,11 +139,13 @@
 	{/if}
 	<!-- Wraps only the field, so an absolutely positioned suffix lines up
 	     with it regardless of the label above or the error below. -->
-	<div class="relative">
+	<!-- A counted field keeps the room its count hangs into below the
+	     edge (app.css), so a tight row or the next line never runs under it. -->
+	<div class="relative" data-limit-box>
 		<input
 			{id}
 			bind:value
-			aria-invalid={error ? 'true' : undefined}
+			aria-invalid={invalid ? 'true' : undefined}
 			aria-required={required ? 'true' : undefined}
 			aria-describedby={describedBy}
 			class={classes}
@@ -197,35 +209,19 @@
 				{suffix}
 			</span>
 		{/if}
+		{#if rule?.maxLength !== undefined}
+			<LimitEdge {value} {rule} {id} />
+		{/if}
 	</div>
-	{#if error || hint || showCounter}
-		<div class="flex items-start gap-2">
-			{#if error}
-				<FieldError id="{id}-error" message={error} class="min-w-0" />
-			{:else if hint}
-				<p id="{id}-hint" class="min-w-0 text-micro text-text-muted">{hint}</p>
-			{/if}
-			<!-- Hidden from assistive tech on purpose: `maxlength` already tells a
-			     screen reader what the field accepts, and a count that changed with
-			     every keystroke would either say nothing (not a live region) or say
-			     far too much (one announcement per character).
-
-			     A full field is not an error, so it does not turn destructive - a
-			     name of exactly the maximum length is valid, and a red counter
-			     greeting someone on page load would say otherwise. It loses the
-			     muted tone instead, which is enough to explain why typing stopped. -->
-			{#if showCounter}
-				<span
-					aria-hidden="true"
-					data-slot="counter"
-					class="ml-auto shrink-0 text-micro tabular-nums {atLimit
-						? 'font-semibold text-text'
-						: 'text-text-muted'}"
-				>
-					{counted}/{counter}
-				</span>
-			{/if}
-		</div>
+	<!-- The bubble keeps room above it for its arrow. -->
+	{#if shown}
+		{#if bubble}
+			<div class="pt-2">
+				<FieldBubble id="{id}-error" problem={shown} field={label} {arrow} {copy} />
+			</div>
+		{/if}
+	{:else if hint}
+		<p id="{id}-hint" class="min-w-0 text-micro text-text-muted">{hint}</p>
 	{/if}
 </div>
 

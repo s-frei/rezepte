@@ -385,6 +385,7 @@
 								: 'max-h-[80dvh]'} w-full max-w-[640px] flex-col {lifted
 							? 'rounded-3xl'
 							: 'rounded-t-3xl'} bg-background shadow-sheet outline-none"
+						style:--limit-ring="var(--color-background)"
 						style:bottom={lifted ? `${area.bottom}px` : undefined}
 						style:max-height={lifted
 							? `calc(100dvh - ${area.top + area.bottom + 16}px)`

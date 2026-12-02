@@ -14,7 +14,8 @@ describe('Input', () => {
 });
 
 describe('Input marked required', () => {
-	const required = (props: { value?: string; error?: string | null }) =>
+	const nope = { kind: 'app', severity: 'error', why: 'Nope', how: '' } as const;
+	const required = (props: { value?: string; problem?: typeof nope }) =>
 		render(Input, { props: { id: 'title', label: 'Titel', required: true, ...props } }).body;
 
 	it('tells assistive tech without the browser taking over validation', () => {
@@ -57,7 +58,7 @@ describe('Input marked required', () => {
 	});
 
 	it('lets the error win over the empty state', () => {
-		const body = required({ value: '', error: 'Bitte einen Titel eingeben' });
+		const body = required({ value: '', problem: nope });
 		expect(body).toMatch(/data-required-mark[^>]*data-state="error"/);
 		expect(body).toMatch(/data-required-stroke[^>]*data-state="error"/);
 	});
@@ -85,29 +86,59 @@ describe('Input with a prefix', () => {
 	});
 });
 
-describe('Input with a counter', () => {
-	const counting = (value: string, hint?: string) =>
-		render(Input, { props: { id: 'n', label: 'Name', counter: 10, value, hint } }).body;
+describe('Input with a rule', () => {
+	const limited = (value: string, hint?: string) =>
+		render(Input, { props: { id: 'n', label: 'Name', rule: { maxLength: 10 }, value, hint } }).body;
 
-	it('reserves no padding for the counter and shows none while the value is short', () => {
-		const body = counting('abc');
-		expect(body).not.toContain('pr-16');
-		expect(body).not.toContain('data-slot="counter"');
+	it('draws the line and the count on the field, and no native maxlength', () => {
+		const body = limited('abc');
+		expect(body).toContain('data-limit-line');
+		expect(body).toMatch(/data-limit-pill[^>]*data-state="idle"/);
+		expect(body).not.toContain('maxlength');
 	});
 
-	it('puts the counter on the line below the field, beside the hint', () => {
-		const body = counting('abcdefgh', 'Hint');
-		expect(body).toMatch(/<p id="n-hint"[^>]*>Hint<\/p>[\s\S]*data-slot="counter"/);
-		expect(body.indexOf('data-slot="counter"')).toBeGreaterThan(body.indexOf('</div>'));
+	it('shows the bubble as soon as the value is over the limit', () => {
+		const body = limited('a😀'.repeat(6), 'Hint');
+		expect(body).toMatch(/data-limit-pill[^>]*data-state="over"/);
+		expect(body).toContain('id="n-error"');
+		expect(body).toContain('2\u00a0characters too long');
+		expect(body).toMatch(/aria-describedby="n-error"/);
+		expect(body).not.toContain('n-hint');
+	});
+
+	// The room comes from app.css, for every box holding a count, from the
+	// first character on: the box draws its count even while it is idle.
+	it('keeps the room its count hangs into, with or without a hint', () => {
+		expect(limited('')).toMatch(/data-limit-pill[^>]*data-state="idle"/);
+		expect(limited('abc', 'Hint')).toContain('data-limit-pill');
+		const plain = render(Input, { props: { id: 'p', label: 'P' } }).body;
+		expect(plain).not.toContain('data-limit-pill');
+	});
+
+	it('forwards the arrow, or leaves the bubble to the row', () => {
+		const over = { id: 'n', label: 'Name', rule: { maxLength: 1 }, value: 'ab' };
+		expect(render(Input, { props: { ...over, arrow: '120px' } }).body).toContain('--arrow: 120px');
+		const row = render(Input, { props: { ...over, bubble: false } }).body;
+		expect(row).not.toContain('data-field-bubble');
+		expect(row).toMatch(/aria-describedby="n-error"/);
 	});
 });
 
-describe('Input with an error', () => {
+describe('Input with a problem', () => {
+	const nope = { kind: 'app', severity: 'error', why: 'Nope', how: '' } as const;
+
 	it('stays red while focused', () => {
-		const { body } = render(Input, { props: { id: 't', label: 'T', error: 'Nope' } });
+		const { body } = render(Input, { props: { id: 't', label: 'T', problem: nope } });
 		expect(body).toContain('focus:border-destructive');
 		expect(body).toContain('focus-visible:outline-destructive');
 		expect(body).not.toContain('focus:border-primary');
+	});
+
+	it('shows a message without a how as the bubble’s first line alone', () => {
+		const { body } = render(Input, { props: { id: 't', label: 'T', problem: nope } });
+		expect(body).toMatch(/id="t-error"[^>]*data-field-bubble/);
+		expect(body).toContain('Nope');
+		expect(body).not.toContain('Check what you entered');
 	});
 });
 
@@ -118,5 +149,29 @@ describe('Textarea', () => {
 		});
 		expect(body).toContain('min-h-11');
 		expect(body).toContain('my-custom-class');
+	});
+});
+
+describe('Textarea with a rule', () => {
+	const over = { id: 'd', label: 'Description', rule: { maxLength: 3 }, value: 'abcde' };
+
+	it('keeps the room its count hangs into', () => {
+		expect(render(Textarea, { props: { ...over, value: '' } }).body).toMatch(
+			/data-limit-pill[^>]*data-state="idle"/
+		);
+		const plain = render(Textarea, { props: { id: 'p', label: 'P' } }).body;
+		expect(plain).not.toContain('data-limit-pill');
+	});
+
+	it('marks the excess and says to shorten the marked part', () => {
+		const body = render(Textarea, { props: over }).body;
+		expect(body).toContain('<mark class="limit-excess">de</mark>');
+		expect(body).toContain('Shorten the marked part.');
+	});
+
+	it('leaves the bubble to the caller when told to', () => {
+		const body = render(Textarea, { props: { ...over, bubble: false } }).body;
+		expect(body).not.toContain('data-field-bubble');
+		expect(body).toMatch(/aria-describedby="d-error"/);
 	});
 });

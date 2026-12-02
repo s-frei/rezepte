@@ -41,6 +41,9 @@
 	--color-destructive: #a3321f;
 	--color-destructive-foreground: #ffffff;
 	--color-destructive-soft: #f9e3dd;
+	/* The part of a text past its limit (`.limit-excess`); stronger in dark,
+	   where the soft tint all but vanished on the field. */
+	--color-limit-excess: var(--color-destructive-soft);
 	--color-success-soft: #dbe7d9;
 	--color-success-foreground: #3f6b48;
 	/* A plan stamp (`LinkStamp`): honey, apart from the accent's tan, which
@@ -357,6 +360,7 @@
 	--color-destructive: #e86f58;
 	--color-destructive-foreground: #1c1612;
 	--color-destructive-soft: #3d2320;
+	--color-limit-excess: color-mix(in srgb, var(--color-destructive) 30%, transparent);
 	--color-success-soft: #25341f;
 	--color-success-foreground: #aed3a8;
 	--color-plan-soft: #3a3118;
@@ -414,6 +418,7 @@
 		--color-destructive: #e86f58;
 		--color-destructive-foreground: #1c1612;
 		--color-destructive-soft: #3d2320;
+		--color-limit-excess: color-mix(in srgb, var(--color-destructive) 30%, transparent);
 		--color-success-soft: #25341f;
 		--color-success-foreground: #aed3a8;
 		--color-plan-soft: #3a3118;
@@ -675,6 +680,51 @@
 }
 
 /*
+ * A text area's fades: its text runs out under a fade rather than being cut
+ * by the box, and only where more is out of sight (`scrollFades` in
+ * `#lib/ui/scroll-fades.ts` sets `data-above` / `data-below`). On the box
+ * around the scroller; `--fade-top`, `--fade-bottom` and `--fade-right` place
+ * the fades on the scroll area (right stops short of the scrollbar), and
+ * `--fade-ground` is the box's background. The top fade is solid over the
+ * scroller's top padding (`--fade-solid`, set by `scrollFades`) and 4px
+ * past it, square-cornered, so no sliver of a line scrolled off (or of its
+ * excess mark) shows under the box's edge.
+ */
+@utility scroll-fades {
+	&::before,
+	&::after {
+		content: '';
+		position: absolute;
+		z-index: 1;
+		left: 0;
+		right: var(--fade-right, 18px);
+		pointer-events: none;
+		opacity: 0;
+		transition: opacity 150ms;
+	}
+
+	&::before {
+		top: var(--fade-top, 0px);
+		height: calc(var(--fade-solid, 0px) + 16px);
+		background: linear-gradient(
+			var(--fade-ground, var(--color-surface-elevated)) calc(var(--fade-solid, 0px) + 4px),
+			transparent
+		);
+	}
+
+	&::after {
+		bottom: var(--fade-bottom, 0px);
+		height: 22px;
+		background: linear-gradient(transparent, var(--fade-ground, var(--color-surface-elevated)));
+	}
+
+	&[data-above]::before,
+	&[data-below]::after {
+		opacity: 1;
+	}
+}
+
+/*
  * Every scroll box - the page, a dialog, a sheet, a dropdown - wears a thin
  * thumb in the handle color on no track, instead of the platform's gray bar.
  * Set once here rather than per component, so a new scroll box cannot forget
@@ -729,6 +779,22 @@
 	[data-popover-content],
 	[data-select-content] {
 		max-width: calc(100vw - 2rem);
+	}
+
+	/* A field's count wears a ring in the color it sits on (LimitEdge);
+	   menus and popovers are `popover`, not the card's `surface`. */
+	[data-dropdown-menu-content],
+	[data-popover-content] {
+		--limit-ring: var(--color-popover);
+	}
+
+	/* A counted box keeps the room its count hangs into below its edge from
+	   the first render, so nothing under it (a header, a list, a bubble) runs
+	   under the count and nothing moves while typing. In the base layer: a
+	   box whose room comes from its surroundings (the group tab on its card,
+	   a row with a gap of its own) overrides it with a margin utility. */
+	[data-limit-box]:has(> [data-limit-pill]) {
+		margin-bottom: 0.625rem;
 	}
 
 	/* A menu opened by a tap focuses its own box, and the browser drew its
@@ -1092,6 +1158,21 @@ body {
 	[role='button']:not([aria-disabled='true']) {
 		cursor: pointer;
 	}
+}
+
+/*
+ * The part of a text past its limit, in every counted multi-line field: on
+ * the twin behind a text area (`ExcessTwin`) and as a decoration in the step
+ * editor. Tinted and underlined in wavy `destructive`; the glyphs keep the
+ * color around them (transparent on the twin).
+ */
+.limit-excess {
+	color: inherit;
+	background: var(--color-limit-excess);
+	border-radius: var(--radius-word);
+	text-decoration: underline wavy var(--color-destructive);
+	text-decoration-thickness: 1px;
+	text-underline-offset: 4px;
 }
 
 /*
