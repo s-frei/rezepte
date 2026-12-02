@@ -1,4 +1,4 @@
-import type { FieldError } from '#lib/api/client.js';
+import type { ErrorDetail } from '#lib/api/client.js';
 import type { DraftReview } from '#lib/api/drafts.js';
 import type {
 	EditPolicy,
@@ -9,6 +9,11 @@ import type {
 } from '#lib/api/recipes.js';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
+import { check, checkCount, parseNumber as parseTyped } from '#lib/validation/check.js';
+import { rules } from '#lib/validation/fields.js';
+import { clampFix, httpsFix, minutesFix } from '#lib/validation/fixes.js';
+import type { Problem, Rule } from '#lib/validation/rule.js';
+import { hasCode, serverProblems } from '#lib/validation/server-errors.js';
 import { wordPattern } from './references';
 import { photoBlocker, presentPhotos, resolvePhotos } from './step-photos';
 import { findDuplicates } from './step-references';
@@ -24,7 +29,7 @@ import { presentTimes } from './step-times';
  */
 export type FormIngredient = {
 	id: string;
-	/** Raw text; `1,5` and `1.5` both parse (see `parseNumber`). */
+	/** Raw text, parsed in the reader's locale (see `parseNumber`). */
 	quantity: string;
 	unit: string;
 	name: string;
@@ -92,30 +97,15 @@ export type RecipeForm = {
 };
 
 /**
- * Validation messages keyed by form field. Top-level fields use their
- * `RecipeInput` name (`title`, `servings`, ...); a problem with a single
- * ingredient row is keyed `quantity:<rowId>` or `name:<rowId>` so the row
- * can render it inline.
+ * What is wrong with the form, keyed by field: `title`, `servings`, …,
+ * `tag:<index>`, `group:<groupId>`, `quantity:<rowId>`, `unit:<rowId>`,
+ * `name:<rowId>`, `note:<rowId>` and `step:<stepId>`, plus `tags`,
+ * `ingredientGroups` and `steps` for a list as a whole.
  */
-export type FieldErrors = Record<string, string>;
+export type FieldProblems = Record<string, Problem>;
 
-/** Most tags the API accepts (`maxItems:"20"` on `Input.Tags`). */
-export const MAX_TAGS = 20;
-
-/** Field order used to pick the error to scroll to; also the set of
- * top-level locations `applyServerErrors` understands. */
-const FIELD_ORDER = [
-	'title',
-	'description',
-	'servings',
-	'prepMinutes',
-	'cookMinutes',
-	'sourceName',
-	'sourceUrl',
-	'tags',
-	'ingredientGroups',
-	'steps'
-];
+/** Most tags the API accepts. */
+export const MAX_TAGS = rules.recipe.tags.maxItems;
 
 // Monotonic counter rather than `crypto.randomUUID()`: ids only have to be
 // unique within the page (dnd and `{#each}` keys), they never leave the
@@ -149,10 +139,11 @@ export function isBlank(value: string): boolean {
 }
 
 /**
- * Parses a user-typed number, accepting the German decimal comma (`1,5`) as
- * well as a point (`1.5`). Blank input and anything that isn't a finite
- * number both yield `null` - callers that need to tell those apart check
- * `isBlank` first.
+ * Parses a user-typed number exactly as `check` does (`parseNumber` in
+ * `#lib/validation/check`): `0,5` where the locale writes a decimal comma,
+ * `1,000` where a comma groups thousands. So what passes `validate` is what
+ * `toInput` sends. Blank input and anything else yield `null` - callers
+ * that need to tell those apart check `isBlank` first.
  *
  * Numbers and `null` are accepted as well: a `bind:value` on an `<input
  * type="number">` replaces the form's string with one of those, and this
@@ -165,12 +156,7 @@ export function parseNumber(value: string | number | null): number | null {
 	if (typeof value === 'number') {
 		return Number.isFinite(value) ? value : null;
 	}
-	const normalized = value.trim().replace(',', '.');
-	if (normalized === '') {
-		return null;
-	}
-	const parsed = Number(normalized);
-	return Number.isFinite(parsed) ? parsed : null;
+	return parseTyped(value);
 }
 
 // Cached per locale, exactly as `format.ts`'s `decimals()`/`longDate()` and
@@ -455,13 +441,13 @@ export function photoErrors(
 	form: RecipeForm,
 	photoIds: Map<string, string>,
 	failed = new Set<string>()
-): FieldErrors {
-	const errors: FieldErrors = {};
+): FieldProblems {
+	const errors: FieldProblems = {};
 	for (const step of form.steps) {
 		if (isBlank(step.text)) continue;
 		const present = presentPhotos(step.photos, step.text);
 		if (present.some((photo) => failed.has(photo.imageKey))) {
-			errors[`step:${step.id}`] = m.editor_photo_upload_failed();
+			errors[`step:${step.id}`] = app(m.editor_photo_upload_failed());
 			continue;
 		}
 		// The times `toInput` sends: a removal hid a photo's link, its time
@@ -473,8 +459,11 @@ export function photoErrors(
 			photos: present.filter((photo) => photoIds.has(photo.imageKey))
 		};
 		const blockers = sent.photos.map((photo) => photoBlocker(sent, photo.phrase));
-		if (blockers.includes('time')) errors[`step:${step.id}`] = m.editor_photo_in_time();
-		else if (blockers.includes('photo')) errors[`step:${step.id}`] = m.editor_photo_overlap();
+		if (blockers.includes('time')) {
+			errors[`step:${step.id}`] = app(m.editor_photo_in_time(), m.editor_photo_in_time_how());
+		} else if (blockers.includes('photo')) {
+			errors[`step:${step.id}`] = app(m.editor_photo_overlap(), m.editor_photo_overlap_how());
+		}
 	}
 	return errors;
 }
@@ -484,83 +473,246 @@ function minutesOrNull(value: string): number | null {
 	return parsed === null ? null : Math.round(parsed);
 }
 
-/** A whole number of servings from 1 to 99. Also drives the field's required mark. */
+/** A whole number of servings in the API's range. Also drives the field's required mark. */
 export function servingsValid(value: string): boolean {
-	const servings = parseNumber(value);
-	return servings !== null && Number.isInteger(servings) && servings >= 1 && servings <= 99;
+	return check(value, rules.recipe.servings) === null;
 }
 
 /**
- * Client-side validation, mirroring the constraints the API enforces so the
- * common mistakes never cost a round trip. Returns an empty record when the
- * form is ready to submit.
+ * An app rule's problem: the schema cannot say it, so it brings its own
+ * words, and a `code` where other code acts on it.
  */
-export function validate(form: RecipeForm): FieldErrors {
-	const errors: FieldErrors = {};
+export const app = (why: string, how = '', code?: string): Problem => ({
+	kind: 'app',
+	severity: 'error',
+	why,
+	how,
+	...(code && { code })
+});
 
-	if (isBlank(form.title)) {
-		errors.title = m.editor_validation_title_required();
-	}
+type Field = { key: string; value: string; rule?: Rule };
 
-	if (!servingsValid(form.servings)) {
-		errors.servings = m.editor_validation_servings();
-	}
+/**
+ * Every field of the form in page order (an ingredient row as its DOM reads:
+ * name, amount, unit, note), with what it holds and its schema rule. The
+ * order is the order a save walks the problems in.
+ */
+export function fieldsOf(form: RecipeForm): Field[] {
+	// Lengths count the trimmed text, which is what `toInput` sends.
+	const r = rules.recipe;
+	return [
+		{ key: 'title', value: form.title.trim(), rule: r.title },
+		{ key: 'description', value: form.description.trim(), rule: r.description },
+		{ key: 'sourceName', value: form.sourceName.trim(), rule: r.sourceName },
+		{ key: 'sourceUrl', value: form.sourceUrl.trim(), rule: r.sourceUrl },
+		{ key: 'servings', value: form.servings, rule: r.servings },
+		{ key: 'prepMinutes', value: form.prepMinutes, rule: r.prepMinutes },
+		{ key: 'cookMinutes', value: form.cookMinutes, rule: r.cookMinutes },
+		{ key: 'tags', value: '' },
+		...form.tags.map((tag, i) => ({ key: `tag:${i}`, value: tag.trim(), rule: r.tag })),
+		{ key: 'ingredientGroups', value: '' },
+		...form.ingredientGroups.flatMap((group) => [
+			{ key: `group:${group.id}`, value: group.name.trim(), rule: r.groupName },
+			...group.ingredients.flatMap((row) => [
+				{ key: `name:${row.id}`, value: row.name.trim(), rule: r.name },
+				{ key: `quantity:${row.id}`, value: row.quantity, rule: r.quantity },
+				{ key: `unit:${row.id}`, value: row.unit.trim(), rule: r.unit },
+				{ key: `note:${row.id}`, value: row.note.trim(), rule: r.note }
+			])
+		]),
+		{ key: 'steps', value: '' },
+		...form.steps.map((step) => ({
+			key: `step:${step.id}`,
+			value: step.text.trim(),
+			rule: r.stepText
+		}))
+	];
+}
 
-	for (const field of ['prepMinutes', 'cookMinutes'] as const) {
-		const message = numberError(form[field]);
-		if (message) {
-			errors[field] = message;
+/**
+ * Client-side validation: every field against its schema rule, with the
+ * editor's own words and fixes where it knows better, then the rules the
+ * schema cannot express (a group name twice, an amount without a name, a
+ * broken link). Returns an empty record when the form is ready to submit.
+ * A fix writes into `form`, which is the editor's live state.
+ */
+/** A missing title in the editor's words, whether the form or the server found it. */
+function titleProblem(p: Problem | null | undefined): Problem | null | undefined {
+	return p?.kind === 'required' || p?.kind === 'blank'
+		? {
+				...p,
+				why: m.editor_validation_title_required(),
+				how: m.editor_validation_title_required_how()
+			}
+		: p;
+}
+
+/**
+ * A source link that is no web address, in the editor's words. One without
+ * its scheme gets the https fix; one the server alone refuses (a stray `%`,
+ * which the browser's parser lets through) keeps the words of its code,
+ * which say what a web address looks like.
+ */
+function sourceUrlProblem(
+	p: Problem | null | undefined,
+	form: RecipeForm
+): Problem | null | undefined {
+	if (!p || (p.kind !== 'pattern' && !hasCode(p, 'not_url'))) return p;
+	const url = form.sourceUrl.trim();
+	if (check(url, rules.recipe.sourceUrl) === null) return p;
+	return {
+		...p,
+		why: m.editor_validation_source_url(),
+		how: m.editor_validation_source_url_how(),
+		fix: httpsFix(url, (value) => (form.sourceUrl = value))
+	};
+}
+
+export function validate(form: RecipeForm): FieldProblems {
+	const r = rules.recipe;
+	const problems: FieldProblems = {};
+	const add = (key: string, problem: Problem | null | undefined) => {
+		if (problem && !problems[key]) problems[key] = problem;
+	};
+
+	add('title', titleProblem(check(form.title.trim(), r.title)));
+	add('description', check(form.description.trim(), r.description));
+	add('sourceName', check(form.sourceName.trim(), r.sourceName));
+
+	add('sourceUrl', sourceUrlProblem(check(form.sourceUrl.trim(), r.sourceUrl), form));
+
+	const servings = check(form.servings, r.servings);
+	const setServings = (value: string) => (form.servings = value);
+	add(
+		'servings',
+		servings && {
+			...servings,
+			how: servings.kind === 'aboveMax' ? m.editor_servings_above_max_how() : undefined,
+			fix: clampFix(form.servings, r.servings, setServings)
+		}
+	);
+
+	for (const key of ['prepMinutes', 'cookMinutes'] as const) {
+		const problem = check(form[key], r[key]);
+		const set = (value: string) => (form[key] = value);
+		if (problem?.kind === 'notNumber') {
+			add(key, {
+				...problem,
+				why: m.editor_minutes_not_number_why(),
+				how: m.editor_minutes_not_number_how(),
+				fix: minutesFix(form[key], set)
+			});
+		} else if (problem) {
+			add(key, {
+				...problem,
+				how: problem.kind === 'aboveMax' ? m.editor_minutes_above_max_how() : undefined,
+				fix: clampFix(form[key], r[key], set)
+			});
 		}
 	}
 
-	if (!isBlank(form.sourceUrl) && !isHttpUrl(form.sourceUrl)) {
-		errors.sourceUrl = m.editor_validation_source_url();
-	}
+	// At the limit the tag field says so itself; only past it is a save stopped.
+	const count = checkCount(form.tags.length, r.tags);
+	if (count?.severity === 'error') add('tags', count);
+	form.tags.forEach((tag, i) => add(`tag:${i}`, check(tag.trim(), r.tag)));
 
 	// Two groups by one name (two unnamed ones included) make every row in
 	// them unlinkable, and that is almost always a slip, so it stops the save.
 	// The same name twice inside one group does not: an import flattens
 	// "for the dough" and "for the crumble" into one group, and the editor
-	// only points those rows out. Each group's error goes in before its rows',
-	// so a save scrolls to whichever comes first on the page.
+	// only points those rows out.
 	const clashes = findDuplicates(form.ingredientGroups).groups;
 	let namedRows = 0;
+	const groups = checkCount(form.ingredientGroups.length, r.ingredientGroups);
+	if (groups?.severity === 'error') {
+		add('ingredientGroups', { ...groups, why: m.editor_groups_limit({ count: groups.limit! }) });
+	}
 	for (const group of form.ingredientGroups) {
 		const clash = clashes.get(group.id);
 		if (clash !== undefined) {
-			errors[`group:${group.id}`] =
-				clash === null
-					? m.editor_validation_group_unnamed_twice()
-					: m.editor_validation_group_duplicate({ name: clash });
+			add(
+				`group:${group.id}`,
+				app(
+					clash === null
+						? m.editor_validation_group_unnamed_twice()
+						: m.editor_validation_group_duplicate({ name: clash })
+				)
+			);
+		}
+		add(`group:${group.id}`, check(group.name.trim(), r.groupName));
+		const rows = checkCount(group.ingredients.length, r.ingredients);
+		if (rows?.severity === 'error') {
+			add(`group:${group.id}`, {
+				...rows,
+				why: m.editor_ingredients_limit({ count: rows.limit! })
+			});
 		}
 		for (const row of group.ingredients) {
 			if (!isFilledRow(row)) {
 				continue;
 			}
-			const message = numberError(row.quantity);
-			if (message) {
-				errors[`quantity:${row.id}`] = message;
-			}
 			if (isBlank(row.name)) {
-				errors[`name:${row.id}`] = m.editor_validation_ingredient_name();
+				add(`name:${row.id}`, nameMissing(row));
 			} else {
 				namedRows += 1;
+				add(`name:${row.id}`, check(row.name.trim(), r.name));
 			}
+			add(`quantity:${row.id}`, check(row.quantity, r.quantity));
+			add(`unit:${row.id}`, check(row.unit.trim(), r.unit));
+			add(`note:${row.id}`, check(row.note.trim(), r.note));
 		}
 	}
 	if (namedRows === 0) {
-		errors.ingredientGroups = m.editor_validation_ingredients();
+		add('ingredientGroups', {
+			kind: 'required',
+			severity: 'error',
+			why: m.editor_validation_ingredients(),
+			how: ''
+		});
 	}
 
-	Object.assign(errors, referenceErrors(form));
+	const steps = stepsFull(form.steps);
+	if (steps?.severity === 'error') add('steps', steps);
+	for (const step of form.steps) {
+		// A blank step is not sent, so nothing in it can stop a save.
+		if (!isBlank(step.text)) add(`step:${step.id}`, check(step.text.trim(), r.stepText));
+	}
+	Object.entries(referenceErrors(form)).forEach(([key, problem]) => add(key, problem));
 
-	return errors;
+	return problems;
+}
+
+/**
+ * The step list at or past its limit: `info` once full (the add button
+ * says so), `error` past it. Only steps with text count, as only they are
+ * sent, so a blank trailing step never tips a full recipe over.
+ */
+export function stepsFull(steps: FormStep[]): Problem | null {
+	const count = checkCount(steps.filter((step) => !isBlank(step.text)).length, rules.recipe.steps);
+	return count && { ...count, why: m.editor_steps_limit({ count: count.limit! }) };
+}
+
+/**
+ * A row with content but no name. It names what it holds when that is an
+ * amount; the row offers "Delete row" itself (`IngredientRow`), since the
+ * fix is its own remove.
+ */
+function nameMissing(row: FormIngredient): Problem {
+	const amount = [row.quantity.trim(), row.unit.trim()].filter(Boolean).join(' ');
+	return amount === ''
+		? { kind: 'required', severity: 'error' }
+		: {
+				kind: 'required',
+				severity: 'error',
+				why: m.editor_validation_ingredient_name(),
+				how: m.editor_validation_ingredient_name_how({ amount })
+			};
 }
 
 /**
  * The step errors `validate` raises over links, keyed `step:<id>`.
  */
-function referenceErrors(form: RecipeForm): FieldErrors {
+function referenceErrors(form: RecipeForm): FieldProblems {
 	// A link whose row was deleted while the recipe was open is the one case
 	// that must stop a save rather than degrade. Its remembered names may since
 	// have come to describe another row, so sending them could re-point the
@@ -576,17 +728,32 @@ function referenceErrors(form: RecipeForm): FieldErrors {
 	// A link into a row whose name its group now holds twice is caught the
 	// same way: the server could not tell the two apart and would refuse the
 	// whole save.
-	const errors: FieldErrors = {};
+	const errors: FieldProblems = {};
 	const repeated = findDuplicates(form.ingredientGroups).rows;
 	for (const step of form.steps) {
 		if (isBlank(step.text)) {
 			continue;
 		}
 		const present = presentReferences(step.references, step.text);
-		if (present.some((ref) => pointsAtDeletedRow(form.ingredientGroups, ref))) {
-			errors[`step:${step.id}`] = m.editor_validation_reference_deleted();
+		const deleted = (ref: FormRef) => pointsAtDeletedRow(form.ingredientGroups, ref);
+		if (present.some(deleted)) {
+			errors[`step:${step.id}`] = {
+				...app(
+					m.editor_validation_reference_deleted(),
+					m.editor_validation_reference_deleted_how(),
+					'referenceDeleted'
+				),
+				// What "Remove link" does in the step's own list, for every such link at once.
+				fix: {
+					label: m.editor_fix_remove_link(),
+					apply: () => (step.references = step.references.filter((ref) => !deleted(ref)))
+				}
+			};
 		} else if (present.some((ref) => ref.ingredientId !== null && repeated.has(ref.ingredientId))) {
-			errors[`step:${step.id}`] = m.editor_validation_reference_duplicate();
+			errors[`step:${step.id}`] = app(
+				m.editor_validation_reference_duplicate(),
+				m.editor_validation_reference_duplicate_how()
+			);
 		}
 	}
 
@@ -594,196 +761,116 @@ function referenceErrors(form: RecipeForm): FieldErrors {
 }
 
 /**
- * The errors of the last save that still describe the form. Most go when
- * their field is typed in (`withoutErrors`), but a link error is about two
- * places at once and changes by buttons: unlinking, deleting the step or
- * the row, restoring the row. So it is checked again against the form, as
- * is a group's shared name (the other group may go by its ⋯ menu), and an
- * error keyed to a step, group or row that is gone goes with it.
- *
- * Returns the same object when nothing changed, and reads no form state
- * when there are no errors.
+ * The form field a server refusal at `location` points at, or null when it
+ * names none. Huma reports exact paths (`body.ingredientGroups[1].ingredients[2].unit`),
+ * indexed against the payload `toInput` built: blank rows, groups that are
+ * neither named nor filled, blank tags and blank steps were never sent, so
+ * they are skipped here with the same predicates. An index the form no
+ * longer has falls back to the list it was in.
  */
-export function currentErrors(errors: FieldErrors, form: RecipeForm): FieldErrors {
-	const keys = Object.keys(errors);
-	if (keys.length === 0) {
-		return errors;
+export function serverFieldKey(location: string, form: RecipeForm): string | null {
+	const path = location.replace(/^body\.?/, '');
+	let match = /^tags\[(\d+)\]/.exec(path);
+	if (match) {
+		const sent = form.tags.flatMap((tag, i) => (tag.trim() === '' ? [] : [i]));
+		const index = sent[Number(match[1])];
+		return index === undefined ? 'tags' : `tag:${index}`;
 	}
-	const ids = new Set(form.steps.map((step) => `step:${step.id}`));
-	for (const group of form.ingredientGroups) {
-		ids.add(`group:${group.id}`);
-		for (const row of group.ingredients) {
-			ids.add(`quantity:${row.id}`).add(`name:${row.id}`);
-		}
+	match = /^ingredientGroups\[(\d+)\](?:\.ingredients\[(\d+)\](?:\.(\w+))?)?/.exec(path);
+	if (match) {
+		const group = form.ingredientGroups
+			.map((g) => ({ ...g, ingredients: g.ingredients.filter(isFilledRow) }))
+			.filter((g) => !isBlank(g.name) || g.ingredients.length > 0)[Number(match[1])];
+		if (!group) return 'ingredientGroups';
+		if (match[2] === undefined) return `group:${group.id}`;
+		const row = group.ingredients[Number(match[2])];
+		if (!row) return `group:${group.id}`;
+		const field = ['quantity', 'unit', 'name', 'note'].includes(match[3]) ? match[3] : 'name';
+		return `${field}:${row.id}`;
 	}
-	const linkMessages: string[] = [
-		m.editor_validation_reference_deleted(),
-		m.editor_validation_reference_duplicate()
-	];
-	const links = referenceErrors(form);
-	const clashes = findDuplicates(form.ingredientGroups).groups;
-	const live: FieldErrors = {};
-	let changed = false;
-	for (const key of keys) {
-		let message: string | undefined = errors[key];
-		if (key.includes(':') && !ids.has(key)) {
-			message = undefined;
-		} else if (key.startsWith('group:') && !clashes.has(key.slice('group:'.length))) {
-			// A group's only error is a name it shares; renaming or removing the other group ends it.
-			message = undefined;
-		} else if (linkMessages.includes(message)) {
-			message = links[key];
-		}
-		if (message !== errors[key]) {
-			changed = true;
-		}
-		if (message !== undefined) {
-			live[key] = message;
-		}
-	}
-	return changed ? live : errors;
-}
-
-/**
- * True for an absolute http(s) URL, mirroring the API's `^https?://`
- * pattern. Anything else - `javascript:` above all - must never be stored,
- * because the detail page renders the source as a link the user can click.
- */
-function isHttpUrl(value: string): boolean {
-	// `new URL` + try/catch rather than `URL.canParse`, which older browsers
-	// lack; a missing API here would throw out of `validate()` and block
-	// every save, not just the URL check.
-	try {
-		const { protocol } = new URL(value.trim());
-		return protocol === 'http:' || protocol === 'https:';
-	} catch {
-		return false;
-	}
-}
-
-/** `null` when the field is blank or holds a non-negative number. */
-function numberError(value: string): string | null {
-	if (isBlank(value)) {
-		return null;
-	}
-	const parsed = parseNumber(value);
-	if (parsed === null) {
-		return m.editor_validation_number();
-	}
-	return parsed < 0 ? m.editor_validation_number_negative() : null;
-}
-
-/**
- * Maps the API's RFC 9457 field errors onto form fields. Huma reports
- * locations like `body.title`, `body.servings` or
- * `body.ingredientGroups[0].ingredients[2].name`; everything below a
- * top-level field collapses onto that field, which is enough to highlight
- * the right section and scroll to it - except a problem inside one step
- * (`body.steps[1]...`), which is keyed `step:<stepId>` the way an ingredient
- * row is keyed `name:<rowId>`, so the editor can point at the step that
- * failed instead of just the section.
- *
- * `steps` is the form's full, unfiltered list, but the server's index counts
- * only the steps `toInput` actually submitted - a blank step in between is
- * never sent and never rejected. Filtered here with the exact predicate
- * `toInput` uses (`!isBlank(step.text)`), so `body.steps[1]` lands on the
- * same step the server saw, not on whatever sits at index 1 of the form.
- *
- * The server's own message is English and never shown: each field gets the
- * catalog copy the editor's own check would give it, or a generic one.
- */
-export function applyServerErrors(errors: FieldError[], steps: FormStep[]): FieldErrors {
-	const submitted = steps.filter((step) => !isBlank(step.text));
-	const mapped: FieldErrors = {};
-	for (const error of errors) {
-		const field = serverField(error.location, submitted);
-		// First message wins - later ones for the same field would only
-		// overwrite the one the user is most likely to act on.
-		if (field !== null && !(field in mapped)) {
-			mapped[field] = serverMessage(field, error.location);
-		}
-	}
-	return mapped;
-}
-
-function serverMessage(field: string, location: string): string {
-	if (field === 'title') return m.editor_validation_title_required();
-	if (field === 'servings') return m.editor_validation_servings();
-	if (field === 'sourceUrl') return m.editor_validation_source_url();
-	if (/^body\.steps\[\d+\]\.(references|times|photos)\b/.test(location)) {
-		return m.editor_validation_step_links();
-	}
-	return m.editor_validation_server();
-}
-
-function serverField(location: string, steps: FormStep[]): string | null {
-	if (!location.startsWith('body.')) {
-		return null;
-	}
-	const rest = location.slice('body.'.length);
-	const stepMatch = /^steps\[(\d+)\]/.exec(rest);
-	if (stepMatch) {
-		const step = steps[Number(stepMatch[1])];
+	match = /^steps\[(\d+)\]/.exec(path);
+	if (match) {
+		const step = form.steps.filter((s) => !isBlank(s.text))[Number(match[1])];
 		return step ? `step:${step.id}` : 'steps';
 	}
-	const head = rest.split(/[.[]/, 1)[0];
-	return FIELD_ORDER.includes(head) ? head : null;
+	const head = path.split(/[.[]/, 1)[0];
+	return TOP_FIELDS.includes(head) ? head : null;
 }
 
-function fieldRank(field: string): number {
-	const index = FIELD_ORDER.indexOf(field);
-	if (index >= 0) {
-		return index;
-	}
-	if (field.startsWith('group:') || field.startsWith('quantity:') || field.startsWith('name:')) {
-		return FIELD_ORDER.indexOf('ingredientGroups');
-	}
-	if (field.startsWith('step:')) {
-		return FIELD_ORDER.indexOf('steps');
-	}
-	return FIELD_ORDER.length;
+const TOP_FIELDS = [
+	'title',
+	'description',
+	'sourceName',
+	'sourceUrl',
+	'servings',
+	'prepMinutes',
+	'cookMinutes',
+	'tags',
+	'ingredientGroups',
+	'steps'
+];
+
+/**
+ * The API's RFC 9457 field errors as problems on the exact fields they name
+ * (`serverFieldKey`), in the words the editor's own check would use. The
+ * server's message is English and never shown; a step whose links, times
+ * or photos no longer fit its text says so by its code, `stale_link`.
+ */
+export function applyServerErrors(errors: ErrorDetail[], form: RecipeForm): FieldProblems {
+	const fields = fieldsOf(form);
+	const keyOf = (location: string) => serverFieldKey(location, form);
+	const problems = serverProblems(
+		errors,
+		keyOf,
+		Object.fromEntries(fields.map((f) => [f.key, f.rule])),
+		Object.fromEntries(fields.map((f) => [f.key, f.value]))
+	) as FieldProblems;
+	// The fields with words of their own keep them for a server refusal.
+	if (problems.title) problems.title = titleProblem(problems.title)!;
+	if (problems.sourceUrl) problems.sourceUrl = sourceUrlProblem(problems.sourceUrl, form)!;
+	return problems;
 }
 
 export type EditorSection = 'basics' | 'images' | 'ingredients' | 'steps' | 'editing';
 
-/** The editor section an error field lives in. */
+/** The editor section a field lives in. */
 export function sectionOfError(field: string): 'basics' | 'ingredients' | 'steps' {
-	const rank = fieldRank(field);
-	if (rank === FIELD_ORDER.indexOf('ingredientGroups')) {
+	if (field === 'steps' || field.startsWith('step:')) return 'steps';
+	if (field === 'ingredientGroups' || /^(group|quantity|unit|name|note):/.test(field)) {
 		return 'ingredients';
 	}
-	return rank === FIELD_ORDER.indexOf('steps') ? 'steps' : 'basics';
+	return 'basics';
 }
 
-export function sectionsWithErrors(errors: FieldErrors): Set<EditorSection> {
-	return new Set(Object.keys(errors).map(sectionOfError));
+export function sectionsWithErrors(fields: string[]): Set<EditorSection> {
+	return new Set(fields.map(sectionOfError));
 }
 
-/** Distinct anchor ids of all errors, top to bottom (stable within a rank). */
-export function errorAnchors(errors: FieldErrors): string[] {
-	const ranked = Object.keys(errors).sort((a, b) => fieldRank(a) - fieldRank(b));
-	return [...new Set(ranked.map(anchorId))];
+/** Distinct anchor ids of `fields`, in their order. */
+export function errorAnchors(fields: string[]): string[] {
+	return [...new Set(fields.map(anchorId))];
 }
 
-/** The id of the element to focus/scroll to for a given error field. */
+/** The id of the element to focus/scroll to for a given field. */
 export function anchorId(field: string): string {
-	if (field.startsWith('group:')) {
-		return `ingredient-group-name-${field.slice('group:'.length)}`;
-	}
-	if (field.startsWith('quantity:')) {
-		return `ingredient-quantity-${field.slice('quantity:'.length)}`;
-	}
-	if (field.startsWith('name:')) {
-		return `ingredient-name-${field.slice('name:'.length)}`;
-	}
-	if (field.startsWith('step:')) {
-		return `step-${field.slice('step:'.length)}`;
-	}
-	if (field === 'ingredientGroups') {
-		return 'editor-section-ingredients';
-	}
-	if (field === 'steps') {
-		return 'editor-section-steps';
+	const [kind, id] = field.split(':', 2);
+	switch (kind) {
+		case 'group':
+			return `ingredient-group-name-${id}`;
+		case 'quantity':
+		case 'unit':
+		case 'name':
+		case 'note':
+			return `ingredient-${kind}-${id}`;
+		case 'step':
+			return `step-${id}`;
+		case 'tag':
+		case 'tags':
+			return 'editor-tags';
+		case 'ingredientGroups':
+			return 'editor-section-ingredients';
+		case 'steps':
+			return 'editor-section-steps';
 	}
 	return `editor-${field}`;
 }

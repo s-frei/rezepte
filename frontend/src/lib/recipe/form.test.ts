@@ -4,8 +4,8 @@ import {
 	anchorId,
 	applyReview,
 	applyServerErrors,
-	currentErrors,
 	errorAnchors,
+	fieldsOf,
 	fromRecipe,
 	hasNamedIngredient,
 	isBlank,
@@ -20,11 +20,13 @@ import {
 	presentReferences,
 	sectionOfError,
 	sectionsWithErrors,
+	serverFieldKey,
 	toInput,
 	validate,
-	type FieldErrors,
 	type RecipeForm
 } from './form';
+import { describe as describeProblem } from '#lib/validation/messages.js';
+import { rules } from '#lib/validation/fields.js';
 
 // Most of this file doesn't care about the locale, so it stays at the
 // default 'en' throughout (reset before every test below); only the
@@ -134,7 +136,10 @@ describe('parseNumber', () => {
 		expect(parseNumber('1.5')).toBe(1.5);
 	});
 
-	it('parses a German decimal comma', () => {
+	it('reads a comma as grouping or as a decimal by locale', () => {
+		expect(parseNumber('1,000')).toBe(1000);
+		expect(parseNumber('1,5')).toBe(1.5);
+		locale = 'de';
 		expect(parseNumber('1,5')).toBe(1.5);
 	});
 
@@ -326,9 +331,18 @@ describe('toInput', () => {
 		expect(result.ingredientGroups[0].ingredients[0].note).toBeNull();
 	});
 
-	it('parses a comma quantity', () => {
+	it('sends exactly the number validate passed', () => {
 		const form = validForm();
-		form.ingredientGroups[0].ingredients[0].quantity = '2,25';
+		const row = form.ingredientGroups[0].ingredients[0];
+		row.quantity = '1,000';
+		expect(validate(form)[`quantity:${row.id}`]).toBeUndefined();
+		expect(toInput(form).ingredientGroups[0].ingredients[0].quantity).toBe(1000);
+		row.quantity = '1,5';
+		expect(validate(form)[`quantity:${row.id}`]).toBeUndefined();
+		expect(toInput(form).ingredientGroups[0].ingredients[0].quantity).toBe(1.5);
+		locale = 'de';
+		row.quantity = '2,25';
+		expect(validate(form)[`quantity:${row.id}`]).toBeUndefined();
 		expect(toInput(form).ingredientGroups[0].ingredients[0].quantity).toBe(2.25);
 	});
 
@@ -339,7 +353,7 @@ describe('toInput', () => {
 	});
 
 	it('rounds minutes to whole numbers', () => {
-		const result = toInput(validForm({ prepMinutes: '30,4', cookMinutes: '45,6' }));
+		const result = toInput(validForm({ prepMinutes: '30.4', cookMinutes: '45.6' }));
 		expect(result.prepMinutes).toBe(30);
 		expect(result.cookMinutes).toBe(46);
 	});
@@ -404,7 +418,7 @@ describe('toInput', () => {
 	});
 
 	it('truncates servings and falls back to 0 when blank', () => {
-		expect(toInput(validForm({ servings: '8,9' })).servings).toBe(8);
+		expect(toInput(validForm({ servings: '8.9' })).servings).toBe(8);
 		expect(toInput(validForm({ servings: '' })).servings).toBe(0);
 	});
 });
@@ -559,8 +573,8 @@ describe('a reference into a row whose name its group holds twice', () => {
 		const form = fromRecipe(ambiguousInput());
 		const twin = { ...newIngredient(), quantity: '1', unit: 'EL', name: 'Zucker' };
 		form.ingredientGroups[1].ingredients.push(twin);
-		expect(validate(form)[`step:${form.steps[0].id}`]).toBe(
-			'This link points at an ingredient whose name is in its group twice'
+		expect(validate(form)[`step:${form.steps[0].id}`].why).toBe(
+			'This link points at an ingredient named twice in its group'
 		);
 	});
 });
@@ -587,8 +601,24 @@ describe('a reference whose row is deleted while the recipe is open', () => {
 		// Keyed to the step, so the editor scrolls to it and the author can
 		// take the link off deliberately. `toInput` dropping it is only the
 		// second line: no save gets that far while this stands.
-		expect(errors[`step:${form.steps[0].id}`]).toBe('This link points at a deleted ingredient');
+		expect(errors[`step:${form.steps[0].id}`].why).toBe('This link points at a deleted ingredient');
+		expect(errors[`step:${form.steps[0].id}`].code).toBe('referenceDeleted');
 		expect(anchorId(`step:${form.steps[0].id}`)).toBe(`step-${form.steps[0].id}`);
+	});
+
+	it('offers to remove the broken links, and only those', () => {
+		const form = stealTheName(fromRecipe(ambiguousInput()));
+		const [step] = form.steps;
+		const kept = { word: 'Saft', ingredientId: null, groupName: 'Grütze', ingredientName: 'Saft' };
+		step.references.push(kept);
+		const problem = validate(form)[`step:${step.id}`];
+		expect(problem).toMatchObject({
+			how: 'Remove the link or link the word again.',
+			fix: { label: 'Remove link' }
+		});
+		problem.fix?.apply();
+		expect(step.references).toEqual([kept]);
+		expect(validate(form)[`step:${step.id}`]).toBeUndefined();
 	});
 
 	it('is reported when only the row is deleted', () => {
@@ -642,84 +672,6 @@ describe('a reference whose row is deleted while the recipe is open', () => {
 	});
 });
 
-describe('currentErrors', () => {
-	/** The custard row deleted and a save tried: the step carries the link error. */
-	function brokenLink() {
-		const form = fromRecipe(ambiguousInput());
-		const custard = form.ingredientGroups[1].ingredients[0];
-		form.ingredientGroups[1].ingredients = [];
-		const key = `step:${form.steps[0].id}`;
-		const errors: FieldErrors = { ...validate(form), title: 'Please enter a title' };
-		expect(errors[key]).toBe('This link points at a deleted ingredient');
-		return { form, custard, key, errors };
-	}
-
-	it('keeps a link error while its cause stands, as the same object', () => {
-		const { form, errors } = brokenLink();
-		expect(currentErrors(errors, form)).toBe(errors);
-	});
-
-	it('drops a link error once the link is removed, and only that one', () => {
-		const { form, key, errors } = brokenLink();
-		form.steps[0].references = [];
-		const live = currentErrors(errors, form);
-		expect(live[key]).toBeUndefined();
-		expect(live.title).toBe('Please enter a title');
-		expect(sectionsWithErrors(live)).toEqual(new Set(['basics']));
-	});
-
-	it('drops it once the link points at a row that is there', () => {
-		const { form, key, errors } = brokenLink();
-		form.steps[0].references[0].ingredientId = form.ingredientGroups[0].ingredients[0].id;
-		expect(currentErrors(errors, form)[key]).toBeUndefined();
-	});
-
-	it('drops it once the row is back', () => {
-		const { form, custard, key, errors } = brokenLink();
-		form.ingredientGroups[1].ingredients = [custard];
-		expect(currentErrors(errors, form)[key]).toBeUndefined();
-	});
-
-	it('drops it once the word is gone from the step', () => {
-		const { form, key, errors } = brokenLink();
-		form.steps[0].text = 'Unterrühren.';
-		expect(currentErrors(errors, form)[key]).toBeUndefined();
-	});
-
-	it('drops a shared-name group error once the other group is gone', () => {
-		const form = fromRecipe(ambiguousInput());
-		const [first, second] = form.ingredientGroups;
-		second.name = first.name;
-		const key = `group:${second.id}`;
-		const errors = validate(form);
-		expect(errors[key]).toBeDefined();
-		expect(currentErrors(errors, form)[key]).toBeDefined();
-		form.ingredientGroups = [second];
-		expect(currentErrors(errors, form)[key]).toBeUndefined();
-	});
-
-	it('drops every error of a step, group or row that was removed', () => {
-		const { form, key, errors } = brokenLink();
-		const row = form.ingredientGroups[0].ingredients[0];
-		const group = form.ingredientGroups[0];
-		const withRows = {
-			...errors,
-			[`name:${row.id}`]: 'Please enter a name',
-			[`group:${group.id}`]: 'Two groups'
-		};
-		form.steps = [];
-		form.ingredientGroups = [];
-		expect(currentErrors(withRows, form)).toEqual({ title: 'Please enter a title' });
-		expect(withRows[key]).toBeDefined();
-	});
-
-	it('leaves a step error that is not about its links', () => {
-		const form = fromRecipe(linkedInput());
-		const errors = { [`step:${form.steps[0].id}`]: 'too long' };
-		expect(currentErrors(errors, form)).toBe(errors);
-	});
-});
-
 describe('validate', () => {
 	it('accepts a complete form', () => {
 		expect(validate(validForm())).toEqual({});
@@ -733,31 +685,55 @@ describe('validate', () => {
 				{ id: 'b', name: 'Teig', ingredients: [ing('b1', 'Mehl')] }
 			]
 		});
-		const errors = validate(form);
-		expect(errors).toEqual({
-			'group:b': 'Same name as the group “Teig” above. Give it a name of its own.'
-		});
-		// A row error further down never wins over the clash above it.
-		const below = validForm({
-			ingredientGroups: [
-				...form.ingredientGroups,
-				{ id: 'c', name: 'Guss', ingredients: [{ ...ing('c1', 'Milch'), quantity: 'viel' }] }
-			]
-		});
-		expect(errorAnchors(validate(below))[0]).toBe('ingredient-group-name-b');
+		const problems = validate(form);
+		expect(Object.keys(problems)).toEqual(['group:b']);
+		expect(problems['group:b'].why).toBe(
+			'Same name as the group “Teig” above. Give it a name of its own.'
+		);
 		expect(anchorId('group:b')).toBe('ingredient-group-name-b');
 	});
 
-	it('requires a title', () => {
-		expect(validate(validForm({ title: '   ' })).title).toBe('Please enter a title');
+	it('counts a field as it is sent, without surrounding spaces', () => {
+		const max = rules.recipe.title.maxLength!;
+		const form = validForm({ title: `${'x'.repeat(max)} ` });
+		expect(validate(form).title).toBeUndefined();
+		expect(fieldsOf(form).find((field) => field.key === 'title')?.value).toHaveLength(max);
 	});
 
-	it('rejects servings outside 1-99', () => {
-		expect(validate(validForm({ servings: '0' }))).toHaveProperty('servings');
-		expect(validate(validForm({ servings: '100' }))).toHaveProperty('servings');
-		expect(validate(validForm({ servings: '' }))).toHaveProperty('servings');
-		expect(validate(validForm({ servings: 'acht' }))).toHaveProperty('servings');
-		expect(validate(validForm({ servings: '2,5' }))).toHaveProperty('servings');
+	it('asks for a title in its own words, and refuses one of spaces', () => {
+		expect(validate(validForm({ title: '' })).title).toMatchObject({
+			kind: 'required',
+			why: 'The recipe needs a title',
+			how: 'It heads everything - a few words will do.'
+		});
+		expect(validate(validForm({ title: '   ' })).title).toMatchObject({
+			kind: 'required',
+			why: 'The recipe needs a title'
+		});
+	});
+
+	it('measures the description in code points against its limit', () => {
+		expect(validate(validForm({ description: '😀'.repeat(2312) })).description).toMatchObject({
+			kind: 'tooLong',
+			limit: 2000,
+			actual: 2312
+		});
+	});
+
+	it('keeps servings in range and offers the nearest allowed number', () => {
+		const form = validForm({ servings: '120' });
+		const problem = validate(form).servings;
+		expect(problem).toMatchObject({
+			kind: 'aboveMax',
+			limit: 99,
+			how: 'More guests? Say so in the description.'
+		});
+		expect(problem.fix?.label).toBe('Enter 99');
+		problem.fix?.apply();
+		expect(form.servings).toBe('99');
+		expect(validate(validForm({ servings: '' })).servings.kind).toBe('required');
+		expect(validate(validForm({ servings: 'acht' })).servings.kind).toBe('notNumber');
+		expect(validate(validForm({ servings: '0' })).servings.kind).toBe('belowMin');
 	});
 
 	it('accepts servings at both ends of the range', () => {
@@ -765,50 +741,122 @@ describe('validate', () => {
 		expect(validate(validForm({ servings: '99' }))).toEqual({});
 	});
 
-	it('rejects non-numeric minutes', () => {
-		expect(validate(validForm({ cookMinutes: 'abc' })).cookMinutes).toBe('Please enter a number');
-	});
-
-	it('rejects negative minutes', () => {
-		expect(validate(validForm({ prepMinutes: '-5' })).prepMinutes).toBe(
-			'Please do not enter a negative number'
-		);
+	it('caps minutes at a day and turns hours into minutes', () => {
+		expect(validate(validForm({ cookMinutes: '1441' })).cookMinutes).toMatchObject({
+			kind: 'aboveMax',
+			limit: 1440,
+			how: 'That is a whole day; put longer waits in the steps.'
+		});
+		const form = validForm({ prepMinutes: '1 hr' });
+		const problem = validate(form).prepMinutes;
+		expect(problem).toMatchObject({ kind: 'notNumber', why: 'Minutes as a number only' });
+		problem.fix?.apply();
+		expect(form.prepMinutes).toBe('60');
+		expect(validate(validForm({ prepMinutes: '-5' })).prepMinutes.kind).toBe('belowMin');
 	});
 
 	it('accepts blank minutes', () => {
 		expect(validate(validForm({ prepMinutes: '', cookMinutes: '' }))).toEqual({});
 	});
 
-	it('accepts a blank source URL', () => {
+	it('accepts a blank source URL and http(s) ones', () => {
 		expect(validate(validForm({ sourceUrl: '  ' }))).toEqual({});
-	});
-
-	it('accepts http and https source URLs', () => {
 		expect(validate(validForm({ sourceUrl: 'http://example.test/rezept' }))).toEqual({});
 		expect(validate(validForm({ sourceUrl: ' https://example.test/rezept ' }))).toEqual({});
 	});
 
-	it('rejects a source URL that is not http(s)', () => {
-		const message = 'Please enter an address starting with http:// or https://';
-		expect(validate(validForm({ sourceUrl: 'javascript:alert(1)' })).sourceUrl).toBe(message);
-		expect(validate(validForm({ sourceUrl: 'data:text/html,<b>x' })).sourceUrl).toBe(message);
-		expect(validate(validForm({ sourceUrl: 'example.test/rezept' })).sourceUrl).toBe(message);
-		expect(validate(validForm({ sourceUrl: 'ftp://example.test' })).sourceUrl).toBe(message);
+	it('refuses a source URL that is not http(s), offering https:// where it helps', () => {
+		for (const url of ['javascript:alert(1)', 'data:text/html,<b>x', 'ftp://example.test']) {
+			expect(validate(validForm({ sourceUrl: url })).sourceUrl).toMatchObject({
+				why: 'Not a complete web address yet',
+				fix: undefined
+			});
+		}
+		const form = validForm({ sourceUrl: 'example.test/rezept' });
+		validate(form).sourceUrl.fix?.apply();
+		expect(form.sourceUrl).toBe('https://example.test/rezept');
 	});
 
-	it('rejects a negative quantity, keyed by the row id', () => {
+	it('keys a tag over its limit by its index', () => {
+		const tags = ['dessert', 'x'.repeat(41)];
+		expect(validate(validForm({ tags }))['tag:1']).toMatchObject({ kind: 'tooLong', limit: 40 });
+	});
+
+	it('refuses a negative quantity, keyed by the row id', () => {
 		const form = validForm();
 		const row = form.ingredientGroups[0].ingredients[0];
 		row.quantity = '-1';
-		expect(validate(form)[`quantity:${row.id}`]).toBe('Please do not enter a negative number');
+		expect(validate(form)[`quantity:${row.id}`].kind).toBe('belowMin');
 	});
 
-	it('requires a name on a row that has other content', () => {
+	it('checks unit, name and note against their limits', () => {
 		const form = validForm();
-		const row = newIngredient();
-		row.quantity = '2';
+		const row = form.ingredientGroups[0].ingredients[0];
+		Object.assign(row, { unit: 'u'.repeat(31), name: 'n'.repeat(121), note: 'o'.repeat(201) });
+		const problems = validate(form);
+		expect(problems[`unit:${row.id}`]).toMatchObject({ kind: 'tooLong', limit: 30 });
+		expect(problems[`name:${row.id}`]).toMatchObject({ kind: 'tooLong', limit: 120 });
+		expect(problems[`note:${row.id}`]).toMatchObject({ kind: 'tooLong', limit: 200 });
+	});
+
+	it('names the amount of a row that has no name', () => {
+		const form = validForm();
+		const row = { ...newIngredient(), quantity: '200', unit: 'g' };
 		form.ingredientGroups[0].ingredients.push(row);
-		expect(validate(form)[`name:${row.id}`]).toBe('Please enter a name');
+		expect(validate(form)[`name:${row.id}`]).toMatchObject({
+			kind: 'required',
+			why: 'This ingredient has an amount but no name',
+			how: 'Say what 200 g is - or delete the row.'
+		});
+	});
+
+	it('stops a save past 20 groups or 100 ingredients in a group, not at them', () => {
+		const groups = (n: number) =>
+			Array.from({ length: n }, (_, i) => ({
+				...newGroup(),
+				name: `G${i}`,
+				ingredients: [{ ...newIngredient(), name: 'Salz' }]
+			}));
+		expect(validate(validForm({ ingredientGroups: groups(20) })).ingredientGroups).toBeUndefined();
+		expect(validate(validForm({ ingredientGroups: groups(21) })).ingredientGroups).toMatchObject({
+			kind: 'tooMany',
+			why: 'No more than 20 groups'
+		});
+		const form = validForm();
+		const [group] = form.ingredientGroups;
+		const row = (i: number) => ({ ...newIngredient(), name: `Z${i}` });
+		group.ingredients = Array.from({ length: 100 }, (_, i) => row(i));
+		expect(validate(form)[`group:${group.id}`]).toBeUndefined();
+		group.ingredients.push(row(100));
+		expect(validate(form)[`group:${group.id}`]).toMatchObject({
+			kind: 'tooMany',
+			why: 'No more than 100 ingredients per group'
+		});
+	});
+
+	it('measures a step against its limit, and never a blank one', () => {
+		const form = validForm();
+		form.steps[0].text = 'x'.repeat(2050);
+		form.steps[1].text = '   ';
+		const problems = validate(form);
+		expect(problems[`step:${form.steps[0].id}`]).toMatchObject({
+			kind: 'tooLong',
+			limit: 2000,
+			actual: 2050
+		});
+		expect(problems[`step:${form.steps[1].id}`]).toBeUndefined();
+	});
+
+	it('stops a save past 50 steps, not at them', () => {
+		const steps = (n: number) =>
+			Array.from({ length: n }, (_, i) => ({ ...newStep(), text: `Schritt ${i}.` }));
+		expect(validate(validForm({ steps: steps(50) })).steps).toBeUndefined();
+		// A blank trailing step is not sent, so it does not count.
+		expect(validate(validForm({ steps: [...steps(50), newStep()] })).steps).toBeUndefined();
+		expect(validate(validForm({ steps: steps(51) })).steps).toMatchObject({
+			kind: 'tooMany',
+			why: 'No more than 50 steps'
+		});
 	});
 
 	it('ignores fully empty rows', () => {
@@ -819,102 +867,155 @@ describe('validate', () => {
 
 	it('requires at least one named ingredient', () => {
 		const form = validForm({ ingredientGroups: [newGroup()] });
-		expect(validate(form).ingredientGroups).toBe('Please add at least one ingredient with a name');
+		expect(validate(form).ingredientGroups.why).toBe(
+			'Please add at least one ingredient with a name'
+		);
+	});
+});
+
+describe('fieldsOf', () => {
+	it('lists every field once, in page order', () => {
+		const form = validForm();
+		const [group] = form.ingredientGroups;
+		const [row] = group.ingredients;
+		const keys = fieldsOf(form).map((field) => field.key);
+		expect(new Set(keys).size).toBe(keys.length);
+		expect(keys.slice(0, 10)).toEqual([
+			'title',
+			'description',
+			'sourceName',
+			'sourceUrl',
+			'servings',
+			'prepMinutes',
+			'cookMinutes',
+			'tags',
+			'tag:0',
+			'tag:1'
+		]);
+		expect(keys.slice(10, 16)).toEqual([
+			'ingredientGroups',
+			`group:${group.id}`,
+			`name:${row.id}`,
+			`quantity:${row.id}`,
+			`unit:${row.id}`,
+			`note:${row.id}`
+		]);
+		expect(keys.at(-1)).toBe(`step:${form.steps[1].id}`);
+	});
+});
+
+describe('serverFieldKey', () => {
+	it('points a row’s field at that row, counting only what was sent', () => {
+		const form = validForm();
+		// A blank group and a blank row are never sent, so they shift no index.
+		form.ingredientGroups.unshift(newGroup());
+		const second = { ...newGroup(), name: 'Guss' };
+		second.ingredients = [newIngredient(), { ...newIngredient(), name: 'Milch' }];
+		second.ingredients.push({ ...newIngredient(), name: 'Zucker' });
+		form.ingredientGroups.push(second);
+		const sugar = second.ingredients[2];
+		expect(serverFieldKey('body.ingredientGroups[1].ingredients[1].unit', form)).toBe(
+			`unit:${sugar.id}`
+		);
+		expect(serverFieldKey('body.ingredientGroups[1].ingredients[1]', form)).toBe(
+			`name:${sugar.id}`
+		);
+		expect(serverFieldKey('body.ingredientGroups[1].name', form)).toBe(`group:${second.id}`);
+		expect(serverFieldKey('body.ingredientGroups[1].ingredients[9].name', form)).toBe(
+			`group:${second.id}`
+		);
+		expect(serverFieldKey('body.ingredientGroups[7].name', form)).toBe('ingredientGroups');
+	});
+
+	it('keys tags by index and steps by id, skipping blank steps', () => {
+		const form = validForm();
+		form.steps.unshift(newStep());
+		expect(serverFieldKey('body.tags[1]', form)).toBe('tag:1');
+		expect(serverFieldKey('body.tags', form)).toBe('tags');
+		expect(serverFieldKey('body.steps[1].text', form)).toBe(`step:${form.steps[2].id}`);
+		expect(serverFieldKey('body.steps[5].text', form)).toBe('steps');
+		expect(serverFieldKey('body.title', form)).toBe('title');
+		expect(serverFieldKey('title', form)).toBe('title');
+	});
+
+	it('names no field for a location outside the body or unknown', () => {
+		const form = validForm();
+		expect(serverFieldKey('path.id', form)).toBeNull();
+		expect(serverFieldKey('body.somethingElse', form)).toBeNull();
+		expect(serverFieldKey('', form)).toBeNull();
 	});
 });
 
 describe('applyServerErrors', () => {
-	it('maps a top-level location onto its form field', () => {
-		expect(
-			applyServerErrors([{ location: 'body.title', message: 'expected minLength 1' }], [])
-		).toEqual({ title: 'Please enter a title' });
+	it('says how far a title is over, never “enter a title”', () => {
+		const form = validForm({ title: 't'.repeat(201) });
+		const problems = applyServerErrors(
+			[{ location: 'body.title', code: 'too_long', limit: 200 }],
+			form
+		);
+		expect(problems.title.kind).toBe('tooLong');
+		expect(describeProblem(problems.title).why).toBe('1\u00a0character too long');
 	});
 
-	it('never shows the server’s own message', () => {
-		expect(
-			applyServerErrors([{ location: 'body.prepMinutes', message: 'expected number <= 1440' }], [])
-		).toEqual({ prepMinutes: 'Please check this entry' });
+	it('lands a unit refusal on the unit of that row', () => {
+		const form = validForm();
+		const second = { ...newGroup(), name: 'Guss' };
+		second.ingredients[0].name = 'Milch';
+		second.ingredients[0].unit = 'u'.repeat(31);
+		form.ingredientGroups.push(second);
+		const problems = applyServerErrors(
+			[
+				{
+					location: 'body.ingredientGroups[1].ingredients[0].unit',
+					code: 'too_long',
+					limit: 30
+				}
+			],
+			form
+		);
+		expect(Object.keys(problems)).toEqual([`unit:${second.ingredients[0].id}`]);
+		expect(describeProblem(Object.values(problems)[0]).why).toBe('1\u00a0character too long');
 	});
 
 	it('names a step’s links when one of them no longer fits', () => {
-		const steps = validForm().steps;
-		expect(
-			applyServerErrors(
-				[{ location: 'body.steps[0].references[0].word', message: '"x" does not occur' }],
-				steps
-			)
-		).toEqual({
-			[`step:${steps[0].id}`]: 'A link, time or photo in this step no longer matches its text'
-		});
-	});
-
-	it('collapses a nested location onto its top-level field', () => {
-		expect(
-			applyServerErrors(
-				[{ location: 'body.ingredientGroups[0].ingredients[2].name', message: 'too short' }],
-				[]
-			)
-		).toEqual({ ingredientGroups: 'Please check this entry' });
-	});
-
-	it('keys a problem inside one step by that step’s id, not the whole section', () => {
-		const steps = validForm().steps;
-		expect(
-			applyServerErrors([{ location: 'body.steps[1].text', message: 'too long' }], steps)
-		).toEqual({ [`step:${steps[1].id}`]: 'Please check this entry' });
-	});
-
-	it('indexes against the steps the server actually saw, skipping blanks', () => {
-		// A blank step in the form shifts every index after it - toInput drops
-		// it, so the server's steps[1] is the form's third step, not its second.
 		const form = validForm();
-		form.steps.unshift(newStep());
-		const [, first, second] = form.steps;
-		expect(
-			applyServerErrors([{ location: 'body.steps[1].text', message: 'too long' }], form.steps)
-		).toEqual({ [`step:${second.id}`]: 'Please check this entry' });
-		expect(anchorId(`step:${first.id}`)).not.toBe(anchorId(`step:${second.id}`));
-	});
-
-	it('falls back to the section when the step index no longer exists', () => {
 		expect(
 			applyServerErrors(
-				[{ location: 'body.steps[5].text', message: 'too long' }],
-				validForm().steps
-			)
-		).toEqual({ steps: 'Please check this entry' });
+				[{ location: 'body.steps[0].references[0].word', code: 'stale_link' }],
+				form
+			)[`step:${form.steps[0].id}`].why
+		).toBe('A link, time or photo in this step no longer matches its text');
 	});
 
-	it('collapses a bare steps location onto the section', () => {
-		expect(applyServerErrors([{ location: 'body.steps', message: 'too many' }], [])).toEqual({
-			steps: 'Please check this entry'
+	it('says what a web address looks like when only the server refuses the source link', () => {
+		// The browser parses a stray % that Go's parser refuses.
+		const form = validForm({ sourceUrl: 'https://example.com/50%' });
+		expect(validate(form).sourceUrl).toBeUndefined();
+		const problem = applyServerErrors([{ location: 'body.sourceUrl', code: 'not_url' }], form);
+		expect(describeProblem(problem.sourceUrl)).toEqual({
+			why: 'That is not a web address',
+			how: 'It looks like https://example.com/recipe, with no spaces or stray characters.'
 		});
 	});
 
-	it('keeps the first message per field', () => {
-		const steps = validForm().steps;
-		expect(
-			applyServerErrors(
-				[
-					{ location: 'body.steps[0].text', message: 'first' },
-					{ location: 'body.steps[0].references[0].word', message: 'second' }
-				],
-				steps
-			)
-		).toEqual({ [`step:${steps[0].id}`]: 'Please check this entry' });
+	it('keeps the editor’s words for a title the server finds blank', () => {
+		const form = validForm({ title: 'Suppe' });
+		const problem = applyServerErrors([{ location: 'body.title', code: 'blank' }], form);
+		expect(describeProblem(problem.title).why).toBe(
+			describeProblem(validate(validForm({ title: '' })).title).why
+		);
 	});
 
-	it('ignores locations outside the body and unknown fields', () => {
-		expect(
-			applyServerErrors(
-				[
-					{ location: 'path.id', message: 'nope' },
-					{ location: 'body.somethingElse', message: 'nope' },
-					{ location: '', message: 'nope' }
-				],
-				[]
-			)
-		).toEqual({});
+	it('keeps the first problem per field', () => {
+		const form = validForm();
+		const problems = applyServerErrors(
+			[
+				{ location: 'body.steps[0].text', code: 'too_long', limit: 2000 },
+				{ location: 'body.steps[0].references[0].word', code: 'stale_link' }
+			],
+			form
+		);
+		expect(problems[`step:${form.steps[0].id}`].kind).toBe('tooLong');
 	});
 });
 
@@ -1036,6 +1137,9 @@ describe('section errors', () => {
 	it('maps each error field to its section', () => {
 		expect(sectionOfError('title')).toBe('basics');
 		expect(sectionOfError('tags')).toBe('basics');
+		expect(sectionOfError('tag:3')).toBe('basics');
+		expect(sectionOfError('unit:r1')).toBe('ingredients');
+		expect(sectionOfError('note:r1')).toBe('ingredients');
 		expect(sectionOfError('group:g1')).toBe('ingredients');
 		expect(sectionOfError('quantity:r1')).toBe('ingredients');
 		expect(sectionOfError('ingredientGroups')).toBe('ingredients');
@@ -1044,15 +1148,19 @@ describe('section errors', () => {
 		expect(sectionOfError('whatever')).toBe('basics');
 	});
 	it('collects the sections that hold errors', () => {
-		expect(sectionsWithErrors({ title: 'x', 'name:r1': 'y' })).toEqual(
-			new Set(['basics', 'ingredients'])
-		);
-		expect(sectionsWithErrors({}).size).toBe(0);
+		expect(sectionsWithErrors(['title', 'name:r1'])).toEqual(new Set(['basics', 'ingredients']));
+		expect(sectionsWithErrors([]).size).toBe(0);
 	});
-	it('lists error anchors once each, top to bottom', () => {
+	it('lists error anchors once each, in the order given', () => {
 		expect(
-			errorAnchors({ 'step:s1': 'a', title: 'b', 'name:r1': 'c', ingredientGroups: 'd' })
-		).toEqual(['editor-title', 'ingredient-name-r1', 'editor-section-ingredients', 'step-s1']);
+			errorAnchors(['title', 'tags', 'tag:2', 'unit:r1', 'ingredientGroups', 'step:s1'])
+		).toEqual([
+			'editor-title',
+			'editor-tags',
+			'ingredient-unit-r1',
+			'editor-section-ingredients',
+			'step-s1'
+		]);
 	});
 });
 
@@ -1117,21 +1225,9 @@ describe('photoErrors', () => {
 			['img-1', 'img-1'],
 			['img-2', 'img-2']
 		]);
-		expect(photoErrors(form, ids)).toEqual({
-			[`step:${form.steps[0].id}`]: 'This phrase overlaps another photo link'
-		});
-	});
-
-	it('stays under its step while the form is checked again', () => {
-		const form = overlapping();
-		const errors = photoErrors(
-			form,
-			new Map([
-				['img-1', 'img-1'],
-				['img-2', 'img-2']
-			])
+		expect(photoErrors(form, ids)[`step:${form.steps[0].id}`].why).toBe(
+			'This phrase overlaps another photo link'
 		);
-		expect(currentErrors(errors, form)).toBe(errors);
 	});
 
 	it('ignores a link that will not be sent', () => {
@@ -1145,9 +1241,9 @@ describe('photoErrors', () => {
 		form.steps[0].text = 'Teig 10 Minuten gehen lassen.';
 		form.steps[0].photos = [{ phrase: 'Teig 10 Minuten gehen', imageKey: 'img-1' }];
 		form.steps[0].times = [{ phrase: '10 Minuten', seconds: 600 }];
-		expect(photoErrors(form, new Map([['img-1', 'img-1']]))).toEqual({
-			[`step:${form.steps[0].id}`]: 'This phrase overlaps a time'
-		});
+		expect(photoErrors(form, new Map([['img-1', 'img-1']]))[`step:${form.steps[0].id}`].why).toBe(
+			'This phrase overlaps a time'
+		);
 		expect(photoErrors(form, new Map())).toEqual({});
 	});
 
@@ -1155,10 +1251,9 @@ describe('photoErrors', () => {
 		const form = validForm();
 		form.steps[0].text = 'Teig ins Salzwasser schaben.';
 		form.steps[0].photos = [{ phrase: 'schaben', imageKey: 'tile-1' }];
-		expect(photoErrors(form, new Map(), new Set(['tile-1']))).toEqual({
-			[`step:${form.steps[0].id}`]:
-				'The linked photo could not be uploaded. Retry it under Photos or remove it.'
-		});
+		expect(photoErrors(form, new Map(), new Set(['tile-1']))[`step:${form.steps[0].id}`].why).toBe(
+			'The linked photo could not be uploaded. Retry it under Photos or remove it.'
+		);
 		expect(photoErrors(form, new Map(), new Set(['tile-2']))).toEqual({});
 	});
 
@@ -1170,8 +1265,8 @@ describe('photoErrors', () => {
 		const ids = new Map([['img-1', 'img-1']]);
 		expect(photoErrors(form, ids)).toEqual({});
 		form.steps[0].text = 'Kruste nach 10 Minuten prüfen.';
-		expect(photoErrors(form, ids)).toEqual({
-			[`step:${form.steps[0].id}`]: 'This phrase overlaps a time'
-		});
+		expect(photoErrors(form, ids)[`step:${form.steps[0].id}`].why).toBe(
+			'This phrase overlaps a time'
+		);
 	});
 });

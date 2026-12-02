@@ -1,4 +1,5 @@
 import type { IngredientGroup } from '#lib/api/recipes.js';
+import { rules } from '#lib/validation/fields.js';
 import {
 	blankToNull,
 	parseNumber,
@@ -525,7 +526,7 @@ export function wordAt(text: string, from: number, to: number): string | null {
  * picker inserts always fits; only a selection spanning several words can
  * outgrow it.
  */
-export const MAX_WORD_LENGTH = 120;
+export const MAX_WORD_LENGTH = rules.recipe.referenceWord.maxLength;
 
 /** Whether `word` is short enough for the API to take as a reference. */
 export function fitsWordLimit(word: string): boolean {

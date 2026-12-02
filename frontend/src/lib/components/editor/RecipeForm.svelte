@@ -7,7 +7,8 @@
 	import type { Path, ResolvedPathname } from '$app/types';
 	import Focus from '@lucide/svelte/icons/focus';
 	import Button from '#lib/components/ui/Button.svelte';
-	import FieldError from '#lib/components/ui/FieldError.svelte';
+	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
+	import ProblemBar from '#lib/components/ui/ProblemBar.svelte';
 	import ErrorDot from '#lib/components/ui/ErrorDot.svelte';
 	import { toast } from 'svelte-sonner';
 	import { ApiError } from '#lib/api/client.js';
@@ -23,13 +24,13 @@
 	import type { ContentsEntry } from '#lib/components/nav/contents.js';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import RequiredMark, { requiredState } from '#lib/components/ui/RequiredMark.svelte';
-	import { withoutErrors } from '#lib/form-errors.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import {
+		anchorId,
 		applyReview,
 		applyServerErrors,
-		currentErrors,
 		errorAnchors,
+		fieldsOf,
 		fromRecipe,
 		hasNamedIngredient,
 		isDirty,
@@ -37,9 +38,11 @@
 		photoErrors,
 		sectionsWithErrors,
 		toInput,
-		validate,
-		type FieldErrors
+		validate
 	} from '#lib/recipe/form.js';
+	import { FormValidation } from '#lib/validation/form-state.svelte.js';
+	import type { Problem } from '#lib/validation/rule.js';
+	import { reveal } from '#lib/validation/reveal.js';
 	import { refusalOr } from '#lib/recipe/access.js';
 	import { photoIds, type PhotoTile, type QueuedPhoto } from '#lib/recipe/step-photos.js';
 	import { applyDndAriaStrings } from '#lib/recipe/dnd.js';
@@ -91,12 +94,25 @@
 	// has typed, so that one-time read is marked with `untrack`.
 	const pristine = untrack(() => applyReview(fromRecipe(initial), imported?.draft.review ?? []));
 	let form = $state(structuredClone(pristine));
-	// What the last save reported, less what has been typed away since.
-	let saveErrors = $state<FieldErrors>({});
-	// Of those, the ones that still hold: a link error leaves the moment its
-	// link, step or row is fixed, which no typing has to announce (see
-	// `currentErrors`). Everything on screen reads this one.
-	const errors = $derived(currentErrors(saveErrors, form));
+	// Every field's problem, checked against the form as it is now; when one
+	// shows is `v`'s business (see `FormValidation`).
+	const problems = $derived(validate(form));
+	const keys = $derived(fieldsOf(form).map((field) => field.key));
+	// `FormValidation` takes one check per field, and the editor's fields come
+	// and go with its tags, groups, rows and steps: the record it gets is a
+	// live view over the fields there are now.
+	const v = new FormValidation<string>(
+		new Proxy({} as Record<string, () => Problem | null>, {
+			ownKeys: () => keys,
+			getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
+			get: (_, key) => () => problems[String(key)] ?? null
+		})
+	);
+	const problem = (key: string) => v.problem(key);
+	const ingredientsProblem = $derived(v.problem('ingredientGroups'));
+	const stepsProblem = $derived(v.problem('steps'));
+	// The fields showing an error, top to bottom.
+	const failing = $derived(keys.filter((key) => v.problem(key)?.severity === 'error'));
 	let saving = $state(false);
 	// The save went through and the save button shows it (see `SAVED_PAUSE`).
 	let saved = $state(false);
@@ -157,11 +173,11 @@
 		locked: m.editor_policy_locked()
 	};
 
-	// Sections holding an error of the last save, by element id: their
-	// segment in `EditorBar`, their entry in the contents sheet and their rail
-	// button carry a destructive mark until the errors are edited away.
+	// Sections holding an error on show, by element id: their segment in
+	// `EditorBar`, their entry in the contents sheet and their rail button
+	// carry a destructive mark until the errors are fixed.
 	const errorIds = $derived(
-		new Set([...sectionsWithErrors(errors)].map((section) => `editor-section-${section}`))
+		new Set([...sectionsWithErrors(failing)].map((section) => `editor-section-${section}`))
 	);
 
 	const contents = $derived.by((): ContentsEntry[] => {
@@ -338,16 +354,17 @@
 		};
 	}
 
-	// The anchor the last reveal went to, so "Next" in the toast goes on
-	// from there. Not `$state`: nothing renders from it.
+	// The anchor the last reveal went to, so "Next" in the problem bar goes
+	// on from there. Not `$state`: nothing renders from it.
 	let revealed: string | undefined;
 
 	/**
-	 * Scrolls the field with error anchor `id` into view and focuses it. The
-	 * nav is steered to the section holding it: a centered field can leave
-	 * another section in the spy band, and the bar would name that one while
-	 * the red segment is this one's. A section-level error's anchor is the
-	 * section itself, which goes to the top like a jump from the nav.
+	 * Scrolls the field with error anchor `id` into view with its bubble and
+	 * focuses it (`reveal`). The nav is steered to the section holding it: a
+	 * centered field can leave another section in the spy band, and the bar
+	 * would name that one while the red segment is this one's. A
+	 * section-level error's anchor is the section itself, which goes to the
+	 * top like a jump from the nav, and its first field takes the focus.
 	 */
 	async function revealAnchor(id: string) {
 		revealed = id;
@@ -360,18 +377,26 @@
 		if (section) {
 			steer(section.id);
 		}
-		target.scrollIntoView({
+		if (target !== section) {
+			reveal(target, () => section && steer(section.id));
+			return;
+		}
+		section.scrollIntoView({
 			behavior: prefersReducedMotion.current ? 'auto' : 'smooth',
-			block: target === section ? 'start' : 'center'
+			block: 'start'
 		});
 		// A step is a ProseMirror surface rather than a textarea, so the test
 		// asks what the element can do, not which class it is.
+		const field = section.querySelector<HTMLElement>('input, textarea, [contenteditable="true"]');
 		if (
-			target instanceof HTMLInputElement ||
-			target instanceof HTMLTextAreaElement ||
-			target.isContentEditable
+			field instanceof HTMLInputElement ||
+			field instanceof HTMLTextAreaElement ||
+			field?.isContentEditable
 		) {
-			target.focus({ preventScroll: true });
+			// Quiet: a field with suggestions keeps them shut (`UnitInput`).
+			field.dataset.quiet = '';
+			field.focus({ preventScroll: true });
+			delete field.dataset.quiet;
 		}
 	}
 
@@ -380,7 +405,7 @@
 	 * one has been edited away.
 	 */
 	function revealNextError() {
-		const anchors = errorAnchors(errors);
+		const anchors = errorAnchors(failing);
 		if (anchors.length === 0) {
 			return;
 		}
@@ -389,40 +414,18 @@
 	}
 
 	/**
-	 * Says how many fields need something, with a way to the next one, and
-	 * reveals the first. The count is taken now; the toast does not follow
-	 * edits - the destructive marks in the bar, sheet and rail do.
+	 * Fields name the keys they own with `data-error-key` (space-separated -
+	 * an ingredient's name also answers the section's "at least one"), which
+	 * lets one listener on the form serve every field without each section
+	 * wiring its own: an edit drops a server refusal on the field, leaving
+	 * it lets a format or range problem show.
 	 */
-	async function reportErrors() {
-		const anchors = errorAnchors(errors);
-		const count = anchors.length;
-		toast.error(count === 1 ? m.editor_errors_count_one() : m.editor_errors_count({ count }), {
-			duration: 8000,
-			action: {
-				label: m.editor_errors_next(),
-				onClick: (event) => {
-					// Kept open, so "Next" can be pressed again to walk the errors.
-					event.preventDefault();
-					revealNextError();
-				}
-			}
-		});
-		await revealAnchor(anchors[0]);
-	}
-
-	// An error answers the last save; once its field is edited it no longer
-	// describes what is there, so it goes. Fields name the errors they own
-	// with `data-error-key` (space-separated - an ingredient's name also
-	// answers the section's "at least one"), which lets this one listener on
-	// the form serve every field without each section wiring its own.
-	function clearEditedErrors(event: Event) {
-		const keys =
+	function keysOf(event: Event): string[] {
+		const owned =
 			event.target instanceof HTMLElement
 				? event.target.closest<HTMLElement>('[data-error-key]')?.dataset.errorKey
 				: undefined;
-		if (keys) {
-			saveErrors = withoutErrors(errors, keys.split(' '));
-		}
+		return owned ? owned.split(' ') : [];
 	}
 
 	// How long the save button stays green before the editor moves on: the
@@ -434,9 +437,11 @@
 		if (saving || saved) {
 			return;
 		}
-		saveErrors = validate(form);
-		if (Object.keys(errors).length > 0) {
-			await reportErrors();
+		// A refusal of the last save is checked again by this one.
+		v.server({});
+		const open = v.submit();
+		if (open.length > 0) {
+			await revealAnchor(anchorId(open[0]));
 			return;
 		}
 
@@ -460,9 +465,9 @@
 				...(images?.failedKeys() ?? []),
 				...photoTiles.filter((tile) => !ids.has(tile.key)).map((tile) => tile.key)
 			]);
-			saveErrors = photoErrors(form, ids, unsent);
-			if (Object.keys(errors).length > 0) {
-				await reportErrors();
+			v.server(photoErrors(form, ids, unsent));
+			if (failing.length > 0) {
+				await revealAnchor(anchorId(failing[0]));
 				return;
 			}
 			const recipe = await save(toInput(form, ids), pendingFiles);
@@ -482,9 +487,9 @@
 			await goto(savedHref(recipe));
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 422) {
-				saveErrors = applyServerErrors(error.errors, form.steps);
-				if (Object.keys(errors).length > 0) {
-					await reportErrors();
+				v.server(applyServerErrors(error.errors, form));
+				if (failing.length > 0) {
+					await revealAnchor(anchorId(failing[0]));
 				} else {
 					toast.error(m.editor_save_error());
 				}
@@ -655,8 +660,9 @@
 		<form
 			{@attach trackSections}
 			onsubmit={(event) => event.preventDefault()}
-			oninput={clearEditedErrors}
-			class="space-y-3 max-md:-mx-2 md:space-y-5"
+			oninput={(event) => keysOf(event).forEach((key) => v.input(key))}
+			onfocusout={(event) => keysOf(event).forEach((key) => v.blur(key))}
+			class="flex flex-col gap-3 max-md:-mx-2 md:gap-5"
 		>
 			<section id="editor-section-basics" class={sectionCard}>
 				<!-- The legend sits once, by the first section, where the first
@@ -671,7 +677,7 @@
 						{m.editor_required_legend()}
 					</p>
 				</div>
-				<BasicsSection bind:form {errors} bind:suggestedTags />
+				<BasicsSection bind:form {problem} bind:suggestedTags />
 			</section>
 
 			<!-- The whole card takes dropped photos: `ImagesSection` sets `data-dropping`. -->
@@ -720,26 +726,30 @@
 					<RequiredMark
 						state={requiredState(
 							hasNamedIngredient(form.ingredientGroups),
-							!!errors.ingredientGroups
+							ingredientsProblem !== null
 						)}
 					/>
 				</h2>
-				{#if errors.ingredientGroups}
-					<FieldError message={errors.ingredientGroups} class="mb-3" />
+				{#if ingredientsProblem}
+					<div class="mb-3">
+						<FieldBubble id="ingredients-error" problem={ingredientsProblem} arrow="none" />
+					</div>
 				{/if}
-				<IngredientGroupEditor bind:groups={form.ingredientGroups} {errors} />
+				<IngredientGroupEditor bind:groups={form.ingredientGroups} {problem} />
 			</section>
 
 			<section id="editor-section-steps" class={sectionCard}>
 				<h2 class={sectionTitle}>{m.editor_section_steps()}</h2>
-				{#if errors.steps}
-					<FieldError message={errors.steps} class="mb-3" />
+				{#if stepsProblem}
+					<div class="mb-3">
+						<FieldBubble id="steps-error" problem={stepsProblem} arrow="none" />
+					</div>
 				{/if}
 				<StepEditor
 					bind:steps={form.steps}
 					groups={form.ingredientGroups}
 					tiles={photoTiles}
-					{errors}
+					{problem}
 				/>
 			</section>
 
@@ -752,6 +762,17 @@
 					authorName={access?.authorName ?? ''}
 				/>
 			</section>
+
+			<!-- What a save left to fix: last in the form, it rides the bottom of
+			     the window while the form is in view and settles under the last
+			     card at its end, never over the rail's or the bar's actions. Its
+			     status line is always there and absolutely placed, so the form
+			     is a flex column: a gap, unlike `space-y`, adds nothing for it. -->
+			<ProblemBar
+				class="sticky bottom-4 z-30 mx-auto w-full max-w-md"
+				count={v.submitted ? v.open : 0}
+				onnext={revealNextError}
+			/>
 		</form>
 	</div>
 </div>

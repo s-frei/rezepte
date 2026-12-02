@@ -1,12 +1,13 @@
 import { locales } from '#lib/paraglide/runtime.js';
 import { m } from '#lib/paraglide/messages.js';
 import type { StepTime } from '#lib/api/recipes.js';
+import { rules } from '#lib/validation/fields.js';
 import { formatMinutes } from './format';
 import { wordPattern } from './references';
 
 export const MAX_TIME_SECONDS = 7 * 24 * 60 * 60;
 /** In code points, the service's `maxLength` on a time's phrase. */
-export const MAX_PHRASE_LENGTH = 60;
+export const MAX_PHRASE_LENGTH = rules.recipe.stepTime.maxLength;
 
 export const UNIT_SECONDS = { seconds: 1, minutes: 60, hours: 3600 };
 export type TimeUnit = keyof typeof UNIT_SECONDS;

@@ -10,7 +10,8 @@
 	import { Announcement } from '#lib/announcement.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { applyDrag, isShadow, pickUp, slotHeight, zoneOptions } from '#lib/recipe/dnd.js';
-	import { newStep, type FieldErrors, type FormGroup, type FormStep } from '#lib/recipe/form.js';
+	import { newStep, stepsFull, type FormGroup, type FormStep } from '#lib/recipe/form.js';
+	import type { Problem } from '#lib/validation/rule.js';
 	import type { PhotoTile } from '#lib/recipe/step-photos.js';
 	import {
 		acceptAll,
@@ -21,7 +22,7 @@
 	import { ACCEPT, ACTION, LIST, ROW } from './link-list';
 	import AddButton from './AddButton.svelte';
 	import DropSlot from './DropSlot.svelte';
-	import FieldError from '../ui/FieldError.svelte';
+	import FieldBubble from '../ui/FieldBubble.svelte';
 	import StepField from './StepField.svelte';
 	import { collapse, fresh, reveal } from './motion';
 
@@ -29,15 +30,22 @@
 		steps = $bindable([]),
 		groups,
 		tiles,
-		errors = {}
+		problem
 	}: {
 		steps?: FormStep[];
 		/** The recipe's ingredient groups; every link points into one of them. */
 		groups: FormGroup[];
 		/** The recipe's photos a step's words may link to, as the images section shows them. */
 		tiles: PhotoTile[];
-		errors?: FieldErrors;
+		/** What the form shows on a field now, by its key (`FormValidation.problem`). */
+		problem: (key: string) => Problem | null;
 	} = $props();
+
+	// A full list keeps its add button, disabled, with a note saying why.
+	// Once the form shows the list's own error (`steps`, past the limit) at
+	// the section's top, that is the note, so it is said once.
+	const full = $derived(stepsFull(steps));
+	const note = $derived(full && problem('steps') === null ? full : null);
 
 	const FLIP_DURATION = $derived(prefersReducedMotion.current ? 0 : 150);
 
@@ -47,6 +55,7 @@
 	const waiting = $derived(waitingChoices(steps, groups));
 
 	async function addStep(index = steps.length) {
+		if (full) return;
 		const step = newStep();
 		fresh.add(step.id);
 		steps.splice(index, 0, step);
@@ -193,7 +202,8 @@
 				runs from each corner into them. No row of their own, so a step costs
 				only its field. Every step reserves the 36px of a links line under
 				its field (`pb-9` = StepLinks' `mt-1` + `min-h-8`) and hands it back
-				when it shows one (`data-links-line`), and an open links list drops
+				when it shows one (`data-links-line`) or a bubble (`data-step-bubble`,
+				which keeps the step's room below itself), and an open links list drops
 				its bottom margin, so steps stand equally apart with or without
 				links. The reserve is padding, which `collapse`/`reveal` fold with
 				the step. The top margin keeps a pill clear of the step above. No
@@ -206,7 +216,7 @@
 				animate:flip={{ duration: fresh.size > 0 ? 0 : FLIP_DURATION }}
 				in:reveal={{ fresh: fresh.has(step.id) }}
 				aria-label={m.editor_step_number({ number: index + 1 })}
-				class="relative mt-8 list-none pb-9 outline-none before:pointer-events-none before:absolute before:inset-0 before:bottom-9 before:-z-10 before:rounded-xl before:bg-surface before:opacity-0 before:outline-2 before:outline-primary before:transition-[inset,opacity,box-shadow] before:duration-160 before:ease-out has-[[data-links-line]]:pb-0 has-[[data-links-line]]:before:bottom-0 data-lift:isolate data-lift:z-10 data-[lift=up]:before:-inset-2 data-[lift=up]:before:bottom-7 data-[lift=up]:before:opacity-100 data-[lift=up]:before:shadow-lift has-[[data-links-line]]:data-[lift=up]:before:-bottom-2 motion-reduce:before:transition-none [&_ul[id^=step-links-]]:mb-0"
+				class="relative mt-8 list-none pb-9 outline-none before:pointer-events-none before:absolute before:inset-0 before:bottom-9 before:-z-10 before:rounded-xl before:bg-surface before:opacity-0 before:outline-2 before:outline-primary before:transition-[inset,opacity,box-shadow] before:duration-160 before:ease-out has-[[data-links-line]]:pb-0 has-[[data-links-line]]:before:bottom-0 has-[[data-step-bubble]]:pb-0 has-[[data-step-bubble]]:before:bottom-0 data-lift:isolate data-lift:z-10 data-[lift=up]:before:-inset-2 data-[lift=up]:before:bottom-7 data-[lift=up]:before:opacity-100 data-[lift=up]:before:shadow-lift has-[[data-links-line]]:data-[lift=up]:before:-bottom-2 has-[[data-step-bubble]]:data-[lift=up]:before:-bottom-2 motion-reduce:before:transition-none [&_ul[id^=step-links-]]:mb-0"
 				style:height={isShadow(step) ? `${slot}px` : undefined}
 			>
 				{#if isShadow(step)}
@@ -251,15 +261,8 @@
 						{entries}
 						{groups}
 						{tiles}
-						error={errors[`step:${step.id}`]}
+						problem={problem(`step:${step.id}`)}
 					/>
-					{#if errors[`step:${step.id}`]}
-						<FieldError
-							id="step-error-{step.id}"
-							message={errors[`step:${step.id}`]}
-							class="mt-1"
-						/>
-					{/if}
 				{/if}
 			</li>
 		{/each}
@@ -268,8 +271,19 @@
 	<!-- The next step, drawn where it will land: as wide as a step's field,
 	     its dot where the step's text starts. The ingredient list's add
 	     button (IngredientGroupEditor). -->
-	<AddButton id="step-add" onclick={() => addStep()} class="mt-4.5 h-11 md:h-10">
+	<AddButton
+		id="step-add"
+		onclick={() => addStep()}
+		disabled={full !== null}
+		aria-describedby={full ? (note ? 'step-add-error' : 'steps-error') : undefined}
+		class="mt-4.5 h-11 md:h-10"
+	>
 		{m.editor_step_add()}
 	</AddButton>
+	{#if note}
+		<div class="pt-2">
+			<FieldBubble id="step-add-error" problem={note} />
+		</div>
+	{/if}
 	<p class="text-caption text-text-muted">{m.editor_reference_hint()}</p>
 </div>

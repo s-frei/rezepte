@@ -18,6 +18,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import {
+		app,
 		presentReferences,
 		type FormGroup,
 		type FormRef,
@@ -39,6 +40,7 @@
 		addReference,
 		entryLabel,
 		fitsWordLimit,
+		MAX_WORD_LENGTH,
 		guessFirst,
 		isResolved,
 		matchEntries,
@@ -78,6 +80,11 @@
 	import { phone } from '#lib/ui/phone.svelte.js';
 	import { CELL } from './link-list';
 	import StepLinks from './StepLinks.svelte';
+	import FieldBubble from '../ui/FieldBubble.svelte';
+	import LimitEdge from '../ui/LimitEdge.svelte';
+	import { excessStart } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import type { Problem } from '#lib/validation/rule.js';
 	import StepPhotoPicker from './StepPhotoPicker.svelte';
 
 	let {
@@ -86,7 +93,7 @@
 		groups,
 		entries,
 		tiles,
-		error
+		problem
 	}: {
 		/** The step being edited; its `text`, `references`, `times` and `photos` are written in place. */
 		step: FormStep;
@@ -99,9 +106,26 @@
 		entries: PickerEntry[];
 		/** The recipe's photos a phrase may link to, as the images section shows them. */
 		tiles: PhotoTile[];
-		/** The server's message for this step, if it rejected it. */
-		error?: string;
+		/** What the form shows on this step now, drawn as its bubble (`step-error-<id>`). */
+		problem?: Problem | null;
 	} = $props();
+
+	const invalid = $derived(problem?.severity === 'error');
+	// A fix takes its button away, so the focus goes back to the step's text.
+	const shownProblem = $derived.by(() => {
+		const fix = problem?.fix;
+		if (!problem || !fix) return problem;
+		return {
+			...problem,
+			fix: {
+				...fix,
+				apply: () => {
+					fix.apply();
+					editor?.commands.focus();
+				}
+			}
+		};
+	});
 
 	/**
 	 * This step's suggestion plugin. One per component instance, so `Escape`
@@ -237,6 +261,8 @@
 	});
 	/** Said in the live region when there was no word to link. */
 	let notice = $state('');
+	/** A refusal's notice: what stopped the action, then what to do instead. */
+	const refusal = (why: string, how: string) => `${why}. ${how}`;
 	/** Whether focus is anywhere in this step; the link button is offered only then. */
 	let editing = $state(false);
 	/** The caret as an offset into the plain text, while the field has focus and nothing is selected. */
@@ -545,7 +571,35 @@
 				);
 			}
 		});
+		decorations.push(...excess(doc));
 		return DecorationSet.create(doc, decorations);
+	}
+
+	/**
+	 * The text past the step's limit, marked as `Textarea` marks it: from the
+	 * first character over, as `excessStart` counts the text sent, to the end.
+	 * One paragraph is one line of the text (`stepText`).
+	 */
+	function excess(doc: ProseMirrorNode): Decoration[] {
+		const text = doc.textBetween(0, doc.content.size, '\n');
+		const cut = excessStart(text, rules.recipe.stepText);
+		if (cut === null) return [];
+		// Code points to the UTF-16 offsets positions count in.
+		const from = [...text].slice(0, cut).join('').length;
+		const marks: Decoration[] = [];
+		let offset = 0;
+		doc.forEach((paragraph, pos) => {
+			const length = paragraph.textContent.length;
+			if (offset + length > from) {
+				marks.push(
+					Decoration.inline(pos + 1 + Math.max(0, from - offset), pos + 1 + length, {
+						class: 'limit-excess'
+					})
+				);
+			}
+			offset += length + 1;
+		});
+		return marks;
 	}
 
 	/**
@@ -668,7 +722,10 @@
 			return;
 		}
 		if (!fitsWordLimit(word)) {
-			notice = m.editor_reference_too_long();
+			notice = refusal(
+				m.editor_reference_too_long({ max: MAX_WORD_LENGTH }),
+				m.editor_reference_too_long_how()
+			);
 			return;
 		}
 		if (
@@ -696,7 +753,10 @@
 		if (!at) return;
 		const { view, from, to, phrase } = at;
 		if (phrase !== null && [...phrase].length > MAX_PHRASE_LENGTH) {
-			notice = m.editor_time_too_long();
+			notice = refusal(
+				m.editor_time_too_long({ max: MAX_PHRASE_LENGTH }),
+				m.editor_time_too_long_how()
+			);
 			return;
 		}
 		// A number out of range for minutes may fit another unit: the
@@ -733,7 +793,10 @@
 			return;
 		}
 		if (!fitsWordLimit(phrase)) {
-			notice = m.editor_reference_too_long();
+			notice = refusal(
+				m.editor_reference_too_long({ max: MAX_WORD_LENGTH }),
+				m.editor_reference_too_long_how()
+			);
 			return;
 		}
 		// Each line is a paragraph of its own, which the marking cannot cross.
@@ -744,7 +807,10 @@
 		// Against the links that show: one to a photo hidden for its undo is not in the way.
 		const blocker = photoBlocker(shownStep, phrase);
 		if (blocker !== null) {
-			notice = blocker === 'time' ? m.editor_photo_in_time() : m.editor_photo_overlap();
+			notice =
+				blocker === 'time'
+					? refusal(m.editor_photo_in_time(), m.editor_photo_in_time_how())
+					: refusal(m.editor_photo_overlap(), m.editor_photo_overlap_how());
 			return;
 		}
 		openPhotoPicker(phrase, trigger);
@@ -1032,6 +1098,9 @@
 				content: textToDoc(step.text, stateWords()),
 				editorProps: {
 					attributes: { id: `step-${step.id}`, class: EDITABLE },
+					// A reveal from the jump bar places the step with its bubble
+					// (`reveal`); scrolling to the caret on focus would cut it short.
+					handleScrollToSelection: (view) => 'revealing' in view.dom.dataset,
 					// Escape closes the card at the caret, which no Tab reaches: it
 					// stays closed until the caret moves.
 					handleKeyDown: (_view, event) => {
@@ -1187,13 +1256,10 @@
 		if (!dom) return;
 		dom.setAttribute('aria-label', m.editor_step_number({ number: index + 1 }));
 		dom.setAttribute('aria-multiline', 'true');
-		if (error) {
-			dom.setAttribute('aria-invalid', 'true');
-			dom.setAttribute('aria-describedby', `step-error-${step.id}`);
-		} else {
-			dom.removeAttribute('aria-invalid');
-			dom.removeAttribute('aria-describedby');
-		}
+		if (invalid) dom.setAttribute('aria-invalid', 'true');
+		else dom.removeAttribute('aria-invalid');
+		if (problem) dom.setAttribute('aria-describedby', `step-error-${step.id}`);
+		else dom.removeAttribute('aria-describedby');
 	});
 
 	/**
@@ -1566,7 +1632,28 @@
 		if (!event.currentTarget.contains(event.relatedTarget as Node | null)) editing = false;
 	}}
 >
-	<div {@attach mountEditor}></div>
+	<!-- The count rides the editable's bottom border and hangs below it:
+	     the field always keeps that room (app.css), so it never runs
+	     into the links line under the step. -->
+	<div data-limit-box class="relative">
+		<div {@attach mountEditor}></div>
+		<LimitEdge value={step.text} rule={rules.recipe.stepText} id="step-{step.id}" />
+	</div>
+	<!-- Right under the field, above the links line: that line changes height
+	     as the step loses focus, and a bubble below it would move under the
+	     pointer pressing its fix. What follows it - the links line, a list
+	     of broken links, or with neither the next step, whose list item
+	     gives back its reserve (`StepEditor`) - keeps as much room from the
+	     bubble as the bubble from the field. -->
+	{#if problem}
+		<div data-step-bubble class="pt-2 [&:has(+[data-links-line],+ul)]:pb-3">
+			<FieldBubble
+				id="step-error-{step.id}"
+				problem={shownProblem!}
+				marked={excessStart(step.text, rules.recipe.stepText) !== null}
+			/>
+		</div>
+	{/if}
 
 	<StepLinks
 		stepId={step.id}
@@ -1594,6 +1681,7 @@
 		onlinkphoto={openPhotoLink}
 		onchangephoto={openPhotoPicker}
 		onremovephoto={(phrase) => (step.photos = removePhoto(step.photos, phrase))}
+		flagged={problem?.code === 'referenceDeleted'}
 	/>
 
 	<!-- In the step's own box, so focus in the desktop popup still counts as editing it. -->
@@ -1888,7 +1976,13 @@
 			<p class="text-caption text-text-muted">{view.group}</p>
 		{/if}
 		{#if !view.resolved}
-			<p class="text-caption text-destructive">{m.editor_reference_unresolved()}</p>
+			<div class="pt-2">
+				<FieldBubble
+					id="step-unresolved-{step.id}"
+					arrow="none"
+					problem={app(m.editor_reference_unresolved(), m.editor_reference_unresolved_how())}
+				/>
+			</div>
 		{/if}
 		{@render actionBar([
 			{

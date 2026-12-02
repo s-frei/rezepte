@@ -9,17 +9,21 @@
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { DropdownMenu } from 'bits-ui';
 	import { dragHandleZone, type DndEvent } from 'svelte-dnd-action';
-	import FieldError from '#lib/components/ui/FieldError.svelte';
+	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
+	import LimitEdge from '#lib/components/ui/LimitEdge.svelte';
 	import { Announcement } from '#lib/announcement.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { applyDrag, isShadow, slotHeight, zoneOptions } from '#lib/recipe/dnd.js';
 	import {
 		newGroup,
 		newIngredient,
-		type FieldErrors,
 		type FormGroup,
 		type FormIngredient
 	} from '#lib/recipe/form.js';
+	import { checkCount } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import { describe } from '#lib/validation/messages.js';
+	import type { Problem } from '#lib/validation/rule.js';
 	import { findDuplicates } from '#lib/recipe/step-references.js';
 	import AddButton from './AddButton.svelte';
 	import DropSlot from './DropSlot.svelte';
@@ -28,11 +32,22 @@
 
 	let {
 		groups = $bindable([]),
-		errors = {}
+		problem
 	}: {
 		groups?: FormGroup[];
-		errors?: FieldErrors;
+		/** What the form shows on a field now, by its key (`FormValidation.problem`). */
+		problem: (key: string) => Problem | null;
 	} = $props();
+
+	// A full list keeps its add button, disabled, with a note saying why.
+	const groupsFull = $derived.by((): Problem | null => {
+		const full = checkCount(groups.length, rules.recipe.ingredientGroups);
+		return full && { ...full, why: m.editor_groups_limit({ count: full.limit! }) };
+	});
+	function rowsFull(group: FormGroup): Problem | null {
+		const full = checkCount(group.ingredients.length, rules.recipe.ingredients);
+		return full && { ...full, why: m.editor_ingredients_limit({ count: full.limit! }) };
+	}
 
 	const FLIP_DURATION = $derived(prefersReducedMotion.current ? 0 : 150);
 
@@ -47,9 +62,11 @@
 	 * one typed so far: a second group on its way to "Klopse in Soße" passes
 	 * through "Klopse" without an error flashing at it, while typing a clash
 	 * away clears it at once. Leaving the field settles the name, and so does a
-	 * save: its errors (`group:<id>`) show even with the caret still inside.
+	 * save: its problem (`group:<id>`) shows even with the caret still inside.
 	 */
 	let editing = $state<{ id: string; name: string } | null>(null);
+	/** Each group's tab width, which its name's bubble never exceeds. */
+	let tabWidths = $state<Record<string, number>>({});
 
 	/** What clashes right now, the field being typed in included. */
 	const now = $derived(findDuplicates(groups));
@@ -87,6 +104,7 @@
 	}
 
 	async function addRow(group: FormGroup, index = group.ingredients.length) {
+		if (rowsFull(group)) return;
 		const row = newIngredient();
 		fresh.add(row.id);
 		group.ingredients.splice(index, 0, row);
@@ -155,6 +173,7 @@
 	}
 
 	async function addGroup() {
+		if (groupsFull) return;
 		const group = newGroup();
 		fresh.add(group.id);
 		groups = [...groups, group];
@@ -213,20 +232,30 @@
 		</p>
 	{/if}
 	{#each groups as group, groupIndex (group.id)}
-		<!-- A save's error shows with the caret still in the field, but only
-		     while the clash it reports is there: fixed anywhere, it goes. -->
+		<!-- A save's clash shows with the caret still in the field, but only
+		     while the clash is there: fixed anywhere, it goes. -->
+		{@const shown = problem(`group:${group.id}`)}
 		{@const clash =
-			now.groups.has(group.id) &&
-			(duplicates.groups.has(group.id) || errors[`group:${group.id}`] !== undefined)
+			now.groups.has(group.id) && (duplicates.groups.has(group.id) || shown?.kind === 'app')
 				? now.groups.get(group.id)
 				: undefined}
-		{@const groupError =
+		{@const groupProblem: Problem | null =
 			clash === undefined
-				? null
-				: clash === null
-					? m.editor_validation_group_unnamed_twice()
-					: m.editor_validation_group_duplicate({ name: clash })}
+				? shown?.kind === 'app'
+					? null
+					: shown
+				: {
+						kind: 'app',
+						severity: 'error',
+						why:
+							clash === null
+								? m.editor_validation_group_unnamed_twice()
+								: m.editor_validation_group_duplicate({ name: clash }),
+						how: ''
+					}}
+		{@const groupError = groupProblem !== null}
 		{@const named = group.name.trim() !== ''}
+		{@const full = rowsFull(group)}
 		{@const filled = group.ingredients.filter((row) => row.name.trim() !== '').length}
 		<!--
 			Every group is a card, a single unnamed one too, with its name as a
@@ -247,7 +276,9 @@
 			<div class="flex items-end gap-2">
 				<!-- The tab is the field: a tap anywhere on it lands in the name. -->
 				<label
-					class="group/tab relative z-10 -mb-[1.5px] flex h-11 max-w-full min-w-0 cursor-text items-center gap-1.5 rounded-t-sm border-[1.5px] border-b-0 px-3 transition md:h-9 {groupError
+					data-limit-box
+					bind:offsetWidth={tabWidths[group.id]}
+					class="group/tab relative z-10 -mb-[1.5px] flex h-11 max-w-[calc(100%-1.5rem)] min-w-0 cursor-text items-center gap-1.5 rounded-t-sm border-[1.5px] border-b-0 px-3 transition [--limit-border:1.5px] [--limit-radius:var(--radius-sm)_var(--radius-sm)_0_0] md:h-9 {groupError
 						? 'border-destructive bg-surface text-text focus-within:bg-surface-elevated'
 						: named
 							? 'border-accent bg-accent text-accent-foreground focus-within:border-primary focus-within:bg-surface-elevated focus-within:text-text'
@@ -281,6 +312,11 @@
 							class="col-1 row-1 w-0 min-w-full bg-transparent font-display text-body-lg font-medium italic outline-none placeholder:font-sans placeholder:text-body placeholder:font-medium placeholder:text-text-muted placeholder:not-italic"
 						/>
 					</span>
+					<LimitEdge
+						value={group.name}
+						rule={rules.recipe.groupName}
+						id="ingredient-group-name-{group.id}"
+					/>
 					{#if named}
 						<Pencil
 							class="size-3.5 shrink-0 opacity-60 group-focus-within/tab:hidden"
@@ -347,7 +383,7 @@
 			</div>
 
 			<div
-				class="rounded-lg rounded-tl-none border-[1.5px] px-1.5 pt-0.5 pb-2 transition @xl:pt-0.75 @xl:pr-2 {groupError
+				class="rounded-lg rounded-tl-none border-[1.5px] px-1.5 pt-3 pb-2 transition @xl:pt-3.25 @xl:pr-2 {groupError
 					? 'border-destructive'
 					: named
 						? 'border-accent'
@@ -357,13 +393,23 @@
 			>
 				<!-- Said as it appears: it shows once the field is left, where a
 				     description of that field is no longer read. -->
-				<p class="sr-only" aria-live="polite">{groupError ?? ''}</p>
-				{#if groupError}
-					<FieldError
-						id="ingredient-group-error-{group.id}"
-						message={groupError}
-						class="mb-1.5 pl-1.5"
-					/>
+				<p class="sr-only" aria-live="polite">{groupProblem ? describe(groupProblem).why : ''}</p>
+				<!-- Inside the card, where its rows start, and never past the tab's
+				     right edge (the card's 1.5px border and 6px padding in from the
+				     tab's left edge) - unless a short name's tab would leave a text
+				     column that breaks words: then 16rem, or the card's width. The
+				     arrow at the tab's text. -->
+				{#if groupProblem}
+					<div
+						class="mt-2 mb-3"
+						style:max-width="max(min(16rem, 100%), {tabWidths[group.id] ?? 0}px - 7.5px)"
+					>
+						<FieldBubble
+							id="ingredient-group-error-{group.id}"
+							problem={groupProblem}
+							arrow="12px"
+						/>
+					</div>
 				{/if}
 
 				<!-- On one line the fields carry no labels: this header names the
@@ -410,9 +456,8 @@
 							{:else}
 								<IngredientRow
 									bind:row={group.ingredients[rowIndex]}
-									quantityError={errors[`quantity:${row.id}`] ?? null}
-									nameError={errors[`name:${row.id}`] ?? null}
-									missing={errors.ingredientGroups !== undefined &&
+									{problem}
+									missing={problem('ingredientGroups') !== null &&
 										groupIndex === 0 &&
 										rowIndex === 0}
 									duplicate={duplicates.rows.has(row.id)}
@@ -432,10 +477,17 @@
 						<AddButton
 							id="ingredient-add-{group.id}"
 							onclick={() => addRow(group)}
+							disabled={full !== null}
+							aria-describedby={full ? `ingredient-add-${group.id}-error` : undefined}
 							class="h-11 @xl:h-10 @xl:pl-3.25"
 						>
 							{m.editor_ingredient_add_ghost()}
 						</AddButton>
+						{#if full}
+							<div class="pt-2">
+								<FieldBubble id="ingredient-add-{group.id}-error" problem={full} />
+							</div>
+						{/if}
 					</div>
 				</div>
 			</div>
@@ -444,9 +496,23 @@
 
 	<!-- As wide as a group's card, one step deeper in tint than the adds
 	     inside a card: it adds a whole list, not a row. -->
-	<AddButton id="ingredient-group-add" onclick={addGroup} deep class="h-11 md:h-10">
-		{m.editor_ingredient_add_group()}
-	</AddButton>
+	<div>
+		<AddButton
+			id="ingredient-group-add"
+			onclick={addGroup}
+			disabled={groupsFull !== null}
+			aria-describedby={groupsFull ? 'ingredient-group-add-error' : undefined}
+			deep
+			class="h-11 md:h-10"
+		>
+			{m.editor_ingredient_add_group()}
+		</AddButton>
+		{#if groupsFull}
+			<div class="pt-2">
+				<FieldBubble id="ingredient-group-add-error" problem={groupsFull} />
+			</div>
+		{/if}
+	</div>
 	<!-- Last, so the stack's spacing never counts it. -->
 	<p class="sr-only" aria-live="polite">{said.text}</p>
 </div>

@@ -7,7 +7,6 @@
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Timer from '@lucide/svelte/icons/timer';
 	import TimerOff from '@lucide/svelte/icons/timer-off';
-	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import Unlink from '@lucide/svelte/icons/unlink';
 	import { tick } from 'svelte';
 	import { cubicOut } from 'svelte/easing';
@@ -17,7 +16,8 @@
 	import { Announcement } from '#lib/announcement.svelte.js';
 	import { objectFocus } from '#lib/images/focus.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { FormRef } from '#lib/recipe/form.js';
+	import { app, type FormRef } from '#lib/recipe/form.js';
+	import FieldBubble from '../ui/FieldBubble.svelte';
 	import type { PhotoTile } from '#lib/recipe/step-photos.js';
 	import {
 		guessFirst,
@@ -59,9 +59,12 @@
 		canLinkPhoto,
 		onlinkphoto,
 		onchangephoto,
-		onremovephoto
+		onremovephoto,
+		flagged = false
 	}: {
 		stepId: string;
+		/** The step's own bubble already says a link here is broken. */
+		flagged?: boolean;
 		/** The step's links whose word is in the text, in the order they appear there. */
 		links: FormRef[];
 		/** The matcher's open proposals for the step, in the same order. */
@@ -103,12 +106,14 @@
 	 * proposal - so focus would fall to the page. It goes to the button now in
 	 * the same place, so a run of accepts needs no walk back down the list;
 	 * past the list's end to its last button, and with the list empty to the
-	 * summary line.
+	 * summary line. A changed link is an edit of the step like typing: it
+	 * goes out as a bubbling `input`, so the form drops a refusal on it.
 	 */
 	function act(run: () => void, message: string) {
 		const buttons = () => [...(list?.querySelectorAll<HTMLElement>('button') ?? [])];
 		const at = buttons().indexOf(document.activeElement as HTMLElement);
 		run();
+		list?.dispatchEvent(new Event('input', { bubbles: true }));
 		said.say(message);
 		void tick().then(() => {
 			const now = buttons();
@@ -295,28 +300,27 @@
 {#if broken.length > 0}
 	<!--
 		A link whose ingredient is gone needs a decision before the recipe can
-		be saved, so it is never folded into the count.
+		be saved, so it is never folded into the count: listed with its own
+		remove, in the look of any link. The step's bubble says what is wrong
+		once the form shows it (`flagged`); until then, or for a link the
+		server refused, the bubble here does.
 	-->
-	<ul class="mt-1.5 list-none space-y-1">
+	<ul class="{LIST} mt-1.5">
 		{#each broken as ref (ref.word)}
-			{@const view = refView(ref, entries)}
-			<li class="flex items-center gap-1.5 text-caption text-destructive">
-				<TriangleAlert class="size-3.5 shrink-0" aria-hidden="true" />
-				<span class="min-w-0">
-					<span class="font-medium">{m.editor_reference_unresolved()}:</span>
-					{view.name}{#if view.group}&nbsp;({view.group}){/if}
-				</span>
-				<span class="{ACTIONS} ml-auto">
-					{@render action({
-						icon: Unlink,
-						label: m.editor_reference_remove({ label: refLabel(ref, entries) }),
-						run: () => onunlink(ref.word),
-						said: m.editor_announce_removed({ label: refLabel(ref, entries) })
-					})}
-				</span>
-			</li>
+			{@render link(ref, false)}
 		{/each}
 	</ul>
+	{#if !flagged}
+		<!-- 18px around it, as around the step's own bubble (`StepField`). -->
+		<div data-step-bubble class="pt-4.5 [&:has(+[data-links-line])]:pb-3">
+			<FieldBubble
+				id="step-broken-{stepId}"
+				arrow="none"
+				name={broken.map((ref) => refView(ref, entries).name).join(', ')}
+				problem={app(m.editor_reference_unresolved(), m.editor_reference_unresolved_how())}
+			/>
+		</div>
+	{/if}
 {/if}
 
 {#if editing || listed > 0}

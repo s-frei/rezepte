@@ -63,14 +63,18 @@ describe('policyHint', () => {
 });
 
 describe('refusalOr', () => {
-	it('names the lost right for a 403', () => {
-		expect(refusalOr(new ApiError(403, { title: 'Forbidden' }), 'Recipe could not be saved.')).toBe(
+	it('names the lost right for a locked recipe, and only for that', () => {
+		const refused = (code: string) => new ApiError(403, { errors: [{ location: '', code }] });
+		expect(refusalOr(refused('locked'), 'The recipe could not be saved.')).toBe(
 			'You can no longer edit this recipe.'
+		);
+		expect(refusalOr(refused('role_required'), 'The recipe could not be saved.')).toBe(
+			'The recipe could not be saved.'
 		);
 	});
 	it('falls back for any other failure', () => {
-		expect(refusalOr(new ApiError(500, { title: 'Oops' }), 'Recipe could not be saved.')).toBe(
-			'Recipe could not be saved.'
+		expect(refusalOr(new ApiError(500, { title: 'Oops' }), 'The recipe could not be saved.')).toBe(
+			'The recipe could not be saved.'
 		);
 		expect(refusalOr(new TypeError('offline'), 'Cover could not be set.')).toBe(
 			'Cover could not be set.'

@@ -65,7 +65,7 @@ describe('toIngredientGroups', () => {
 				id: 'g1',
 				name: '  ',
 				ingredients: [
-					{ id: 'a', quantity: '1,5', unit: ' TL ', name: ' Salz ', note: 'x' },
+					{ id: 'a', quantity: '1.5', unit: ' TL ', name: ' Salz ', note: 'x' },
 					{ id: 'b', quantity: '2', unit: '', name: '   ', note: '' }
 				]
 			}

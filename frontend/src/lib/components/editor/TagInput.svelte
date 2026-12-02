@@ -3,7 +3,8 @@
 	import { Label } from 'bits-ui';
 	import Plus from '@lucide/svelte/icons/plus';
 	import TagIcon from '@lucide/svelte/icons/tag';
-	import FieldError from '#lib/components/ui/FieldError.svelte';
+	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
+	import LimitEdge from '#lib/components/ui/LimitEdge.svelte';
 	import { backOut, cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { fly, scale } from 'svelte/transition';
@@ -13,15 +14,22 @@
 	import { MAX_TAGS, normalizeTag } from '#lib/recipe/form.js';
 	import { matchedPart } from '#lib/recipe/step-references.js';
 	import { tagSuggestions, tagToCommit } from '#lib/recipe/tag-suggestions.js';
+	import { check, checkCount } from '#lib/validation/check.js';
+	import { rules } from '#lib/validation/fields.js';
+	import type { Problem } from '#lib/validation/rule.js';
 	import { fitAboveKeyboard, softKeyboard } from '#lib/visible-area.js';
 
 	let {
 		tags = $bindable([]),
-		error = null,
+		problem = null,
+		problemName,
 		id = 'editor-tags'
 	}: {
 		tags?: string[];
-		error?: string | null;
+		/** What the form shows on the tags now: the list, or one tag (`problemName`). */
+		problem?: Problem | null;
+		/** The tag `problem` is about, leading its bubble. */
+		problemName?: string;
 		/** Id of the text field; also the prefix for the listbox and its options. */
 		id?: string;
 	} = $props();
@@ -44,12 +52,25 @@
 	let wrapper = $state<HTMLDivElement>();
 
 	const atLimit = $derived(tags.length >= MAX_TAGS);
+	// A typed tag over its length shows at once and is not taken; a full
+	// list says so beside a field that stays, so the focus has somewhere to
+	// be and Backspace can still take the last tag off.
+	const typed = $derived(check(normalizeTag(query), { maxLength: rules.recipe.tag.maxLength }));
+	const full = $derived.by((): Problem | null => {
+		const count = checkCount(tags.length, rules.recipe.tags);
+		return count && { ...count, why: m.editor_tag_limit_reached({ count: MAX_TAGS }) };
+	});
+	const shown = $derived(typed ?? problem ?? full);
+	const shownName = $derived(typed ? undefined : problem ? problemName : undefined);
+	const invalid = $derived(shown?.severity === 'error');
 	const CHIP_DURATION = $derived(prefersReducedMotion.current ? 0 : 200);
 	const suggestions = $derived(tagSuggestions({ query, known, selected: tags }));
 
 	/** The existing tags first, creating one last (see `tagSuggestions`). */
 	const rows = $derived(suggestions.options);
-	const listboxOpen = $derived(open && rows.length > 0);
+	// Closed while the typed tag is over its length: none of its rows could
+	// be taken, and the list would cover the bubble saying why.
+	const listboxOpen = $derived(open && rows.length > 0 && !atLimit && !typed);
 
 	// Set by a pointer's highlight, which must not scroll the list: the row
 	// would slide away under a still pointer. Not `$state`: nothing renders
@@ -83,10 +104,13 @@
 
 	// After a pick the focus stays in the field and the list stays open on
 	// the tags still left, the first one highlighted, so the next can be
-	// browsed and taken without typing. At the limit the field gives way to
-	// the limit note instead.
+	// browsed and taken without typing. A tag over its length is not taken:
+	// its bubble is already showing why.
 	function add(candidate: string) {
 		const tag = normalizeTag(candidate);
+		if (check(tag, { maxLength: rules.recipe.tag.maxLength }) !== null) {
+			return;
+		}
 		query = '';
 		if (tag !== '' && !tags.includes(tag) && !atLimit) {
 			tags = [...tags, tag];
@@ -243,23 +267,29 @@
 </script>
 
 <div bind:this={wrapper} class="scroll-mt-2 space-y-1.5" data-error-key="tags">
-	<Label.Root for={id} class="text-caption font-semibold">{m.editor_section_tags()}</Label.Root>
-	<div class="relative">
+	<Label.Root for={id} class="block text-caption font-semibold"
+		>{m.editor_section_tags()}</Label.Root
+	>
+	<!-- A flow root, so the room the field keeps for its count (app.css)
+	     stays inside and the list opens below the count. -->
+	<div class="relative flow-root">
 		<!-- Focused, the field looks like `ui/Input` focused: the border turns
 		     primary (destructive with an error) and the 2px ring sits 2px
 		     outside. Keyed to the text field, not to `focus-within`, so a
 		     chip's × keeps its own focus ring and leaves the field quiet. -->
 		<div
-			class="flex min-h-11 flex-wrap items-center gap-x-1.5 gap-y-3 rounded-md border bg-surface-elevated px-2 py-1.5 transition has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 md:gap-y-1.5 {error
-				? 'border-[1.5px] border-destructive has-[input:focus]:border-destructive has-[input:focus-visible]:outline-destructive'
+			data-limit-box
+			class="relative flex min-h-11 flex-wrap items-center gap-3 rounded-md border bg-surface-elevated px-2 py-1.5 transition has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 md:gap-1.5 {invalid
+				? 'border-[1.5px] border-destructive shadow-[0_0_0_3px_var(--color-destructive-soft)] has-[input:focus]:border-destructive has-[input:focus-visible]:outline-destructive'
 				: 'border-border has-[input:focus]:border-primary has-[input:focus-visible]:outline-primary'}"
+			style:--limit-border={invalid ? '1.5px' : '1px'}
 		>
 			<!-- A chip springs in when it is added. No flip when one goes: the
 			     field after the chips reflows at once, and chips sliding after
 			     it ran over its placeholder. The tags the recipe came with are
 			     simply there: a local intro does not play on the first render.
-			     Wrapped rows stand 12px apart on a phone, room for each ×'s hit
-			     area without reaching the row above or below (see `TagChip`). -->
+			     Chips stand 12px apart both ways on a phone, room for each ×'s
+			     hit area without reaching a neighbor (see `TagChip`), 6px from md. -->
 			{#each tags as tag (tag)}
 				<span
 					in:scale={{ start: 0.9, duration: CHIP_DURATION, easing: backOut }}
@@ -273,39 +303,42 @@
 					/>
 				</span>
 			{/each}
-			{#if atLimit}
-				<span class="px-2 text-caption text-text-muted">
-					{m.editor_tag_limit_reached({ count: MAX_TAGS })}
-				</span>
-			{:else}
-				<input
-					{id}
-					bind:value={query}
-					oninput={handleInput}
-					onkeydown={handleKeydown}
-					onfocus={handleFocus}
-					onblur={leave}
-					onpointerdown={(event) =>
-						(focusedBeforePress = document.activeElement === event.currentTarget)}
-					onclick={toggle}
-					type="text"
-					autocomplete="off"
-					autocapitalize="none"
-					enterkeyhint="done"
-					spellcheck="false"
-					role="combobox"
-					aria-expanded={listboxOpen}
-					aria-controls="{id}-listbox"
-					aria-autocomplete="list"
-					aria-activedescendant={listboxOpen && highlighted >= 0
-						? `${id}-option-${highlighted}`
-						: undefined}
-					aria-invalid={error ? 'true' : undefined}
-					aria-describedby={error ? `${id}-error` : !atLimit ? `${id}-hint` : undefined}
-					placeholder={m.editor_tag_add_placeholder()}
-					class="min-h-11 min-w-32 flex-1 bg-transparent px-2 py-1 text-input text-text outline-none placeholder:text-text-muted md:min-h-0"
-				/>
-			{/if}
+			<!-- Full, the field leaves the flow and takes no room: the chips are the
+			     field, and it stays focusable, Backspace taking the last tag. On a
+			     phone the text field is a 44px target that reaches into the box's
+			     padding, so the box keeps its neighbors' height. -->
+			<input
+				{id}
+				bind:value={query}
+				oninput={handleInput}
+				onkeydown={handleKeydown}
+				onfocus={handleFocus}
+				onblur={leave}
+				onpointerdown={(event) =>
+					(focusedBeforePress = document.activeElement === event.currentTarget)}
+				onclick={toggle}
+				type="text"
+				autocomplete="off"
+				autocapitalize="none"
+				enterkeyhint="done"
+				spellcheck="false"
+				role="combobox"
+				aria-expanded={listboxOpen}
+				aria-controls="{id}-listbox"
+				aria-autocomplete="list"
+				aria-activedescendant={listboxOpen && highlighted >= 0
+					? `${id}-option-${highlighted}`
+					: undefined}
+				readonly={atLimit}
+				aria-disabled={atLimit ? 'true' : undefined}
+				aria-invalid={invalid ? 'true' : undefined}
+				aria-describedby={shown ? `${id}-error` : `${id}-hint`}
+				placeholder={atLimit ? undefined : m.editor_tag_add_placeholder()}
+				class="bg-transparent text-input text-text outline-none placeholder:text-text-muted {atLimit
+					? 'absolute size-0 p-0'
+					: '-my-1.5 min-h-11 min-w-32 flex-1 px-2 py-1 md:my-0 md:min-h-0'}"
+			/>
+			<LimitEdge value={normalizeTag(query)} rule={rules.recipe.tag} {id} />
 		</div>
 		{#if listboxOpen}
 			<!-- Read like the overview's search (SearchBar): an existing tag is a
@@ -405,9 +438,16 @@
 		{/if}
 	</div>
 	<p class="sr-only" aria-live="polite">{announcement}</p>
-	{#if error}
-		<FieldError id="{id}-error" message={error} />
-	{:else if !atLimit}
+	{#if shown}
+		<div class="pt-0.5">
+			<FieldBubble
+				id="{id}-error"
+				problem={shown}
+				name={shownName}
+				copy={{ tooLong: m.editor_tag_too_long_how() }}
+			/>
+		</div>
+	{:else}
 		<p id="{id}-hint" class="text-micro text-text-muted">{m.editor_tag_hint()}</p>
 	{/if}
 </div>

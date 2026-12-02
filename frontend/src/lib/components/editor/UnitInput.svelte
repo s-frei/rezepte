@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import type { HTMLInputAttributes } from 'svelte/elements';
 	import { m } from '#lib/paraglide/messages.js';
 	import { unitOptions, unitSuggestions } from '#lib/recipe/units.js';
 
@@ -14,7 +15,8 @@
 		labeled = false,
 		enterkeyhint,
 		onkeydown,
-		oninput
+		oninput,
+		...aria
 	}: {
 		value?: string;
 		/** Id of the text field; also the prefix for the listbox and its options. */
@@ -34,7 +36,7 @@
 		onkeydown?: (event: KeyboardEvent) => void;
 		/** The unit changed, typed or picked from the list. */
 		oninput?: () => void;
-	} = $props();
+	} & Pick<HTMLInputAttributes, 'aria-invalid' | 'aria-describedby'> = $props();
 
 	let input = $state<HTMLInputElement>();
 	let open = $state(false);
@@ -42,6 +44,21 @@
 	let typed = $state(false);
 	/** -1 means "nothing chosen yet", so Enter keeps what was typed. */
 	let highlighted = $state(-1);
+
+	// The chevron stands at the bottom right of the counted box the field
+	// sits in: the box's line ends where the chevron begins
+	// (`--limit-tip-inset`, see LimitEdge), measured, as the toggle's width
+	// follows the row's container.
+	let toggle = $state<HTMLButtonElement>();
+	let toggleWidth = $state(0);
+	$effect(() => {
+		const box = input?.closest<HTMLElement>('[data-limit-box]');
+		const chevron = toggle?.querySelector('svg');
+		if (!box || !chevron || toggleWidth === 0) return;
+		const inset = box.getBoundingClientRect().right - chevron.getBoundingClientRect().left;
+		box.style.setProperty('--limit-tip-inset', `${Math.round(inset)}px`);
+		return () => box.style.removeProperty('--limit-tip-inset');
+	});
 
 	const units = unitSuggestions();
 	const options = $derived(unitOptions(units, value, typed));
@@ -67,9 +84,14 @@
 		highlighted = -1;
 	}
 
+	// A pick is an edit like typing: it goes through the field's own input
+	// event, so whatever listens on the form (a refusal leaving the field)
+	// hears it too.
 	function pick(unit: string) {
-		value = unit;
-		oninput?.();
+		if (input) {
+			input.value = unit;
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+		}
 		close();
 	}
 
@@ -128,7 +150,15 @@
 			highlighted = -1;
 			oninput?.();
 		}}
-		onfocus={openList}
+		onfocus={() => {
+			// A field the editor reveals (a save pointing at it) is focused
+			// with `data-quiet`: the list would cover the bubble explaining it.
+			if (input?.dataset.quiet !== undefined) {
+				delete input.dataset.quiet;
+				return;
+			}
+			openList();
+		}}
 		onclick={() => {
 			// A second tap on a field that kept its focus fires no focus event.
 			if (!listboxOpen) {
@@ -152,10 +182,13 @@
 		aria-label={labeled ? undefined : m.editor_ingredient_unit()}
 		placeholder={labeled ? undefined : m.editor_ingredient_unit()}
 		class="{fieldClass} {labeled ? 'pr-5.5 @xl:pr-9' : 'pr-9 max-md:pr-11'}"
+		{...aria}
 	/>
 	<button
 		type="button"
 		tabindex="-1"
+		bind:this={toggle}
+		bind:offsetWidth={toggleWidth}
 		aria-label={m.editor_unit_show_suggestions()}
 		onpointerdown={(event) => {
 			// Keeps the focus in the field, so opening does not blur it first.
@@ -191,9 +224,10 @@
 		     share the visible edges, and sits the 6px below them that popovers use. The options' text starts
 		     where the field's value does: 15px in for a labeled field, 13px from @xl (2px
 		     inset plus its 13px padding), 13px for a plain one, less the
-		     frame's 7px of border and padding. -->
+		     frame's 7px of border and padding. In a counted box the list
+		     opens below the count's room (see the styles). -->
 		<div
-			class="absolute z-30 overflow-hidden rounded-2xl border border-popover-border bg-popover px-1.5 py-2 shadow-dialog {labeled
+			class="list absolute z-30 overflow-hidden rounded-2xl border border-popover-border bg-popover px-1.5 py-2 shadow-dialog {labeled
 				? '-inset-x-0.5 top-full mt-2'
 				: 'inset-x-0 top-full mt-1.5'}"
 		>
@@ -229,3 +263,10 @@
 		</div>
 	{/if}
 </div>
+
+<style>
+	/* The count hangs about 12px below the box's edge, ring included. */
+	:global([data-limit-box]:has(> [data-limit-pill])) .list {
+		margin-top: 1rem;
+	}
+</style>

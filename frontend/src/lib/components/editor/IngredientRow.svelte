@@ -21,13 +21,15 @@
 	import { pickUp } from '#lib/recipe/dnd.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { isBlank, type FormIngredient } from '#lib/recipe/form.js';
-	import FieldError from '#lib/components/ui/FieldError.svelte';
+	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
+	import LimitEdge from '#lib/components/ui/LimitEdge.svelte';
+	import { rules } from '#lib/validation/fields.js';
+	import type { Problem } from '#lib/validation/rule.js';
 	import UnitInput from './UnitInput.svelte';
 
 	let {
 		row = $bindable(),
-		quantityError = null,
-		nameError = null,
+		problem,
 		missing = false,
 		duplicate = false,
 		onenter,
@@ -36,8 +38,8 @@
 	}: {
 		/** Part of the form's `$state`, so the fields are mutated in place. */
 		row: FormIngredient;
-		quantityError?: string | null;
-		nameError?: string | null;
+		/** What the form shows on a field now, by its key (`FormValidation.problem`). */
+		problem: (key: string) => Problem | null;
 		/** The recipe has no ingredient yet and this is where the first one goes. */
 		missing?: boolean;
 		/** The name occurs again in this group, so no step can link to the row. */
@@ -48,6 +50,63 @@
 		onbackspace: () => void;
 		onremove: () => void;
 	} = $props();
+
+	// The row's problems in DOM order. A name that is missing is fixed by
+	// deleting the row as well as by naming it, so its bubble offers both.
+	const problems = $derived.by(() => {
+		const name = problem(`name:${row.id}`);
+		return {
+			name:
+				name?.kind === 'required'
+					? { ...name, fix: { label: m.editor_fix_delete_row(), apply: onremove } }
+					: name,
+			quantity: problem(`quantity:${row.id}`),
+			unit: problem(`unit:${row.id}`),
+			note: problem(`note:${row.id}`)
+		};
+	});
+	const nameError = $derived(!!problems.name);
+	const bubbled = $derived(Object.values(problems).some(Boolean));
+	/** The first of the bubbles under the grid, by its index in `quantity, unit, note`. */
+	const firstBelow = $derived([problems.quantity, problems.unit, problems.note].findIndex(Boolean));
+	const quantityError = $derived(!!problems.quantity);
+	const labels = {
+		name: m.editor_ingredient_name(),
+		quantity: m.editor_ingredient_quantity(),
+		unit: m.editor_ingredient_unit(),
+		note: m.editor_ingredient_note()
+	};
+
+	/**
+	 * A counted field's room for its count: on two lines the grid's row gap
+	 * and the row's padding hold it, so the box drops the margin app.css
+	 * gives it; on one line the box keeps it.
+	 */
+	const counted = '@max-xl:mb-0';
+
+	// Where each bubble's arrow points: at its own field, whichever line or
+	// column that field sits in at this width (measured, see `pointArrows`).
+	let arrows = $state<Partial<Record<keyof typeof labels, string>>>({});
+
+	function pointArrows(node: HTMLElement) {
+		void problems; // the bubbles to measure come and go with these
+		const measure = () => {
+			const next: typeof arrows = {};
+			for (const field of ['name', 'quantity', 'unit', 'note'] as const) {
+				const bubble = node.querySelector(`#ingredient-${field}-error-${row.id}`);
+				const box = node.querySelector(`#ingredient-${field}-${row.id}`)?.closest('fieldset');
+				if (bubble && box) {
+					const left = box.getBoundingClientRect().left - bubble.getBoundingClientRect().left;
+					next[field] = `${Math.max(12, Math.round(left + 16))}px`;
+				}
+			}
+			arrows = next;
+		};
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(node);
+		return () => observer.disconnect();
+	}
 
 	const empty = $derived(
 		isBlank(row.quantity) && isBlank(row.unit) && isBlank(row.name) && isBlank(row.note)
@@ -72,17 +131,19 @@
 	 * card or a dragged copy shows through with no background to match. The
 	 * content moves up by the legend's lower 6px to keep the field 44px tall.
 	 *
-	 * Focused or in error the line doubles and tints with the label; the 1px
-	 * of padding it takes keeps the value in place. A field in error stays
-	 * destructive while focused, as `Input` does. No placeholders: an empty
+	 * Focused the line doubles and tints with the label; in error it takes
+	 * `Input`'s 1.5px destructive line and halo, the legend's upper half
+	 * painted in the ground (`--limit-ring`) so the halo gaps around the label
+	 * as the line does. The padding each gives up keeps the value in place. A field in error stays destructive while
+	 * focused, as `Input` does. No placeholders: an empty
 	 * field shows only its floating label (see the style block). On one line
 	 * the legend is `sr-only`, which drops it from the border and leaves the
 	 * label to name the field.
 	 */
 	const box = (error: boolean) =>
-		`field relative min-w-0 rounded-md border bg-surface-elevated transition motion-reduce:transition-none *:not-[legend]:-mt-1.5 @xl:*:not-[legend]:mt-0 ${error ? 'border-2 border-destructive text-destructive has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-destructive' : 'group/field border-border p-px text-field-label focus-within:border-2 focus-within:border-primary focus-within:p-0 focus-within:text-primary'}`;
+		`field relative min-w-0 rounded-md border bg-surface-elevated transition motion-reduce:transition-none *:not-[legend]:-mt-1.5 @xl:*:not-[legend]:mt-0 ${error ? 'border-[1.5px] border-destructive p-[0.5px] text-destructive shadow-[0_0_0_3px_var(--color-destructive-soft)] [--limit-border:1.5px] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-destructive' : 'group/field border-border p-px text-field-label [--limit-border:1px] focus-within:border-2 focus-within:border-primary focus-within:p-0 focus-within:text-primary focus-within:[--limit-border:2px]'}`;
 	const legend = (error: boolean) =>
-		`ml-2.5 text-label font-medium tracking-[0.01em] whitespace-nowrap @xl:sr-only ${error ? 'h-3.5 leading-3.5' : 'h-3.25 leading-3.25 group-focus-within/field:h-3.5 group-focus-within/field:leading-3.5'}`;
+		`ml-2.5 text-label font-medium tracking-[0.01em] whitespace-nowrap @xl:sr-only ${error ? 'h-[13.5px] bg-linear-to-b from-[var(--limit-ring,var(--color-surface))] from-50% to-transparent to-50% leading-[13.5px]' : 'h-3.25 leading-3.25 group-focus-within/field:h-3.5 group-focus-within/field:leading-3.5'}`;
 	/**
 	 * Values in the text color; a note's muted: a remark beside the ingredient,
 	 * not part of it. A value longer than its field ends in an ellipsis while
@@ -177,18 +238,23 @@
     query against one of those would leave the copy on its two-line layout,
     so a one-line row turned into another-looking one under the pointer.
 -->
-<div class="@container">
+<div class="@container" {@attach pointArrows}>
 	<!--
         On two lines the rows of a group are not tiles: a hairline above each
         sets them apart, 8px inside it on either side - but not above the
         first, nor right under the drop slot, which would draw the line onto
         the slot's edge. On one line they keep the plain 6px rhythm (3px each)
-        without hairlines. A picked-up row (`pickUp`) stands on a card drawn
-        behind it, 8px out to the sides and 8px above and below its content,
-        and hides its hairline; the dragged copy is cloned with the card.
+        without hairlines. A row with a bubble keeps as much room under its
+        last bubble as stands between a field and its bubble, 16px; the
+        last row less, as the add button below brings its own 6px. A
+        picked-up row (`pickUp`) stands on a card drawn behind it, 8px out to
+        the sides and 8px above and below its content, and hides its
+        hairline; the dragged copy is cloned with the card.
     -->
 	<div
-		class="relative border-t border-border py-2 before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-xl before:bg-surface before:opacity-0 before:outline-2 before:outline-primary before:transition-[inset,opacity,box-shadow] before:duration-160 before:ease-out in-data-lift:isolate in-data-[lift=up]:border-t-transparent in-data-[lift=up]:before:-inset-x-2 in-data-[lift=up]:before:opacity-100 in-data-[lift=up]:before:shadow-lift in-[[data-slot]+li]:border-t-0 in-[li:first-child]:border-t-0 motion-reduce:before:transition-none @xl:border-t-0 @xl:py-0.75 @xl:in-data-[lift=up]:before:-inset-y-1.25"
+		class="relative border-t border-border {bubbled
+			? 'pt-2 pb-4 in-data-[lift=up]:before:bottom-2 in-[li:last-child]:pb-2.5 in-[li:last-child]:in-data-[lift=up]:before:bottom-0.5 @xl:pt-0.75 @xl:pb-3.25 @xl:in-data-[lift=up]:before:bottom-1.25 @xl:in-[li:last-child]:pb-3.25 @xl:in-[li:last-child]:in-data-[lift=up]:before:bottom-1.25'
+			: 'py-2 @xl:py-0.75 @xl:in-data-[lift=up]:before:-bottom-1.25'} before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-xl before:bg-surface before:opacity-0 before:outline-2 before:outline-primary before:transition-[inset,opacity,box-shadow] before:duration-160 before:ease-out in-data-lift:isolate in-data-[lift=up]:border-t-transparent in-data-[lift=up]:before:-inset-x-2 in-data-[lift=up]:before:opacity-100 in-data-[lift=up]:before:shadow-lift in-[[data-slot]+li]:border-t-0 in-[li:first-child]:border-t-0 motion-reduce:before:transition-none @xl:border-t-0 @xl:in-data-[lift=up]:before:-top-1.25"
 	>
 		<!--
             One grid, two layouts. Narrow: grip, fields and a 44px action
@@ -201,7 +267,7 @@
             quantity, unit, note for both, so tab order reads like the row.
         -->
 		<div
-			class="grid grid-cols-[1.25rem_minmax(0,1fr)_2.75rem] items-end gap-1.5 @xl:items-center {wideColumns}"
+			class="grid grid-cols-[1.25rem_minmax(0,1fr)_2.75rem] items-end gap-x-1.5 gap-y-4 @xl:items-start @xl:gap-y-1.5 {wideColumns}"
 		>
 			<!-- A div with the button role, not a <button>: svelte-dnd-action
                  ignores Space and Enter on anything with a `disabled` property.
@@ -227,10 +293,11 @@
 
 			<fieldset
 				role="none"
-				data-float={row.name !== '' || !!nameError || missing || undefined}
-				class="{box(!!nameError || missing)} col-2 row-1 @xl:col-auto @xl:row-auto"
+				data-float={row.name !== '' || nameError || missing || undefined}
+				data-limit-box
+				class="{box(nameError || missing)} {counted} col-2 row-1 @xl:col-auto @xl:row-auto"
 			>
-				<legend class={legend(!!nameError || missing)}>
+				<legend class={legend(nameError || missing)}>
 					<label for="ingredient-name-{row.id}">{m.editor_ingredient_name()}</label>
 				</legend>
 				<input
@@ -247,15 +314,35 @@
 					data-name-of={row.id}
 					class={control()}
 				/>
+				<LimitEdge value={row.name} rule={rules.recipe.name} quiet id="ingredient-name-{row.id}" />
 			</fieldset>
+			<!-- The name's bubble right under the name: on two lines between
+			     line 1 and the amount's line (which moves down a line), on one
+			     line under the row's fields, before the other fields' bubbles.
+			     It spans the fields, never the × column on one line; on two
+			     lines it ends with the row, as the note field does. -->
+			{#if problems.name}
+				<div class="col-[2/4] row-2 @xl:col-[2/6] @xl:row-2">
+					<FieldBubble
+						id="ingredient-name-error-{row.id}"
+						problem={problems.name}
+						arrow={arrows.name}
+						name={labels.name}
+					/>
+				</div>
+			{/if}
 			<!-- Amount fits a typical value and its label; the unit takes the rest. -->
-			<div class="col-2 row-2 grid grid-cols-[4.375rem_minmax(0,1fr)] gap-1.5 @xl:contents">
+			<div
+				class="col-2 {problems.name
+					? 'row-3'
+					: 'row-2'} grid grid-cols-[4.375rem_minmax(0,1fr)] gap-1.5 @xl:contents"
+			>
 				<fieldset
 					role="none"
-					data-float={row.quantity !== '' || !!quantityError || undefined}
-					class="{box(!!quantityError)} @xl:col-auto @xl:row-auto"
+					data-float={row.quantity !== '' || quantityError || undefined}
+					class="{box(quantityError)} @xl:col-auto @xl:row-auto"
 				>
-					<legend class={legend(!!quantityError)}>
+					<legend class={legend(quantityError)}>
 						<label for="ingredient-quantity-{row.id}">{m.editor_ingredient_quantity()}</label>
 					</legend>
 					<input
@@ -273,8 +360,14 @@
 						class="{control()} font-semibold"
 					/>
 				</fieldset>
-				<fieldset role="none" data-float={row.unit !== '' || undefined} class={box(false)}>
-					<legend class={legend(false)}>
+				<fieldset
+					role="none"
+					data-float={row.unit !== '' || !!problems.unit || undefined}
+					data-limit-box
+					data-error-key="unit:{row.id}"
+					class="{box(!!problems.unit)} {counted}"
+				>
+					<legend class={legend(!!problems.unit)}>
 						<label for="ingredient-unit-{row.id}">{m.editor_ingredient_unit()}</label>
 					</legend>
 					<UnitInput
@@ -285,6 +378,14 @@
 						class={control()}
 						labeled
 						enterkeyhint="next"
+						aria-invalid={problems.unit ? 'true' : undefined}
+						aria-describedby={problems.unit ? `ingredient-unit-error-${row.id}` : undefined}
+					/>
+					<LimitEdge
+						value={row.unit}
+						rule={rules.recipe.unit}
+						quiet
+						id="ingredient-unit-{row.id}"
 					/>
 				</fieldset>
 			</div>
@@ -296,7 +397,9 @@
 				aria-label={hasNote ? m.editor_ingredient_note() : m.editor_note_add()}
 				aria-expanded={showNote}
 				aria-controls="ingredient-note-{row.id}"
-				class="relative col-3 row-2 flex size-11 items-center justify-center rounded-md border transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary @xl:hidden {hasNote
+				class="relative col-3 {problems.name
+					? 'row-3'
+					: 'row-2'} flex size-11 items-center justify-center rounded-md border transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary @xl:hidden {hasNote
 					? 'border-border text-accent-foreground'
 					: 'border-dashed border-handle text-text-muted hover:text-text'}"
 			>
@@ -311,10 +414,14 @@
 			<!-- Under line 2 on phones, only while shown; on one line always there. -->
 			<fieldset
 				role="none"
-				data-float={row.note !== '' || undefined}
-				class="{box(false)} col-[2/4] @xl:col-auto @xl:row-auto {showNote ? '' : '@max-xl:hidden'}"
+				data-float={row.note !== '' || !!problems.note || undefined}
+				data-limit-box
+				data-error-key="note:{row.id}"
+				class="{box(!!problems.note)} {counted} col-[2/4] @xl:col-auto @xl:row-auto {showNote
+					? ''
+					: '@max-xl:hidden'}"
 			>
-				<legend class={legend(false)}>
+				<legend class={legend(!!problems.note)}>
 					<label for="ingredient-note-{row.id}">{m.editor_ingredient_note()}</label>
 				</legend>
 				<input
@@ -328,8 +435,11 @@
 					type="text"
 					autocomplete="off"
 					enterkeyhint="next"
+					aria-invalid={problems.note ? 'true' : undefined}
+					aria-describedby={problems.note ? `ingredient-note-error-${row.id}` : undefined}
 					class={control('text-text-muted')}
 				/>
+				<LimitEdge value={row.note} rule={rules.recipe.note} quiet id="ingredient-note-{row.id}" />
 			</fieldset>
 
 			<button
@@ -341,24 +451,30 @@
 			>
 				<X class="size-4" aria-hidden="true" />
 			</button>
-
-			<!-- Placed explicitly (never in the line's flow): under line 2 on phones, under the line from the amount's column on desktop. -->
-			{#if quantityError}
-				<FieldError
-					id="ingredient-quantity-error-{row.id}"
-					message={quantityError}
-					class="col-[2/-1] row-3 @xl:col-[3/-1] @xl:row-2"
-				/>
-			{/if}
 		</div>
 
-		{#if nameError}
-			<FieldError
-				id="ingredient-name-error-{row.id}"
-				message={nameError}
-				class="mt-1 pl-6.5 @xl:pl-7"
-			/>
-		{/if}
+		<!-- Under the row, from the name's left edge to the fields' right one
+		     (on two lines the row's, as the note field's on line 3),
+		     each pointing at its own field and, the row being one of several
+		     fields, naming it. 16px above each, from a field or a bubble: on
+		     one line the grid's foot already holds the count's 10px. -->
+		{#each ['quantity', 'unit', 'note'] as const as field, i (field)}
+			{@const shown = problems[field]}
+			{#if shown}
+				<div
+					class="pt-4 pl-6.5 @xl:pr-9 @xl:pl-7 {i === firstBelow && !problems.name
+						? '@xl:pt-1.5'
+						: ''}"
+				>
+					<FieldBubble
+						id="ingredient-{field}-error-{row.id}"
+						problem={shown}
+						arrow={arrows[field]}
+						name={labels[field]}
+					/>
+				</div>
+			{/if}
+		{/each}
 		{#if duplicate}
 			<p
 				id="ingredient-name-duplicate-{row.id}"
