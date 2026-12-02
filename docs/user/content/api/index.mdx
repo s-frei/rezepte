@@ -45,9 +45,20 @@ Errors are `application/problem+json`:
   "title": "Unprocessable Entity",
   "status": 422,
   "detail": "validation failed",
-  "errors": [{ "location": "body.title", "message": "expected length >= 1" }]
+  "errors": [
+    { "code": "too_long", "limit": 200, "location": "body.title", "message": "expected length <= 200" }
+  ]
 }
 ```
+
+Every `4xx` carries at least one entry with a `code`. Branch on `code`, never on `message` or `detail`: those are English for a log and may be reworded. Two refusals with the same status have different codes, such as `bad_credentials` and `unauthenticated` for a `401`.
+
+| Field | Meaning |
+| --- | --- |
+| `code` | What was refused. The reference lists every code under `ErrorDetail`. |
+| `location` | The value it is about, such as `body.title`. Missing when it is about the whole request. |
+| `limit` | The bound the value broke, where there is one. |
+| `line` | The line of pasted text the code is about. |
 
 ## Interactive docs
 

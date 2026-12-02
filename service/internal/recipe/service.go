@@ -9,8 +9,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"uuid"
 
 	"github.com/s-frei/rezepte/service/internal/db"
@@ -71,6 +73,10 @@ func (s *Service) CreateAnnounced(ctx context.Context, createdBy string, in Inpu
 }
 
 func (s *Service) create(ctx context.Context, createdBy string, in Input, announce bool) (Recipe, error) {
+	in, err := trimInput(in)
+	if err != nil {
+		return Recipe{}, err
+	}
 	tags := NormalizeTags(in.Tags)
 	targets, err := resolveRefs(in.IngredientGroups, in.Steps)
 	if err != nil {
@@ -128,6 +134,10 @@ func (s *Service) create(ctx context.Context, createdBy string, in Input, announ
 // ErrNotFound, ErrEditForbidden (actor may not edit, or may not change the
 // policy).
 func (s *Service) Update(ctx context.Context, id string, actor user.User, in Input) (Recipe, error) {
+	in, err := trimInput(in)
+	if err != nil {
+		return Recipe{}, err
+	}
 	tags := NormalizeTags(in.Tags)
 	targets, err := resolveRefs(in.IngredientGroups, in.Steps)
 	if err != nil {
@@ -815,6 +825,46 @@ func reindex(ctx context.Context, q *sqlc.Queries, recipeID string, in Input, ta
 		return fmt.Errorf("insert fts: %w", err)
 	}
 	return nil
+}
+
+// TrimText trims surrounding whitespace and a byte order mark, which a paste
+// from some editors carries and which is not whitespace to TrimSpace.
+func TrimText(s string) string {
+	return strings.TrimFunc(s, func(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' })
+}
+
+// BlankError says a title, ingredient name or step text is empty once
+// trimmed. The schema pattern \S cannot see it for non-ASCII spaces (Go's \S
+// is ASCII only), so the service re-checks after trimming; Where is the
+// JSON path of the field.
+type BlankError struct{ Where string }
+
+func (e *BlankError) Error() string { return strings.TrimPrefix(e.Where, "body.") + " is blank" }
+
+// trimInput trims the title, ingredient names and step text before they are
+// stored, copying the slices so the caller's input stays as it was. A field
+// left empty is a *BlankError.
+func trimInput(in Input) (Input, error) {
+	if in.Title = TrimText(in.Title); in.Title == "" {
+		return in, &BlankError{"body.title"}
+	}
+	in.IngredientGroups = slices.Clone(in.IngredientGroups)
+	for i := range in.IngredientGroups {
+		g := &in.IngredientGroups[i]
+		g.Ingredients = slices.Clone(g.Ingredients)
+		for j := range g.Ingredients {
+			if g.Ingredients[j].Name = TrimText(g.Ingredients[j].Name); g.Ingredients[j].Name == "" {
+				return in, &BlankError{fmt.Sprintf("body.ingredientGroups[%d].ingredients[%d].name", i, j)}
+			}
+		}
+	}
+	in.Steps = slices.Clone(in.Steps)
+	for i := range in.Steps {
+		if in.Steps[i].Text = TrimText(in.Steps[i].Text); in.Steps[i].Text == "" {
+			return in, &BlankError{fmt.Sprintf("body.steps[%d].text", i)}
+		}
+	}
+	return in, nil
 }
 
 // trimmed trims surrounding whitespace, so a name made of spaces is

@@ -14,6 +14,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
@@ -114,7 +115,7 @@ func Register(api huma.API, svc *Service) {
 		}
 		f, ok := ctx.Value(spooledKey{}).(*os.File)
 		if !ok {
-			return nil, huma.Error422UnprocessableEntity("empty body")
+			return nil, problem.Refuse(problem.Required, "empty body")
 		}
 		info, err := f.Stat()
 		if err != nil {
@@ -125,7 +126,13 @@ func Register(api huma.API, svc *Service) {
 		// error to the *Error, and the file is still what was wrong.
 		var te *Error
 		if errors.As(err, &te) {
-			return nil, huma.Error422UnprocessableEntity("the file cannot be imported", &huma.ErrorDetail{Location: te.Location, Message: te.Msg})
+			d := problem.At(te.Location, problem.UnreadableFile, te.Msg)
+			if te.Detail != nil {
+				// A schema error keeps its code and limit; the location
+				// is the path inside the zip, then the field.
+				d.Code, d.Limit = te.Detail.Code, te.Detail.Limit
+			}
+			return nil, huma.Error422UnprocessableEntity("the file cannot be imported", d)
 		}
 		if err != nil {
 			return nil, err
@@ -152,12 +159,12 @@ func spoolBody(api huma.API, dir string) func(ctx huma.Context, next func(huma.C
 			return
 		}
 		if !u.Role.IsAdmin() {
-			_ = huma.WriteErr(api, ctx, http.StatusForbidden, "admin role required")
+			_ = huma.WriteErr(api, ctx, http.StatusForbidden, "admin role required", problem.At("", problem.RoleRequired, "admin role required"))
 			return
 		}
 		r, w := humago.Unwrap(ctx)
 		if r.ContentLength > maxImportBytes {
-			_ = huma.WriteErr(api, ctx, http.StatusRequestEntityTooLarge, "import larger than 1 GiB")
+			_ = huma.WriteErr(api, ctx, http.StatusRequestEntityTooLarge, "import larger than 1 GiB", problem.Limited("body", problem.FileTooLarge, maxImportBytes, "import larger than 1 GiB"))
 			return
 		}
 		f, err := os.CreateTemp(dir, "import-*.zip")
@@ -170,11 +177,11 @@ func spoolBody(api huma.API, dir string) func(ctx huma.Context, next func(huma.C
 		_, err = io.Copy(f, http.MaxBytesReader(w, r.Body, maxImportBytes))
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			_ = huma.WriteErr(api, ctx, http.StatusRequestEntityTooLarge, "import larger than 1 GiB")
+			_ = huma.WriteErr(api, ctx, http.StatusRequestEntityTooLarge, "import larger than 1 GiB", problem.Limited("body", problem.FileTooLarge, maxImportBytes, "import larger than 1 GiB"))
 			return
 		}
 		if err != nil {
-			_ = huma.WriteErr(api, ctx, http.StatusBadRequest, "cannot read the upload")
+			_ = huma.WriteErr(api, ctx, http.StatusBadRequest, "cannot read the upload", problem.At("body", problem.UnreadableFile, "cannot read the upload"))
 			return
 		}
 		next(huma.WithValue(ctx, spooledKey{}, f))

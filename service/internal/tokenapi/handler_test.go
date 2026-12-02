@@ -220,3 +220,12 @@ func TestTokensCarryTheIssuersDisplayNameAndColor(t *testing.T) {
 		t.Fatalf("list = %+v", list.Items)
 	}
 }
+
+func TestBlankNameIsRejected(t *testing.T) {
+	h := newHandler(t)
+	admin := loginAs(t, h, "sam", "pw")
+	rec := doReq(h, http.MethodPost, "/api/v1/tokens", `{"name":" ","scopes":["recipes:read"]}`, admin)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"location":"body.name"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}

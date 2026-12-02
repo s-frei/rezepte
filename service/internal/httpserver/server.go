@@ -17,6 +17,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s-frei/rezepte/service/internal/config"
+	"github.com/s-frei/rezepte/service/internal/problem"
 )
 
 // Server owns the mux, the huma API and the http.Server lifecycle.
@@ -93,7 +94,7 @@ func installErrorHook() {
 					"path", ctx.URL().Path,
 					"err", errors.Join(errs...))
 			}
-			return &huma.ErrorModel{
+			return &problem.ErrorModel{
 				Title:  http.StatusText(status),
 				Status: status,
 				Detail: "internal error",
@@ -159,21 +160,17 @@ func notFound(detail string) http.Handler {
 
 // WriteProblem answers with an RFC 9457 problem+json body in the shape huma
 // gives its own errors, for the responses written outside a huma operation.
-func WriteProblem(w http.ResponseWriter, status int, detail string) {
+func WriteProblem(w http.ResponseWriter, status int, detail string, errs ...error) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(huma.ErrorModel{
-		Title:  http.StatusText(status),
-		Status: status,
-		Detail: detail,
-	})
+	_ = json.NewEncoder(w).Encode(problem.Model(status, detail, errs...))
 }
 
 // publicError is huma's ErrorModel under a type of its own. huma's schema
 // link transformer recognizes a response body by its Go type, and a bare
 // ErrorModel would get a "$schema" key and a Link header pointing at a
 // schema route that needs a session.
-type publicError struct{ huma.ErrorModel }
+type publicError struct{ problem.ErrorModel }
 
 // PublicNotFound is the 404 of an operation anyone may call without a
 // session: the problem+json body huma gives, minus the schema link a
@@ -182,12 +179,8 @@ func PublicNotFound(detail string) error { return PublicError(http.StatusNotFoun
 
 // PublicError is PublicNotFound for any status, such as the 410 of an
 // unsubscribe link that no longer works.
-func PublicError(status int, detail string) error {
-	return &publicError{huma.ErrorModel{
-		Title:  http.StatusText(status),
-		Status: status,
-		Detail: detail,
-	}}
+func PublicError(status int, detail string, errs ...error) error {
+	return &publicError{*problem.Model(status, detail, errs...)}
 }
 
 // API exposes the huma API so feature packages can register operations.

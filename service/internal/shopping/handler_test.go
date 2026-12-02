@@ -375,17 +375,29 @@ func TestImportEndpoints(t *testing.T) {
 	}
 	a.call(t, cb, http.MethodPost, p, map[string]string{"text": "1 Ei"}, http.StatusNotFound)
 	for body, msg := range map[string]string{
-		`{"text":"Liste: Leer","defaultName":"Einkaufsliste"}`:                                    "no-items",
-		`{"text":"` + strings.Repeat(`1 Ei\n`, 201) + `","defaultName":"Einkaufsliste"}`:          "too-many-items",
-		`{"text":"1 Ei\n1 Ei\n2 ` + strings.Repeat("x", 121) + `","defaultName":"Einkaufsliste"}`: "line-too-long:3",
+		`{"text":"Liste: Leer","defaultName":"Einkaufsliste"}`:                                    `"code":"no_items"`,
+		`{"text":"` + strings.Repeat(`1 Ei\n`, 201) + `","defaultName":"Einkaufsliste"}`:          `"code":"too_many","limit":200`,
+		`{"text":"1 Ei\n1 Ei\n2 ` + strings.Repeat("x", 121) + `","defaultName":"Einkaufsliste"}`: `"code":"line_too_long","line":3`,
 	} {
 		rec := a.do(http.MethodPost, base+"/import", body, ca)
-		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"message":"`+msg+`"`) || !strings.Contains(rec.Body.String(), "body.text") {
+		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), msg) || !strings.Contains(rec.Body.String(), "body.text") {
 			t.Errorf("%s: %d %s", msg, rec.Code, rec.Body.String())
 		}
 	}
 	rec := a.do(http.MethodPost, p, `{"text":"Liste: Leer"}`, ca)
-	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "no-items") {
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"code":"no_items"`) {
 		t.Errorf("into, no items: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// The creator cannot leave: a refusal no field is to blame for carries no
+// errors entry, not one at "body.".
+func TestLeaveAsCreatorNamesNoField(t *testing.T) {
+	a := newAPI(t)
+	owner := a.login(t, "anna")
+	l := a.call(t, owner, http.MethodPost, base, map[string]string{"name": "Woche"}, http.StatusCreated)
+	rec := a.do(http.MethodDelete, base+"/"+l.ID+"/membership", "", owner)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"code":"not_allowed"`) || strings.Contains(rec.Body.String(), `"location"`) {
+		t.Fatalf("leave as creator: %d %s", rec.Code, rec.Body.String())
 	}
 }

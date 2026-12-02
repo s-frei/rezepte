@@ -12,6 +12,7 @@ import (
 
 	"github.com/s-frei/rezepte/service/internal/db"
 	"github.com/s-frei/rezepte/service/internal/db/sqlc"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
 
@@ -25,7 +26,7 @@ var (
 	ErrDisabled = errors.New("mail is not configured")
 	// ErrPasswordRequired means a kept password was asked for while the host
 	// or the username changed: the stored one never goes to another server.
-	ErrPasswordRequired error = &ConfigError{"password", "enter the password for a different server"}
+	ErrPasswordRequired error = &ConfigError{"password", "enter the password for a different server", problem.Required, nil}
 )
 
 // Source says where the effective configuration comes from.

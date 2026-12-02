@@ -18,6 +18,7 @@ import (
 	"github.com/s-frei/rezepte/service/internal/avatar"
 	"github.com/s-frei/rezepte/service/internal/mail"
 	"github.com/s-frei/rezepte/service/internal/mealplan"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/shopping"
 	"github.com/s-frei/rezepte/service/internal/user"
@@ -95,8 +96,8 @@ type peopleOutput struct {
 
 type createInput struct {
 	Body struct {
-		Username    string       `json:"username" minLength:"1" maxLength:"64"`
-		Password    string       `json:"password,omitempty" maxLength:"128" doc:"Omitted creates the account without a password and returns a setupLink the person uses to set their own"`
+		Username    string       `json:"username" minLength:"1" maxLength:"64" pattern:"\\S"`
+		Password    string       `json:"password,omitempty" minLength:"8" maxLength:"128" doc:"Omitted creates the account without a password and returns a setupLink the person uses to set their own"`
 		Role        string       `json:"role" enum:"admin,user"`
 		DisplayName *string      `json:"displayName,omitempty" maxLength:"64" doc:"Empty falls back to the login name"`
 		Color       *string      `json:"color,omitempty" enum:"amber,clay,rose,plum,sage,olive,teal,slate" doc:"Omitted picks the least-used color"`
@@ -174,9 +175,9 @@ type resendInput struct {
 func userError(err error) error {
 	switch {
 	case errors.Is(err, user.ErrSuperadminProtected):
-		return huma.Error409Conflict("the superadmin cannot be modified")
+		return problem.Coded(http.StatusConflict, problem.OwnerProtected, "the superadmin cannot be modified")
 	case errors.Is(err, user.ErrSuperadminRequired):
-		return huma.Error403Forbidden("superadmin role required")
+		return problem.Coded(http.StatusForbidden, problem.RoleRequired, "superadmin role required")
 	case errors.Is(err, user.ErrNotFound):
 		return huma.Error404NotFound("user not found")
 	}
@@ -456,19 +457,14 @@ func Register(api huma.API, users *user.Service, sessions *auth.Service, avatars
 		}
 		// Counted in characters, as huma counts minLength on update-user.
 		if in.Body.Password != "" && utf8.RuneCountInString(in.Body.Password) < 8 {
-			return nil, huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{
-				Location: "body.password", Message: "expected length >= 8",
-			})
+			return nil, huma.Error422UnprocessableEntity("validation failed", problem.Limited("body.password", problem.TooShort, 8, "password is shorter than 8 characters"))
 		}
 		// A setup link is handed over through the admin UI, which an API
 		// token has no dialog to show; nothing would ever redeem it, so a
 		// token creating a user has to choose a password like the old form
 		// did.
 		if in.Body.Password == "" && auth.ViaToken(ctx) {
-			return nil, huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{
-				Location: "body.password",
-				Message:  "a password is required when creating an account with an API token",
-			})
+			return nil, huma.Error422UnprocessableEntity("validation failed", problem.At("body.password", problem.Required, "a password is required when creating an account with an API token"))
 		}
 		params := user.CreateParams{
 			Username: in.Body.Username,
@@ -489,13 +485,10 @@ func Register(api huma.API, users *user.Service, sessions *auth.Service, avatars
 		}
 		u, err := users.Create(ctx, params)
 		if errors.Is(err, user.ErrUsernameTaken) {
-			return nil, huma.Error409Conflict("username already taken")
+			return nil, huma.Error409Conflict("username already taken", problem.At("body.username", problem.Taken, "username already taken"))
 		}
 		if errors.Is(err, user.ErrInvalidUsername) {
-			return nil, huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{
-				Location: "body.username",
-				Message:  "username must not be empty",
-			})
+			return nil, huma.Error422UnprocessableEntity("validation failed", problem.At("body.username", problem.Blank, "username must not be empty"))
 		}
 		if mapped := auth.ProfileError(err); mapped != nil {
 			return nil, mapped
@@ -591,7 +584,7 @@ func Register(api huma.API, users *user.Service, sessions *auth.Service, avatars
 			return nil, err
 		}
 		if target.ID == actor.ID {
-			return nil, huma.Error409Conflict("use resend-email-confirmation for your own address")
+			return nil, problem.Coded(http.StatusConflict, problem.OwnAddress, "use resend-email-confirmation for your own address")
 		}
 		if err := user.GuardTarget(actor.Role, target.Role); err != nil {
 			return nil, userError(err)
@@ -636,14 +629,12 @@ func Register(api huma.API, users *user.Service, sessions *auth.Service, avatars
 		}
 		hasProfile := in.Body.DisplayName != nil || in.Body.Color != nil
 		if in.Body.Password == nil && in.Body.Role == nil && !hasProfile && in.Body.CanSharePublicly == nil && in.Body.Email == nil {
-			return nil, huma.Error422UnprocessableEntity("nothing to change")
+			return nil, problem.Refuse(problem.NothingToChange, "nothing to change")
 		}
 		// An address is where part 2 sends password resets, so like the reset
 		// it is session-only. Checked first, before anything is written.
 		if in.Body.Email != nil && auth.ViaToken(ctx) {
-			return nil, huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{
-				Location: "body.email", Message: "an address can only be set from a signed-in session",
-			})
+			return nil, huma.Error422UnprocessableEntity("validation failed", problem.At("body.email", problem.NotAllowed, "an address can only be set from a signed-in session"))
 		}
 		// Renaming somebody is not administration, so it is the owner's alone -
 		// a different rule from GuardTarget, which still decides the role
@@ -735,7 +726,7 @@ func Register(api huma.API, users *user.Service, sessions *auth.Service, avatars
 		}
 		err = users.Delete(ctx, actor, in.ID)
 		if errors.Is(err, user.ErrSelfDelete) {
-			return nil, huma.Error409Conflict("cannot delete yourself")
+			return nil, problem.Coded(http.StatusConflict, problem.CannotDeleteSelf, "cannot delete yourself")
 		}
 		if err := userError(err); err != nil {
 			return nil, err

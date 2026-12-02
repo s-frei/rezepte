@@ -6,6 +6,7 @@ import (
 
 	"github.com/s-frei/rezepte/service/internal/db/sqlc"
 	"github.com/s-frei/rezepte/service/internal/ingredient"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/shopping"
 )
 
@@ -36,15 +37,15 @@ type ToList struct {
 // separately each get it. Returns the plan for from..to and the list's id.
 func (s *Service) ToList(ctx context.Context, userID, planID, from, to string, in ToList) (Plan, string, error) {
 	if (in.ListID == nil) == (in.NewListName == nil) {
-		return Plan{}, "", invalid("give either a list or a new list name")
+		return Plan{}, "", shopping.InvalidAt("listId", problem.NeedsExactlyOne, "give either a list or a new list name")
 	}
 	if len(in.Picks) == 0 {
-		return Plan{}, "", invalid("pick at least one entry")
+		return Plan{}, "", invalid(problem.Required, "pick at least one entry")
 	}
 	var name string
 	if in.NewListName != nil {
 		var err error
-		if name, err = shopping.Clean("name", *in.NewListName, 80); err != nil {
+		if name, err = shopping.Clean("newListName", *in.NewListName, 80); err != nil {
 			return Plan{}, "", err
 		}
 	}
@@ -76,7 +77,7 @@ func (s *Service) ToList(ctx context.Context, userID, planID, from, to string, i
 				return err
 			}
 			if e.RecipeID == nil || e.Servings == nil {
-				return invalid("only a recipe goes on a list")
+				return invalid(problem.NotAllowed, "only a recipe goes on a list")
 			}
 			if skip[e.ID] {
 				continue
@@ -190,5 +191,5 @@ func (s *Service) PreviewOne(ctx context.Context, userID, planID, entryID string
 			return p, nil
 		}
 	}
-	return PreviewEntry{}, invalid("only a recipe goes on a list")
+	return PreviewEntry{}, invalid(problem.NotAllowed, "only a recipe goes on a list")
 }

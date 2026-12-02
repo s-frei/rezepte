@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
 
@@ -145,7 +146,7 @@ func RequireRole(ctx context.Context, min user.Role) (user.User, error) {
 		return user.User{}, err
 	}
 	if (min.IsSuperadmin() && !u.Role.IsSuperadmin()) || (min.IsAdmin() && !u.Role.IsAdmin()) {
-		return user.User{}, huma.Error403Forbidden(string(min) + " role required")
+		return user.User{}, problem.Coded(http.StatusForbidden, problem.RoleRequired, string(min)+" role required")
 	}
 	return u, nil
 }
@@ -209,7 +210,8 @@ func Middleware(sessions *Service, tokens *TokenService, secureCookies bool) fun
 			if raw, ok := bearerToken(ctx.Header("Authorization")); ok {
 				want, allowed := tokenScopes(ctx.Operation())
 				if !allowed {
-					_ = huma.WriteErr(api, ctx, http.StatusForbidden, "API tokens cannot use this operation")
+					_ = huma.WriteErr(api, ctx, http.StatusForbidden, "API tokens cannot use this operation",
+						problem.At("", problem.SessionOnly, "API tokens cannot use this operation"))
 					return
 				}
 				v, err := tokens.Authenticate(ctx.Context(), raw)
@@ -219,8 +221,8 @@ func Middleware(sessions *Service, tokens *TokenService, secureCookies bool) fun
 					return
 				}
 				if missing := missingScopes(v.Scopes, want); len(missing) > 0 {
-					_ = huma.WriteErr(api, ctx, http.StatusForbidden,
-						"api token is missing scope "+strings.Join(missing, ", "))
+					msg := "api token is missing scope " + strings.Join(missing, ", ")
+					_ = huma.WriteErr(api, ctx, http.StatusForbidden, msg, problem.At("", problem.ScopeMissing, msg))
 					return
 				}
 				ctx = huma.WithValue(ctx, userKey{}, v.User)
@@ -230,7 +232,8 @@ func Middleware(sessions *Service, tokens *TokenService, secureCookies bool) fun
 			}
 			if !sessionAllowed(ctx.Operation()) {
 				ctx.SetHeader("WWW-Authenticate", "Bearer")
-				_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "api token required")
+				_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "api token required",
+					problem.At("", problem.TokenRequired, "api token required"))
 				return
 			}
 			cookie, err := huma.ReadCookie(ctx, CookieName)

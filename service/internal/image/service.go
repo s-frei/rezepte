@@ -80,7 +80,7 @@ func (s *Service) Upload(ctx context.Context, recipeID string, actor user.User, 
 		return recipe.Image{}, fmt.Errorf("read upload: %w", err)
 	}
 	if len(data) > MaxUploadBytes {
-		return recipe.Image{}, fmt.Errorf("%w: larger than %d bytes", ErrInvalid, MaxUploadBytes)
+		return recipe.Image{}, ErrFileTooLarge
 	}
 	id := uuid.NewV7().String()
 	recipeDir := filepath.Join(s.dir, recipeID)

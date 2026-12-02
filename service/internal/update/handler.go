@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/problem"
 )
 
 const changelogBase = "https://getrezepte.app/changelog/v"
@@ -41,7 +42,7 @@ func Register(api huma.API, svc *Service) {
 	}, func(ctx context.Context, _ *struct{}) (*statusOutput, error) {
 		u, ok := auth.UserFrom(ctx)
 		if !ok || !u.Role.IsSuperadmin() {
-			return nil, huma.Error403Forbidden("superadmin role required")
+			return nil, problem.Coded(http.StatusForbidden, problem.RoleRequired, "superadmin role required")
 		}
 		st := svc.Status()
 		out := &statusOutput{Body: statusBody{Current: st.Current, State: st.State}}

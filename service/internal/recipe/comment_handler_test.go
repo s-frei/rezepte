@@ -36,11 +36,9 @@ func TestCommentEndpoints(t *testing.T) {
 	mara, tom := loginAs(t, h, "mara", "pw"), loginAs(t, h, "tom", "pw")
 
 	// Validation answers 422 with the service's message.
-	for _, body := range []string{"   ", strings.Repeat("ä", 2001)} {
-		r := doReq(h, http.MethodPost, base, mustMarshal(t, map[string]string{"body": body}), mara)
-		if r.Code != http.StatusUnprocessableEntity || !strings.Contains(r.Body.String(), "1 to 2000") {
-			t.Fatalf("invalid body %q... = %d: %s", body[:3], r.Code, r.Body)
-		}
+	r := doReq(h, http.MethodPost, base, mustMarshal(t, map[string]string{"body": "   "}), mara)
+	if r.Code != http.StatusUnprocessableEntity || !strings.Contains(r.Body.String(), "1 to 2000") {
+		t.Fatalf("blank body = %d: %s", r.Code, r.Body)
 	}
 	add := doReq(h, http.MethodPost, base, mustMarshal(t, map[string]string{"body": "Kapern zum Schluss"}), mara)
 	if add.Code != http.StatusCreated {
@@ -154,7 +152,7 @@ func TestCommentPhotoEndpoints(t *testing.T) {
 	for i := range five {
 		five[i] = stagePhoto(t, "", created.ID, mara)
 	}
-	if r := doReq(h, http.MethodPost, base, mustMarshal(t, map[string]any{"body": "Fünf", "imageIds": five}), cookie); r.Code != http.StatusUnprocessableEntity {
+	if r := doReq(h, http.MethodPost, base, mustMarshal(t, map[string]any{"body": "Fünf", "imageIds": five}), cookie); r.Code != http.StatusUnprocessableEntity || !strings.Contains(r.Body.String(), "body.imageIds") {
 		t.Fatalf("five photos = %d: %s", r.Code, r.Body)
 	}
 	add := doReq(h, http.MethodPost, base, mustMarshal(t, map[string]any{"body": "Zwei", "imageIds": five[:2]}), cookie)
@@ -175,5 +173,27 @@ func TestCommentPhotoEndpoints(t *testing.T) {
 	}
 	if len(c.Images) != 2 {
 		t.Fatalf("an edit without imageIds dropped photos: %+v", c.Images)
+	}
+}
+
+func TestCommentRefusalNamesItsField(t *testing.T) {
+	h, _ := newRecipeHandlerWithConn(t)
+	sam := loginCookie(t, h)
+	rec := doReq(h, http.MethodPost, "/api/v1/recipes", mustMarshal(t, loadFixtures(t)[0]), sam)
+	var created recipe.Recipe
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated {
+		t.Fatalf("create recipe %d: %s", rec.Code, rec.Body)
+	}
+	// A zero-width space passes the schema and fails the service's rule.
+	r := doReq(h, http.MethodPost, "/api/v1/recipes/"+created.ID+"/comments", mustMarshal(t, map[string]string{"body": "a\u200bb"}), sam)
+	if r.Code != http.StatusUnprocessableEntity || !strings.Contains(r.Body.String(), `"location":"body.body"`) || !strings.Contains(r.Body.String(), `"code":"invalid_characters"`) {
+		t.Fatalf("%d %s", r.Code, r.Body)
+	}
+	// Spaces alone pass the schema's length too: blank, not strange characters.
+	for _, body := range []string{"   ", "\u00a0\u3000"} {
+		r = doReq(h, http.MethodPost, "/api/v1/recipes/"+created.ID+"/comments", mustMarshal(t, map[string]string{"body": body}), sam)
+		if r.Code != http.StatusUnprocessableEntity || !strings.Contains(r.Body.String(), `"code":"blank"`) {
+			t.Fatalf("blank %q: %d %s", body, r.Code, r.Body)
+		}
 	}
 }

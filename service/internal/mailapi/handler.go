@@ -14,6 +14,7 @@ import (
 
 	"github.com/s-frei/rezepte/service/internal/auth"
 	"github.com/s-frei/rezepte/service/internal/mail"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
 
@@ -38,7 +39,7 @@ type MailConfig struct {
 	Security string  `json:"security" enum:"starttls,tls,none"`
 	Username string  `json:"username,omitempty"`
 	Password *string `json:"password,omitempty" doc:"Omitted keeps the stored password"`
-	From     string  `json:"from" minLength:"1"`
+	From     string  `json:"from" minLength:"1" format:"email"`
 	FromName string  `json:"fromName,omitempty"`
 }
 
@@ -95,7 +96,7 @@ type settingsOutput struct{ Body MailSettings }
 type putInput struct{ Body MailConfig }
 type testInput struct {
 	Body struct {
-		To     string      `json:"to" minLength:"1"`
+		To     string      `json:"to" minLength:"1" format:"email"`
 		Config *MailConfig `json:"config,omitempty" doc:"Unsaved values to test instead of the stored configuration"`
 	}
 }
@@ -111,15 +112,15 @@ func mapErr(err error, prefix string) error {
 	case errors.Is(err, mail.ErrSend):
 		return huma.NewError(http.StatusBadGateway, mail.Detail(err))
 	case errors.Is(err, mail.ErrOwnerRequired):
-		return huma.Error403Forbidden("superadmin role required")
+		return problem.Coded(http.StatusForbidden, problem.RoleRequired, "superadmin role required")
 	case errors.Is(err, mail.ErrEnvLocked):
-		return huma.Error409Conflict("mail is set by the server environment")
+		return problem.Coded(http.StatusConflict, problem.EnvLocked, "mail is set by the server environment")
 	case errors.Is(err, mail.ErrDisabled):
-		return huma.Error409Conflict("mail is not configured")
+		return problem.Coded(http.StatusConflict, problem.MailOff, "mail is not configured")
 	case errors.As(err, &ce):
-		return huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{Location: prefix + ce.Field, Message: ce.Reason})
+		return huma.Error422UnprocessableEntity("validation failed", &problem.ErrorDetail{Code: ce.Code, Limit: ce.Limit, Location: prefix + ce.Field, Message: ce.Reason})
 	case errors.Is(err, user.ErrInvalidEmail):
-		return huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{Location: "body.to", Message: "not a valid email address"})
+		return huma.Error422UnprocessableEntity("validation failed", problem.At("body.to", problem.NotEmail, "not a valid email address"))
 	}
 	return err
 }

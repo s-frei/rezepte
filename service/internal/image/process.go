@@ -60,8 +60,11 @@ func decode(data []byte) (stdimage.Image, error) {
 	if !supportedFormats[format] {
 		return nil, ErrUnsupported
 	}
-	if cfg.Width < minSide || cfg.Height < minSide || cfg.Width > maxSide || cfg.Height > maxSide {
-		return nil, ErrInvalid
+	if cfg.Width < minSide || cfg.Height < minSide {
+		return nil, ErrTooSmall
+	}
+	if cfg.Width > maxSide || cfg.Height > maxSide {
+		return nil, ErrSideTooLong
 	}
 	// Safe from overflow: both sides are at most maxSide by now.
 	if cfg.Width*cfg.Height > maxPixels {

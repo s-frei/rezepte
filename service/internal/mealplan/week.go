@@ -2,7 +2,11 @@ package mealplan
 
 import (
 	"context"
+	"fmt"
 	"time"
+
+	"github.com/s-frei/rezepte/service/internal/problem"
+	"github.com/s-frei/rezepte/service/internal/shopping"
 )
 
 const (
@@ -15,7 +19,7 @@ const (
 func parseDay(s string) (time.Time, error) {
 	d, err := time.Parse(dayLayout, s)
 	if err != nil {
-		return time.Time{}, invalid("day must be a date as YYYY-MM-DD")
+		return time.Time{}, invalid(problem.NotDate, "day must be a date as YYYY-MM-DD")
 	}
 	return d, nil
 }
@@ -25,8 +29,10 @@ func checkDay(day *string) error {
 	if day == nil {
 		return nil
 	}
-	_, err := parseDay(*day)
-	return err
+	if _, err := parseDay(*day); err != nil {
+		return shopping.InvalidAt("day", problem.NotDate, "day must be a date as YYYY-MM-DD")
+	}
+	return nil
 }
 
 // checkRange validates an inclusive range of at most maxSpan days apart.
@@ -39,8 +45,11 @@ func checkRange(from, to string) error {
 	if err != nil {
 		return err
 	}
-	if t.Before(f) || t.Sub(f) > maxSpan*24*time.Hour {
-		return invalid("range must run forward and span at most 62 days")
+	if t.Before(f) {
+		return invalid(problem.RangeReversed, "range must run forward")
+	}
+	if t.Sub(f) > maxSpan*24*time.Hour {
+		return shopping.LimitedAt("", problem.RangeTooLong, maxSpan, fmt.Sprintf("range must span at most %d days", maxSpan))
 	}
 	return nil
 }

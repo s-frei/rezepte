@@ -88,7 +88,7 @@ func (s *Service) RenderAvatar(ctx context.Context, r io.Reader, c *Crop, path s
 		return fmt.Errorf("read upload: %w", err)
 	}
 	if len(data) > MaxUploadBytes {
-		return fmt.Errorf("%w: larger than %d bytes", ErrInvalid, MaxUploadBytes)
+		return ErrFileTooLarge
 	}
 	select {
 	case s.decodeSlots <- struct{}{}:

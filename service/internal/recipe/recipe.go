@@ -23,8 +23,8 @@ var ErrOwnRecipe = errors.New("recipe is your own")
 // Ingredient is a single ingredient line within an IngredientGroup.
 type Ingredient struct {
 	Quantity *float64 `json:"quantity" minimum:"0" nullable:"true"`
-	Unit     *string  `json:"unit" maxLength:"20" nullable:"true"`
-	Name     string   `json:"name" minLength:"1" maxLength:"120"`
+	Unit     *string  `json:"unit" maxLength:"30" nullable:"true"`
+	Name     string   `json:"name" minLength:"1" maxLength:"120" pattern:"\\S"`
 	Note     *string  `json:"note" maxLength:"200" nullable:"true"`
 }
 
@@ -50,7 +50,7 @@ type IngredientGroup struct {
 // huma makes every slice nullable by default, and a null would slip past
 // minItems and replace the stored tags, groups or steps with nothing.
 type Input struct {
-	Title            string            `json:"title" minLength:"1" maxLength:"200"`
+	Title            string            `json:"title" minLength:"1" maxLength:"200" pattern:"\\S"`
 	Description      string            `json:"description" maxLength:"2000"`
 	Servings         int               `json:"servings" minimum:"1" maximum:"99"`
 	PrepMinutes      *int              `json:"prepMinutes" minimum:"0" maximum:"1440" nullable:"true"`

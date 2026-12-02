@@ -15,9 +15,9 @@ func TestProblemBodies(t *testing.T) {
 		status               int
 		body                 string
 	}{
-		{http.MethodPost, "/api/v1/x", "https://evil.example", 403, `{"title":"Forbidden","status":403,"detail":"origin not allowed"}` + "\n"},
-		{http.MethodGet, "/api/v1/nope", "", 404, `{"title":"Not Found","status":404,"detail":"no such API route"}` + "\n"},
-		{http.MethodGet, "/.well-known/oauth", "", 404, `{"title":"Not Found","status":404,"detail":"no such document"}` + "\n"},
+		{http.MethodPost, "/api/v1/x", "https://evil.example", 403, `{"title":"Forbidden","status":403,"detail":"origin not allowed","errors":[{"code":"origin_not_allowed","message":"origin not allowed"}]}` + "\n"},
+		{http.MethodGet, "/api/v1/nope", "", 404, `{"title":"Not Found","status":404,"detail":"no such API route","errors":[{"code":"not_found","message":"no such API route"}]}` + "\n"},
+		{http.MethodGet, "/.well-known/oauth", "", 404, `{"title":"Not Found","status":404,"detail":"no such document","errors":[{"code":"not_found","message":"no such document"}]}` + "\n"},
 	}
 	for _, tc := range cases {
 		req := httptest.NewRequest(tc.method, tc.path, nil)

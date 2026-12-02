@@ -13,6 +13,7 @@ import (
 
 	"github.com/s-frei/rezepte/service/internal/db"
 	"github.com/s-frei/rezepte/service/internal/db/sqlc"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/shopping"
 )
@@ -447,7 +448,7 @@ func (s *Service) mutate(ctx context.Context, userID, planID, from, to string, f
 // Add plans a recipe or a free text at the end of its day.
 func (s *Service) Add(ctx context.Context, userID, planID, from, to string, in AddEntry) (Plan, error) {
 	if (in.RecipeID == nil) == (in.Title == nil) {
-		return Plan{}, invalid("give either a recipe or a title")
+		return Plan{}, shopping.InvalidAt("title", problem.NeedsExactlyOne, "give either a recipe or a title")
 	}
 	if err := checkDay(in.Day); err != nil {
 		return Plan{}, err
@@ -455,7 +456,7 @@ func (s *Service) Add(ctx context.Context, userID, planID, from, to string, in A
 	var title string
 	if in.Title != nil {
 		if in.Servings != nil {
-			return Plan{}, invalid("a free text has no servings")
+			return Plan{}, shopping.InvalidAt("servings", problem.NotAllowed, "a free text has no servings")
 		}
 		var err error
 		if title, err = shopping.Clean("title", *in.Title, 120); err != nil {
@@ -513,7 +514,7 @@ func (s *Service) Update(ctx context.Context, userID, planID, entryID, from, to 
 		return Plan{}, err
 	}
 	if c.Position != nil && *c.Position < 0 {
-		return Plan{}, invalid("position must not be negative")
+		return Plan{}, negativePosition()
 	}
 	var p Plan
 	if c.Servings != nil {
@@ -551,7 +552,7 @@ func (s *Service) Move(ctx context.Context, userID, planID, entryID, from, to st
 		return Plan{}, err
 	}
 	if position < 0 {
-		return Plan{}, invalid("position must not be negative")
+		return Plan{}, negativePosition()
 	}
 	var lists []string
 	p, err := s.mutate(ctx, userID, planID, from, to, func(q *sqlc.Queries) error {
@@ -733,10 +734,10 @@ func (s *Service) Invite(ctx context.Context, userID, planID, inviteeID string) 
 		return Plan{}, err
 	}
 	if inviteeID == userID {
-		return Plan{}, invalid("you cannot invite yourself")
+		return Plan{}, invalid(problem.NotAllowed, "you cannot invite yourself")
 	}
 	if _, err := s.q.GetUserByID(ctx, inviteeID); errors.Is(err, sql.ErrNoRows) {
-		return Plan{}, invalid("no such person")
+		return Plan{}, invalid(problem.NotFound, "no such person")
 	} else if err != nil {
 		return Plan{}, fmt.Errorf("get invitee: %w", err)
 	}
@@ -779,7 +780,7 @@ func (s *Service) Leave(ctx context.Context, userID, planID string) error {
 		return fmt.Errorf("get meal plan creator: %w", err)
 	}
 	if err == nil && row.CreatedBy == userID {
-		return invalid("the creator cannot leave")
+		return invalid(problem.NotAllowed, "the creator cannot leave")
 	}
 	n, err := s.q.DeleteMealPlanMembership(ctx, sqlc.DeleteMealPlanMembershipParams{PlanID: planID, UserID: userID})
 	if err != nil {

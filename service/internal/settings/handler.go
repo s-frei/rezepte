@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
 
@@ -82,7 +83,7 @@ type updateSettingsInput struct {
 		PublicShareMaxDays     nullableDay `json:"publicShareMaxDays,omitzero" required:"false" enum:"1,7,30,365" doc:"Longest lifetime a public link may have; omitted leaves it unchanged, null removes the maximum"`
 		PublicShareAttribution *bool       `json:"publicShareAttribution,omitempty" required:"false" doc:"Name Rezepte, with a link to the project, at the foot of a public share page and of a recipe card"`
 		PublicShareSharer      *bool       `json:"publicShareSharer,omitempty" required:"false" doc:"Name the member who shared a recipe, by display name and an initial on their color, at the foot of its public page"`
-		RecipeDigestHour       *int        `json:"recipeDigestHour,omitempty" required:"false" doc:"Hour, 0 to 23 in the server's time zone, of the daily new-recipes notification, by mail and push"`
+		RecipeDigestHour       *int        `json:"recipeDigestHour,omitempty" required:"false" minimum:"0" maximum:"23" doc:"Hour, 0 to 23 in the server's time zone, of the daily new-recipes notification, by mail and push"`
 	}
 }
 
@@ -122,10 +123,17 @@ func Register(api huma.API, svc *Service, mailEnabled func(context.Context) bool
 		}
 		s, err := update(ctx, svc, u, in)
 		if errors.Is(err, ErrOwnerRequired) {
-			return nil, huma.Error403Forbidden("superadmin role required")
+			return nil, problem.Coded(http.StatusForbidden, problem.RoleRequired, "superadmin role required")
 		}
-		if errors.Is(err, ErrUnknownLifetime) || errors.Is(err, ErrUnknownShareLifetime) || errors.Is(err, ErrUnknownHour) {
-			return nil, huma.Error422UnprocessableEntity(err.Error())
+		if errors.Is(err, ErrUnknownHour) {
+			return nil, huma.Error422UnprocessableEntity(err.Error(), problem.At("body.recipeDigestHour", problem.NotOneOf, err.Error()))
+		}
+		if errors.Is(err, ErrUnknownLifetime) {
+			return nil, huma.Error422UnprocessableEntity(err.Error(), problem.At("body.linkPreviewMinutes", problem.NotOneOf, err.Error()))
+		}
+		if errors.Is(err, ErrUnknownShareLifetime) {
+			// The default or the maximum; the service does not say which.
+			return nil, problem.Refuse(problem.NotOneOf, err.Error())
 		}
 		if err != nil {
 			return nil, err

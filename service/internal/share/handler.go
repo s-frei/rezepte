@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/problem"
 )
 
 // shareList is the response body of list-shares (the schema ShareList).
@@ -21,7 +22,7 @@ type shareList struct {
 // that link, so a second tab (or a double click) shows it instead of an
 // error.
 type ExistingShareError struct {
-	huma.ErrorModel
+	problem.ErrorModel
 	Share Share `json:"share" doc:"The caller's existing public link for this recipe"`
 }
 
@@ -29,7 +30,7 @@ type ExistingShareError struct {
 // not open a link: its reason says why in a word a client can switch on, so
 // the detail stays free to change wording.
 type RefusedError struct {
-	huma.ErrorModel
+	problem.ErrorModel
 	Reason string `json:"reason" enum:"sharing-off,not-allowed" doc:"sharing-off: the owner has switched public sharing off for the instance; not-allowed: an admin has withdrawn the right from this user"`
 }
 
@@ -40,13 +41,13 @@ const (
 )
 
 func refused(err error, reason string) *RefusedError {
+	code := problem.SharingOff
+	if reason == ReasonNotAllowed {
+		code = problem.SharingNotAllowed
+	}
 	return &RefusedError{
-		ErrorModel: huma.ErrorModel{
-			Title:  http.StatusText(http.StatusForbidden),
-			Status: http.StatusForbidden,
-			Detail: err.Error(),
-		},
-		Reason: reason,
+		ErrorModel: *problem.Model(http.StatusForbidden, err.Error(), problem.At("", code, err.Error())),
+		Reason:     reason,
 	}
 }
 
@@ -163,23 +164,15 @@ func Register(api huma.API, svc *Service) {
 		switch {
 		case errors.Is(err, ErrExists):
 			return nil, &ExistingShareError{
-				ErrorModel: huma.ErrorModel{
-					Title:  http.StatusText(http.StatusConflict),
-					Status: http.StatusConflict,
-					Detail: ErrExists.Error(),
-				},
-				Share: sh,
+				ErrorModel: *problem.Model(http.StatusConflict, ErrExists.Error(), problem.At("", problem.AlreadyShared, ErrExists.Error())),
+				Share:      sh,
 			}
 		case errors.Is(err, ErrSharingOff):
 			return nil, refused(err, ReasonSharingOff)
 		case errors.Is(err, ErrNotAllowed):
 			return nil, refused(err, ReasonNotAllowed)
 		case errors.Is(err, ErrLifetime):
-			return nil, huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{
-				Location: "body.days",
-				Message:  "lifetime exceeds the maximum",
-				Value:    in.Body.Days,
-			})
+			return nil, lifetimeRefusal(err, in.Body.Days)
 		case errors.Is(err, ErrRecipeNotFound):
 			return nil, huma.Error404NotFound("recipe not found")
 		case err != nil:
@@ -229,7 +222,7 @@ func Register(api huma.API, svc *Service) {
 		}
 		items, err := svc.List(ctx, u, in.All)
 		if errors.Is(err, ErrAdminRequired) {
-			return nil, huma.Error403Forbidden("admin role required")
+			return nil, problem.Coded(http.StatusForbidden, problem.RoleRequired, "admin role required")
 		}
 		if err != nil {
 			return nil, err
@@ -286,11 +279,7 @@ func Register(api huma.API, svc *Service) {
 		case errors.Is(err, ErrNotAllowed):
 			return nil, refused(err, ReasonNotAllowed)
 		case errors.Is(err, ErrLifetime):
-			return nil, huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{
-				Location: "body.days",
-				Message:  "lifetime exceeds the maximum",
-				Value:    in.Body.Days,
-			})
+			return nil, lifetimeRefusal(err, in.Body.Days)
 		case errors.Is(err, ErrNotFound):
 			return nil, huma.Error404NotFound("share not found")
 		case err != nil:
@@ -316,11 +305,22 @@ func Register(api huma.API, svc *Service) {
 		}
 		err = svc.RevokeAll(ctx, u)
 		if errors.Is(err, ErrAdminRequired) {
-			return nil, huma.Error403Forbidden("admin role required")
+			return nil, problem.Coded(http.StatusForbidden, problem.RoleRequired, "admin role required")
 		}
 		if err != nil {
 			return nil, err
 		}
 		return &noContent{}, nil
 	})
+}
+
+// lifetimeRefusal is the 422 for an ErrLifetime: above the instance maximum
+// with that maximum, else not one of the lifetimes on offer.
+func lifetimeRefusal(err error, days *int) error {
+	d := &problem.ErrorDetail{Code: problem.NotOneOf, Location: "body.days", Message: err.Error(), Value: days}
+	if over := new(LifetimeError); errors.As(err, &over) {
+		limit := float64(over.Max)
+		d.Code, d.Limit = problem.AboveMax, &limit
+	}
+	return huma.Error422UnprocessableEntity("validation failed", d)
 }

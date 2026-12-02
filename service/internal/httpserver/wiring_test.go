@@ -27,6 +27,7 @@ import (
 	"github.com/s-frei/rezepte/service/internal/mealplan"
 	"github.com/s-frei/rezepte/service/internal/pdf"
 	"github.com/s-frei/rezepte/service/internal/preview"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/push"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/recipeimport"
@@ -329,6 +330,104 @@ func TestEveryTagIsDeclared(t *testing.T) {
 		if !used[tag.Name] {
 			t.Errorf("tag %q is declared but no operation uses it", tag.Name)
 		}
+	}
+}
+
+// TestEveryRefusalHasACode walks every request schema of the document: each
+// keyword huma can refuse a request by must have a code in problem, whose
+// own test then runs huma's validation for it. A new keyword, format or
+// pattern in a struct tag fails here until problem names it.
+func TestEveryRefusalHasACode(t *testing.T) {
+	app := newFullApp(t)
+	rec := app.get("/api/v1/openapi.json", app.login(t))
+	var doc struct {
+		Paths map[string]map[string]struct {
+			RequestBody struct {
+				Content map[string]struct{ Schema map[string]any }
+			}
+			Parameters []struct{ Schema map[string]any }
+		}
+		Components struct{ Schemas map[string]map[string]any }
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatalf("openapi.json is not JSON: %v", err)
+	}
+	// What huma never refuses a value by; readOnly and writeOnly refuse
+	// nothing in a request either.
+	unchecked := map[string]bool{"type:null": true, "format:int32": true, "format:int64": true, "format:float": true, "format:double": true, "format:binary": true}
+	valued := []string{"minLength", "maxLength", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minItems", "maxItems", "enum", "const", "minProperties", "maxProperties", "dependentRequired", "oneOf", "anyOf", "allOf", "not", "patternDescription"}
+	seen := map[string]bool{}
+	need := func(where, keyword string) {
+		if !unchecked[keyword] && !problem.Covers(keyword) {
+			t.Errorf("%s: %s has no code in problem", where, keyword)
+		}
+	}
+	var walk func(where string, s map[string]any)
+	walk = func(where string, s map[string]any) {
+		if ref, ok := s["$ref"].(string); ok {
+			name := ref[strings.LastIndex(ref, "/")+1:]
+			if !seen[name] {
+				seen[name] = true
+				walk(name, doc.Components.Schemas[name])
+			}
+			return
+		}
+		for _, k := range valued {
+			if _, ok := s[k]; ok {
+				need(where, k)
+			}
+		}
+		if req, _ := s["required"].([]any); len(req) > 0 {
+			need(where, "required")
+		}
+		if s["additionalProperties"] == false {
+			need(where, "additionalProperties")
+		}
+		// A multipart file part is "binary", which huma does not check.
+		if s["contentEncoding"] == "base64" {
+			need(where, "contentEncoding")
+		}
+		if s["uniqueItems"] == true {
+			need(where, "uniqueItems")
+		}
+		types, _ := s["type"].([]any)
+		if one, ok := s["type"].(string); ok {
+			types = []any{one}
+		}
+		for _, typ := range types {
+			need(where, "type:"+typ.(string))
+		}
+		if f, ok := s["format"].(string); ok {
+			need(where, "format:"+f)
+		}
+		if p, ok := s["pattern"].(string); ok {
+			need(where, "pattern")
+			if !problem.CoversPattern(p) {
+				t.Errorf("%s: pattern %q has no code in problem", where, p)
+			}
+		}
+		props, _ := s["properties"].(map[string]any)
+		for name, p := range props {
+			walk(where+"."+name, p.(map[string]any))
+		}
+		for _, k := range []string{"items", "additionalProperties"} {
+			if sub, ok := s[k].(map[string]any); ok {
+				walk(where+"."+k, sub)
+			}
+		}
+	}
+	for path, methods := range doc.Paths {
+		for method, op := range methods {
+			for _, c := range op.RequestBody.Content {
+				walk(method+" "+path, c.Schema)
+			}
+			for _, p := range op.Parameters {
+				walk(method+" "+path, p.Schema)
+			}
+		}
+	}
+	if len(seen) == 0 {
+		t.Fatal("no request schema was walked")
 	}
 }
 

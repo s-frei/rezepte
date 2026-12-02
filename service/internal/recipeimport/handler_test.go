@@ -110,7 +110,7 @@ type draftBody struct {
 type problem struct {
 	Errors []struct {
 		Location string `json:"location"`
-		Message  string `json:"message"`
+		Code     string `json:"code"`
 	} `json:"errors"`
 }
 
@@ -123,14 +123,14 @@ func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 	return v
 }
 
-func wantProblem(t *testing.T, rec *httptest.ResponseRecorder, location, message string) {
+func wantProblem(t *testing.T, rec *httptest.ResponseRecorder, location, code string) {
 	t.Helper()
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
 	p := decode[problem](t, rec)
-	if len(p.Errors) == 0 || p.Errors[0].Location != location || p.Errors[0].Message != message {
-		t.Fatalf("errors = %+v, want %s %q", p.Errors, location, message)
+	if len(p.Errors) == 0 || p.Errors[0].Location != location || p.Errors[0].Code != code {
+		t.Fatalf("errors = %+v, want %s %q", p.Errors, location, code)
 	}
 }
 
@@ -256,7 +256,7 @@ func TestDraftPhoto(t *testing.T) {
 func TestDraftPageWithoutRecipe(t *testing.T) {
 	h := newHandler(t, allowAll)
 	srv, _ := site(t)
-	wantProblem(t, h.post(t, map[string]string{"url": srv.URL + "/article"}), "body.url", "no-recipe")
+	wantProblem(t, h.post(t, map[string]string{"url": srv.URL + "/article"}), "body.url", "no_recipe")
 }
 
 func TestDraftUnreachable(t *testing.T) {
@@ -278,13 +278,13 @@ func TestDraftFromText(t *testing.T) {
 
 func TestDraftTextWithoutRecipe(t *testing.T) {
 	h := newHandler(t, allowAll)
-	wantProblem(t, h.post(t, map[string]string{"text": "hello"}), "body.text", "no-recipe-in-text")
+	wantProblem(t, h.post(t, map[string]string{"text": "hello"}), "body.text", "no_recipe_in_text")
 }
 
 func TestDraftNeedsExactlyOneInput(t *testing.T) {
 	h := newHandler(t, allowAll)
 	for _, body := range []map[string]string{{}, {"url": "https://example.com/", "text": "x"}} {
-		wantProblem(t, h.post(t, body), "body", "give exactly one of url and text")
+		wantProblem(t, h.post(t, body), "body", "needs_exactly_one")
 	}
 }
 
@@ -414,4 +414,9 @@ func TestDraftSchemaSaysNullable(t *testing.T) {
 	if _, ok := doc.Components.Schemas["DraftReview"]; !ok {
 		t.Error("no DraftReview schema")
 	}
+}
+
+func TestDraftRefusesANonHTTPURL(t *testing.T) {
+	h := newHandler(t, allowAll)
+	wantProblem(t, h.post(t, map[string]string{"url": "ftp://x"}), "body.url", "not_url")
 }

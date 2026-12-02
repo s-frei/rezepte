@@ -3,13 +3,13 @@ package shopping
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/problem"
 )
 
 type (
@@ -19,7 +19,7 @@ type (
 		Invitations []Invitation `json:"invitations"`
 	}
 	nameBody struct {
-		Name string `json:"name" minLength:"1" maxLength:"80" doc:"List name; surrounding whitespace is trimmed"`
+		Name string `json:"name" minLength:"1" maxLength:"80" pattern:"\\S" doc:"List name; surrounding whitespace is trimmed"`
 	}
 	addRecipeBody struct {
 		RecipeID    string           `json:"recipeId" minLength:"1"`
@@ -30,14 +30,14 @@ type (
 		Servings int `json:"servings" minimum:"1" maximum:"99"`
 	}
 	textBody struct {
-		Text     string   `json:"text" minLength:"1" maxLength:"200" doc:"Free text such as \"2 l Milch\", or only the name when quantity or unit is given"`
+		Text     string   `json:"text" minLength:"1" maxLength:"200" pattern:"\\S" doc:"Free text such as \"2 l Milch\", or only the name when quantity or unit is given"`
 		Quantity *float64 `json:"quantity,omitempty" exclusiveMinimum:"0" maximum:"100000" doc:"Overrides an amount parsed from text"`
 		Unit     *string  `json:"unit,omitempty" maxLength:"30" doc:"Overrides a unit parsed from text"`
 	}
 	importListBody struct {
 		Text        string `json:"text" maxLength:"20000" doc:"A shopping list as text, one item per line; a first \"Liste:\" or \"List:\" line names it"`
 		Name        string `json:"name,omitempty" maxLength:"80" doc:"List name; wins over the text's name line"`
-		DefaultName string `json:"defaultName" minLength:"1" maxLength:"80" doc:"List name when neither name nor a name line gives one"`
+		DefaultName string `json:"defaultName" minLength:"1" maxLength:"80" pattern:"\\S" doc:"List name when neither name nor a name line gives one"`
 	}
 	importItemsBody struct {
 		Text string `json:"text" maxLength:"20000" doc:"Items as text, one per line; a name line is skipped"`
@@ -51,7 +51,7 @@ type (
 		Checked bool `json:"checked"`
 	}
 	departmentBody struct {
-		Name       string     `json:"name" minLength:"1" maxLength:"200"`
+		Name       string     `json:"name" minLength:"1" maxLength:"200" pattern:"\\S"`
 		Department Department `json:"department" enum:"produce,bakery,chilled,meat,pantry,frozen,drinks,household,other"`
 	}
 
@@ -133,10 +133,9 @@ func Register(api huma.API, svc *Service) {
 		case errors.Is(err, ErrRecipeNotFound):
 			return huma.Error404NotFound("recipe not found")
 		case errors.Is(err, ErrNoItems), errors.Is(err, ErrTooManyItems), errors.As(err, new(*LineError)):
-			return huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{Location: "body.text", Message: importMessage(err)})
+			return huma.Error422UnprocessableEntity("validation failed", importRefusal(err))
 		case errors.Is(err, ErrInvalid):
-			msg := strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")
-			return huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{Location: "body." + field, Message: msg})
+			return Refusal(err, field)
 		}
 		return err
 	}
@@ -302,15 +301,34 @@ func Register(api huma.API, svc *Service) {
 		})
 }
 
-// importMessage is the code a refused list import answers with:
-// "no-items", "too-many-items" or "line-too-long:<line>".
-func importMessage(err error) string {
+// importRefusal names why a pasted list is refused: no items, too many, or
+// a line too long, with its number.
+func importRefusal(err error) *problem.ErrorDetail {
 	var le *LineError
 	switch {
 	case errors.As(err, &le):
-		return fmt.Sprintf("line-too-long:%d", le.Line)
+		return &problem.ErrorDetail{Code: problem.LineTooLong, Line: le.Line, Location: "body.text", Message: err.Error()}
 	case errors.Is(err, ErrTooManyItems):
-		return "too-many-items"
+		return problem.Limited("body.text", problem.TooMany, maxImportItems, err.Error())
 	}
-	return "no-items"
+	return problem.At("body.text", problem.NoItems, err.Error())
+}
+
+// Refusal is the 422 for an ErrInvalid, with its code: at the body field
+// err names, else at field, else at no field, with the message as detail.
+func Refusal(err error, field string) error {
+	msg := strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")
+	d := problem.ErrorDetail{Code: problem.Invalid}
+	if fe := new(FieldError); errors.As(err, &fe) {
+		d = fe.ErrorDetail
+	}
+	d.Message = msg
+	if d.Location == "" {
+		d.Location = field
+	}
+	if d.Location == "" {
+		return huma.Error422UnprocessableEntity(msg, &d)
+	}
+	d.Location = "body." + d.Location
+	return huma.Error422UnprocessableEntity("validation failed", &d)
 }

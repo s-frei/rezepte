@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
 
@@ -15,7 +16,12 @@ var ErrInvalidConfig = errors.New("invalid mail configuration")
 
 // ConfigError is a refused Config. Field names the setting it fails on as
 // the API's request body spells it, so the owner is told which one to fix.
-type ConfigError struct{ Field, Reason string }
+type ConfigError struct {
+	Field, Reason string
+	Code          problem.Code
+	// Limit is the bound a number broke, for the codes that carry one.
+	Limit *float64
+}
 
 func (e *ConfigError) Error() string { return ErrInvalidConfig.Error() + ": " + e.Reason }
 
@@ -47,7 +53,7 @@ func ParseSecurity(s string) (Security, error) {
 			return v, nil
 		}
 	}
-	return "", &ConfigError{"security", fmt.Sprintf("security must be starttls, tls or none, got %q", s)}
+	return "", &ConfigError{"security", fmt.Sprintf("security must be starttls, tls or none, got %q", s), problem.NotOneOf, nil}
 }
 
 // Config is everything needed to send. The zero value means "not configured".
@@ -67,22 +73,26 @@ func (c Config) Configured() bool { return c.Host != "" }
 // Validate reports the first problem with c as a *ConfigError.
 func (c Config) Validate() error {
 	if c.Host == "" {
-		return &ConfigError{"host", "host is required"}
+		return &ConfigError{"host", "host is required", problem.Required, nil}
 	}
 	if c.Port < 1 || c.Port > 65535 {
-		return &ConfigError{"port", fmt.Sprintf("port must be between 1 and 65535, got %d", c.Port)}
+		code, limit := problem.BelowMin, 1.0
+		if c.Port > 65535 {
+			code, limit = problem.AboveMax, 65535
+		}
+		return &ConfigError{"port", fmt.Sprintf("port must be between 1 and 65535, got %d", c.Port), code, &limit}
 	}
 	if _, err := ParseSecurity(string(c.Security)); err != nil {
 		return err
 	}
 	if c.Security == SecurityNone && c.Username != "" && !isLoopback(c.Host) {
-		return &ConfigError{"security", "credentials need starttls or tls"}
+		return &ConfigError{"security", "credentials need starttls or tls", problem.NeedsTLS, nil}
 	}
 	if c.From == "" {
-		return &ConfigError{"from", "from address is required"}
+		return &ConfigError{"from", "from address is required", problem.Required, nil}
 	}
 	if got, err := user.ParseEmail(c.From); err != nil || got == "" || got != c.From {
-		return &ConfigError{"from", "from must be a bare address like rezepte@example.org"}
+		return &ConfigError{"from", "from must be a bare address like rezepte@example.org", problem.NotEmail, nil}
 	}
 	return nil
 }

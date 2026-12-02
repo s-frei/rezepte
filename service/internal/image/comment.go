@@ -52,7 +52,7 @@ func (s *Service) StageCommentImage(ctx context.Context, recipeID string, actor 
 		return recipe.CommentImage{}, fmt.Errorf("read upload: %w", err)
 	}
 	if len(data) > MaxUploadBytes {
-		return recipe.CommentImage{}, fmt.Errorf("%w: larger than %d bytes", ErrInvalid, MaxUploadBytes)
+		return recipe.CommentImage{}, ErrFileTooLarge
 	}
 	id := uuid.NewV7().String()
 	dir := recipe.CommentImageDir(s.dir, recipeID, id)

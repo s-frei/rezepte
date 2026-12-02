@@ -10,6 +10,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
 
@@ -127,7 +128,7 @@ func RegisterDevice(api huma.API, svc *Service, device *Device, secureCookies bo
 		}
 		v, err := svc.Authenticate(ctx, entries[i].Token)
 		if errors.Is(err, ErrNoSession) {
-			return nil, huma.Error409Conflict("the session on this device has ended, sign in again")
+			return nil, problem.Coded(http.StatusConflict, problem.SessionEnded, "the session on this device has ended, sign in again")
 		}
 		if err != nil {
 			return nil, err
@@ -163,7 +164,7 @@ func RegisterDevice(api huma.API, svc *Service, device *Device, secureCookies bo
 			return nil, err
 		}
 		if in.UserID == active {
-			return nil, huma.Error409Conflict("the active account signs out instead")
+			return nil, problem.Coded(http.StatusConflict, problem.ActiveAccount, "the active account signs out instead")
 		}
 		rest := Handover(entries, nil, in.UserID)
 		if err := endDropped(ctx, svc, entries, rest); err != nil {

@@ -27,7 +27,7 @@ type IngredientRef struct {
 
 // Step is one preparation step and the ingredients its text points at.
 type Step struct {
-	Text       string          `json:"text" minLength:"1" maxLength:"2000"`
+	Text       string          `json:"text" minLength:"1" maxLength:"2000" pattern:"\\S"`
 	References []IngredientRef `json:"references" maxItems:"30" required:"false" doc:"Ingredient words of this step. A save rewrites the step: leaving this out or null removes its references, so send back what GET returned"`
 	Times      []StepTime      `json:"times" maxItems:"20" required:"false" doc:"Timed phrases of this step. A save rewrites the step: leaving this out or null removes its times, so send back what GET returned"`
 	Photos     []StepPhoto     `json:"photos" maxItems:"20" required:"false" doc:"Photo links of this step. A save rewrites the step: leaving this out or null removes its links, so send back what GET returned"`

@@ -309,9 +309,15 @@ func TestCreatePublicShare(t *testing.T) {
 	if err := s.settings.SetShareLifetimes(ctx, s.owner, nil, new(30)); err != nil {
 		t.Fatal(err)
 	}
-	for _, body := range []string{`{"days":null}`, `{"days":365}`, `{"days":2}`} {
-		if rec := s.do(http.MethodPost, "/api/v1/recipes/"+other.ID+"/public-share", body, mia); rec.Code != http.StatusUnprocessableEntity {
-			t.Errorf("create with %s above a 30 day maximum: %d, want 422: %s", body, rec.Code, rec.Body.String())
+	// Past the maximum says so with the maximum; 2 is no lifetime on offer,
+	// which the schema's enum refuses.
+	for body, code := range map[string]string{
+		`{"days":null}`: `"code":"above_max","limit":30`,
+		`{"days":365}`:  `"code":"above_max","limit":30`,
+		`{"days":2}`:    `"code":"not_one_of"`,
+	} {
+		if rec := s.do(http.MethodPost, "/api/v1/recipes/"+other.ID+"/public-share", body, mia); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), code) {
+			t.Errorf("create with %s above a 30 day maximum: %d, want 422 %s: %s", body, rec.Code, code, rec.Body.String())
 		}
 	}
 	if rec := s.do(http.MethodPost, "/api/v1/recipes/"+other.ID+"/public-share", `{}`, mia); rec.Code != http.StatusUnprocessableEntity {

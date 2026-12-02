@@ -13,6 +13,7 @@ import (
 
 	"github.com/s-frei/rezepte/service/internal/auth"
 	"github.com/s-frei/rezepte/service/internal/httpserver"
+	"github.com/s-frei/rezepte/service/internal/problem"
 )
 
 type preferencesBody struct {
@@ -72,7 +73,7 @@ type oneClickInput struct {
 // without the schema link a stranger could not follow.
 func gone(err error) error {
 	if errors.Is(err, errLinkGone) {
-		return httpserver.PublicError(http.StatusGone, errLinkGone.Error())
+		return httpserver.PublicError(http.StatusGone, errLinkGone.Error(), problem.At("", problem.LinkExpired, errLinkGone.Error()))
 	}
 	return err
 }
@@ -118,7 +119,7 @@ func Register(api huma.API, s *Service) {
 		}
 		prefs, err := s.SetPreferences(ctx, u, Prefs(in.Body))
 		if errors.Is(err, ErrUnknownKind) {
-			return nil, huma.Error422UnprocessableEntity(err.Error())
+			return nil, problem.Refuse(problem.NotOneOf, err.Error())
 		}
 		if err != nil {
 			return nil, err

@@ -10,12 +10,13 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 )
 
 type draftInput struct {
 	Body struct {
-		URL  string `json:"url,omitempty" required:"false" maxLength:"2000" doc:"Address of a recipe page; give this or text"`
+		URL  string `json:"url,omitempty" required:"false" maxLength:"2000" pattern:"^https?://" doc:"Address of a recipe page; give this or text"`
 		Text string `json:"text,omitempty" required:"false" maxLength:"65536" doc:"A recipe copied as plain text; give this or url"`
 	}
 }
@@ -54,7 +55,7 @@ func Register(api huma.API, svc *Service) {
 		hasURL, hasText := in.Body.URL != "", in.Body.Text != ""
 		if hasURL == hasText {
 			return nil, huma.Error422UnprocessableEntity("validation failed",
-				&huma.ErrorDetail{Location: "body", Message: "give exactly one of url and text"})
+				problem.At("body", problem.NeedsExactlyOne, "give exactly one of url and text"))
 		}
 		var res Result
 		var err error
@@ -68,9 +69,11 @@ func Register(api huma.API, svc *Service) {
 		switch {
 		case errors.Is(err, ErrUnreachable):
 			slog.InfoContext(ctx, "recipe import: fetch failed", "err", err)
-			return nil, huma.Error422UnprocessableEntity("import failed", &huma.ErrorDetail{Location: loc, Message: "unreachable"})
-		case errors.Is(err, ErrNoRecipe), errors.Is(err, ErrNoRecipeInText):
-			return nil, huma.Error422UnprocessableEntity("import failed", &huma.ErrorDetail{Location: loc, Message: err.Error()})
+			return nil, huma.Error422UnprocessableEntity("import failed", problem.At(loc, problem.Unreachable, ErrUnreachable.Error()))
+		case errors.Is(err, ErrNoRecipe):
+			return nil, huma.Error422UnprocessableEntity("import failed", problem.At(loc, problem.NoRecipe, err.Error()))
+		case errors.Is(err, ErrNoRecipeInText):
+			return nil, huma.Error422UnprocessableEntity("import failed", problem.At(loc, problem.NoRecipeInText, err.Error()))
 		case err != nil:
 			return nil, err
 		}

@@ -62,13 +62,16 @@ func (s *Service) permitted(ctx context.Context, actor user.User) (settings.Sett
 	return st, creator, nil
 }
 
-// lifetimeAllowed reports whether days (nil for no end) is one of the
-// offered lifetimes and within the owner's maximum.
-func lifetimeAllowed(days *int, st settings.Settings) bool {
+// checkLifetime refuses days (nil for no end) that is not one of the offered
+// lifetimes (ErrLifetime) or runs past the owner's maximum (*LifetimeError).
+func checkLifetime(days *int, st settings.Settings) error {
 	if days != nil && !slices.Contains(settings.ShareLifetimes, *days) {
-		return false
+		return ErrLifetime
 	}
-	return st.PublicShareMaxDays == nil || (days != nil && *days <= *st.PublicShareMaxDays)
+	if st.PublicShareMaxDays != nil && (days == nil || *days > *st.PublicShareMaxDays) {
+		return &LifetimeError{Max: *st.PublicShareMaxDays}
+	}
+	return nil
 }
 
 // expiry is when a link given days from now ends, as stored; nil for no end.
@@ -122,8 +125,8 @@ func (s *Service) Create(ctx context.Context, actor user.User, recipeID string, 
 		return share, ErrExists
 	}
 
-	if !lifetimeAllowed(days, st) {
-		return Share{}, ErrLifetime
+	if err := checkLifetime(days, st); err != nil {
+		return Share{}, err
 	}
 	recipeRow, err := s.q.GetRecipe(ctx, recipeID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -181,8 +184,8 @@ func (s *Service) Retime(ctx context.Context, actor user.User, id string, days *
 	if err != nil {
 		return Share{}, err
 	}
-	if !lifetimeAllowed(days, st) {
-		return Share{}, ErrLifetime
+	if err := checkLifetime(days, st); err != nil {
+		return Share{}, err
 	}
 	now := s.now()
 	expiresAt := expiry(now, days)

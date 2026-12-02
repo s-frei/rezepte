@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/mail"
 	"strings"
+	"unicode/utf8"
 )
 
 // ErrInvalidEmail means the value is not a bare email address.
@@ -19,7 +20,7 @@ func ParseEmail(s string) (string, error) {
 	if s == "" {
 		return "", nil
 	}
-	if len(s) > maxEmailLen {
+	if utf8.RuneCountInString(s) > maxEmailLen {
 		return "", ErrInvalidEmail
 	}
 	addr, err := mail.ParseAddress(s)

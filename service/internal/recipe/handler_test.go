@@ -336,7 +336,7 @@ func TestCreateRejectsUnresolvableReference(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
 		t.Fatal(err)
 	}
-	if len(problem.Errors) == 0 || problem.Errors[0].Location != "body.steps[0].references[0].ingredientName" {
+	if len(problem.Errors) == 0 || problem.Errors[0].Location != "body.steps[0].references[0].ingredientName" || !strings.Contains(rec.Body.String(), `"code":"stale_link"`) {
 		t.Fatalf("errors = %+v, body = %s", problem.Errors, rec.Body.String())
 	}
 }

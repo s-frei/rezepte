@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/s-frei/rezepte/service/internal/problem"
 )
 
 // checkOrigin rejects mutating API requests, and every request to the MCP
@@ -19,7 +21,7 @@ func checkOrigin(next http.Handler) http.Handler {
 			if origin := r.Header.Get("Origin"); origin != "" {
 				u, err := url.Parse(origin)
 				if err != nil || !strings.EqualFold(u.Host, r.Host) {
-					WriteProblem(w, http.StatusForbidden, "origin not allowed")
+					WriteProblem(w, http.StatusForbidden, "origin not allowed", problem.At("", problem.OriginNotAllowed, "origin not allowed"))
 					return
 				}
 			}

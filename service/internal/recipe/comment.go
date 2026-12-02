@@ -29,7 +29,10 @@ var (
 	ErrNotCommentAuthor       = errors.New("only the person who wrote a comment may edit it")
 	ErrCommentDeleteForbidden = errors.New("only the person who wrote a comment or an admin may delete it")
 	ErrInvalidComment         = errors.New("a comment is 1 to 2000 characters of plain text")
-	ErrInvalidCommentImages   = errors.New("a comment carries up to 4 different photos the writer uploaded for this recipe")
+	// The two other reasons a comment's text is ErrInvalidComment.
+	ErrBlankComment         = fmt.Errorf("%w: nothing visible in it", ErrInvalidComment)
+	ErrCommentTooLong       = fmt.Errorf("%w: too long", ErrInvalidComment)
+	ErrInvalidCommentImages = errors.New("a comment carries up to 4 different photos the writer uploaded for this recipe")
 )
 
 // Comment is one comment on a recipe, as one viewer sees it.
@@ -58,7 +61,7 @@ func NormalizeCommentBody(s string) (string, error) {
 	s = strings.ReplaceAll(s, "\r", "\n")
 	s = strings.TrimSpace(s)
 	if utf8.RuneCountInString(s) > MaxCommentRunes {
-		return "", ErrInvalidComment
+		return "", ErrCommentTooLong
 	}
 	visible := false
 	for _, r := range s {
@@ -69,7 +72,7 @@ func NormalizeCommentBody(s string) (string, error) {
 		visible = visible || !joiner && !unicode.IsSpace(r)
 	}
 	if !visible {
-		return "", ErrInvalidComment
+		return "", ErrBlankComment
 	}
 	return s, nil
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s-frei/rezepte/service/internal/mail"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
 
@@ -187,7 +188,7 @@ func Register(api huma.API, svc *Service, device *Device, secureCookies bool) {
 	}, func(ctx context.Context, in *loginInput) (*loginOutput, error) {
 		sess, err := svc.Login(ctx, in.Body.Username, in.Body.Password)
 		if errors.Is(err, user.ErrInvalidCredentials) {
-			return nil, huma.Error401Unauthorized("invalid username or password")
+			return nil, problem.Coded(http.StatusUnauthorized, problem.BadCredentials, "invalid username or password")
 		}
 		var throttled *ThrottledError
 		if errors.As(err, &throttled) {
@@ -277,10 +278,7 @@ func Register(api huma.API, svc *Service, device *Device, secureCookies bool) {
 		}
 		err := svc.users.ChangePassword(ctx, u.ID, in.Body.CurrentPassword, in.Body.Password)
 		if errors.Is(err, user.ErrWrongPassword) {
-			return nil, huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{
-				Location: "body.currentPassword",
-				Message:  "current password is wrong",
-			})
+			return nil, huma.Error422UnprocessableEntity("validation failed", problem.At("body.currentPassword", problem.WrongPassword, "current password is wrong"))
 		}
 		if mapped := BusyError(err); mapped != nil {
 			return nil, mapped
@@ -312,7 +310,7 @@ func Register(api huma.API, svc *Service, device *Device, secureCookies bool) {
 			return nil, huma.Error401Unauthorized("authentication required")
 		}
 		if in.Body.DisplayName == nil && in.Body.Color == nil && in.Body.Locale == nil && in.Body.Email == nil && in.Body.ShowPlanDates == nil {
-			return nil, huma.Error422UnprocessableEntity("nothing to change")
+			return nil, problem.Refuse(problem.NothingToChange, "nothing to change")
 		}
 		update := user.ProfileUpdate{DisplayName: in.Body.DisplayName}
 		if in.Body.Color != nil {
@@ -349,7 +347,7 @@ func Register(api huma.API, svc *Service, device *Device, secureCookies bool) {
 	}, func(ctx context.Context, in *inspectSetupInput) (*inspectSetupOutput, error) {
 		l, err := svc.PeekSetupLink(ctx, in.Body.Token)
 		if errors.Is(err, ErrNoSetupLink) {
-			return nil, huma.Error404NotFound("setup link not found or expired")
+			return nil, problem.Coded(http.StatusNotFound, problem.LinkExpired, "setup link not found or expired")
 		}
 		if err != nil {
 			return nil, err
@@ -375,7 +373,7 @@ func Register(api huma.API, svc *Service, device *Device, secureCookies bool) {
 	}, func(ctx context.Context, in *redeemSetupInput) (*loginOutput, error) {
 		sess, err := svc.RedeemWithPassword(ctx, in.Body.Token, in.Body.Password)
 		if errors.Is(err, ErrNoSetupLink) {
-			return nil, huma.Error404NotFound("setup link not found or expired")
+			return nil, problem.Coded(http.StatusNotFound, problem.LinkExpired, "setup link not found or expired")
 		}
 		if mapped := BusyError(err); mapped != nil {
 			return nil, mapped
@@ -438,7 +436,7 @@ func Register(api huma.API, svc *Service, device *Device, secureCookies bool) {
 	}, func(ctx context.Context, in *confirmInput) (*confirmOutput, error) {
 		addr, err := svc.Confirm(ctx, in.Body.Token)
 		if errors.Is(err, ErrNoConfirmation) {
-			return nil, huma.Error404NotFound("this link no longer works")
+			return nil, problem.Coded(http.StatusNotFound, problem.LinkExpired, "this link no longer works")
 		}
 		if err != nil {
 			return nil, err
@@ -473,9 +471,9 @@ func ResendError(err error) error {
 	var throttled *ThrottledError
 	switch {
 	case errors.Is(err, ErrNothingToConfirm):
-		return huma.Error409Conflict("no unconfirmed address")
+		return problem.Coded(http.StatusConflict, problem.NoPendingAddress, "no unconfirmed address")
 	case errors.Is(err, mail.ErrDisabled):
-		return huma.Error409Conflict("mail is not configured")
+		return problem.Coded(http.StatusConflict, problem.MailOff, "mail is not configured")
 	case errors.As(err, &throttled):
 		return tooManyRequests("a confirmation mail was sent a moment ago", throttled.RetryAfter)
 	case errors.Is(err, mail.ErrSend):
@@ -529,25 +527,15 @@ func BusyError(err error) error {
 func ProfileError(err error) error {
 	switch {
 	case errors.Is(err, user.ErrDisplayNameTooLong):
-		return huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{
-			Location: "body.displayName", Message: "display name is too long",
-		})
+		return huma.Error422UnprocessableEntity("validation failed", problem.Limited("body.displayName", problem.TooLong, user.MaxDisplayName, "display name is too long"))
 	case errors.Is(err, user.ErrInvalidDisplayName):
-		return huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{
-			Location: "body.displayName", Message: "display name must not contain control characters",
-		})
+		return huma.Error422UnprocessableEntity("validation failed", problem.At("body.displayName", problem.InvalidCharacters, "display name must not contain control characters"))
 	case errors.Is(err, user.ErrInvalidColor):
-		return huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{
-			Location: "body.color", Message: "unknown color",
-		})
+		return huma.Error422UnprocessableEntity("validation failed", problem.At("body.color", problem.NotOneOf, "unknown color"))
 	case errors.Is(err, user.ErrInvalidLocale):
-		return huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{
-			Location: "body.locale", Message: "unknown interface language",
-		})
+		return huma.Error422UnprocessableEntity("validation failed", problem.At("body.locale", problem.NotOneOf, "unknown interface language"))
 	case errors.Is(err, user.ErrInvalidEmail):
-		return huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{
-			Location: "body.email", Message: "not a valid email address",
-		})
+		return huma.Error422UnprocessableEntity("validation failed", problem.At("body.email", problem.NotEmail, "not a valid email address"))
 	}
 	return nil
 }

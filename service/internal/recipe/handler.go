@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/problem"
 )
 
 type listInput struct {
@@ -17,7 +18,7 @@ type listInput struct {
 	Have          []string `query:"have,explode" maxLength:"120" doc:"Ingredients the caller has, one parameter each, the first 100 counting: they lower a recipe's missing count, not its chips; needs ingredients"`
 	MaxMinutes    int      `query:"maxMinutes" minimum:"0" maximum:"1440" doc:"Only recipes whose total time is at most this many minutes"`
 	FavoritesOnly bool     `query:"favorites" doc:"Restrict to the caller's own favorites"`
-	Author        string   `query:"author" maxLength:"50" doc:"Restrict to recipes written by this username"`
+	Author        string   `query:"author" maxLength:"64" doc:"Restrict to recipes written by this username"`
 	Sort          string   `query:"sort" enum:"updated,created,title,tasty" default:"updated" doc:"Result order: tasty puts the most tasty marks first; updated, with a q, puts the best matches first"`
 	Page          int      `query:"page" minimum:"1" default:"1" doc:"1-based page number"`
 	Limit         int      `query:"limit" minimum:"1" maximum:"100" default:"24" doc:"Page size"`
@@ -76,7 +77,7 @@ type tagListInput struct {
 	Tags          []string `query:"tags" doc:"Count only recipes carrying all of these tags"`
 	MaxMinutes    int      `query:"maxMinutes" minimum:"0" maximum:"1440" doc:"Count only recipes whose total time is at most this many minutes"`
 	FavoritesOnly bool     `query:"favorites" doc:"Count only the caller's own favorites"`
-	Author        string   `query:"author" maxLength:"50" doc:"Count only recipes written by this username"`
+	Author        string   `query:"author" maxLength:"64" doc:"Count only recipes written by this username"`
 }
 
 type tagListOutput struct {
@@ -206,12 +207,8 @@ func Register(api huma.API, svc *Service) {
 			return nil, huma.Error401Unauthorized("authentication required")
 		}
 		r, err := svc.CreateAnnounced(ctx, u.ID, in.Body)
-		var refErr *RefError
-		if errors.As(err, &refErr) {
-			return nil, huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{
-				Location: refErr.Location(),
-				Message:  refErr.Msg,
-			})
+		if herr := inputError(err); herr != nil {
+			return nil, herr
 		}
 		if err != nil {
 			return nil, err
@@ -242,12 +239,8 @@ func Register(api huma.API, svc *Service) {
 		if herr := accessError(err); herr != nil {
 			return nil, herr
 		}
-		var refErr *RefError
-		if errors.As(err, &refErr) {
-			return nil, huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{
-				Location: refErr.Location(),
-				Message:  refErr.Msg,
-			})
+		if herr := inputError(err); herr != nil {
+			return nil, herr
 		}
 		if err != nil {
 			return nil, err
@@ -346,7 +339,7 @@ func Register(api huma.API, svc *Service) {
 			case errors.Is(err, ErrNotFound):
 				return nil, huma.Error404NotFound("recipe not found")
 			case errors.Is(err, ErrOwnRecipe):
-				return nil, huma.Error403Forbidden(err.Error())
+				return nil, problem.Coded(http.StatusForbidden, problem.OwnRecipe, err.Error())
 			}
 			return nil, err
 		}
@@ -457,7 +450,21 @@ func fillCaller(ctx context.Context, svc *Service, r *Recipe) error {
 func accessError(err error) error {
 	switch {
 	case errors.Is(err, ErrEditForbidden), errors.Is(err, ErrDeleteForbidden):
-		return huma.Error403Forbidden(err.Error())
+		return problem.Coded(http.StatusForbidden, problem.Locked, err.Error())
+	}
+	return nil
+}
+
+// inputError turns a RefError or BlankError into the 422 that names the
+// exact JSON path; any other error gives nil.
+func inputError(err error) error {
+	var refErr *RefError
+	if errors.As(err, &refErr) {
+		return huma.Error422UnprocessableEntity("validation failed", problem.At(refErr.Location(), problem.StaleLink, refErr.Msg))
+	}
+	var blank *BlankError
+	if errors.As(err, &blank) {
+		return huma.Error422UnprocessableEntity("validation failed", problem.At(blank.Where, problem.Blank, blank.Error()))
 	}
 	return nil
 }

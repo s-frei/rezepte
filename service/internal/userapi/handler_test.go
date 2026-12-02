@@ -592,7 +592,7 @@ func TestDelete(t *testing.T) {
 	samID, kimID := idOf(t, items, "sam"), idOf(t, items, "kim")
 	kim := loginAs(t, h, "kim", "pw")
 
-	if rec := doReq(h, http.MethodDelete, "/api/v1/users/"+samID, "", sam); rec.Code != http.StatusConflict {
+	if rec := doReq(h, http.MethodDelete, "/api/v1/users/"+samID, "", sam); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"cannot_delete_self"`) {
 		t.Fatalf("self delete: status %d: %s", rec.Code, rec.Body.String())
 	}
 	if rec := doReq(h, http.MethodDelete, "/api/v1/users/"+kimID, "", sam); rec.Code != http.StatusNoContent {
@@ -1603,5 +1603,29 @@ func TestResendUserConfirmationRefusesAPlainAdminOnAnAdmin(t *testing.T) {
 	kim := loginAs(t, h, "kim", "pw")
 	if rec := resendFor(h, ada.ID, kim); rec.Code != http.StatusForbidden {
 		t.Fatalf("member = %d", rec.Code)
+	}
+}
+
+func TestCreateUserShortPasswordNamesTheLimit(t *testing.T) {
+	h := newHandler(t)
+	c := loginAs(t, h, "sam", "pw")
+	rec := doReq(h, http.MethodPost, "/api/v1/users", `{"username":"anna","role":"user","password":"short"}`, c)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"location":"body.password"`) || !strings.Contains(rec.Body.String(), `"code":"too_short","limit":8`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestUsernameTakenNamesItsField(t *testing.T) {
+	h := newHandler(t)
+	c := loginAs(t, h, "sam", "pw")
+	rec := doReq(h, http.MethodPost, "/api/v1/users", `{"username":"kim","role":"user","password":"password1"}`, c)
+	var out struct {
+		Errors []struct{ Location, Code string }
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusConflict || len(out.Errors) != 1 || out.Errors[0].Location != "body.username" || out.Errors[0].Code != "taken" {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
 }

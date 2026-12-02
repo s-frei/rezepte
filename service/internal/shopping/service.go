@@ -13,6 +13,7 @@ import (
 	"github.com/s-frei/rezepte/service/internal/db"
 	"github.com/s-frei/rezepte/service/internal/db/sqlc"
 	"github.com/s-frei/rezepte/service/internal/ingredient"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/recipeimport"
 )
@@ -72,22 +73,49 @@ func (s *Service) stamp() string { return db.FormatTime(s.now()) }
 
 func newID() string { return uuid.NewV7().String() }
 
-func invalid(msg string) error { return fmt.Errorf("%w: %s", ErrInvalid, msg) }
+// invalid is an ErrInvalid that names no field, with the code that says why.
+func invalid(code problem.Code, msg string) error { return InvalidAt("", code, msg) }
+
+// FieldError is an ErrInvalid with the code that says why, and the body
+// field it refuses when it names one; the handlers answer it at that field,
+// whatever field the operation guessed.
+// Location holds the bare field name until Refusal answers it.
+type FieldError struct{ problem.ErrorDetail }
+
+func (e *FieldError) Error() string { return ErrInvalid.Error() + ": " + e.Message }
+func (e *FieldError) Unwrap() error { return ErrInvalid }
+
+// InvalidAt is ErrInvalid with code and msg, at the body field named field.
+func InvalidAt(field string, code problem.Code, msg string) error {
+	return &FieldError{problem.ErrorDetail{Location: field, Message: msg, Code: code}}
+}
+
+// LimitedAt is InvalidAt with the bound the value broke.
+func LimitedAt(field string, code problem.Code, limit float64, msg string) error {
+	return &FieldError{problem.ErrorDetail{Location: field, Message: msg, Code: code, Limit: &limit}}
+}
 
 // CheckServings refuses servings outside 1-99, on a list as on a plan.
 func CheckServings(n int) error {
-	if n < 1 || n > 99 {
-		return invalid("servings must be 1-99")
+	code, limit := problem.BelowMin, 1.0
+	switch {
+	case n > 99:
+		code, limit = problem.AboveMax, 99
+	case n >= 1:
+		return nil
 	}
-	return nil
+	return LimitedAt("servings", code, limit, "servings must be 1-99")
 }
 
 // Clean trims text and checks its length in runes; the meal plan's fields
-// use it too.
+// use it too. Its refusals carry the codes the schema's own would.
 func Clean(field, text string, maxRunes int) (string, error) {
 	text = strings.TrimSpace(text)
-	if n := utf8.RuneCountInString(text); n == 0 || n > maxRunes {
-		return "", invalid(fmt.Sprintf("%s must be 1-%d characters", field, maxRunes))
+	switch n := utf8.RuneCountInString(text); {
+	case n == 0:
+		return "", InvalidAt(field, problem.Blank, "must not be empty")
+	case n > maxRunes:
+		return "", LimitedAt(field, problem.TooLong, float64(maxRunes), fmt.Sprintf("longer than %d characters", maxRunes))
 	}
 	return text, nil
 }
@@ -317,7 +345,7 @@ func (s *Service) Leave(ctx context.Context, userID, listID string) error {
 		return fmt.Errorf("get shopping list creator: %w", err)
 	}
 	if err == nil && creator == userID {
-		return invalid("the creator cannot leave")
+		return invalid(problem.NotAllowed, "the creator cannot leave")
 	}
 	n, err := s.q.DeleteShoppingMembership(ctx, sqlc.DeleteShoppingMembershipParams{ListID: listID, UserID: userID})
 	if err != nil {
@@ -348,10 +376,10 @@ func (s *Service) Invite(ctx context.Context, userID, listID, inviteeID string) 
 		return List{}, err
 	}
 	if inviteeID == userID {
-		return List{}, invalid("you cannot invite yourself")
+		return List{}, invalid(problem.NotAllowed, "you cannot invite yourself")
 	}
 	if _, err := s.q.GetUserByID(ctx, inviteeID); errors.Is(err, sql.ErrNoRows) {
-		return List{}, invalid("no such person")
+		return List{}, invalid(problem.NotFound, "no such person")
 	} else if err != nil {
 		return List{}, fmt.Errorf("get invitee: %w", err)
 	}
@@ -531,7 +559,7 @@ func (s *Service) addRecipe(ctx context.Context, q *sqlc.Queries, userID, listID
 		return fmt.Errorf("get recipe: %w", err)
 	}
 	if len(include) == 0 {
-		return invalid("pick at least one ingredient")
+		return invalid(problem.Required, "pick at least one ingredient")
 	}
 	groups, err := q.ListIngredientGroupsByRecipe(ctx, recipeID)
 	if err != nil {
@@ -555,7 +583,7 @@ func (s *Service) addRecipe(ctx context.Context, q *sqlc.Queries, userID, listID
 	pickedGroup := make([]*string, 0, len(include))
 	for _, ref := range include {
 		if ref.Group < 0 || ref.Group >= len(groups) || ref.Index < 0 || ref.Index >= len(byGroup[groups[ref.Group].ID]) {
-			return invalid(fmt.Sprintf("ingredient %d/%d does not exist", ref.Group, ref.Index))
+			return invalid(problem.NotFound, fmt.Sprintf("ingredient %d/%d does not exist", ref.Group, ref.Index))
 		}
 		picked = append(picked, byGroup[groups[ref.Group].ID][ref.Index])
 		pickedGroup = append(pickedGroup, groups[ref.Group].Name)
@@ -749,10 +777,10 @@ func (s *Service) ClearChecked(ctx context.Context, userID, listID string) (List
 func (s *Service) SetDepartment(ctx context.Context, userID, name string, d Department) error {
 	key := ingredient.Key(name)
 	if key == "" {
-		return invalid("name must not be empty")
+		return InvalidAt("name", problem.Blank, "name must not be empty")
 	}
 	if !d.Valid() {
-		return invalid("unknown department")
+		return InvalidAt("department", problem.NotOneOf, "unknown department")
 	}
 	err := s.q.UpsertDepartmentOverride(ctx, sqlc.UpsertDepartmentOverrideParams{NameKey: key, Department: string(d), UpdatedBy: &userID, UpdatedAt: s.stamp()})
 	if err != nil {

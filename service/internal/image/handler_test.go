@@ -319,7 +319,7 @@ func TestUploadRejections(t *testing.T) {
 
 	body, ct = multipartBody(t, pngBytes(t, 32, 32), "image/png")
 	rec := doReq(h, http.MethodPost, "/api/v1/recipes/"+r.ID+"/images", body, ct, cookie)
-	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "64-12000") {
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"code":"image_too_small","limit":64`) {
 		t.Fatalf("too small: %d %s", rec.Code, rec.Body.String())
 	}
 
@@ -327,7 +327,7 @@ func TestUploadRejections(t *testing.T) {
 	// header alone reaches the guard, so no 288 MiB buffer is ever needed.
 	body, ct = multipartBody(t, pngHeader(12000, 6000), "image/png")
 	rec = doReq(h, http.MethodPost, "/api/v1/recipes/"+r.ID+"/images", body, ct, cookie)
-	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "60 megapixels") {
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"code":"image_too_large"`) {
 		t.Fatalf("72 MP: %d %s", rec.Code, rec.Body.String())
 	}
 

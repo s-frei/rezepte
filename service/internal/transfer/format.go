@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 )
 
@@ -79,6 +80,8 @@ type archiveStep struct {
 type Error struct {
 	Location string
 	Msg      string
+	// Detail is the coded refusal of a schema error, nil for any other.
+	Detail *problem.ErrorDetail
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.Location, e.Msg) }

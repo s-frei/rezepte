@@ -300,7 +300,7 @@ func TestLocaleValidated(t *testing.T) {
 	r := p.recipe(t, "Soup")
 	for locale, want := range map[string]int{"fr": http.StatusUnprocessableEntity, "": http.StatusUnprocessableEntity, "de": http.StatusOK} {
 		req := pdfRequest(BundleSingle, client(r.ID, "Soup"))
-		req.Locale = locale
+		req.Locale = user.Locale(locale)
 		if rec := p.post(t, "kim", marshal(t, req)); rec.Code != want {
 			t.Errorf("%q: status %d, want %d: %s", locale, rec.Code, want, rec.Body.String())
 		}

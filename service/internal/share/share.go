@@ -5,6 +5,7 @@ package share
 
 import (
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -114,3 +115,14 @@ func evaluate(startsAt time.Time, expiresAt *time.Time, instanceOn, creatorAllow
 		return StatusActive, effective, serving
 	}
 }
+
+// LifetimeError is the ErrLifetime of a lifetime that is offered but runs
+// past the instance maximum of Max days.
+type LifetimeError struct{ Max int }
+
+func (e *LifetimeError) Error() string {
+	return fmt.Sprintf("%s: more than the instance maximum of %d days", ErrLifetime, e.Max)
+}
+
+// Unwrap makes every LifetimeError an ErrLifetime.
+func (e *LifetimeError) Unwrap() error { return ErrLifetime }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/sign"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
@@ -75,7 +76,7 @@ type linkInput struct {
 func requireLink(api huma.API, links *UploadLinks) func(ctx huma.Context, next func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
 		if !links.signer.Verify(linkSubject(ctx.Param("id"), ctx.Query("user")), ctx.Query("token")) {
-			_ = huma.WriteErr(api, ctx, http.StatusForbidden, "upload link invalid or expired")
+			_ = huma.WriteErr(api, ctx, http.StatusForbidden, "upload link invalid or expired", problem.At("", problem.LinkExpired, "upload link invalid or expired"))
 			return
 		}
 		next(ctx)
@@ -102,7 +103,7 @@ func RegisterUploadLink(api huma.API, svc *Service, links *UploadLinks) {
 		defer file.Close()
 		u, err := links.users.ByID(ctx, in.User)
 		if errors.Is(err, user.ErrNotFound) {
-			return nil, huma.Error403Forbidden("upload link invalid or expired")
+			return nil, problem.Coded(http.StatusForbidden, problem.LinkExpired, "upload link invalid or expired")
 		}
 		if err != nil {
 			return nil, fmt.Errorf("load link user: %w", err)

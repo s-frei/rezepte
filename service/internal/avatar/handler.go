@@ -11,6 +11,7 @@ import (
 
 	"github.com/s-frei/rezepte/service/internal/auth"
 	"github.com/s-frei/rezepte/service/internal/image"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
 
@@ -179,20 +180,18 @@ func requireOwner(ctx context.Context) error {
 		return huma.Error401Unauthorized("authentication required")
 	}
 	if err := user.GuardProfileEdit(actor.Role); err != nil {
-		return huma.Error403Forbidden("superadmin role required")
+		return problem.Coded(http.StatusForbidden, problem.RoleRequired, "superadmin role required")
 	}
 	return nil
 }
 
 // avatarErr maps domain errors to their status; anything else is a 500.
 func avatarErr(err error) error {
-	switch {
-	case errors.Is(err, ErrNotFound):
+	if errors.Is(err, ErrNotFound) {
 		return huma.Error404NotFound(err.Error())
-	case errors.Is(err, image.ErrUnsupported):
-		return huma.Error415UnsupportedMediaType(err.Error())
-	case errors.Is(err, image.ErrInvalid), errors.Is(err, image.ErrTooLarge), errors.Is(err, image.ErrBadCrop):
-		return huma.Error422UnprocessableEntity(err.Error())
+	}
+	if refusal := image.UploadRefusal(err); refusal != nil {
+		return refusal
 	}
 	return err
 }

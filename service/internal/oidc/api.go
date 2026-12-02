@@ -10,6 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
 
@@ -109,7 +110,7 @@ func Register(api huma.API, l *Login) {
 		err := l.users.UnlinkIdentity(ctx, u.ID, cfg.Issuer)
 		switch {
 		case errors.Is(err, user.ErrLastCredential):
-			return nil, huma.Error409Conflict("set a password before disconnecting")
+			return nil, problem.Coded(http.StatusConflict, problem.NeedsPassword, "set a password before disconnecting")
 		case errors.Is(err, user.ErrNotFound):
 			return nil, huma.Error404NotFound("no identity connected")
 		case err != nil:
@@ -138,7 +139,7 @@ func Register(api huma.API, l *Login) {
 			return nil, huma.Error401Unauthorized("authentication required")
 		}
 		if !actor.Role.IsAdmin() {
-			return nil, huma.Error403Forbidden("admin role required")
+			return nil, problem.Coded(http.StatusForbidden, problem.RoleRequired, "admin role required")
 		}
 		cfg, ok := l.settings.active(ctx)
 		if !ok {
@@ -147,9 +148,9 @@ func Register(api huma.API, l *Login) {
 		err := l.users.RemoveIdentity(ctx, actor, in.ID, cfg.Issuer)
 		switch {
 		case errors.Is(err, user.ErrSuperadminProtected):
-			return nil, huma.Error409Conflict("the superadmin cannot be modified")
+			return nil, problem.Coded(http.StatusConflict, problem.OwnerProtected, "the superadmin cannot be modified")
 		case errors.Is(err, user.ErrSuperadminRequired):
-			return nil, huma.Error403Forbidden("superadmin role required")
+			return nil, problem.Coded(http.StatusForbidden, problem.RoleRequired, "superadmin role required")
 		case errors.Is(err, user.ErrNotFound):
 			return nil, huma.Error404NotFound("no identity connected")
 		case err != nil:

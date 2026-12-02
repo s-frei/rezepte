@@ -11,6 +11,7 @@ import (
 
 	"github.com/s-frei/rezepte/service/internal/auth"
 	"github.com/s-frei/rezepte/service/internal/db/sqlc"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/shopping"
 )
 
@@ -36,12 +37,12 @@ type (
 		Today string `query:"today" format:"date" doc:"The reader's today (YYYY-MM-DD): unlisted leaves out the days before it; left out, today in the server's time zone"`
 	}
 	planNameBody struct {
-		Name string `json:"name" minLength:"1" maxLength:"80" doc:"Plan name; surrounding whitespace is trimmed"`
+		Name string `json:"name" minLength:"1" maxLength:"80" pattern:"\\S" doc:"Plan name; surrounding whitespace is trimmed"`
 	}
 	planAddBody struct {
 		Day      *string `json:"day,omitempty" format:"date" doc:"The day (YYYY-MM-DD); left out, the tray"`
 		RecipeID *string `json:"recipeId,omitempty" doc:"The recipe to plan; give this or title"`
-		Title    *string `json:"title,omitempty" maxLength:"120" doc:"A free text such as \"Reste\"; give this or recipeId"`
+		Title    *string `json:"title,omitempty" maxLength:"120" pattern:"\\S" doc:"A free text such as \"Reste\"; give this or recipeId"`
 		Servings *int    `json:"servings,omitempty" minimum:"1" maximum:"99" doc:"A recipe's servings; left out, the recipe's own"`
 	}
 	planEntryBody struct {
@@ -55,7 +56,7 @@ type (
 	}
 	planShoppingBody struct {
 		ListID      *string        `json:"listId,omitempty" doc:"A list the caller can access; give this or newListName"`
-		NewListName *string        `json:"newListName,omitempty" maxLength:"80" doc:"The name of a new list of the caller's"`
+		NewListName *string        `json:"newListName,omitempty" maxLength:"80" pattern:"\\S" doc:"The name of a new list of the caller's"`
 		Picks       []planPickBody `json:"picks" minItems:"1" maxItems:"200"`
 		AlsoListed  bool           `json:"alsoListed,omitempty" doc:"Skip an entry only when it is on this list already; left out, an entry on any list the caller can access is skipped"`
 	}
@@ -65,7 +66,7 @@ type (
 		ListID string `json:"listId"`
 	}
 	planStapleBody struct {
-		Name   string `json:"name" minLength:"1" maxLength:"200"`
+		Name   string `json:"name" minLength:"1" maxLength:"200" pattern:"\\S"`
 		Staple bool   `json:"staple" doc:"true marks the name as a staple, false unmarks it"`
 	}
 	// StapleList is the response body of the staples operations.
@@ -196,7 +197,7 @@ func Register(api huma.API, svc *Service) {
 		case errors.Is(err, ErrRecipeNotFound), errors.Is(err, shopping.ErrRecipeNotFound):
 			return huma.Error404NotFound("recipe not found")
 		case errors.Is(err, ErrInvalid):
-			return invalidField(strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "), field)
+			return shopping.Refusal(err, field)
 		}
 		return err
 	}
@@ -208,8 +209,15 @@ func Register(api huma.API, svc *Service) {
 			return from, to, nil
 		}
 		if err := checkRange(r.From, r.To); err != nil {
-			msg := strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")
-			return "", "", huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{Location: "query.from", Message: msg})
+			// to is the bad end unless from is not a day itself.
+			d := &problem.ErrorDetail{Code: problem.Invalid, Location: "query.to", Message: strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")}
+			if fe := new(shopping.FieldError); errors.As(err, &fe) {
+				d.Code, d.Limit = fe.Code, fe.Limit
+			}
+			if _, perr := parseDay(r.From); perr != nil {
+				d.Location = "query.from"
+			}
+			return "", "", huma.Error422UnprocessableEntity("validation failed", d)
 		}
 		return r.From, r.To, nil
 	}
@@ -470,13 +478,4 @@ func Register(api huma.API, svc *Service) {
 		func(ctx context.Context, in *planID) (*emptyOut, error) {
 			return command(ctx, func(uid string) error { return svc.Leave(ctx, uid, in.ID) })
 		})
-}
-
-// invalidField is a 422 naming the body field when there is one.
-func invalidField(msg, field string) error {
-	d := &huma.ErrorDetail{Message: msg}
-	if field != "" {
-		d.Location = "body." + field
-	}
-	return huma.Error422UnprocessableEntity("validation failed", d)
 }

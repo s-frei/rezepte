@@ -194,8 +194,8 @@ func TestPublicRecipeFailsAlike(t *testing.T) {
 	// answers differently - "$schema" included.
 	photo := s.do(http.MethodGet, "/public-images/"+tokenOf(sh)+"/"+s.recipe.ID+"/thumb.jpg", "", nil)
 	bodies = append(bodies, photo.Body.String())
-	if got := keysOf(t, []byte(bodies[0])); !slices.Equal(got, []string{"detail", "status", "title"}) {
-		t.Errorf("404 keys = %v, want detail, status and title", got)
+	if got := keysOf(t, []byte(bodies[0])); !slices.Equal(got, []string{"detail", "errors", "status", "title"}) {
+		t.Errorf("404 keys = %v, want detail, errors, status and title", got)
 	}
 
 	for i, b := range bodies {

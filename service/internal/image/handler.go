@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 )
 
@@ -208,15 +209,48 @@ func imageErr(err error) error {
 	case errors.Is(err, ErrNotFound):
 		return huma.Error404NotFound(err.Error())
 	case errors.Is(err, recipe.ErrEditForbidden):
-		return huma.Error403Forbidden(err.Error())
+		return problem.Coded(http.StatusForbidden, problem.Locked, err.Error())
 	case errors.Is(err, ErrAlreadyInRecipe):
-		return huma.Error409Conflict(err.Error())
-	case errors.Is(err, ErrUnsupported):
-		return huma.Error415UnsupportedMediaType(err.Error())
-	case errors.Is(err, ErrInvalid), errors.Is(err, ErrTooLarge), errors.Is(err, ErrTooMany), errors.Is(err, ErrBadOrder):
-		return huma.Error422UnprocessableEntity(err.Error())
+		return problem.Coded(http.StatusConflict, problem.AlreadyAdded, err.Error())
+	}
+	if refusal := UploadRefusal(err); refusal != nil {
+		return refusal
 	}
 	return err
+}
+
+// UploadRefusal is the answer to a picture the service will not take, for
+// the recipe photos and the avatars alike: the status it always had, now
+// with the code that says why. Nil for any other error.
+func UploadRefusal(err error) error {
+	const file = "body.file"
+	at := func(location string, code problem.Code) error {
+		return huma.Error422UnprocessableEntity(err.Error(), problem.At(location, code, err.Error()))
+	}
+	limited := func(code problem.Code, limit float64) error {
+		return huma.Error422UnprocessableEntity(err.Error(), problem.Limited(file, code, limit, err.Error()))
+	}
+	switch {
+	case errors.Is(err, ErrUnsupported):
+		return huma.Error415UnsupportedMediaType(err.Error(), problem.At(file, problem.UnsupportedType, err.Error()))
+	case errors.Is(err, ErrTooSmall):
+		return limited(problem.ImageTooSmall, minSide)
+	case errors.Is(err, ErrSideTooLong):
+		return limited(problem.ImageTooLarge, maxSide)
+	case errors.Is(err, ErrTooLarge):
+		return at(file, problem.ImageTooLarge)
+	case errors.Is(err, ErrFileTooLarge):
+		return limited(problem.FileTooLarge, MaxUploadBytes)
+	case errors.Is(err, ErrInvalid):
+		return at(file, problem.UnreadableFile)
+	case errors.Is(err, ErrTooMany):
+		return limited(problem.TooMany, maxImages)
+	case errors.Is(err, ErrBadOrder):
+		return at("body.imageIds", problem.OrderMismatch)
+	case errors.Is(err, ErrBadCrop):
+		return at("body.crop", problem.BadCrop)
+	}
+	return nil
 }
 
 // LimitUpload enforces the upload cap on the wire. A declared
@@ -234,7 +268,8 @@ func LimitUpload(api huma.API) func(ctx huma.Context, next func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
 		r, w := humago.Unwrap(ctx)
 		if r.ContentLength > MaxUploadBytes {
-			_ = huma.WriteErr(api, ctx, http.StatusRequestEntityTooLarge, "upload larger than 10 MiB")
+			_ = huma.WriteErr(api, ctx, http.StatusRequestEntityTooLarge, "upload larger than 10 MiB",
+				problem.Limited("body.file", problem.FileTooLarge, MaxUploadBytes, "upload larger than 10 MiB"))
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, MaxUploadBytes)

@@ -16,6 +16,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
 
@@ -52,7 +53,7 @@ type listOutput struct {
 
 type createInput struct {
 	Body struct {
-		Name   string   `json:"name" minLength:"1" maxLength:"64"`
+		Name   string   `json:"name" minLength:"1" maxLength:"64" pattern:"\\S"`
 		Scopes []string `json:"scopes" minItems:"1" uniqueItems:"true" enum:"recipes:read,recipes:write,recipes:delete,users:read,users:write,lists:read,lists:write,plan:read,plan:write"`
 		// ExpiresInDays keeps the server as the clock: a client cannot set an
 		// expiry in the past or centuries out. Absent means no expiry.
@@ -137,7 +138,7 @@ func Register(api huma.API, tokens *auth.TokenService) {
 		}
 		raw, tok, err := tokens.Create(ctx, u.ID, in.Body.Name, in.Body.Scopes, expires)
 		if errors.Is(err, auth.ErrInvalidScope) {
-			return nil, huma.Error422UnprocessableEntity(err.Error())
+			return nil, huma.Error422UnprocessableEntity(err.Error(), problem.At("body.scopes", problem.NotOneOf, err.Error()))
 		}
 		if err != nil {
 			return nil, err

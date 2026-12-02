@@ -215,3 +215,11 @@ func TestSettingsExposePDF(t *testing.T) {
 		t.Errorf("set: %d %s", rec.Code, body)
 	}
 }
+
+func TestDigestHourAbove23Names(t *testing.T) {
+	h := newHandler(t)
+	rec := do(h, http.MethodPatch, "/api/v1/settings", `{"recipeDigestHour":24}`, login(t, h, "olga"))
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"location":"body.recipeDigestHour"`) || !strings.Contains(rec.Body.String(), `"code":"above_max","limit":23`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}

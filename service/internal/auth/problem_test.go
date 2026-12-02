@@ -16,7 +16,7 @@ func TestProblemBodies(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/openapi.json", nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	want := `{"title":"Unauthorized","status":401,"detail":"authentication required"}` + "\n"
+	want := `{"title":"Unauthorized","status":401,"detail":"authentication required","errors":[{"code":"unauthenticated","message":"authentication required"}]}` + "\n"
 	if rec.Code != http.StatusUnauthorized || rec.Body.String() != want {
 		t.Errorf("= %d %q, want 401 %q", rec.Code, rec.Body.String(), want)
 	}

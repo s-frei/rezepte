@@ -12,6 +12,7 @@ import (
 
 	"github.com/s-frei/rezepte/service/internal/auth"
 	"github.com/s-frei/rezepte/service/internal/mail"
+	codes "github.com/s-frei/rezepte/service/internal/problem"
 )
 
 type keyOutput struct {
@@ -40,7 +41,7 @@ type alarmInput struct {
 		FireAt   time.Time `json:"fireAt" doc:"When to send, at most 7 days ahead and at most a minute past"`
 		Title    string    `json:"title" minLength:"1" maxLength:"120"`
 		Body     string    `json:"body" maxLength:"200"`
-		URL      string    `json:"url" maxLength:"300" doc:"The page a click opens; starts with /recipes/"`
+		URL      string    `json:"url" maxLength:"300" pattern:"^/recipes/" doc:"The page a click opens; starts with /recipes/"`
 	}
 }
 
@@ -67,8 +68,12 @@ func decodeKey(s string) []byte {
 // problem maps the service's errors to responses.
 func problem(err error) error {
 	switch {
-	case errors.Is(err, ErrForeignEndpoint), errors.Is(err, ErrInvalid), errors.Is(err, ErrTooMany):
-		return huma.Error422UnprocessableEntity(err.Error())
+	case errors.Is(err, ErrForeignEndpoint):
+		return huma.Error422UnprocessableEntity(err.Error(), codes.At("body.endpoint", codes.NotAllowed, err.Error()))
+	case errors.Is(err, ErrTooMany):
+		return codes.Refuse(codes.TooMany, err.Error())
+	case errors.Is(err, ErrInvalid):
+		return codes.Refuse(codes.Invalid, err.Error())
 	case errors.Is(err, ErrUnknownSubscription):
 		return huma.Error404NotFound(err.Error())
 	case errors.Is(err, ErrTooSoon):

@@ -3,6 +3,7 @@ package auth_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"github.com/s-frei/rezepte/service/internal/config"
 	"github.com/s-frei/rezepte/service/internal/db/dbtest"
 	"github.com/s-frei/rezepte/service/internal/httpserver"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
 
@@ -86,7 +88,7 @@ func login(t *testing.T, h http.Handler) *http.Cookie {
 
 func TestLoginRejectsWrongPassword(t *testing.T) {
 	rec := do(newHandler(t), http.MethodPost, "/api/v1/auth/login", `{"username":"sam","password":"x"}`, nil)
-	if rec.Code != http.StatusUnauthorized {
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"code":"bad_credentials"`) {
 		t.Fatalf("status %d", rec.Code)
 	}
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/problem+json") {
@@ -126,7 +128,7 @@ func TestLoginValidatesBody(t *testing.T) {
 
 func TestMeRequiresSession(t *testing.T) {
 	rec := do(newHandler(t), http.MethodGet, "/api/v1/auth/me", "", nil)
-	if rec.Code != http.StatusUnauthorized {
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"code":"unauthenticated"`) {
 		t.Fatalf("status %d", rec.Code)
 	}
 }
@@ -306,7 +308,7 @@ func TestChangeOwnPassword(t *testing.T) {
 	c2 := login(t, h)
 
 	rec := do(h, http.MethodPatch, "/api/v1/auth/me", `{"currentPassword":"wrong","password":"brand-new-pw"}`, c1)
-	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"location":"body.currentPassword"`) {
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"location":"body.currentPassword"`) || !strings.Contains(rec.Body.String(), `"code":"wrong_password"`) {
 		t.Fatalf("wrong current: status %d: %s", rec.Code, rec.Body.String())
 	}
 	rec = do(h, http.MethodPatch, "/api/v1/auth/me", `{"currentPassword":"pw","password":"short"}`, c1)
@@ -398,6 +400,24 @@ func TestUpdateOwnProfileRefusesATooLongName(t *testing.T) {
 	}
 }
 
+// TestProfileErrorIsCoded: what the service refuses behind the schema names
+// its field and its reason.
+func TestProfileErrorIsCoded(t *testing.T) {
+	for err, want := range map[error][2]string{
+		user.ErrDisplayNameTooLong: {"body.displayName", "too_long"},
+		user.ErrInvalidDisplayName: {"body.displayName", "invalid_characters"},
+		user.ErrInvalidColor:       {"body.color", "not_one_of"},
+		user.ErrInvalidLocale:      {"body.locale", "not_one_of"},
+		user.ErrInvalidEmail:       {"body.email", "not_email"},
+	} {
+		var got *problem.ErrorModel
+		if !errors.As(auth.ProfileError(err), &got) || len(got.Errors) != 1 ||
+			got.Errors[0].Location != want[0] || string(got.Errors[0].Code) != want[1] {
+			t.Errorf("%v: got %+v, want %v", err, got, want)
+		}
+	}
+}
+
 func TestUpdateOwnProfileRequiresSession(t *testing.T) {
 	rec := do(newHandler(t), http.MethodPatch, "/api/v1/auth/me/profile", `{"displayName":"x"}`, nil)
 	if rec.Code != http.StatusUnauthorized {
@@ -445,7 +465,7 @@ func TestUpdateOwnProfileRejectsAnUnknownLocale(t *testing.T) {
 	var problem struct {
 		Errors []struct {
 			Location string `json:"location"`
-			Message  string `json:"message"`
+			Code     string `json:"code"`
 		} `json:"errors"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
@@ -455,8 +475,8 @@ func TestUpdateOwnProfileRejectsAnUnknownLocale(t *testing.T) {
 	for _, e := range problem.Errors {
 		if e.Location == "body.locale" {
 			found = true
-			if strings.Contains(e.Message, "unexpected property") {
-				t.Errorf("body.locale is not a known property: %s", e.Message)
+			if e.Code != "not_one_of" {
+				t.Errorf("body.locale is refused as %s, not by its enum", e.Code)
 			}
 		}
 	}

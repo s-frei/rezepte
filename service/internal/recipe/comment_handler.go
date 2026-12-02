@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/problem"
 )
 
 // CommentList is the response body of list-comments.
@@ -18,8 +19,8 @@ type CommentList struct {
 type commentListOutput struct{ Body CommentList }
 
 type commentBody struct {
-	Body     string    `json:"body" doc:"Plain text, 1 to 2000 characters after trimming"`
-	ImageIDs *[]string `json:"imageIds,omitempty" maxItems:"4" doc:"Staged comment photo ids, in the order they are shown; on edit the full set to keep, in its new order. Leave the field out (not null) to keep the photos as they are"`
+	Body     string    `json:"body" minLength:"1" maxLength:"2000" doc:"Plain text, 1 to 2000 characters; surrounding whitespace is trimmed"`
+	ImageIDs *[]string `json:"imageIds,omitempty" maxItems:"4" uniqueItems:"true" doc:"Staged comment photo ids, in the order they are shown; on edit the full set to keep, in its new order. Leave the field out (not null) to keep the photos as they are"`
 }
 
 type addCommentInput struct {
@@ -58,9 +59,15 @@ func commentError(err error) error {
 	case errors.Is(err, ErrCommentNotFound):
 		return huma.Error404NotFound(err.Error())
 	case errors.Is(err, ErrNotCommentAuthor), errors.Is(err, ErrCommentDeleteForbidden):
-		return huma.Error403Forbidden(err.Error())
-	case errors.Is(err, ErrInvalidComment), errors.Is(err, ErrInvalidCommentImages):
-		return huma.Error422UnprocessableEntity(err.Error())
+		return problem.Coded(http.StatusForbidden, problem.NotAuthor, err.Error())
+	case errors.Is(err, ErrBlankComment):
+		return huma.Error422UnprocessableEntity(err.Error(), problem.At("body.body", problem.Blank, err.Error()))
+	case errors.Is(err, ErrCommentTooLong):
+		return huma.Error422UnprocessableEntity(err.Error(), problem.Limited("body.body", problem.TooLong, MaxCommentRunes, err.Error()))
+	case errors.Is(err, ErrInvalidComment):
+		return huma.Error422UnprocessableEntity(err.Error(), problem.At("body.body", problem.InvalidCharacters, err.Error()))
+	case errors.Is(err, ErrInvalidCommentImages):
+		return huma.Error422UnprocessableEntity(err.Error(), problem.At("body.imageIds", problem.UnknownPhoto, err.Error()))
 	}
 	return err
 }

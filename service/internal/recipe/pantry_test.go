@@ -313,11 +313,16 @@ func TestListPantryHugePage(t *testing.T) {
 }
 
 // An ingredient whose name is only blanks has no key: it is never missing.
+// Create refuses such a name now, so the row is blanked in the database the
+// way an older version could have stored it.
 func TestListPantrySkipsBlankIngredients(t *testing.T) {
 	svc, uid := setup(t)
 	in := loadFixtures(t)[9] // Kartoffelsalat
-	in.IngredientGroups[0].Ingredients = append(in.IngredientGroups[0].Ingredients, recipe.Ingredient{Name: "   "})
+	in.IngredientGroups[0].Ingredients = append(in.IngredientGroups[0].Ingredients, recipe.Ingredient{Name: "Platzhalter"})
 	if _, err := svc.Create(context.Background(), uid, in); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testConns[t].Exec(`UPDATE ingredients SET name = '   ' WHERE name = 'Platzhalter'`); err != nil {
 		t.Fatal(err)
 	}
 	c := cardByTitle(t, listPantry(t, svc, recipe.ListParams{Ingredients: []string{"Kartoffel"}}), in.Title)

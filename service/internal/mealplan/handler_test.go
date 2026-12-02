@@ -306,13 +306,15 @@ func TestPatchChecksServingsBeforeMoving(t *testing.T) {
 	}
 }
 
-func TestValidationWithoutFieldHasNoLocation(t *testing.T) {
+// A refusal that names no field says why in a code and gives no location
+// for a client to place it at.
+func TestValidationWithoutFieldIsBare(t *testing.T) {
 	a := newAPI(t)
 	c := a.login(t, "anna")
 	var overview struct{ Plans []mealplan.PlanSummary }
 	a.send(t, c, http.MethodGet, plans, nil, http.StatusOK, &overview)
 	rec := a.do(http.MethodDelete, plans+"/"+overview.Plans[0].ID, "", c)
-	if rec.Code != http.StatusUnprocessableEntity || strings.Contains(rec.Body.String(), `"location"`) {
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"errors":[{"code":"not_allowed","message":`) || strings.Contains(rec.Body.String(), `"location"`) {
 		t.Fatalf("delete personal: %d %s", rec.Code, rec.Body.String())
 	}
 }
@@ -519,4 +521,62 @@ func TestRecipeDatesRoute(t *testing.T) {
 	if rec := a.bearer(t, []string{auth.ScopeRecipesRead}, http.MethodGet, path, ""); rec.Code != http.StatusForbidden {
 		t.Fatalf("recipes:read only: %d %s", rec.Code, rec.Body.String())
 	}
+}
+
+// errorsOf decodes the `errors` of a refusal as "location: message".
+func errorsOf(t *testing.T, rec *httptest.ResponseRecorder) []string {
+	t.Helper()
+	var out struct {
+		Errors []struct{ Location, Message string }
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range out.Errors {
+		got = append(got, e.Location+": "+e.Message)
+	}
+	return got
+}
+
+func TestRefusalsNameTheirField(t *testing.T) {
+	a := newAPI(t)
+	c := a.login(t, "anna")
+	r := a.dal(t)
+	p := a.call(t, c, http.MethodPost, plans, map[string]string{"name": "Familie"}, http.StatusCreated)
+	path := plans + "/" + p.ID
+	entry := a.call(t, c, http.MethodPost, path+"/entries"+week, map[string]any{"day": mon, "recipeId": r.ID}, http.StatusOK).Entries[0]
+	for _, tc := range []struct {
+		name, method, path string
+		body               any
+		want               string
+	}{
+		{"neither recipe nor title", "POST", path + "/entries" + week, map[string]any{"day": mon}, "body.title"},
+		{"blank title", "POST", path + "/entries" + week, map[string]any{"day": mon, "title": "  "}, "body.title"},
+		{"free text with servings", "POST", path + "/entries" + week, map[string]any{"day": mon, "title": "x", "servings": 2}, "body.servings"},
+		{"add servings", "POST", path + "/entries" + week, map[string]any{"day": mon, "recipeId": r.ID, "servings": 100}, "body.servings"},
+		{"add day", "POST", path + "/entries" + week, map[string]any{"day": "montag", "title": "x"}, "body.day"},
+		{"update servings", "PATCH", path + "/entries/" + entry.ID + week, map[string]any{"servings": 100}, "body.servings"},
+		{"update day", "PATCH", path + "/entries/" + entry.ID + week, map[string]any{"day": "montag"}, "body.day"},
+		{"to list: both", "POST", path + "/shopping" + week, map[string]any{"listId": "x", "newListName": "x", "picks": []map[string]any{{"entryId": entry.ID, "ingredients": []map[string]int{{"group": 0, "index": 0}}}}}, "body.listId"},
+		{"to list: new name", "POST", path + "/shopping" + week, map[string]any{"newListName": " ", "picks": []map[string]any{{"entryId": entry.ID, "ingredients": []map[string]int{{"group": 0, "index": 0}}}}}, "body.newListName"},
+		{"range: to before from", "GET", path + "?from=" + sun + "&to=" + mon, nil, "query.to"},
+		{"range: to too far", "GET", path + "?from=" + mon + "&to=2099-01-01", nil, "query.to"},
+		{"range: from not a day", "GET", path + "?from=montag&to=" + sun, nil, "query.from"},
+		{"range: to not a day", "GET", path + "?from=" + mon + "&to=sonntag", nil, "query.to"},
+	} {
+		rec := a.do(tc.method, tc.path, jsonBody(tc.body), c)
+		got := errorsOf(t, rec)
+		if rec.Code != http.StatusUnprocessableEntity || len(got) == 0 || !strings.HasPrefix(got[0], tc.want+":") {
+			t.Errorf("%s: %d, errors %v, want %s: %s", tc.name, rec.Code, got, tc.want, rec.Body.String())
+		}
+	}
+}
+
+func jsonBody(v any) string {
+	if v == nil {
+		return ""
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
 }

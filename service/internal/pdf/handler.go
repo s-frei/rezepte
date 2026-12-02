@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -21,9 +20,9 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
-	"github.com/s-frei/rezepte/service/internal/i18n"
 	"github.com/s-frei/rezepte/service/internal/image"
 	"github.com/s-frei/rezepte/service/internal/pdf/typstbin"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/settings"
 	"github.com/s-frei/rezepte/service/internal/user"
@@ -36,7 +35,7 @@ const productName = "Rezepte"
 // author, photo, URLs, instance or generator, which the server adds.
 type PDFRequest struct { //nolint:revive // the prefix keeps the global API schema name specific
 	Origin  string         `json:"origin" format:"uri" pattern:"^https?://[^/?#\\s]+$" doc:"The browser's location.origin; REZEPTE_PUBLIC_URL wins when set"`
-	Locale  string         `json:"locale" doc:"One of the instance's interface languages"`
+	Locale  user.Locale    `json:"locale" doc:"One of the instance's interface languages"`
 	Labels  Labels         `json:"labels"`
 	Options Options        `json:"options"`
 	Book    *Book          `json:"book" doc:"Title, recipe count and date of a cookbook; required for bundle book, ignored otherwise"`
@@ -157,10 +156,10 @@ func (s *Service) create(ctx context.Context, req *PDFRequest, preview bool) (*R
 	}
 	bundle := req.Options.Bundle
 	if bundle == BundleSingle && len(req.Recipes) != 1 {
-		return nil, "", huma.Error422UnprocessableEntity("bundle single takes exactly one recipe")
+		return nil, "", huma.Error422UnprocessableEntity("bundle single takes exactly one recipe", problem.At("body.recipes", problem.NeedsExactlyOne, "bundle single takes exactly one recipe"))
 	}
 	if preview && bundle != BundleSingle {
-		return nil, "", huma.Error422UnprocessableEntity("a preview takes bundle single")
+		return nil, "", huma.Error422UnprocessableEntity("a preview takes bundle single", problem.At("body.options.bundle", problem.NotAllowed, "a preview takes bundle single"))
 	}
 	if bundle != BundleSingle {
 		if _, err := auth.RequireRole(ctx, user.RoleAdmin); err != nil {
@@ -168,13 +167,10 @@ func (s *Service) create(ctx context.Context, req *PDFRequest, preview bool) (*R
 		}
 	}
 	if bundle == BundleBook && req.Book == nil {
-		return nil, "", huma.Error422UnprocessableEntity("bundle book needs a book")
+		return nil, "", huma.Error422UnprocessableEntity("bundle book needs a book", problem.At("body.book", problem.Required, "bundle book needs a book"))
 	}
 	if bundle != BundleBook {
 		req.Book = nil
-	}
-	if !slices.Contains(i18n.Locales(), req.Locale) {
-		return nil, "", huma.Error422UnprocessableEntity("unknown locale " + strconv.Quote(req.Locale))
 	}
 	st, err := s.settings.Get(ctx)
 	if err != nil {
@@ -188,7 +184,7 @@ func (s *Service) create(ctx context.Context, req *PDFRequest, preview bool) (*R
 		SchemaVersion: SchemaVersion,
 		Generator:     Generator{Name: "rezepte", Version: s.version},
 		GeneratedAt:   time.Now().UTC(),
-		Locale:        req.Locale,
+		Locale:        string(req.Locale),
 		Options:       req.Options,
 		Instance:      Instance{Product: productName, URL: base, Attribution: st.PublicShareAttribution},
 		Labels:        req.Labels,

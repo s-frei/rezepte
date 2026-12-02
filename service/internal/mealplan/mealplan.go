@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/shopping"
 )
@@ -25,9 +26,14 @@ var ErrRecipeNotFound = errors.New("recipe not found")
 // tries to share, rename or delete their personal plan.
 var ErrPersonal = errors.New("personal plan")
 
-func invalid(msg string) error { return fmt.Errorf("%w: %s", ErrInvalid, msg) }
+// invalid is an ErrInvalid that names no field, with the code that says why.
+func invalid(code problem.Code, msg string) error {
+	return shopping.InvalidAt("", code, msg)
+}
 
-func personal() error { return fmt.Errorf("%w: %w", ErrInvalid, ErrPersonal) }
+func personal() error {
+	return fmt.Errorf("%w (%w)", invalid(problem.NotAllowed, "this plan is kept and never shared"), ErrPersonal)
+}
 
 // Person is someone shown on a plan, as on a list.
 type Person = shopping.ListPerson
@@ -160,4 +166,8 @@ type AddEntry struct {
 	RecipeID *string `json:"recipeId,omitempty"`
 	Title    *string `json:"title,omitempty"`
 	Servings *int    `json:"servings,omitempty"`
+}
+
+func negativePosition() error {
+	return shopping.LimitedAt("position", problem.BelowMin, 0, "position must not be negative")
 }

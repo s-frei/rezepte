@@ -30,9 +30,9 @@ type ColorCount struct {
 	Count int   `json:"count" doc:"How many accounts hold it"`
 }
 
-// maxDisplayName is counted in runes, not bytes: a name of umlauts is as
+// MaxDisplayName is counted in runes, not bytes: a name of umlauts is as
 // long as a name of ASCII to the person typing it.
-const maxDisplayName = 64
+const MaxDisplayName = 64
 
 // ParseColor accepts exactly the palette, exactly as written. There is no
 // trimming and no case folding - the value comes from a closed set the API
@@ -102,7 +102,7 @@ func normalizeDisplayName(displayName, username string) (string, error) {
 	if name == "" {
 		name = strings.TrimSpace(username)
 	}
-	if utf8.RuneCountInString(name) > maxDisplayName {
+	if utf8.RuneCountInString(name) > MaxDisplayName {
 		return "", ErrDisplayNameTooLong
 	}
 	for _, r := range name {

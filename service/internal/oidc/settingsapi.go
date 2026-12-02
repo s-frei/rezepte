@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
 
@@ -42,20 +43,22 @@ type signInInput struct{ Body SignInConfig }
 func mapSettingsErr(err error) error {
 	switch {
 	case errors.Is(err, ErrOwnerRequired):
-		return huma.Error403Forbidden("superadmin role required")
+		return problem.Coded(http.StatusForbidden, problem.RoleRequired, "superadmin role required")
 	case errors.Is(err, ErrEnvLocked):
-		return huma.Error409Conflict("sign-in is set by the server environment")
+		return problem.Coded(http.StatusConflict, problem.EnvLocked, "sign-in is set by the server environment")
 	case errors.Is(err, ErrPublicURLMissing):
-		return huma.Error409Conflict("REZEPTE_PUBLIC_URL is not set")
+		return problem.Coded(http.StatusConflict, problem.PublicURLMissing, "REZEPTE_PUBLIC_URL is not set")
 	case errors.Is(err, ErrDiscovery):
 		// The cause (refused, timed out, another issuer) helps whoever
 		// reads the log; the owner gets the field error.
 		slog.Info("oidc: discovery failed", "err", err)
-		return huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{Location: "body.issuer", Message: "no OpenID provider answers at this address"})
+		return huma.Error422UnprocessableEntity("validation failed", problem.At("body.issuer", problem.Unreachable, "no OpenID provider answers at this address"))
 	case errors.Is(err, ErrSecretRequired):
-		return huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{Location: "body.clientSecret", Message: "enter the secret for a different provider"})
+		return huma.Error422UnprocessableEntity("validation failed", problem.At("body.clientSecret", problem.Required, "enter the secret for a different provider"))
 	case errors.Is(err, ErrInvalidConfig):
-		return huma.Error422UnprocessableEntity(err.Error())
+		// The schema requires issuer and client ID; this is one of them
+		// left as spaces.
+		return problem.Refuse(problem.Blank, err.Error())
 	}
 	return err
 }
