@@ -520,6 +520,17 @@
 				if (!append) {
 					frozen = false;
 					reserve = 0;
+					// The typing room shrinks to what holds the field where it
+					// stands: the page ends at the screen's bottom, the bottom
+					// bar's clearance under the results counted. The old list's
+					// height left a short list a screen of nothing to scroll into.
+					if (typingReserve && results) {
+						const under =
+							document.documentElement.scrollHeight -
+							scrollY -
+							results.getBoundingClientRect().bottom;
+						typingReserve = Math.min(typingReserve, Math.ceil(roomBelow(0) - under));
+					}
 					rankedHave = sentHave;
 					// A list the filters asked for lets go of a card a stamp
 					// focused on the old cards while it loaded, as `refilter`

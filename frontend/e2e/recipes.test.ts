@@ -5527,5 +5527,38 @@ test.describe('ingredient search', () => {
 			expect(await top()).toBeLessThanOrEqual(17);
 			expect(hits).toBeGreaterThan(0);
 		});
+
+		// The room only holds the field where it stands: a short list under it
+		// reaches the screen's bottom and no further, not the full list's height.
+		test('a short list keeps no room past the screen', async ({ page, isMobile }) => {
+			test.skip(!isMobile, "the focus scroll is the phone's");
+			const token = uniqueToken();
+			const tag = `${token}short`;
+			await createRecipe(page, { ...loadFixture(1), title: `Short ${token}`, tags: [tag] });
+			const { field, top } = await lifted(page);
+			await field.fill(token);
+			const answered = page.waitForResponse(
+				(r) => new URL(r.url()).pathname === '/api/v1/recipes' && r.url().includes(`tags=${tag}`)
+			);
+			await page
+				.getByRole('listbox', { name: 'Suggestions' })
+				.getByRole('option', { name: new RegExp(`^${tag}`) })
+				.tap();
+			await answered;
+			await expect(cards(page)).toHaveText([`Short ${token}`]);
+			await expect(field).toBeFocused();
+			await page.evaluate(() => new Promise(requestAnimationFrame));
+			expect(await top()).toBeLessThanOrEqual(17);
+			const past = await page.evaluate(
+				() => document.documentElement.scrollHeight - innerHeight - scrollY
+			);
+			expect(past).toBeLessThanOrEqual(1);
+			// The shrunk room still holds the field through the next list.
+			const next = answer(page);
+			await field.pressSequentially('zz');
+			await next;
+			await page.evaluate(() => new Promise(requestAnimationFrame));
+			expect(await top()).toBeLessThanOrEqual(17);
+		});
 	});
 });

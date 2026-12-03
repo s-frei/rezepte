@@ -53,7 +53,7 @@ export default defineConfig({
 			name: 'webkit-masonry',
 			use: iPhone,
 			testMatch: /recipes\.test\.ts/,
-			grep: /text card|cards (never|re-flow)|card per row|search field stays|holds still|let go of with Done/
+			grep: /text card|cards (never|re-flow)|card per row|search field stays|keeps no room|holds still|let go of with Done/
 		},
 		// The desktop card sizes on the same native path, and the narrow
 		// row's focus scroll, which WebKit's own scroll to a focus cut short.
