@@ -23,6 +23,7 @@ func init() {
 		tool{auth.ScopeListsWrite, addShoppingItems},
 		tool{auth.ScopeListsWrite, addCheckShoppingItems},
 		tool{auth.ScopeListsWrite, addRemoveShoppingItems},
+		tool{auth.ScopeListsWrite, addDeleteShoppingList},
 	)
 }
 
@@ -187,5 +188,18 @@ func addRemoveShoppingItems(s *mcp.Server, c caller) {
 			return nil, nil, shoppingError(ctx, err)
 		}
 		return nil, l, nil
+	})
+}
+
+func addDeleteShoppingList(s *mcp.Server, c caller) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "delete_shopping_list",
+		Description: "Delete a shopping list with everything on it. Only the person who created the list can delete it. This cannot be undone.",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), IdempotentHint: true, OpenWorldHint: new(false)},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listIn) (*mcp.CallToolResult, any, error) {
+		if err := c.lists.Delete(ctx, c.user.ID, in.ListID); err != nil {
+			return nil, nil, shoppingError(ctx, err)
+		}
+		return nil, map[string]any{"deleted": in.ListID}, nil
 	})
 }

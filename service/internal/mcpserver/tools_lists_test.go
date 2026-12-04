@@ -1,10 +1,13 @@
 package mcpserver
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
 	"github.com/s-frei/rezepte/service/internal/shopping"
@@ -12,7 +15,7 @@ import (
 
 var (
 	readTools  = []string{"list_shopping_lists", "get_shopping_list"}
-	writeTools = []string{"create_shopping_list", "add_recipe_to_shopping_list", "add_shopping_items", "check_shopping_items", "remove_shopping_items"}
+	writeTools = []string{"create_shopping_list", "add_recipe_to_shopping_list", "add_shopping_items", "check_shopping_items", "remove_shopping_items", "delete_shopping_list"}
 )
 
 func (e env) list(t *testing.T) shopping.List {
@@ -42,8 +45,8 @@ func TestShoppingToolsNeedScope(t *testing.T) {
 	if has(got) != 2 || !slices.Contains(got, readTools[0]) || !slices.Contains(got, readTools[1]) {
 		t.Fatalf("lists:read tools = %v", got)
 	}
-	if n := has(toolNames(t, e.connect(t, auth.ScopeRecipesRead, auth.ScopeListsRead, auth.ScopeListsWrite))); n != 7 {
-		t.Fatalf("lists:read+write sees %d shopping tools, want 7", n)
+	if n := has(toolNames(t, e.connect(t, auth.ScopeRecipesRead, auth.ScopeListsRead, auth.ScopeListsWrite))); n != 8 {
+		t.Fatalf("lists:read+write sees %d shopping tools, want 8", n)
 	}
 }
 
@@ -154,5 +157,59 @@ func TestToolChangePublishes(t *testing.T) {
 	case <-events:
 	case <-time.After(time.Second):
 		t.Fatal("no signal")
+	}
+}
+
+func TestDeleteShoppingList(t *testing.T) {
+	e := newEnv(t)
+	l := e.list(t)
+	cs := e.connect(t, auth.ScopeRecipesRead, auth.ScopeListsRead, auth.ScopeListsWrite)
+	res := call(t, cs, "delete_shopping_list", map[string]any{"listId": l.ID})
+	if res.IsError {
+		t.Fatalf("delete refused: %q", text(res))
+	}
+	if _, err := e.lists.Get(t.Context(), e.owner.ID, l.ID); !errors.Is(err, shopping.ErrNotFound) {
+		t.Fatalf("list still there: %v", err)
+	}
+	res = call(t, cs, "delete_shopping_list", map[string]any{"listId": l.ID})
+	if !res.IsError || !strings.Contains(text(res), "shopping list not found") {
+		t.Fatalf("second delete: isError=%v %q", res.IsError, text(res))
+	}
+}
+
+// Only the creator may delete a list, and anyone else is told it does not
+// exist, as get_shopping_list does for a list that is not theirs.
+func TestDeleteShoppingListForeign(t *testing.T) {
+	e := newEnv(t)
+	l, err := e.lists.Create(t.Context(), e.member(t, "jana").ID, "Hers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := e.connect(t, auth.ScopeRecipesRead, auth.ScopeListsWrite)
+	res := call(t, cs, "delete_shopping_list", map[string]any{"listId": l.ID})
+	if !res.IsError || !strings.Contains(text(res), "shopping list not found") {
+		t.Fatalf("isError=%v %q", res.IsError, text(res))
+	}
+	if _, err := e.lists.Get(t.Context(), l.CreatedBy, l.ID); err != nil {
+		t.Fatalf("list gone after a refused delete: %v", err)
+	}
+}
+
+func TestDeleteShoppingListAnnotations(t *testing.T) {
+	e := newEnv(t)
+	res, err := e.connect(t, auth.ScopeRecipesRead, auth.ScopeListsWrite).ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(res.Tools, func(tl *mcp.Tool) bool { return tl.Name == "delete_shopping_list" })
+	if i < 0 {
+		t.Fatal("delete_shopping_list not listed")
+	}
+	a := res.Tools[i].Annotations
+	if a == nil || a.DestructiveHint == nil || !*a.DestructiveHint {
+		t.Error("delete_shopping_list lacks destructiveHint")
+	}
+	if a == nil || a.OpenWorldHint == nil || *a.OpenWorldHint {
+		t.Error("delete_shopping_list: openWorldHint not explicitly false")
 	}
 }
