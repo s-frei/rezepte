@@ -89,6 +89,7 @@
 </script>
 
 <script lang="ts">
+	import { closeOnBack } from '#lib/ui/close-on-back.svelte.js';
 	import { countWhileOpen, keepForToasts } from '#lib/ui/open-dialogs.svelte.js';
 	import { Dialog } from 'bits-ui';
 	import { tick, untrack, type Snippet } from 'svelte';
@@ -149,6 +150,10 @@
 	} = $props();
 
 	countWhileOpen(() => open);
+	closeOnBack(
+		() => open,
+		() => (open = false)
+	);
 
 	// The sheet rests on the software keyboard ([Sheets] in the design
 	// system): on iOS, where the keyboard only shrinks the visual viewport,

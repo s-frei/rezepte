@@ -831,3 +831,22 @@ export type Refusal = {
 	line?: number;
 	message?: string;
 };
+
+/** A person of the test's own: the projects run at once on one instance. */
+export async function loginFresh(page: Page) {
+	const username = `fresh${uniqueToken()}`.slice(0, 20);
+	await login(page);
+	await createUser(page, { username, role: 'user' });
+	await page.context().clearCookies();
+	await login(page, username);
+}
+
+/** The id of the signed-in person's own plan. */
+export async function personalPlanId(page: Page): Promise<string> {
+	const overview = (await (await page.request.get('/api/v1/meal-plans')).json()) as {
+		plans: { id: string; personal: boolean }[];
+	};
+	return overview.plans.find((p) => p.personal)!.id;
+}
+
+export const historyLength = (page: Page) => page.evaluate(() => history.length);

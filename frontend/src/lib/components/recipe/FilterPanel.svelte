@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { closeOnBack } from '#lib/ui/close-on-back.svelte.js';
 	import { countWhileOpen } from '#lib/ui/open-dialogs.svelte.js';
 	import { Dialog } from 'bits-ui';
 	import Filter from '@lucide/svelte/icons/filter';
@@ -97,6 +98,10 @@
 	} = $props();
 
 	countWhileOpen(() => open);
+	closeOnBack(
+		() => open,
+		() => (open = false)
+	);
 
 	const uid = $props.id();
 	const timeHeadingId = `${uid}-time-heading`;

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { closeOnBack } from '#lib/ui/close-on-back.svelte.js';
 	import { countWhileOpen, keepForToasts } from '#lib/ui/open-dialogs.svelte.js';
 	import { Dialog } from 'bits-ui';
 	import { scale } from 'svelte/transition';
@@ -53,6 +54,14 @@
 	} = $props();
 
 	countWhileOpen(() => open);
+	// A dialog that cannot be dismissed still takes Back and refuses it,
+	// or Back would leave the page and lose what it shows (the token reveal).
+	closeOnBack(
+		() => open,
+		() => {
+			if (dismissible) open = false;
+		}
+	);
 
 	const duration = $derived(prefersReducedMotion.current ? 0 : 200);
 </script>

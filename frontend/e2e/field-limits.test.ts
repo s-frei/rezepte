@@ -17,6 +17,7 @@ import {
 	login,
 	openDialog,
 	openNewRecipe,
+	personalPlanId,
 	searchField,
 	uniqueToken,
 	type Refusal
@@ -172,10 +173,7 @@ test.describe('lists and plans', () => {
 
 	async function ownPlan(page: Page) {
 		await ownList(page);
-		const overview = (await (await page.request.get('/api/v1/meal-plans')).json()) as {
-			plans: { id: string; personal: boolean }[];
-		};
-		const id = overview.plans.find((p) => p.personal)!.id;
+		const id = await personalPlanId(page);
 		await page.goto(`/plans/${id}`);
 		return id;
 	}
@@ -2254,10 +2252,7 @@ test.describe('gallery', () => {
 				return (listId = ((await made.json()) as { id: string }).id);
 			},
 			plan: async () => {
-				const overview = (await (await page.request.get('/api/v1/meal-plans')).json()) as {
-					plans: { id: string; personal: boolean }[];
-				};
-				return overview.plans.find((p) => p.personal)!.id;
+				return personalPlanId(page);
 			}
 		};
 

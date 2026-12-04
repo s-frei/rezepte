@@ -260,6 +260,9 @@
 		return on(node, 'keydown', (event) => {
 			if (event.key !== 'Escape') return;
 			event.stopPropagation();
+			// Every Escape handler inside a covering layer calls preventDefault()
+			// (design-system, Sheets: Back and focus).
+			event.preventDefault();
 			picking = false;
 			void tick().then(() => document.getElementById(`${uid}-days`)?.focus());
 		});

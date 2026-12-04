@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack, type Snippet } from 'svelte';
+	import { closeOnBack } from '#lib/ui/close-on-back.svelte.js';
 	import { Dialog } from 'bits-ui';
 	import { fade, fly } from 'svelte/transition';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -37,6 +38,11 @@
 		/** Offer the original for download; off for photos that are not on the server yet. */
 		download?: boolean;
 	} = $props();
+
+	closeOnBack(
+		() => open,
+		() => (open = false)
+	);
 
 	let windowWidth = $state(0);
 

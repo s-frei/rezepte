@@ -33,6 +33,7 @@
 	import { back } from '#lib/page-transition.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { phone } from '#lib/ui/phone.svelte.js';
+	import { closeOnBack } from '#lib/ui/close-on-back.svelte.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -147,6 +148,8 @@
 		focusWholeStep = true;
 		reading = false;
 	}
+
+	closeOnBack(() => reading, closeReading);
 
 	function go(next: number) {
 		if (next < 0 || next >= count || next === index) {
@@ -263,6 +266,8 @@
 		side = null;
 		if (focus && anchor?.isConnected) anchor.focus();
 	}
+
+	closeOnBack(() => side !== null, closeSide);
 
 	function openStepPhoto(next: StepPhoto, trigger: HTMLElement) {
 		if (side?.photo.phrase === next.phrase) {

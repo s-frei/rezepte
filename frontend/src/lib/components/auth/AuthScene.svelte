@@ -8,11 +8,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { followVisibleArea, isTextField, type VisibleArea } from '#lib/visible-area.js';
 	import SheetHandle from '#lib/components/ui/SheetHandle.svelte';
-
-	// The platform's close request (Android's Back); Chromium only, not yet in
-	// TypeScript's DOM types.
-	type CloseWatcher = { onclose: (() => void) | null; destroy(): void };
-	type CloseWatchers = { CloseWatcher?: new () => CloseWatcher };
+	import { closeOnBack } from '#lib/ui/close-on-back.svelte.js';
 
 	let {
 		lead = '',
@@ -424,13 +420,7 @@
 		close();
 	}
 
-	$effect(() => {
-		const Watcher = (window as CloseWatchers).CloseWatcher;
-		if (!dialog || !Watcher) return;
-		const watcher = new Watcher();
-		watcher.onclose = close;
-		return () => watcher.destroy();
-	});
+	closeOnBack(() => !!dialog, close);
 
 	// What the sheet's contents need, whatever height the sheet has: its
 	// padding and its shown children with the gaps between them. Not its

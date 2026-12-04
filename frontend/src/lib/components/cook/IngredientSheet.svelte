@@ -6,6 +6,7 @@
 	import ServingsStepper from '#lib/components/recipe/ServingsStepper.svelte';
 	import type { Servings } from '#lib/recipe/servings.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { closeOnBack } from '#lib/ui/close-on-back.svelte.js';
 
 	let {
 		open = $bindable(false),
@@ -42,6 +43,8 @@
 		restoreFocus = true;
 		open = false;
 	}
+
+	closeOnBack(() => open, close);
 
 	// The sheet owns Escape while it is open: it closes the list instead of
 	// leaving cooking mode. The page's own handler stands down for as long

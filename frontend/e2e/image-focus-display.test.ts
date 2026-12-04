@@ -4,6 +4,7 @@ import {
 	createUser,
 	loadFixture,
 	login,
+	personalPlanId,
 	search,
 	tinyPng,
 	uniqueToken,
@@ -54,10 +55,7 @@ test('every place keeps the focus in view', async ({ page }, testInfo) => {
 	}
 
 	// A meal on today's plan.
-	const plans = (await (await page.request.get('/api/v1/meal-plans')).json()) as {
-		plans: { id: string; personal: boolean }[];
-	};
-	const planId = plans.plans.find((p) => p.personal)!.id;
+	const planId = await personalPlanId(page);
 	const now = new Date();
 	const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 	const planned = await page.request.post(`/api/v1/meal-plans/${planId}/entries`, {

@@ -16,6 +16,7 @@
 	import { importDialog } from '#lib/import.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { palette } from '#lib/palette.svelte.js';
+	import { closeOnBack } from '#lib/ui/close-on-back.svelte.js';
 	import { findIcons, findLabel, findText } from '#lib/recipe/finds.js';
 	import { capQuery } from '#lib/recipe/query.js';
 	import { narrow as phone } from '#lib/ui/narrow.js';
@@ -82,6 +83,11 @@
 			controller.abort();
 		};
 	});
+
+	closeOnBack(
+		() => palette.open,
+		() => (palette.open = false)
+	);
 
 	// Closing clears the search so the next ⌘K starts fresh.
 	$effect(() => {

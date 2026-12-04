@@ -5,7 +5,9 @@ import {
 	createUser,
 	loadFixture,
 	login,
+	loginFresh,
 	openDialog,
+	personalPlanId,
 	switchTo,
 	tinyPng,
 	uniqueToken,
@@ -23,15 +25,6 @@ const placeLink = (page: Page) =>
 				.getByRole('banner')
 				.getByRole('navigation')
 				.getByRole('link', { name: 'Shopping & week' });
-
-/** A person of the test's own: the projects run at once on one instance. */
-async function loginFresh(page: Page) {
-	const username = `plan${uniqueToken()}`.slice(0, 20);
-	await login(page);
-	await createUser(page, { username, role: 'user' });
-	await page.context().clearCookies();
-	await login(page, username);
-}
 
 const side = (page: Page, name: 'Lists' | 'Week') =>
 	page.getByRole('radiogroup', { name: 'Lists or week' }).getByRole('radio', { name });
@@ -749,23 +742,16 @@ async function countAnimations(page: Page): Promise<() => Promise<number>> {
 
 /** Opens the signed-in person's own plan (from `from`: a phone's week, a desktop's strip), and gives its id. */
 async function openOwn(page: Page, from?: string): Promise<string> {
-	const id = await ownPlan(page);
+	const id = await personalPlanId(page);
 	await page.goto(`/plans/${id}${from ? `?from=${from}` : ''}`);
 	return id;
-}
-
-async function ownPlan(page: Page): Promise<string> {
-	const overview = (await (await page.request.get('/api/v1/meal-plans')).json()) as {
-		plans: { id: string; personal: boolean }[];
-	};
-	return overview.plans.find((p) => p.personal)!.id;
 }
 
 async function plan(
 	page: Page,
 	entry: { day?: string; recipeId?: string; title?: string; servings?: number }
 ): Promise<Plan> {
-	const id = await ownPlan(page);
+	const id = await personalPlanId(page);
 	const made = await page.request.post(`/api/v1/meal-plans/${id}/entries`, { data: entry });
 	expect(made.ok(), await made.text()).toBe(true);
 	if (!entry.day) return (await made.json()) as Plan;
@@ -1328,7 +1314,7 @@ test('removing a listed recipe says the list lost it too', async ({ page }) => {
 	const t = uniqueToken();
 	const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
 	await plan(page, { day: '2026-11-18', recipeId: pie.id });
-	await planOnList(page, await ownPlan(page), '2026-11-16', '2026-11-22', `Week ${t}`);
+	await planOnList(page, await personalPlanId(page), '2026-11-16', '2026-11-22', `Week ${t}`);
 	await openOwn(page);
 	const wednesday = day(page, 'Wednesday, November 18');
 	await wednesday.getByRole('button', { name: `Actions for Pie ${t}` }).click();
@@ -1387,9 +1373,12 @@ test('puts the rest of the week on a new list without staples', async ({ page })
 	await plan(page, { day: '2026-11-16', recipeId: fish.id });
 	await plan(page, { day: '2026-11-18', recipeId: pie.id, servings: 6 });
 	await plan(page, { day: '2026-11-21', recipeId: mash.id, servings: 3 });
-	const staple = await page.request.put(`/api/v1/meal-plans/${await ownPlan(page)}/staples`, {
-		data: { name: 'salt', staple: true }
-	});
+	const staple = await page.request.put(
+		`/api/v1/meal-plans/${await personalPlanId(page)}/staples`,
+		{
+			data: { name: 'salt', staple: true }
+		}
+	);
 	expect(staple.ok()).toBe(true);
 	await openOwn(page, '2026-11-16');
 
@@ -1500,7 +1489,7 @@ test('a week gone by starts the dialog on the tray alone', async ({ page }) => {
 	const mash = await createRecipe(page, { ...loadFixture(2), title: `Mash ${t}` });
 	await plan(page, { day: '2026-11-17', recipeId: pie.id });
 	await plan(page, { recipeId: mash.id });
-	await page.goto(`/plans/${await ownPlan(page)}?from=2026-11-16`);
+	await page.goto(`/plans/${await personalPlanId(page)}?from=2026-11-16`);
 	// The tray belongs to the plan, not to a week: it counts; last Tuesday does not.
 	await expect(toListButton(page)).toHaveAccessibleName('Put on the list, 1 recipe on no list');
 	const dialog = await openDialog(page, toListButton(page), 'Put on the list');
@@ -1929,7 +1918,7 @@ test('personal plan has no share or rename', async ({ page }) => {
 	]);
 	await page.keyboard.press('Escape');
 	// Nor does the API rename it.
-	const own = await ownPlan(page);
+	const own = await personalPlanId(page);
 	const renamed = await page.request.patch(`/api/v1/meal-plans/${own}`, { data: { name: 'X' } });
 	expect(renamed.status()).toBe(422);
 });
@@ -2070,7 +2059,7 @@ test('a planned block wears its plan stamp, which jumps to the meal', async ({ p
 	await plan(page, { day: '2026-11-16', recipeId: fish.id });
 	await plan(page, { day: '2026-11-18', recipeId: pie.id });
 	await plan(page, { day: '2026-11-25', recipeId: mash.id });
-	const planId = await ownPlan(page);
+	const planId = await personalPlanId(page);
 	const listId = await planOnList(page, planId, '2026-11-16', '2026-11-29', `Week ${t}`);
 
 	await page.goto(`/lists/${listId}`);
@@ -2122,7 +2111,7 @@ test('a list member outside the plan sees who planned it, and no way to the plan
 	await plan(page, { day: '2026-11-18', recipeId: pie.id });
 	const listId = await planOnList(
 		page,
-		await ownPlan(page),
+		await personalPlanId(page),
 		'2026-11-16',
 		'2026-11-22',
 		`W ${token}`
@@ -2172,7 +2161,7 @@ test("a card's list stamp lands on the meal's block, its title in view", async (
 	const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
 	await plan(page, { day: '2026-11-17', recipeId: breakfast.id });
 	await plan(page, { day: '2026-11-18', recipeId: pie.id });
-	const planId = await ownPlan(page);
+	const planId = await personalPlanId(page);
 	const name = `Jump ${t.slice(-4)}`;
 	await planOnList(page, planId, '2026-11-16', '2026-11-22', name);
 	await page.goto(`/plans/${planId}`);
@@ -2199,7 +2188,7 @@ test('one meal goes on a second list from its menu', async ({ page, isMobile }) 
 	const b = `B ${t.slice(-3)}`;
 	const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
 	await plan(page, { day: '2026-11-19', recipeId: pie.id });
-	const planId = await ownPlan(page);
+	const planId = await personalPlanId(page);
 	const first = await planOnList(page, planId, '2026-11-16', '2026-11-22', a);
 	const made = await page.request.post('/api/v1/shopping-lists', { data: { name: b } });
 	expect(made.ok(), await made.text()).toBe(true);
@@ -2275,7 +2264,7 @@ test("a list item's staple acts on the plans its recipes came from, no other", a
 	await loginFresh(page);
 	const t = uniqueToken();
 	const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
-	const own = await ownPlan(page);
+	const own = await personalPlanId(page);
 	const made = await page.request.post('/api/v1/meal-plans', { data: { name: `Home ${t}` } });
 	const home = ((await made.json()) as { id: string }).id;
 	for (const id of [own, home]) {
@@ -2368,7 +2357,7 @@ test('a plan shows its staples and takes one off', async ({ page }) => {
 	const t = uniqueToken();
 	const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
 	await plan(page, { day: '2026-11-19', recipeId: pie.id });
-	const own = await ownPlan(page);
+	const own = await personalPlanId(page);
 	for (const name of ['salt', 'pepper']) {
 		const put = await page.request.put(`/api/v1/meal-plans/${own}/staples`, {
 			data: { name, staple: true }
@@ -2422,7 +2411,7 @@ test('a plan adds a staple from the ingredient search, folded until asked', asyn
 			}))
 		}))
 	});
-	const own = await ownPlan(page);
+	const own = await personalPlanId(page);
 	await openOwn(page);
 
 	await page.getByRole('main').getByRole('button', { name: 'More actions' }).click();
@@ -2495,7 +2484,7 @@ test('on a phone, the keyboard leaves the search and its names in view', async (
 		],
 		steps: [{ text: 'Mix.', references: [], times: [] }]
 	});
-	const own = await ownPlan(page);
+	const own = await personalPlanId(page);
 	for (const name of ['salt', 'pepper', 'oil', 'flour', 'sugar']) {
 		const put = await page.request.put(`/api/v1/meal-plans/${own}/staples`, {
 			data: { name, staple: true }
@@ -2828,7 +2817,7 @@ test('a recipe shows its next plan date and opens all dates', async ({ page }) =
 	const recipe = await createRecipe(page, { ...loadFixture(1), title });
 	await plan(page, { day: '2026-11-18', recipeId: recipe.id });
 	await plan(page, { day: '2026-11-10', recipeId: recipe.id });
-	const planId = await ownPlan(page);
+	const planId = await personalPlanId(page);
 	await openWithDates(page, recipe.slug);
 
 	const row = planRow(page);
@@ -2917,7 +2906,7 @@ test('a long overview scrolls to its last row', async ({ page }, testInfo) => {
 	if (testInfo.project.name === 'desktop') await page.setViewportSize({ width: 1280, height: 800 });
 	await loginFresh(page);
 	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Weekly ${uniqueToken()}` });
-	const planId = await ownPlan(page);
+	const planId = await personalPlanId(page);
 	for (let i = 0; i < 40; i++) {
 		const day = new Date(Date.UTC(2026, 10, 17 + i)).toISOString().slice(0, 10);
 		const made = await page.request.post(`/api/v1/meal-plans/${planId}/entries`, {
