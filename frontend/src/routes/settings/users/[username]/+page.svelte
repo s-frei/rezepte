@@ -16,7 +16,7 @@
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import Unlink from '@lucide/svelte/icons/unlink';
 	import UserPlus from '@lucide/svelte/icons/user-plus';
-	import { goto } from '$app/navigation';
+	import { leaveTo } from '#lib/history.js';
 	import { resolve } from '$app/paths';
 	import { ApiError, isSignedOut } from '#lib/api/client.js';
 	import { getOidc } from '#lib/api/oidc.js';
@@ -126,7 +126,7 @@
 			provider = oidc?.enabled ? oidc.name : undefined;
 			mailEnabled = settings?.mailEnabled ?? false;
 			if (verdict.kind === 'redirect') {
-				await goto(resolve(verdict.to), { replaceState: true });
+				await leaveTo(resolve(verdict.to));
 			}
 		} catch (error) {
 			if (seq !== loadSeq) return;
@@ -456,7 +456,7 @@
 		const { id, username } = person;
 		try {
 			await deleteUser(id);
-			await goto(resolve('/settings/users'), { replaceState: true });
+			await leaveTo(resolve('/settings/users'));
 			toast.success(m.users_deleted({ username }));
 		} catch (error) {
 			if (refusedWith(error, 'cannot_delete_self', 'owner_protected')) {

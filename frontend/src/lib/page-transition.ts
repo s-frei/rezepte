@@ -181,10 +181,10 @@ let held: Promise<void> | null = null;
  */
 let backTapped = false;
 
-/** `history.back()` for the app's own back button, with the page transition. */
-export function back(): void {
+/** `history.go(-steps)` for the app's own back button, with the page transition. */
+export function back(steps = 1): void {
 	backTapped = true;
-	history.back();
+	history.go(-steps);
 }
 
 function transitionFor(navigation: OnNavigate, tapped: boolean): Promise<void> | undefined {

@@ -89,6 +89,7 @@
 	<a
 		{href}
 		{title}
+		{onclick}
 		aria-label={label}
 		aria-disabled={disabled}
 		aria-current={current ? 'page' : undefined}

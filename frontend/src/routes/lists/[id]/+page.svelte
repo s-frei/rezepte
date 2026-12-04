@@ -5,9 +5,10 @@
 	import { getLocalTimeZone, today } from '@internationalized/date';
 	import { toast } from 'svelte-sonner';
 	import { onDestroy, tick } from 'svelte';
-	import { afterNavigate, beforeNavigate, goto, replaceState } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
+	import { leaveTo } from '#lib/history.js';
 	import {
 		addFreeItem,
 		clearChecked,
@@ -195,7 +196,7 @@
 	async function deleteList() {
 		try {
 			await deleteShoppingList(list.id);
-			await goto(resolve('/lists'), { refreshAll: true });
+			await leaveTo(resolve('/lists'));
 		} catch (error) {
 			failList(error);
 		}
@@ -205,7 +206,7 @@
 		try {
 			await leaveList(list.id);
 			toast.success(m.list_left());
-			await goto(resolve('/lists'), { refreshAll: true });
+			await leaveTo(resolve('/lists'));
 		} catch (error) {
 			failList(error);
 		}
@@ -265,6 +266,7 @@
 	<header class="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-4">
 		<IconButton
 			href={resolve('/lists')}
+			preloadData="tap"
 			label={m.detail_back()}
 			class="justify-self-start max-md:size-11 lg:hidden"
 		>

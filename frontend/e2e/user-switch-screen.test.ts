@@ -217,6 +217,23 @@ test('a pick onto a page outside the app leaves no arrival behind', async ({ pag
 	expect(await page.evaluate(() => sessionStorage.getItem('rezepte-arrival'))).toBeNull();
 });
 
+// The add login replaces the picker and its way back replaces the login,
+// so the picker's × still returns to where it was opened.
+test('the way back from adding a person keeps the × going to the app', async ({
+	page,
+	isMobile
+}) => {
+	await mockDevice(page);
+	await page.goto('/lists');
+	await (await openEntry(page, isMobile)).click();
+	await page.getByText('Add a person').click();
+	await expect(page).toHaveURL(/\/login\?add=1/);
+	await page.getByRole('link', { name: /Back to .Who's cooking\?./ }).click();
+	await expect(page.getByRole('heading', { name: "Who's cooking?" })).toBeVisible();
+	await page.getByRole('button', { name: 'Close' }).click();
+	await expect(page).toHaveURL(/\/lists$/);
+});
+
 test('the close × folds the cards away and goes back once', async ({ page, isMobile }) => {
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
 	await mockDevice(page);

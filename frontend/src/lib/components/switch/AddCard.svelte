@@ -9,6 +9,7 @@
 <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 <a
 	{href}
+	data-sveltekit-replacestate
 	class="group grid min-h-[5.5rem] w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 rounded-index-card border-2 border-dashed border-border p-3 text-text-muted transition hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary min-[360px]:gap-x-4"
 >
 	<span

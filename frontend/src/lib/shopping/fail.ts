@@ -1,6 +1,6 @@
 import { toast } from 'svelte-sonner';
-import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
+import { leaveTo } from '#lib/history.js';
 import { ApiError, isSignedOut, type ErrorDetail } from '#lib/api/client.js';
 import { m } from '#lib/paraglide/messages.js';
 import type { FormValidation } from '#lib/validation/form-state.svelte.js';
@@ -54,7 +54,7 @@ export function failList(error: unknown, message = m.list_action_error(), refuse
 	if (isSignedOut(error) || refused(error, refuse)) return;
 	if (refusedWith(error, 'not_found')) {
 		toast.error(m.list_gone());
-		void goto(resolve('/lists'));
+		void leaveTo(resolve('/lists'));
 		return;
 	}
 	toast.error(message);

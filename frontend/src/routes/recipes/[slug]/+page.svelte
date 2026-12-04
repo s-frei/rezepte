@@ -49,7 +49,7 @@
 	import { servingsParam } from '#lib/recipe/servings.js';
 	import { copyLink, ShareLink } from '#lib/recipe/share.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { back } from '#lib/page-transition.js';
+	import { leaveTo } from '#lib/history.js';
 	import { shell } from '#lib/shell.svelte.js';
 	import type { PageProps } from './$types';
 
@@ -325,19 +325,13 @@
 			clearChecked(recipe.id);
 			clearServings(recipe.id);
 			toast.success(m.detail_deleted());
-			await goto(resolve('/'));
+			await leaveTo(resolve('/'));
 		} catch {
 			toast.error(m.detail_delete_error());
 		}
 	}
 
-	// Opened from the overview, the back button pops that entry, so the
-	// overview comes back with its search, filters and place in the list; a
-	// fresh `/` would start over at the top. Kept in the history entry, not
-	// in the component, so it outlasts a round trip through cooking mode.
-	// Entered directly (bookmark, mail, shared link) there is nothing to pop.
-	afterNavigate(({ from }) => {
-		if (from?.route.id === '/') replaceState('', { ...page.state, fromOverview: true });
+	afterNavigate(() => {
 		// The week's `?servings=` is applied once, as the reader's choice
 		// (`RecipeView`), then dropped: left in the address, a reload, or the
 		// recipe loaded again after a photo, would undo a change made since.
@@ -347,14 +341,6 @@
 			replaceState(url, page.state);
 		}
 	});
-
-	function goBack() {
-		if (page.state.fromOverview) {
-			back();
-		} else {
-			void goto(resolve('/'));
-		}
-	}
 
 	// Contributed to the desktop top bar via the `shell` store (see
 	// `#lib/shell.svelte.ts`) instead of a prop, since `+layout.svelte` owns
@@ -510,9 +496,13 @@
 			? 'h-16 items-center border-border bg-background/80 px-[min(1.25rem,20px)] backdrop-blur'
 			: 'pointer-events-none h-28 items-start border-transparent px-5 pt-5'}"
 	>
+		<!-- Opened from the overview, the back button steps back to it, so it
+		     comes back with its search, filters and place in the list; a fresh
+		     `/` would start over at the top. Entered directly, `/` replaces the
+		     recipe. -->
 		<IconButton
 			label={m.detail_back()}
-			onclick={goBack}
+			onclick={() => leaveTo(resolve('/'))}
 			class="pointer-events-auto {headerCircle} {scrolled ? '' : 'shadow-card'}"
 		>
 			<ArrowLeft class="size-5" aria-hidden="true" />

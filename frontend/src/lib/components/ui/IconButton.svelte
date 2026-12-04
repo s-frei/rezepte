@@ -15,6 +15,7 @@
 		type = 'button',
 		disabled = false,
 		onclick,
+		preloadData,
 		class: className = '',
 		children
 	}: {
@@ -26,6 +27,8 @@
 		type?: 'button' | 'submit' | 'reset';
 		disabled?: boolean;
 		onclick?: (event: MouseEvent) => void;
+		/** A link's `data-sveltekit-preload-data`, where the page's hover preload would go stale. */
+		preloadData?: 'tap';
 		class?: string;
 		children: Snippet;
 	} = $props();
@@ -41,6 +44,7 @@
 	{...href ? { href } : { type }}
 	{disabled}
 	{onclick}
+	data-sveltekit-preload-data={preloadData}
 	aria-label={label}
 	{title}
 	class="{iconCircle} {background} {ink} disabled:pointer-events-none disabled:opacity-50 {className}"

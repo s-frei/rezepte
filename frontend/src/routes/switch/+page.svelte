@@ -71,7 +71,7 @@
 	}
 
 	function signInAgain(account: DeviceAccount) {
-		void goto(addLogin(account.username));
+		void goto(addLogin(account.username), { replace: true });
 	}
 
 	// A remove under way takes no second one: a double tap on the dialog's

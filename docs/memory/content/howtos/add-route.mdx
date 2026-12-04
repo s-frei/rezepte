@@ -28,7 +28,7 @@ description: Page, +page.ts load, guard, messages
   <Step>
 
     ### Wire up navigation
-    Link to the new route with `resolve('/path')` from `$app/paths`, never a raw string `href` - `resolve` is checked against the route tree at compile time. Add the link wherever a user should reach the page (`TopBar`, `BottomNav`, a card, ...).
+    Link to the new route with `resolve('/path')` from `$app/paths`, never a raw string `href` - `resolve` is checked against the route tree at compile time. Add the link wherever a user should reach the page (`TopBar`, `BottomNav`, a card, ...). A page that ends (save, cancel, delete, a resource gone) leaves with `leaveTo`, never a plain `goto`, and asks `cameFrom` instead of keeping its own flag ([Interaction rules](/architecture/design-system#interaction-rules)).
 
   </Step>
   <Step>

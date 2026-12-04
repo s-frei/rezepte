@@ -103,7 +103,7 @@
 		else if (result === 'taken') toast.error(m.oidc_taken({ name }));
 		else if (result === 'failed') toast.error(m.oidc_failed({ name }));
 		if (result) {
-			void goto(resolve('/settings'), { replaceState: true });
+			void goto(resolve('/settings'), { replace: true });
 		}
 		try {
 			linkedAt = (await getOwnIdentity())?.linkedAt ?? null;

@@ -5,6 +5,7 @@
 	import { toast } from 'svelte-sonner';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { leaveOnClick, leaveTo } from '#lib/history.js';
 	import { isSignedOut } from '#lib/api/client.js';
 	import { createShoppingList } from '#lib/api/shopping.js';
 	import AddItemCard from '#lib/components/shopping/AddItemCard.svelte';
@@ -54,7 +55,7 @@
 		saving = true;
 		try {
 			const list = await createShoppingList(trimmed);
-			await goto(listHref(list.id), { replaceState: true, state: { created: true } });
+			await goto(listHref(list.id), { replace: true, state: { created: true } });
 		} catch (error) {
 			if (field) handKeyboardTo(field);
 			if (
@@ -72,7 +73,7 @@
 	}
 
 	function cancelOnEscape(event: KeyboardEvent) {
-		if (event.key === 'Escape') void goto(resolve('/lists'));
+		if (event.key === 'Escape') void leaveTo(resolve('/lists'));
 	}
 </script>
 
@@ -87,6 +88,7 @@
 		<header class="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-4">
 			<IconButton
 				href={resolve('/lists')}
+				onclick={leaveOnClick(resolve('/lists'))}
 				label={m.common_cancel()}
 				class="justify-self-start md:hidden"
 			>
@@ -125,7 +127,12 @@
 				{/if}
 			</div>
 			<div class="col-start-2 row-start-1 flex items-center gap-2 md:mb-1">
-				<Button variant="secondary" href={resolve('/lists')} class="max-md:hidden">
+				<Button
+					variant="secondary"
+					href={resolve('/lists')}
+					onclick={leaveOnClick(resolve('/lists'))}
+					class="max-md:hidden"
+				>
 					<X class="size-4" aria-hidden="true" />
 					{m.common_cancel()}
 				</Button>

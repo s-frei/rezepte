@@ -57,6 +57,7 @@
 	import { planHref } from '#lib/mealplan/href.js';
 	import { onNewDay } from '#lib/mealplan/new-day.js';
 	import { arrival } from '#lib/mealplan/overview.svelte.js';
+	import { leaveOnClick, leaveTo } from '#lib/history.js';
 	import { setToList } from '#lib/mealplan/to-list.js';
 	import { refused, type Refuse } from '#lib/shopping/fail.js';
 	import { rememberPlan, shell } from '#lib/shell.svelte.js';
@@ -68,12 +69,6 @@
 
 	let { data }: PageProps = $props();
 
-	/**
-	 * Whether the entry before this plan in the history is the overview (the
-	 * plan was opened from it), so going back to it is a step back, not a
-	 * new entry. Paging weeks keeps it.
-	 */
-	let fromOverview = false;
 	afterNavigate(({ from, to, type }) => {
 		// "Plan today" on the overview's card: the add sheet on today, once
 		// (after the navigation: the router takes no `replaceState` before).
@@ -88,7 +83,6 @@
 			if (type === 'link') follow(page.url.searchParams.get('from'));
 			return;
 		}
-		fromOverview = from?.route.id === '/plans';
 		// Arriving, the keyboard starts at the plan, not at the logo; the
 		// share button keeps it on a plan just made.
 		if (from && !page.state.created)
@@ -128,14 +122,6 @@
 		});
 	}
 
-	/** Back to the overview the plan was opened from, else to it in the plan's place. */
-	function back(event?: MouseEvent) {
-		if (!fromOverview) return false;
-		event?.preventDefault();
-		history.back();
-		return true;
-	}
-
 	/**
 	 * To the overview once the shown plan is gone for the reader (deleted,
 	 * left, removed): Back must never reopen a plan that is no longer there,
@@ -144,8 +130,7 @@
 	 */
 	async function home() {
 		arrival.overview = true;
-		if (back()) return;
-		await goto(resolve('/plans'), { refreshAll: true, replaceState: true });
+		await leaveTo(resolve('/plans'));
 	}
 
 	// The plan went away under the page (deleted, or the reader removed):
@@ -510,7 +495,8 @@
 	<header class="mb-5 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-4">
 		<IconButton
 			href={resolve('/plans')}
-			onclick={back}
+			onclick={leaveOnClick(resolve('/plans'))}
+			preloadData="tap"
 			label={m.detail_back()}
 			class="justify-self-start max-md:size-11 lg:hidden"
 		>

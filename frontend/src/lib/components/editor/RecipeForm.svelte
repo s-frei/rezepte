@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
-	import { beforeNavigate, goto } from '$app/navigation';
+	import { beforeNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { resolvePath } from '#lib/paths.js';
 	import type { Path, ResolvedPathname } from '$app/types';
 	import Focus from '@lucide/svelte/icons/focus';
@@ -49,6 +50,8 @@
 	import { takeDraft, type ImportedDraft } from '#lib/recipe/draft.js';
 	import { currentSection, isAtBottom, nextBand, stillPinned } from '#lib/recipe/section-spy.js';
 	import { shell } from '#lib/shell.svelte.js';
+	import { leaveTo } from '#lib/history.js';
+	import { back } from '#lib/page-transition.js';
 	import BasicsSection from './BasicsSection.svelte';
 	import EditorBar from './EditorBar.svelte';
 	import EditingSection from './EditingSection.svelte';
@@ -132,6 +135,9 @@
 	// nothing renders from them.
 	let bypassGuard = false;
 	let pendingUrl: URL | null = null;
+	// How far a Back the guard held back went (negative), so "Discard" takes
+	// the same steps instead of pushing its target; null for anything else.
+	let pendingDelta: number | null = null;
 
 	// svelte-dnd-action announces drags to screen readers in English unless it
 	// is handed other strings; this is the only screen that drags anything.
@@ -449,6 +455,8 @@
 		// linked, so nothing unreviewed reaches a cook. They come back as
 		// proposals the next time the recipe is edited.
 		saving = true;
+		// A Back during the saved pause leaves on its own; the save then stays put.
+		const here = page.url.pathname;
 		try {
 			// Uploads still going up first, so every link names a photo the
 			// server holds. A removal waiting for its undo toast stays undoable
@@ -484,7 +492,7 @@
 			saving = false;
 			saved = true;
 			await new Promise((done) => setTimeout(done, SAVED_PAUSE));
-			await goto(savedHref(recipe));
+			if (page.url.pathname === here) await leaveTo(savedHref(recipe));
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 422) {
 				v.server(applyServerErrors(error.errors, form));
@@ -504,9 +512,15 @@
 	}
 
 	async function handleCancel() {
-		// A dirty form asks first: `discardChanges` flushes on the way out.
-		if (!dirty) await flushImages();
-		void goto(cancelHref);
+		// A dirty form asks first: `discardChanges` flushes on the way out. The
+		// flag may be left from an earlier import's "Keep editing".
+		if (dirty) {
+			discardForShare = false;
+			discardOpen = true;
+			return;
+		}
+		await flushImages();
+		void leaveTo(cancelHref);
 	}
 
 	/** Waits for the photos still going up or out, with the buttons busy meanwhile. */
@@ -519,7 +533,9 @@
 	async function discardChanges() {
 		bypassGuard = true;
 		const target = pendingUrl;
+		const delta = pendingDelta;
 		pendingUrl = null;
+		pendingDelta = null;
 		// `target` is the URL SvelteKit itself was navigating to, so it is
 		// already an internal path - the cast only says so to `resolve`, the
 		// same way the login page treats its `next` param.
@@ -527,7 +543,9 @@
 			? resolvePath(`${target.pathname.slice(1)}${target.search}${target.hash}` as Path)
 			: cancelHref;
 		await flushImages();
-		void goto(href);
+		// A Back takes its own steps; a forward step or a link replaces the editor.
+		if (delta !== null && delta < 0) back(-delta);
+		else void leaveTo(href);
 	}
 
 	beforeNavigate((navigation) => {
@@ -549,6 +567,7 @@
 		}
 		navigation.cancel();
 		pendingUrl = navigation.to?.url ?? null;
+		pendingDelta = navigation.type === 'popstate' ? navigation.delta : null;
 		discardForShare = navigation.to?.route.id === '/import';
 		discardOpen = true;
 	});
@@ -559,7 +578,7 @@
 		if (discardOpen || pendingUrl === null) {
 			return;
 		}
-		pendingUrl = null;
+		pendingUrl = pendingDelta = null;
 		takeDraft(); // drops it
 	});
 

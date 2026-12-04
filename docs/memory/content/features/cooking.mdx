@@ -100,7 +100,7 @@ Stacked, between 600px and 840px, an `IngredientList` given the `columns` prop -
 
 **A swipe needs `SWIPE_THRESHOLD` of horizontal travel from `pointerdown` to `pointerup`**, with `pointercancel` and `pointerleave` forgetting the start so an unrelated later `pointerup` is not measured against it. Both the group and the step's `section` carry `touch-pan-y`, because the section scrolls ([Scrolling](/architecture/design-system#scrolling)). `swipes between steps on touch` therefore sends real touches and runs on the mobile project only ([Verify UI](/howtos/verify-ui#what-playwright-cannot-do)). Step changes animate except under `prefersReducedMotion`.
 
-**Leaving goes back, not forward.** It calls `back` from `#lib/page-transition.ts` (`history.back()` that keeps the page transition on a touch screen) when the cook arrived from the detail page and replaces the entry otherwise, so the browser's Back button does not drop them into cook mode again.
+**Leaving goes back, not forward.** "Back to the recipe" and "Done" call `leaveTo` ([Interaction rules](/architecture/design-system#interaction-rules)): a step back when the entry before is the recipe, else the recipe replaces cook mode, so the browser's Back button does not drop the cook into cook mode again (`finishing cooking returns to the recipe` in `frontend/e2e/back-navigation.test.ts`).
 
 ### Wake lock and the ingredient sheet
 

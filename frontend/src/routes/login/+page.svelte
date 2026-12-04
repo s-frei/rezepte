@@ -4,7 +4,7 @@
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { afterNavigate, goto } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { login, safeNext, type User } from '#lib/api/auth.js';
@@ -34,20 +34,10 @@
 	// Where the sign-in goes on to, in both modes: a deep link or push tap
 	// that found the session gone, by way of "Who's cooking?" or not.
 	const next = $derived(page.url.searchParams.get('next'));
-	// Back to "Who's cooking?" is a step back when that is where it came
-	// from, so its × still returns to the app rather than to this page.
-	let fromSwitch = $state(false);
-	afterNavigate(({ from }) => (fromSwitch = from?.route.id === '/switch'));
-
 	// A modified click (new tab, window, download) is left to the browser.
 	const isPlainClick = (event: MouseEvent) =>
 		event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 
-	function backToSwitch(event: MouseEvent) {
-		if (!fromSwitch || !isPlainClick(event)) return;
-		event.preventDefault();
-		history.back();
-	}
 	let username = $state(page.url.searchParams.get('username') ?? '');
 	let password = $state('');
 	let error = $state<string | null>(null);
@@ -330,7 +320,7 @@
 		{#if adding}
 			<a
 				href={next ? `${resolve('/switch')}?next=${encodeURIComponent(next)}` : resolve('/switch')}
-				onclick={backToSwitch}
+				data-sveltekit-replacestate
 				class="relative self-center text-caption font-semibold text-primary underline after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
 			>
 				{m.login_add_back()}

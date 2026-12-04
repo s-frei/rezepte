@@ -146,8 +146,9 @@
 		try {
 			session.user = await redeemSetupLink(token, password);
 			announceSession(session.user.id);
-			// A full load, so nothing of a previous person on this device survives.
-			window.location.assign('/');
+			// A full load, so nothing of a previous person on this device survives;
+			// it replaces this entry, whose link is spent now.
+			window.location.replace('/');
 		} catch (e) {
 			if (refusedWith(e, 'link_expired')) {
 				// Used by another tab, or simply expired, while this one sat open.

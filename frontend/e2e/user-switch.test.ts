@@ -73,6 +73,11 @@ test('people on one device: add, switch, sign out, remove', async ({ page }, inf
 	await page.waitForURL((url) => url.pathname === '/');
 	await page.getByRole('main').waitFor();
 	await expectCooking(page, info, mila);
+	// The add login replaced the picker and the arrival the login: Back
+	// opens neither again.
+	expect(
+		await page.evaluate(() => navigation.entries().map((entry) => new URL(entry.url!).pathname))
+	).not.toContain('/switch');
 
 	// Back to admin and to mila again, through the cards.
 	await openSwitch(page, info);
@@ -238,5 +243,9 @@ test.describe('with motion', () => {
 		await page.reload();
 		await page.getByRole('main').waitFor();
 		await expect(page.locator('html')).not.toHaveAttribute('data-arrival');
+
+		// The reload replaced the picker's entry: Back does not open it again.
+		await page.goBack();
+		await expect(page).not.toHaveURL(/\/switch/);
 	});
 });

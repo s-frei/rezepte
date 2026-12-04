@@ -285,6 +285,16 @@ test.describe('the arrival after a sign-in', () => {
 			expect(await page.evaluate(() => sessionStorage.getItem('saw-hello'))).toBeNull();
 		});
 	});
+
+	// The reload replaces the login's entry: Back leaves the app's start
+	// instead of opening the finished sign-in again.
+	test('leaves no login behind to go back to', async ({ page }) => {
+		await signInAsNew(page);
+		await page.waitForURL('/');
+		await page.getByRole('main').waitFor();
+		await page.goBack();
+		await expect(page).not.toHaveURL(/\/login/);
+	});
 });
 
 test.describe('the phone login', () => {

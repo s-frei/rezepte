@@ -37,7 +37,8 @@
 	 * paints the splash's ground again over the reload and closes it into
 	 * the avatar (#lib/arrival.ts). A full load, so nothing of the previous
 	 * person survives; it also reaches a target without a client route (the
-	 * Scalar docs under /api/, a path that no longer exists).
+	 * Scalar docs under /api/, a path that no longer exists). It replaces the
+	 * login's or picker's entry: Back never returns to a finished sign-in.
 	 */
 	export async function arriveAs(color: UserColor, target: string, greet: () => void) {
 		if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -45,7 +46,7 @@
 			await wait(150);
 		}
 		await markArrival(color, target);
-		location.assign(target);
+		location.replace(target);
 	}
 </script>
 

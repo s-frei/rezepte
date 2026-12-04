@@ -30,7 +30,7 @@
 	import { clampStep, cookPath, timerId, type Timer } from '#lib/recipe/timers.js';
 	import { timers } from '#lib/recipe/timers.svelte.js';
 	import { imageUrl, type StepPhoto, type StepTime } from '#lib/api/recipes.js';
-	import { back } from '#lib/page-transition.js';
+	import { leaveTo } from '#lib/history.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { phone } from '#lib/ui/phone.svelte.js';
 	import { closeOnBack } from '#lib/ui/close-on-back.svelte.js';
@@ -163,31 +163,21 @@
 		showStep(next);
 	}
 
-	// Coming from the detail page pushed a history entry. Leaving with `goto`
-	// would push a second one, so the browser's Back button would drop the
-	// cook straight back into cooking mode; going back pops the entry we
-	// added instead. Entered directly (bookmark, reload, deep link) there is
-	// nothing to pop, so the detail page replaces cooking mode in place.
-	let cameFromDetail = $state(false);
-
 	afterNavigate(({ from }) => {
 		// A timer of another recipe reuses this page: take its step.
 		if (from?.route.id === '/recipes/[slug]/cook') {
 			index = stepFromUrl();
 			side = null;
 		}
-		cameFromDetail = from?.route.id === '/recipes/[slug]';
 		if (count > 0 && stepParam() !== String(index + 1)) {
 			showStep(index);
 		}
 	});
 
+	// Done cooking, the cook leaves no entry behind: Back from the recipe
+	// must not drop them into cooking mode again.
 	function finish() {
-		if (cameFromDetail) {
-			back();
-		} else {
-			void goto(detailHref, { replace: true });
-		}
+		void leaveTo(detailHref);
 	}
 
 	// The tap that starts a timer is the gesture browsers want before they

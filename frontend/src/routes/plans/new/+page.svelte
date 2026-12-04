@@ -6,6 +6,7 @@
 	import { toast } from 'svelte-sonner';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { leaveOnClick, leaveTo } from '#lib/history.js';
 	import { isSignedOut } from '#lib/api/client.js';
 	import { createPlan, type MealPlan } from '#lib/api/mealplan.js';
 	import WeekView from '#lib/components/mealplan/WeekView.svelte';
@@ -75,7 +76,7 @@
 			rememberPlan(plan.id);
 			// Back from the new plan goes where "New plan" was picked, not to the draft.
 			await goto(planHref(plan.id), {
-				replaceState: true,
+				replace: true,
 				state: { created: true }
 			});
 		} catch (error) {
@@ -95,7 +96,7 @@
 	}
 
 	function cancelOnEscape(event: KeyboardEvent) {
-		if (event.key === 'Escape') void goto(resolve('/plans'));
+		if (event.key === 'Escape') void leaveTo(resolve('/plans'));
 	}
 </script>
 
@@ -110,6 +111,7 @@
 		<header class="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-4">
 			<IconButton
 				href={resolve('/plans')}
+				onclick={leaveOnClick(resolve('/plans'))}
 				label={m.common_cancel()}
 				class="justify-self-start md:hidden"
 			>
@@ -148,7 +150,12 @@
 				{/if}
 			</div>
 			<div class="col-start-2 row-start-1 flex items-center gap-2 md:mb-1">
-				<Button variant="secondary" href={resolve('/plans')} class="max-md:hidden">
+				<Button
+					variant="secondary"
+					href={resolve('/plans')}
+					onclick={leaveOnClick(resolve('/plans'))}
+					class="max-md:hidden"
+				>
 					<X class="size-4" aria-hidden="true" />
 					{m.common_cancel()}
 				</Button>
