@@ -25,7 +25,7 @@ func init() {
 // documentHelp is shared by create_recipe and update_recipe: which fields
 // take null, and how a step points at an ingredient - the parts of the
 // document a model cannot guess from field names.
-const documentHelp = " Send every field of recipe. Only prepMinutes, cookMinutes, sourceUrl, sourceName, a group's name and an " +
+const documentHelp = " recipe is a JSON object, passed as is and not as a quoted or serialized string. Send every field of recipe. Only prepMinutes, cookMinutes, sourceUrl, sourceName, a group's name and an " +
 	"ingredient's quantity, unit and note take null when unset; description is a string (\"\" when empty) and " +
 	"tags, steps and each group's ingredients are arrays ([] when empty), never null; ingredientGroups is never " +
 	"null either and holds at least one group (one with name null when the recipe has no sections)." +

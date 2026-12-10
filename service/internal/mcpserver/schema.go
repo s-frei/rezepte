@@ -29,7 +29,14 @@ func recipeSchema(api huma.API, withID bool) (*jsonschema.Schema, error) {
 	delete(prop(defs, "Input"), "$schema")
 
 	props := map[string]any{
-		"recipe": map[string]any{"$ref": "#/$defs/Input"},
+		// type and description sit beside the $ref: a client that does not
+		// follow it would otherwise offer recipe as "any", and a model sends
+		// the document as a string.
+		"recipe": map[string]any{
+			"$ref":        "#/$defs/Input",
+			"type":        "object",
+			"description": "The recipe document as a JSON object, not a string",
+		},
 	}
 	required := []string{"recipe"}
 	if withID {

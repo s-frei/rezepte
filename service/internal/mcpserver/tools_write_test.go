@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -232,9 +233,28 @@ func TestToolsAreClosedWorld(t *testing.T) {
 // TestDocumentHelpNamesNullableFields checks that the write tools say which
 // fields take null, so a model does not send null for description or [].
 func TestDocumentHelpNamesNullableFields(t *testing.T) {
-	for _, want := range []string{"every field", "description is a string", "prepMinutes", "quantity", "never null", "ingredientGroups", "at least one group", "sourceName"} {
+	for _, want := range []string{"JSON object", "every field", "description is a string", "prepMinutes", "quantity", "never null", "ingredientGroups", "at least one group", "sourceName"} {
 		if !strings.Contains(documentHelp, want) {
 			t.Errorf("documentHelp lacks %q", want)
+		}
+	}
+}
+
+// TestCreateRecipeRefusesStringDocument pins that recipe sent as serialized
+// text is refused, for create_recipe and update_recipe alike.
+func TestCreateRecipeRefusesStringDocument(t *testing.T) {
+	e := newEnv(t)
+	cs := e.connect(t, full...)
+	doc, err := json.Marshal(validRecipe())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range map[string]map[string]any{
+		"create_recipe": {"recipe": string(doc)},
+		"update_recipe": {"id": "x", "recipe": string(doc)},
+	} {
+		if res := call(t, cs, name, args); !res.IsError || !strings.Contains(text(res), "object") {
+			t.Errorf("%s: recipe sent as a string not refused: %q", name, text(res))
 		}
 	}
 }

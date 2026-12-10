@@ -116,3 +116,19 @@ func TestUpdateSchemaRequiresID(t *testing.T) {
 		t.Fatal("accepted without id")
 	}
 }
+
+func TestRecipePropertyIsAnObject(t *testing.T) {
+	for _, withID := range []bool{false, true} {
+		s, err := recipeSchema(registeredAPI(t), withID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := s.Properties["recipe"]
+		if p == nil || p.Type != "object" || p.Description == "" {
+			t.Fatalf("withID=%v: recipe property lacks type object or a description: %+v", withID, p)
+		}
+		if err := resolve(t, s).Validate(map[string]any{"id": "x", "recipe": "{}"}); err == nil {
+			t.Fatalf("withID=%v: a string recipe was accepted", withID)
+		}
+	}
+}
