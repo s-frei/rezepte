@@ -3,6 +3,9 @@ monorepo_root = true
 
 [monorepo]
 config_roots = ["service", "frontend", "docs/memory", "docs/user"]
+# Each subproject keeps its own lockfile: docs/user/mise.lock pins the
+# film task's ffmpeg apart from the root tools.
+lockfile = false
 
 [tools]
 go = "1.27.5"
