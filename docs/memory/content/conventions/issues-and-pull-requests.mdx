@@ -16,7 +16,7 @@ description: The path from idea to issue to pull request, and what the GitHub te
 
 A feature issue is written once it is decided that the feature gets built, usually by the maintainer and out of a discussion it links. It describes the implementation, not the idea.
 
-**Anything people will see is settled on mockups before the UI is built.** HTML mockups hang on the issue as artifacts ("Add artifact", or `gh issue artifact`), a changed look lands in a new version of the artifact, and the work on the UI starts once the issue agrees on them. Discussions carry no artifacts, so the issue may open while the look is still being worked out.
+**Anything people will see is settled on mockups before the UI is built.** The mockups hang on the issue as one HTML artifact built with the mockup shell ([Make mockups](/howtos/make-mockups)), a changed look lands in a new version of it, and the work on the UI starts once the issue agrees on them. Discussions carry no artifacts, so the issue may open while the look is still being worked out.
 
 A feature that lands in several pull requests lists them under `Parts`. Each of those pull requests says `Part of #<issue>`, which links without closing; the last one says `Closes #<issue>`. Closing keywords work because `develop` is the default branch.
 
