@@ -373,7 +373,9 @@
 			>
 				<!-- Out of the tab order: Chromium makes a scrolling box a Tab stop
 				     of its own, so Tab left the field for the list, the field's
-				     blur closed it, and the focus fell to <body>. -->
+				     blur closed it, and the focus fell to <body>. `keepFocus` sits on
+				     the list, not the options, so a press on its scrollbar keeps the
+				     focus too. -->
 				<ul
 					id="{id}-listbox"
 					role="listbox"

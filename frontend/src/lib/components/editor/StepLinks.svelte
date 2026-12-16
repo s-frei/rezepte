@@ -29,6 +29,7 @@
 	} from '#lib/recipe/step-references.js';
 	import { ACCEPT, ACTION, ACTIONS, CELL, REMOVE, LIST, ROW } from './link-list';
 	import { formatDuration } from '#lib/recipe/times.js';
+	import { keepFocus } from '#lib/ui/keep-focus.js';
 
 	/**
 	 * What a step's links and times amount to, below the step: one quiet line that says
@@ -202,7 +203,7 @@
 	<Button
 		variant="text"
 		size="sm"
-		onmousedown={(event) => event.preventDefault()}
+		{@attach keepFocus()}
 		onclick={(event) => run(event.currentTarget as HTMLElement)}
 		class="py-1"
 	>
@@ -362,7 +363,7 @@
 				id="step-links-toggle-{stepId}"
 				aria-expanded={open}
 				aria-controls="step-links-{stepId}"
-				onmousedown={(event) => event.preventDefault()}
+				{@attach keepFocus()}
 				onclick={() => (open = !open)}
 				class="min-h-8 shrink-0 py-1 {editing ? '' : 'ml-auto'}"
 			>
