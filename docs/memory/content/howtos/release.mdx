@@ -69,6 +69,7 @@ What each task checks and why is in [Releases](/architecture/releases#versions-a
 
     - **The `release` job failed after `release:publish` started**: re-running fails with "release already exists"; `gh release delete vX.Y.Z`, then re-run.
     - **It timed out waiting for the docs**: re-run it once the Pages run is green.
+    - **`pages / deploy` failed in CI on `main`**: never re-run it there, since its first attempt's `github-pages` artifact stays in the run and the re-run fails on two of them; `gh workflow run pages.yml --ref main` instead.
     - **CI on `main` failed, so Pages was skipped** and the job waits up to 20 minutes for a page that never comes: `gh workflow run pages.yml --ref main` while it waits, then fix the test on `develop`.
 
   </Step>
