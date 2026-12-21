@@ -6,14 +6,17 @@ import { tokensCss } from './tokens';
 const manifest: Manifest = {
 	issue: 12,
 	title: 'Link a recipe <from> a line',
-	rounds: [{ date: '2026-12-16', changes: ['First round'] }],
+	rounds: [
+		{ date: '2026-12-16', changes: ['First round'] },
+		{ date: '2026-12-20', changes: ['1C added'] }
+	],
 	mockups: [
 		{
 			title: 'Unfolded line',
 			variants: [
-				{ letter: 'A', name: 'Indented', state: 'chosen', screens: [{ phone: { light: 'a.png' } }] },
+				{ letter: 'A', name: 'Indented', state: 'chosen', reason: 'Reads in order', screens: [{ phone: { light: 'a.png' } }] },
 				{ letter: 'B', name: 'As a card', state: 'dropped', reason: 'Too heavy on a phone', screens: [{}] },
-				{ letter: 'C', name: 'Sheet', screens: [{ html: 'c.html' }] }
+				{ letter: 'C', name: 'Sheet', round: 2, screens: [{ html: 'c.html' }] }
 			]
 		},
 		{ title: 'Share page', variants: [{ letter: 'A', name: 'Only one', screens: [{}] }] }
@@ -25,10 +28,12 @@ test('a sound manifest has no problems; a broken one names each', () => {
 	const broken = structuredClone(manifest);
 	broken.mockups[0].variants[1].reason = '';
 	broken.mockups[0].variants[2].letter = 'A';
+	broken.mockups[0].variants[2].round = 3;
 	broken.mockups[1].variants[0].screens = [{ html: 'x.html', phone: { light: 'x.png' } }];
 	expect(problems(broken)).toEqual([
 		'mockups[0].variants[1].reason (a dropped variant says why in one sentence): missing or not text',
 		'mockups[0].variants[2].letter: A is used twice; a letter is never given out again',
+		'mockups[0].variants[2].round: the number of the round that last changed it, 1 to 2',
 		'mockups[1].variants[0].screens[0]: either html or pictures, not both'
 	]);
 });
@@ -36,7 +41,7 @@ test('a sound manifest has no problems; a broken one names each', () => {
 test('wrong types are named instead of crashing the shell', () => {
 	expect(problems(null)).toEqual(['the file must hold one object']);
 	const odd: any = structuredClone(manifest);
-	odd.rounds = [{ date: '2026-12-16' }];
+	odd.rounds = [{ date: '2026-12-16' }, { date: '2026-12-20', changes: ['x'] }];
 	odd.mockups[0].decide = 'one thing';
 	odd.mockups[0].variants[0].screens = [{ phone: 'a.png' }, null];
 	odd.mockups[1].variants[0].state = 'dropped';
@@ -50,23 +55,28 @@ test('wrong types are named instead of crashing the shell', () => {
 	]);
 });
 
-test('the shell shows live variants as tabs, folds dropped ones away and carries no script', () => {
+test('the shell shows every variant as a tab, dropped ones marked, and carries no script', () => {
 	const html = render(manifest, {
 		look: '',
 		built: 'develop abc · 2026-12-16',
-		resolve: (s, device, theme) => (s.phone?.[theme] && device === 'phone' ? { kind: 'image', src: 'data:x' } : { kind: 'missing' })
+		resolve: (s, device, theme) => (s.phone?.[theme] && device === 'phone' ? { kind: 'image', src: 'data:x', taken: '2026-12-01' } : { kind: 'missing' })
 	});
 	expect(html).not.toContain('<script');
 	expect(html).toContain('Link a recipe &lt;from&gt; a line');
 	expect(html).toContain('id="v1A" checked'); // the chosen one opens
 	expect(html).toContain('id="v1C"');
-	expect(html).not.toContain('id="v1B"'); // dropped: no tab
-	expect(html).toContain('<summary>Dropped (1)</summary>');
-	expect(html).toContain('Too heavy on a phone');
+	expect(html).toContain('<label class="was"><input type="radio" name="v1" id="v1B">'); // dropped: a tab of its own
+	expect(html).toContain('<p class="why"><b>Dropped</b>Too heavy on a phone</p>');
+	expect(html).toContain('1 of 2 settled');
+	expect(html).toContain('<span class="d-light"> · taken 2026-12-01</span>');
 	expect(html).toContain('<span data-r="A">1A</span>');
 	expect(html).toContain('<span data-r="A">2</span>'); // a single variant goes by its number
 	expect(html).toContain('nav-item settled');
-	expect(html.match(/<img /g)).toHaveLength(1);
+	expect(html).toContain('<p class="why won"><b>Chosen</b>Reads in order</p>');
+	expect(html).toContain('id="m2" checked'); // mockup 1 is settled: the page opens on the next open one
+	expect(html).toContain('<label class="card" for="m1">'); // the overview opens a mockup without script
+	expect(html.match(/<em class="new">New<\/em>/g)).toHaveLength(2); // 1C: its tab and its overview row
+	expect(html.match(/<img /g)).toHaveLength(2); // the frame and the overview thumbnail
 });
 
 test('tokens come from the @theme block, dark ones from the dark block', () => {

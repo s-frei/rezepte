@@ -3,10 +3,11 @@ title: Make mockups for a feature issue
 description: The mockup shell - one artifact per issue, built from a folder of pictures and HTML with mise run mockups:*
 ---
 
-**Every mockup goes into the mockup shell, never into a page of its own.** The shell is one HTML file per issue: a navigation with an entry per mockup, variant tabs, and each screen in a phone frame beside a desktop frame, light and dark. It is uploaded as the issue's artifact, where the look is agreed before the UI is built ([Issues and pull requests](/conventions/issues-and-pull-requests#feature-issues)).
+**Every mockup goes into the mockup shell, never into a page of its own.** The shell is one HTML file per issue: an overview of every variant and its state, a navigation, a tab per variant, and each screen in a phone frame beside a desktop frame, light and dark. It is uploaded as the issue's artifact, where the look is agreed before the UI is built ([Issues and pull requests](/conventions/issues-and-pull-requests#feature-issues)).
 
 <Callout type="warn" title="Traps">
 
+- A picture goes stale without a sign; the shell only prints the day it was taken ([Pictures from the app](#pictures-from-the-app)).
 - The sources are ignored by git and live in the main checkout, also when the task runs in a worktree ([Sources](#sources)).
 - An HTML mockup shows in `mockups:dev` only; the built artifact has a placeholder for it until pictures exist ([HTML mockups](#html-mockups)).
 - Without a built frontend an HTML mockup gets the tokens but none of the app's classes ([HTML mockups](#html-mockups)).
@@ -21,19 +22,49 @@ description: The mockup shell - one artifact per issue, built from a folder of p
 | `mise run mockups:dev <issue>` | serves the shell on the mockups port of `mise run ports`; the page reloads on every change in the folder and keeps what was selected |
 | `mise run mockups:build <issue>` | writes `mockups-<issue>.html` into the folder, pictures embedded, and says how many are still owed |
 
-The code is `mise/lib/mockups/` (`shell.ts` draws the page, `tokens.ts` reads the look from `frontend/src/app.css`) and `mise/tasks/mockups/`.
+The code is `mise/lib/mockups/` and `mise/tasks/mockups/`.
 
 ## Sources
 
-The folder is `docs/superpowers/mockups/<issue>/` in the main checkout. A helper worktree going away would take ignored files along, and a later round needs the old pictures. The artifact on the issue is the shared record; GitHub keeps its versions.
+The folder is `docs/superpowers/mockups/<issue>/` in the main checkout. A helper worktree going away would take ignored files along. The artifact on the issue is the shared record.
 
-`mockups.json` lists the mockups in issue order. Each has a `title`, a one-sentence `text`, a `decide` list and its `variants`; a variant has a `letter`, a `name` and `screens`. A screen names pictures (`phone` and `desktop`, each with `light` and `dark`) or one `html` file, and may carry a `title` for a state. The task names every mistake in the file at once.
+`mockups.json` lists the mockups in issue order. Only `issue`, `title`, and each variant's `letter`, `name` and `screens` are required; `mockups:dev` and `mockups:build` name every mistake in the file at once.
 
-A picture that is not there yet shows as a gray box with its size and theme, so a new folder builds at once and the boxes say what is owed. A picture is one viewport, 360 × 780 or 1280 × 800; a full-page capture scrolls inside its frame.
+```json
+{
+  "issue": 12,
+  "title": "Link a recipe from an ingredient line",
+  "rounds": [
+    { "date": "Dec 14", "changes": ["First round"] },
+    { "date": "Dec 16", "changes": ["1B dropped", "1C added"] }
+  ],
+  "mockups": [
+    {
+      "title": "Unfolded ingredient line",
+      "text": "What this screen is for.",
+      "decide": ["Indented list or a card of its own"],
+      "variants": [
+        { "letter": "A", "name": "Indented", "state": "chosen", "reason": "Reads in order.",
+          "screens": [{ "title": "Open line",
+            "phone": { "light": "1a-phone-light.png", "dark": "1a-phone-dark.png" },
+            "desktop": { "light": "1a-desktop-light.png", "dark": "1a-desktop-dark.png" } }] },
+        { "letter": "B", "name": "As a card", "state": "dropped", "reason": "Too heavy on a phone.", "screens": [{}] },
+        { "letter": "C", "name": "Sheet", "round": 2, "screens": [{ "html": "sheet.html" }] }
+      ]
+    }
+  ]
+}
+```
+
+A screen names pictures or one `html` file, never both; `{}` is a screen whose pictures are all owed.
+
+A picture that is not there yet shows as a gray box with its size and theme, so a new folder builds at once and the boxes say what is owed. A first round of boxes alone is fine for agreeing on the list of mockups. A picture is one viewport, 360 × 780 or 1280 × 800; a full-page capture scrolls inside its frame.
 
 ## Pictures from the app
 
-**A screenshot from the running demo is the normal case**: build the variant as a prototype in a worktree and capture it with a probe at 360px and 1280px, light and dark ([Verify UI with Playwright](/howtos/verify-ui#running-a-probe)). Keep the probe script beside the pictures, so they can be retaken after a change.
+**A screenshot from the running demo is the normal case.** Build the variant as a prototype in a worktree and capture it with a probe at 360px and 1280px, the two widths of the frames, light and dark ([Verify UI with Playwright](/howtos/verify-ui#running-a-probe)). Keep the probe's source in the mockup folder and copy it in to run it, so the pictures can be retaken after a change.
+
+**A picture shows the app as it is on `develop` today.** Before a round is shown or uploaded, rerun the probe for every screen the app has changed since its pictures were taken, baseline pictures of the current state included. Each frame's caption carries the day its picture was taken, and `mockups:build` prints the oldest day.
 
 ## HTML mockups
 
@@ -45,10 +76,11 @@ The artifact holds pictures only. Until a task renders an HTML mockup to its fou
 
 ## Refining
 
-- **Letters are stable.** A reworked variant keeps its letter, a new idea takes the next one, and a dropped letter is never given out again, so "2B" in an old comment stays unambiguous.
-- **A dropped variant stays**: `"state": "dropped"` with a one-sentence `reason` moves it under "Dropped" at the end of its mockup.
-- **`"state": "chosen"`** marks the variant and shows the mockup as settled in the navigation.
-- **Every upload is a round**: add an entry to `rounds` with the date and what changed.
+- **Letters are stable and count per mockup.** A reworked variant keeps its letter, a new idea takes the next one, and a dropped letter is never given out again, so "2B" in an old comment stays unambiguous.
+- **A dropped variant stays**: `"state": "dropped"` with a one-sentence `reason` keeps its tab behind the live ones, struck through, with the reason above its screens.
+- **`"state": "chosen"`** marks the variant, opens the mockup on it and counts it as settled in the navigation's progress; the page opens on the first mockup without one, and on the overview once every mockup has one. Give it a `reason` too: one sentence on what is good about it, shown above its screens and on the overview.
+- **Every changed set shown to the owner is a round**, uploaded or not: first add an entry to `rounds` with the date and what changed; the overview lists them, newest first.
+- **`"round": 3`** on a variant names the entry of `rounds` that added or reworked it. Those of the latest round are marked "New".
 
 ## How an agent works
 
@@ -64,7 +96,36 @@ The artifact holds pictures only. Until a task renders an HTML mockup to its fou
 
     ### Look before showing
 
-    Start `mise run mockups:dev <issue>` in the background and screenshot every mockup with a probe at 1440px and 360px, light and dark. Fix what the pictures show. The owner gets the preview's address only after that.
+    Start `mise run mockups:dev <issue>` in the background and screenshot every mockup of the shell itself with a probe at 1440px and 360px, light and dark. A worktree serves one folder at a time. Fix what the pictures show. The owner gets the preview's address only after that.
+
+  </Step>
+  <Step>
+
+    ### End the message with the Mockups block
+
+    **A preview the owner should open is announced by this block at the end of the message, written in the language they write to you in**; it follows the Demo block's rules ([Hand a running demo to the owner](/howtos/hand-over-a-demo)). It comes again after every change to the folder.
+
+    ```markdown
+    ### Mockups
+
+    | | |
+    |---|---|
+    | **URL** | the mockups line of `mise run ports`, as a link |
+    | **Issue** | #12 Link a recipe from an ingredient line |
+    | **Round** | 3, not uploaded |
+    | **State** | 1 of 4 settled, 6 pictures owed |
+    | **Runs** | in the background until you say stop |
+
+    **Changed:**
+    1. 1C is new: picking from a sheet.
+    2. 2B is dropped: too heavy on a phone.
+
+    **Look at:**
+    1. 1C against 1A on the phone: which one keeps the line readable.
+    ```
+
+    - **Changed** names each variant by its reference and says what happened to it since the last block.
+    - **Look at** lists what the owner is asked to judge or decide.
 
   </Step>
   <Step>
@@ -78,4 +139,4 @@ The artifact holds pictures only. Until a task renders an HTML mockup to its fou
 
 ## Limits
 
-The artifact has no script and nothing in it can be clicked beyond the shell's own switches. How GitHub's preview treats large files is untested, so `mockups:build` embeds pictures as they are and only prints the size.
+Nothing in the artifact can be clicked beyond the shell's own switches. How GitHub's preview treats large files is untested, so `mockups:build` embeds pictures as they are and only prints the size.

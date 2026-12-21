@@ -7,7 +7,7 @@ import { mainCheckout } from '../release/git';
 
 export type Themed = { light?: string; dark?: string };
 export type Screen = { title?: string; phone?: Themed; desktop?: Themed; html?: string };
-export type Variant = { letter: string; name: string; state?: 'open' | 'chosen' | 'dropped'; reason?: string; screens: Screen[] };
+export type Variant = { letter: string; name: string; state?: 'open' | 'chosen' | 'dropped'; reason?: string; round?: number; screens: Screen[] };
 export type Mockup = { title: string; text?: string; decide?: string[]; variants: Variant[] };
 export type Round = { date: string; changes: string[] };
 export type Manifest = { issue: number; title: string; url?: string; rounds?: Round[]; mockups: Mockup[] };
@@ -68,7 +68,12 @@ export function problems(m: unknown): string[] {
 			text(v.name, `${vat}.name`, true);
 			if (v.state !== undefined && !['open', 'chosen', 'dropped'].includes(v.state as string)) out.push(`${vat}.state: open, chosen or dropped, got ${JSON.stringify(v.state)}`);
 			if (v.state === 'dropped') text(v.reason, `${vat}.reason (a dropped variant says why in one sentence)`, true);
-			else live++;
+			else {
+				live++;
+				text(v.reason, `${vat}.reason`, false);
+			}
+			const rounds = Array.isArray(m.rounds) ? m.rounds.length : 0;
+			if (v.round !== undefined && !(Number.isInteger(v.round) && (v.round as number) >= 1 && (v.round as number) <= rounds)) out.push(`${vat}.round: the number of the round that last changed it, 1 to ${rounds}`);
 			if (v.state === 'chosen') chosen++;
 			if (!Array.isArray(v.screens) || !v.screens.length) return void out.push(`${vat}.screens: needs at least one screen`);
 			v.screens.forEach((s, k) => {
