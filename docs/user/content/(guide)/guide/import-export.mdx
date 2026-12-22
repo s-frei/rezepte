@@ -21,7 +21,9 @@ Move recipes with their photos, and the collections they are in, from one Rezept
 3. Look through **Collections** and untick any you want to leave behind. Its recipes stay ticked.
 4. Choose **Export .zip**.
 
-The file holds one folder per recipe, with its text and photos. To keep an ingredient that links another recipe linked, tick that recipe too; otherwise it arrives as an ordinary ingredient.
+The file holds one folder per recipe, with its text and photos.
+
+If a ticked recipe links another one you did not tick, Rezepte names it above **Export .zip**. Choose **Include** to tick it too; otherwise the line becomes an ordinary ingredient, such as "2 servings Pie crust", and a later import cannot tell you that it was a link.
 
 A collection travels with its title, description, picture and order, but only with the recipes you ticked. Choose its count, such as **2 of 4 recipes**, to see which. A collection without recipes is not listed and cannot be exported.
 
@@ -46,7 +48,7 @@ The recipes follow the order of the list. **As in recipe** keeps each recipe's o
 ## Import
 
 1. Choose or drop a `.zip` exported from Rezepte. Rezepte lists its recipes before it imports anything.
-2. Check the list. A recipe whose title you already have is marked **already here** and left unticked. Tick it to import it as a second recipe; the arrow beside it opens your copy.
+2. Check the list. A recipe whose title you already have is marked **already here** and left unticked, unless a recipe you import needs [its own copy](#linked-recipes-in-the-file). Tick it to import it as a second recipe; the arrow beside it opens your copy.
 3. Under **Collections**, untick any collection the file brings that you do not want. Its recipes still import. A collection stays behind when none of its recipes is ticked or already here.
 4. Choose the import button, such as **Import 3 recipes and 1 collection**.
 5. Stay on the page until it says **Imported**.
@@ -57,9 +59,19 @@ You become the author of every recipe and the creator of every collection the im
 
 If a recipe fails, the ones before it stay. Its reason appears under its title. Read it, then choose **Import remaining**.
 
-An ingredient that links another recipe stays linked when you import both from the same file. If you leave the linked recipe unticked, it arrives as an ordinary ingredient, even if you already have a recipe with that title.
-
 Leaving during an import asks **Stop the import?** first. After **Stop and leave**, the recipes that made it stay, but their collections may be missing. To finish, choose the same file again: those recipes are now **already here**, and the import adds the rest and the collections.
+
+### Linked recipes in the file
+
+Ticking a recipe also ticks the recipes it links; the row says **Needed by** and the recipe's name. For one **already here**, it depends:
+
+| The linked recipe here | What the import does |
+|---|---|
+| Came from this same file, such as before you stopped an import | Links it and brings no copy |
+| Is in the collection here that matches the file's collection holding it | Links it and brings no copy |
+| Only has the same title | Brings its own copy and links that; yours stays as it is |
+
+Only this browser remembers the last file: in another one, the import brings the linked recipes again. To get a copy in the first two cases too, tick the recipe yourself. Unticking a recipe also unticks what only it needed, but nothing you ticked yourself. If you untick any other linked recipe, it arrives as an ordinary ingredient, and the finished row says **Not linked** and why.
 
 ### Collections in the file
 
@@ -72,7 +84,7 @@ Before the import, each collection says whether it **will be created** or how ma
 | **Unchanged** | It was here already and lacked none of the recipes. |
 | **Failed** | Its reason appears under its title. Choose **Try again**. It is missing where the same file can only fail again, such as for a full collection. |
 
-A recipe marked **already here** joins the collection as the one you have; it is not imported again. Any other recipe left unticked stays out. One imported later, with **Import remaining**, joins at the end; [drag it into place](/guide/collections#change-a-collection) in the collection's editor.
+A recipe marked **already here** joins the collection as the one you have while its row is unticked; ticked, it joins as its new copy. Any other recipe left unticked stays out. One imported later, with **Import remaining**, joins at the end; [drag it into place](/guide/collections#change-a-collection) in the collection's editor.
 
 ### When a file is refused
 
@@ -95,7 +107,7 @@ A photo that cannot be read fails its recipe, and nothing of that recipe is kept
 - Photos travel at 2400 px on the long side and are prepared again on import, so they lose a little quality each round trip.
 - A file with a [photo focus](/guide/images#choose-what-a-photo-shows) away from the center imports only into a Rezepte that knows the photo focus; update an older one first.
 - A file with [linked recipes](#export) imports only into a Rezepte that knows them; update an older one first.
-- Recipes are matched by title only, so a different recipe with the same name counts as **already here**. Each recipe here counts for one recipe in the file.
+- The title alone decides what is marked **already here**, so a different recipe with the same name is too. What a link gets goes by [file and collection](#linked-recipes-in-the-file). Each recipe here counts for one recipe in the file.
 
 ## From a program
 

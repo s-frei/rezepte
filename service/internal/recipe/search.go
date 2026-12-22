@@ -317,6 +317,14 @@ func (s *Service) toCards(ctx context.Context, rows []sqlc.Recipe, userID string
 	for _, st := range statRows {
 		stats[st.RecipeID] = st
 	}
+	linkRows, err := s.q.LinksForRecipes(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("links for recipes: %w", err)
+	}
+	links := make(map[string][]string)
+	for _, l := range linkRows {
+		links[l.RecipeID] = append(links[l.RecipeID], *l.LinkedRecipeID)
+	}
 	coverRows, err := s.q.CoverSizesForRecipes(ctx, ids)
 	if err != nil {
 		return nil, fmt.Errorf("cover sizes for recipes: %w", err)
@@ -337,6 +345,7 @@ func (s *Service) toCards(ctx context.Context, rows []sqlc.Recipe, userID string
 		card.NewComments = newComments[r.ID]
 		card.ImageCount = int(stats[r.ID].ImageCount)
 		card.ImageBytes = stats[r.ID].ImageBytes
+		card.LinkedRecipeIDs = links[r.ID]
 		if c, ok := covers[r.ID]; ok {
 			w, h := int(c.Width), int(c.Height)
 			card.CoverWidth, card.CoverHeight = &w, &h

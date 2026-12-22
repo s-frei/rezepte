@@ -45,7 +45,7 @@ Comments and their photos are not exported ([Recipe comments](/features/recipe-c
 
 Errors are located by zip path in the `location` of the `422`: `a/recipe.json: body.title` for a schema error, `a/recipe.json: body.steps[0]...` for a bad reference, `a/2.jpg` for a photo. A refused recipe link, a circle included, stands at its ingredient line with the code of [Linked recipes](/features/linked-recipes#the-refusals).
 
-**A line links whatever its folder became.** That is the recipe made from the folder in this zip, or the one the repeated query parameter `linked=<folder>:<recipe id>` names for a folder an earlier request imported. A line whose folder is neither arrives plain, with its name and amount; nothing in the answer says so.
+**Which recipe a linked line gets** is on [Linked recipes in an archive](/features/linked-recipes-archive#which-recipe-a-line-gets).
 
 ### The browser
 
@@ -54,8 +54,8 @@ Errors are located by zip path in the `location` of the `422`: `a/recipe.json: b
 - `readExport` uses `fflate` to list the chosen file's recipes, inflating only each folder's `recipe.json` and then its cover photo; the other photos stay unread until import. The card keeps the raw bytes, and `packFolder` inflates one folder from them and repacks it, stored rather than deflated.
 - A missing, non-number or zero `version` reads as an unsupported version, a higher one as made by a newer Rezepte, on both sides.
 - Both cards lay their list on one slip: `TransferSlip` (the stamp, the rows in a bounded `TransferList` that fades where it goes on, room for sections under them), `TransferRow` and `TransferFoot` (the count line and the buttons). A rule outside the rows goes in a `slipGutter` box, so it ends where theirs do, scrollbar or not.
-- The Import card sends one request per recipe, so each row shows its own progress and failure. `linkedFirst` puts a linked recipe before the ones that link it, and `linked` carries the ids so far; one left unticked leaves the line plain. A screen reader hears only the state changes, through one live region for the card, never the percentages.
-- Rows whose normalized title (trimmed, case-insensitive) matches a recipe already here start unticked; the card waits until the whole recipe list has loaded so that default is right.
+- The Import card sends one request per recipe, so each row shows its own progress and failure. A screen reader hears only the state changes, through one live region for the card, never the percentages.
+- Rows whose normalized title (trimmed, case-insensitive) matches a recipe already here start unticked, unless [a link needs a copy](/features/linked-recipes-archive#the-two-cards). The card waits until the whole recipe list has loaded so that default is right.
 - The Export card loads that list in pages and dedupes it by id: a recipe saved meanwhile pushes a row onto the next page, and a row twice would break the keyed list.
 - The zip estimate comes from `imageCount` and `imageBytes` on each card; `imageBytes` counts all three variants on disk while an export carries only the largest, so the estimate runs high.
 - Beside "Export .zip" the card offers "As PDF", whose flow and request [Print and PDF](/features/print-and-pdf#bulk-pdf) owns. One export runs at a time.
@@ -76,7 +76,6 @@ Errors are located by zip path in the `location` of the `422`: `a/recipe.json: b
 - **Base64 photos inside one JSON file.** A third larger and the whole file in memory.
 - **schema.org JSON-LD as the format.** It has no place for photo order, the cover or ingredient references.
 - **Staging an upload on the server, then choosing.** State on the server for a choice the browser can make from the zip.
-- **Sending linked folders along with a recipe's request.** The browser would repack folders it already sent, and one row's request would create several recipes.
 - **One request for the whole selection.** No progress per recipe and one bad recipe hides the rest.
 - **Streaming the export without a length.** No percentage, and an error midway looks like a truncated success.
 - **`GET` with the ids in the query.** 500 ids exceed URL limits.
@@ -84,6 +83,7 @@ Errors are located by zip path in the `location` of the `422`: `a/recipe.json: b
 ## Limits
 
 - At most 500 recipes and 100 collections per export, 1 GiB per import, 1 MiB per `recipe.json` and 10 MiB per photo, 20 photos per recipe. They are constants in `service/internal/transfer/format.go`; the import cap is mirrored by the `client_max_body_size` of the import block in the nginx snippet of `docs/user/content/(hosting)/operations/reverse-proxy.mdx`, so a change moves both.
+- Links and photos are written after the recipe, so its `updated_at` is the import's end.
 - Photos are re-encoded once on import, so a photo loses a little more quality with each round trip.
-- Duplicates are detected only by the title hint in the browser; the server creates whatever it is given.
+- "Already here" is the browser's hint by title; the server creates whatever it is given.
 - A `401` during an import does not send the browser to the login page.

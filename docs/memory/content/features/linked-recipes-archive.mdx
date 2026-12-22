@@ -1,0 +1,32 @@
+---
+title: Linked recipes in an archive
+description: Which recipe a linked line gets on import, why one arrives plain, and how the Import and Export cards bring linked recipes along
+---
+
+An export holds a linked line as the folder of the recipe it links, and an import turns that folder into a link again. [Import and export](/features/import-export#the-format) owns the format, [Linked recipes](/features/linked-recipes) the link itself.
+
+## How it works
+
+### Which recipe a line gets
+
+**A line links whatever its folder became**: the recipe made from it in this zip, else the one the query parameter `linked=<folder>:<recipe id>` names. Any other line arrives plain, its form as the unit's text (`LinkedUnit`, "2 servings" in the importing member's language), and stands in its recipe's `unlinked`: the reason `gone` when the recipe was deleted since, else `missing`.
+
+**The Import card links a recipe already here only when it is surely the same** (`targetOf` in `ImportCard`): this very file brought it, or a collection here with the archive's slug, which lists the folder there, holds it. The first is known in this browser for the last file (`brought.ts`, one small entry per recipe), so a stopped import repeated links what it left, and a fresh browser copies it again. Every other linked recipe comes along as a copy, also when its title is here.
+
+**The card sends a recipe after the ones it links** (`linkedFirst`), with the ids so far. A circle is a `422` as one zip; through the card its closing link arrives plain. The card words a `missing` folder of its own file itself: a linked recipe still waiting can only link back, any other was not imported.
+
+### The two cards
+
+**Ticking brings the whole chain along.** `leftOut` finds what a pick links but lacks. The Import card ticks it, also one of a title already here, and the row names who needs it. One that is surely here stays unticked and is linked; ticked by hand it comes as a copy, and the link goes there. A row that only a link ticked is unticked once no ticked row needs it; one the user ticked stays (`tick`). Neither walks through a row that is unreadable, already imported or surely here. The Export card names it, from each card's `linkedRecipeIds`, and "Include" ticks it.
+
+## Why it is this way
+
+**A title alone never makes a link.** Titles repeat, and the line would then name a recipe the archive never held.
+
+## Rejected
+
+- **Sending linked folders along with a recipe's request.** The browser would repack folders it already sent, and one row's request would create several recipes.
+
+## Limits
+
+- An export without the target writes a plain line in the exporting member's language, so its import reports nothing. With or without it, the line and the step references to it carry the linked recipe's current title (`WithCurrentTitles`); the step's text stays as written.

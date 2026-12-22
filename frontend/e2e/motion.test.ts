@@ -3378,6 +3378,26 @@ test.describe('what unfolds moves its neighbors along', () => {
 		await expect(page.getByRole('alert')).toHaveCount(0);
 	});
 
+	test('what needs a recipe of an import, as it is ticked', async ({ page }) => {
+		const glides = await watchHeights(page);
+		await login(page);
+		const token = uniqueToken();
+		const dough = await createDough(page, token);
+		const tart = await createTart(page, token, dough);
+		const zip = await page.request.post('/api/v1/export', {
+			data: { recipeIds: [tart.id, dough.id] }
+		});
+		await page.goto('/settings/transfer');
+		await page
+			.getByLabel('Choose a file')
+			.setInputFiles({ name: 'tart.zip', mimeType: 'application/zip', buffer: await zip.body() });
+		const box = page
+			.getByRole('region', { name: 'Import' })
+			.getByRole('checkbox', { name: tart.title });
+		await glides('li > * > * > .text-micro', () => box.click());
+		await glides('li > * > * > .text-micro', () => box.click());
+	});
+
 	test('the own page’s line about the list, once that is known', async ({ page }) => {
 		const glides = await watchHeights(page);
 		await loginFresh(page);

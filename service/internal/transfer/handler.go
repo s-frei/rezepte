@@ -31,12 +31,12 @@ type exportInput struct {
 }
 
 type importInput struct {
-	Linked []string `query:"linked,explode" doc:"A recipe an earlier request imported from the same export: its folder, a colon and the id it got here (yeast-dough:0190…), one parameter each. A line that links its folder then links that recipe; a line that links a folder neither named here nor in the zip arrives without the link."`
+	Linked []string `query:"linked,explode" doc:"A recipe here that stands for a folder of the export the zip lacks, such as one an earlier request imported: the folder, a colon and the recipe's id (yeast-dough:0190…), one parameter each. A line that links its folder then links that recipe; a line that links a folder neither named here nor in the zip arrives without the link and is listed in unlinked, as does one whose recipe was deleted since."`
 }
 
-// recipes is Linked as the recipe id by folder. An id holds no colon, a
-// folder may.
-func (in *importInput) recipes() (map[string]string, error) {
+// outside are the recipes the request names for the export's other folders. An
+// id holds no colon, a folder may.
+func (in *importInput) outside() (map[string]string, error) {
 	out := make(map[string]string, len(in.Linked))
 	for _, l := range in.Linked {
 		i := strings.LastIndex(l, ":")
@@ -50,7 +50,7 @@ func (in *importInput) recipes() (map[string]string, error) {
 
 type importOutput struct {
 	Body struct {
-		Created []Created `json:"created" nullable:"false"`
+		Created []CreatedRecipe `json:"created" nullable:"false"`
 		// Collections is empty for an archive without collections.json.
 		Collections []ImportCollection `json:"collections" nullable:"false"`
 	}
@@ -155,7 +155,7 @@ func Register(api huma.API, svc *Service) {
 		if err != nil {
 			return nil, err
 		}
-		linked, err := in.recipes()
+		outside, err := in.outside()
 		if err != nil {
 			return nil, err
 		}
@@ -167,7 +167,7 @@ func Register(api huma.API, svc *Service) {
 		if err != nil {
 			return nil, fmt.Errorf("stat import: %w", err)
 		}
-		res, err := svc.Import(ctx, u, f, info.Size(), linked)
+		res, err := svc.Import(ctx, u, f, info.Size(), outside)
 		// errors.As, not a type switch: a failed rollback joins its delete
 		// error to the *Error, and the file is still what was wrong.
 		if te, ok := errors.AsType[*Error](err); ok {

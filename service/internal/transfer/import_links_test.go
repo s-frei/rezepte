@@ -133,32 +133,24 @@ func TestImportCircleRefusedAndRolledBack(t *testing.T) {
 	}
 }
 
+// photoRecipe is a recipe.json with the given lines and 1.jpg, which its one
+// step links.
+func photoRecipe(lines ...string) []byte {
+	return []byte(`{"format":"` + transfer.Format + `","version":1,"title":"Tarte","description":"","servings":2,"prepMinutes":null,"cookMinutes":null,"sourceUrl":null,"tags":[],` +
+		`"steps":[{"text":"Roll it out.","references":[],"times":[],"photos":[{"phrase":"Roll","imageId":"1.jpg"}]}],` +
+		`"ingredientGroups":[{"name":null,"ingredients":[` + strings.Join(lines, ",") + `]}],"images":["1.jpg"],"cover":"1.jpg"}`)
+}
+
 // Links and photo links are written by the same Update; neither may cost
 // the other.
 func TestImportWritesLinksBesidePhotoLinks(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
-	recipeJSON := `{"format":"` + transfer.Format + `","version":1,"title":"Tarte","description":"","servings":2,"tags":[],` +
-		`"steps":[{"text":"Roll it out.","references":[],"times":[],"photos":[{"phrase":"Roll","imageId":"1.jpg"}]}],` +
-		`"ingredientGroups":[{"name":null,"ingredients":[` + linkLine("dough") + `]}],"images":["1.jpg"],"cover":"1.jpg"}`
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	for name, data := range map[string][]byte{
-		"tarte/recipe.json": []byte(recipeJSON), "tarte/1.jpg": jpegBytes(t, 120, 80),
+	raw := rezip(t, []string{"tarte/recipe.json", "tarte/1.jpg", "dough/recipe.json"}, map[string][]byte{
+		"tarte/recipe.json": photoRecipe(linkLine("dough")), "tarte/1.jpg": jpegBytes(t, 120, 80),
 		"dough/recipe.json": []byte(`{"format":"` + transfer.Format + `","version":1,"title":"Dough","servings":2,"tags":[],"steps":[],"ingredientGroups":[{"name":null,"ingredients":[{"name":"Flour"}]}],"images":[],"cover":null}`),
-	} {
-		w, err := zw.Create(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := w.Write(data); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()), nil); err != nil {
+	})
+	if _, err := e.svc.Import(ctx, e.admin, bytes.NewReader(raw), int64(len(raw)), nil); err != nil {
 		t.Fatal(err)
 	}
 	got, err := e.recipes.BySlug(ctx, "tarte")
@@ -249,8 +241,8 @@ func TestBrowserImportLinksAcrossRequests(t *testing.T) {
 		rec := doReq(env.h, "/api/v1/import"+query, raw, "application/zip", c)
 		return rec.Code, rec.Body.Bytes()
 	}
-	created := func(body []byte) transfer.Created {
-		var out struct{ Created []transfer.Created }
+	created := func(body []byte) transfer.CreatedRecipe {
+		var out struct{ Created []transfer.CreatedRecipe }
 		if err := json.Unmarshal(body, &out); err != nil || len(out.Created) != 1 {
 			t.Fatalf("created one recipe expected: %s", body)
 		}
@@ -271,11 +263,34 @@ func TestBrowserImportLinksAcrossRequests(t *testing.T) {
 		t.Fatalf("linkedRecipes = %+v, want %s", got.LinkedRecipes, dough.ID)
 	}
 
-	// The recipe was deleted in between: the line is named, nothing stays.
-	code, body = send("?"+url.Values{"linked": {"dough: plain, thin:gone"}}.Encode(), tarte)
-	if got := refusalOf(t, body); code != http.StatusUnprocessableEntity || got.Code != problem.NotFound ||
-		got.Location != "tarte/recipe.json: body.ingredientGroups[0].ingredients[0].linkedRecipeId" {
-		t.Fatalf("deleted target: %d %+v", code, got)
+	// Two were deleted in between: their lines arrive plain and say so, the
+	// third keeps its link.
+	three := archiveOf(t, entry{"tarte", []string{linkLine("dough: plain, thin"), linkLine("custard"), linkLine("jam")}})
+	code, body = send("?"+url.Values{"linked": {"dough: plain, thin:" + dough.ID, "custard:gone", "jam:gone-too"}}.Encode(), three)
+	if code != http.StatusCreated {
+		t.Fatalf("deleted targets: %d %s", code, body)
+	}
+	got := created(body)
+	want := []transfer.Unlinked{
+		{Location: "ingredientGroups[0].ingredients[1]", Name: "Link", Folder: "custard", Reason: transfer.ReasonGone},
+		{Location: "ingredientGroups[0].ingredients[2]", Name: "Link", Folder: "jam", Reason: transfer.ReasonGone},
+	}
+	if !slices.Equal(got.Unlinked, want) {
+		t.Errorf("unlinked = %+v, want %+v", got.Unlinked, want)
+	}
+	if r := getRecipe(t, env.h, got.ID, c); len(r.LinkedRecipes) != 1 || r.LinkedRecipes[0].ID != dough.ID {
+		t.Errorf("linkedRecipes = %+v, want %s", r.LinkedRecipes, dough.ID)
+	}
+
+	// With every linked recipe deleted, the step still shows its photo.
+	code, body = send("?linked=custard:gone", rezip(t, []string{"tarte/recipe.json", "tarte/1.jpg"}, map[string][]byte{
+		"tarte/recipe.json": photoRecipe(linkLine("custard")), "tarte/1.jpg": jpegBytes(t, 120, 80),
+	}))
+	if code != http.StatusCreated {
+		t.Fatalf("deleted target beside a photo: %d %s", code, body)
+	}
+	if r := getRecipe(t, env.h, created(body).ID, c); len(r.Steps[0].Photos) != 1 || r.Steps[0].Photos[0].ImageID != r.Images[0].ID {
+		t.Errorf("step photos = %+v, want the photo of %+v", r.Steps[0].Photos, r.Images)
 	}
 }
 
@@ -299,6 +314,58 @@ func TestImportPrefersTheZipsFolder(t *testing.T) {
 	}
 }
 
+// A title already here is no reason to link the old recipe: the archive's own
+// is imported beside it and linked, and the old one is not touched.
+func TestImportLinksTheArchiveRecipeNotTheExistingTitle(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	old := e.recipe(t, "dough")
+	raw := archiveOf(t, entry{"tarte", []string{linkLine("dough")}}, entry{"dough", []string{plainLine}})
+	res, err := e.svc.Import(ctx, e.admin, bytes.NewReader(raw), int64(len(raw)), nil)
+	created := res.Created
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created[1].Title != "dough" || created[1].Slug == old.Slug || created[1].ID == old.ID {
+		t.Fatalf("created = %+v, want a second dough beside %s", created[1], old.Slug)
+	}
+	if l := lineOf(t, e, "tarte", 0); l.LinkedRecipeID == nil || *l.LinkedRecipeID != created[1].ID {
+		t.Fatalf("line = %+v, want the new dough %s", l, created[1].ID)
+	}
+	after, err := e.recipes.ByID(ctx, old.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.UpdatedAt.Equal(old.UpdatedAt) || len(after.UsedIn) != 0 || len(after.IngredientGroups[0].Ingredients) != 2 {
+		t.Fatalf("the old dough changed: %+v", after)
+	}
+}
+
+func TestImportReportsALinkNotCarriedOver(t *testing.T) {
+	env := newHandler(t)
+	c := loginCookie(t, env.h, "sam")
+	raw := archiveOf(t, entry{"tarte", []string{plainLine, linkLine("dough"), linkLine("custard"), linkLine("base"), linkLine("cake")}}, entry{"base", []string{plainLine}})
+	rec := doReq(env.h, "/api/v1/import", raw, "application/zip", c)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("import: %d %s", rec.Code, rec.Body)
+	}
+	var out struct{ Created []transfer.CreatedRecipe }
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	want := []transfer.Unlinked{
+		{Location: "ingredientGroups[0].ingredients[1]", Name: "Link", Folder: "dough", Reason: transfer.ReasonMissing},
+		{Location: "ingredientGroups[0].ingredients[2]", Name: "Link", Folder: "custard", Reason: transfer.ReasonMissing},
+		{Location: "ingredientGroups[0].ingredients[4]", Name: "Link", Folder: "cake", Reason: transfer.ReasonMissing},
+	}
+	if !slices.Equal(out.Created[0].Unlinked, want) {
+		t.Errorf("unlinked = %+v, want %+v", out.Created[0].Unlinked, want)
+	}
+	if out.Created[1].Unlinked == nil || len(out.Created[1].Unlinked) != 0 {
+		t.Errorf("a recipe that lost nothing says %#v, want []", out.Created[1].Unlinked)
+	}
+}
+
 func TestImportReadsLinked(t *testing.T) {
 	env := newHandler(t)
 	c := loginCookie(t, env.h, "sam")
@@ -311,9 +378,46 @@ func TestImportReadsLinked(t *testing.T) {
 			t.Errorf("%q: refusal = %+v", bad, got)
 		}
 	}
-	// A folder is matched as it is written: this one is not the tarte's.
-	rec := doReq(env.h, "/api/v1/import?linked=Dough:gone", tarte, "application/zip", c)
-	if rec.Code != http.StatusCreated {
-		t.Errorf("another folder: %d %s", rec.Code, rec.Body)
+	// A folder is matched as it is written, capitals included.
+	for folder, named := range map[string]string{"dough": "Dough", "Dough": "dough"} {
+		rec := doReq(env.h, "/api/v1/import?linked="+named+":gone", archiveOf(t, entry{"tarte", []string{linkLine(folder)}}), "application/zip", c)
+		if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"reason":"missing"`) {
+			t.Errorf("%s for %s: %d %s, want it missing", named, folder, rec.Code, rec.Body)
+		}
+	}
+}
+
+// A collection holds a recipe and the one it links: both travel in one
+// archive, and a second import of it links its own copies, never the first
+// ones, while the collection gains them.
+func TestImportLinksInsideACollection(t *testing.T) {
+	ctx := context.Background()
+	src := newEnv(t)
+	dough := src.recipe(t, "Yeast dough")
+	tarte := mustCreate(t, src, linking("Tarte", "Dough", dough.ID))
+	src.collection(t, "Baking", tarte.ID, dough.ID)
+	raw := exportOf(t, src, tarte.ID, dough.ID)
+
+	dst := newEnv(t)
+	for round := 1; round <= 2; round++ {
+		res := dst.importZip(t, raw)
+		if len(res.Created) != 2 || len(res.Collections) != 1 || res.Collections[0].Added != 2 {
+			t.Fatalf("round %d: %+v", round, res)
+		}
+		for _, c := range res.Created {
+			if len(c.Unlinked) != 0 {
+				t.Errorf("round %d: %s lost %+v", round, c.Title, c.Unlinked)
+			}
+		}
+		got, err := dst.recipes.ByID(ctx, res.Created[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.LinkedRecipes) != 1 || got.LinkedRecipes[0].ID != res.Created[1].ID {
+			t.Errorf("round %d: links %+v, want %s", round, got.LinkedRecipes, res.Created[1].ID)
+		}
+		if c := dst.stored(t, "baking"); len(c.Recipes) != 2*round {
+			t.Errorf("round %d: the collection holds %d recipes", round, len(c.Recipes))
+		}
 	}
 }

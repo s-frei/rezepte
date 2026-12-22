@@ -45,8 +45,8 @@ func (e *LinkError) Location() string {
 	return fmt.Sprintf("body.ingredientGroups[%d].ingredients[%d].%s", e.Group, e.Ingredient, e.Field)
 }
 
-// Unlinked returns groups with every line's link taken off, for a reader who
-// must not learn of the linked recipes. groups is left as it was.
+// Unlinked returns groups with every line's link taken off, for a recipe
+// saved before the ones it links are there. groups is left as it was.
 func Unlinked(groups []IngredientGroup) []IngredientGroup {
 	out := slices.Clone(groups)
 	for g := range out {

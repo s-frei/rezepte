@@ -520,6 +520,51 @@ func (q *Queries) LatestRecipesByCreator(ctx context.Context) ([]LatestRecipesBy
 	return items, nil
 }
 
+const linksForRecipes = `-- name: LinksForRecipes :many
+SELECT DISTINCT g.recipe_id, i.linked_recipe_id FROM ingredients i
+JOIN ingredient_groups g ON g.id = i.group_id
+WHERE g.recipe_id IN (/*SLICE:recipe_ids*/?) AND i.linked_recipe_id IS NOT NULL
+`
+
+type LinksForRecipesRow struct {
+	RecipeID       string
+	LinkedRecipeID *string
+}
+
+// What each recipe of a page links, once per linked recipe.
+func (q *Queries) LinksForRecipes(ctx context.Context, recipeIds []string) ([]LinksForRecipesRow, error) {
+	query := linksForRecipes
+	var queryParams []interface{}
+	if len(recipeIds) > 0 {
+		for _, v := range recipeIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", strings.Repeat(",?", len(recipeIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LinksForRecipesRow{}
+	for rows.Next() {
+		var i LinksForRecipesRow
+		if err := rows.Scan(&i.RecipeID, &i.LinkedRecipeID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAuthorsForIDs = `-- name: ListAuthorsForIDs :many
 SELECT id, username, display_name, color, avatar_id FROM users WHERE id IN (/*SLICE:ids*/?)
 `

@@ -40,6 +40,12 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 -- name: RenameIngredient :exec
 UPDATE ingredients SET name = ? WHERE id = ?;
 
+-- What each recipe of a page links, once per linked recipe.
+-- name: LinksForRecipes :many
+SELECT DISTINCT g.recipe_id, i.linked_recipe_id FROM ingredients i
+JOIN ingredient_groups g ON g.id = i.group_id
+WHERE g.recipe_id IN (sqlc.slice(recipe_ids)) AND i.linked_recipe_id IS NOT NULL;
+
 -- The recipes with a line that links this one, by title.
 -- name: ListRecipeUsers :many
 SELECT DISTINCT r.id, r.slug, r.title, r.cover_image_id FROM recipes r

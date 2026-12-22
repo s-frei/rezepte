@@ -27,6 +27,30 @@ type Created struct {
 	Title string `json:"title"`
 }
 
+// CreatedRecipe names a recipe an import created and the links it lost.
+type CreatedRecipe struct {
+	Created
+	// Unlinked is empty, never nil, when every link was carried over.
+	Unlinked []Unlinked `json:"unlinked" nullable:"false" doc:"The lines whose link was not carried over; each kept its name and amount"`
+}
+
+// Unlinked is a line that linked a recipe in the archive and links none here.
+type Unlinked struct {
+	Location string `json:"location" doc:"The line, e.g. ingredientGroups[0].ingredients[2]"`
+	Name     string `json:"name" doc:"The line's name"`
+	Folder   string `json:"folder" doc:"The folder it linked"`
+	Reason   Reason `json:"reason" enum:"missing,gone" doc:"missing: neither the zip nor the request has a recipe for the folder; gone: the recipe the request named for it no longer exists"`
+}
+
+// Reason is why a link was not carried over.
+type Reason string
+
+// The reasons.
+const (
+	ReasonMissing Reason = "missing"
+	ReasonGone    Reason = "gone"
+)
+
 // ImportCollection is what an import did with one collection of the file.
 type ImportCollection struct {
 	Slug       string                 `json:"slug"`
@@ -48,7 +72,7 @@ type ImportCollectionError struct {
 // Result is what an import created: its recipes, and one entry per
 // collection it wrote or tried to.
 type Result struct {
-	Created     []Created
+	Created     []CreatedRecipe
 	Collections []ImportCollection
 }
 
@@ -59,10 +83,11 @@ type Result struct {
 // Result.Collections and rolls nothing back. Errors about the file are
 // *Error.
 //
-// A line that links a folder of the zip links the recipe made from it. linked
-// adds folders an earlier call imported, by the id each recipe got; a line
-// that links any other folder arrives as a plain one.
-func (s *Service) Import(ctx context.Context, actor user.User, r io.ReaderAt, size int64, linked map[string]string) (res Result, err error) {
+// A line that links a folder of the zip links the recipe made from it, and
+// one of outside, the folders of the export that an earlier call imported, the
+// recipe whose id stands there. A line left without a recipe to link arrives
+// as a plain one and is reported in CreatedRecipe.Unlinked.
+func (s *Service) Import(ctx context.Context, actor user.User, r io.ReaderAt, size int64, outside map[string]string) (res Result, err error) {
 	if size > maxImportBytes {
 		return Result{}, &Error{Msg: fmt.Sprintf("larger than %d bytes", maxImportBytes)}
 	}
@@ -74,7 +99,7 @@ func (s *Service) Import(ctx context.Context, actor user.User, r io.ReaderAt, si
 	if err != nil {
 		return Result{}, err
 	}
-	created := []Created{}
+	created := []CreatedRecipe{}
 	defer func() {
 		if err == nil {
 			return
@@ -90,12 +115,12 @@ func (s *Service) Import(ctx context.Context, actor user.User, r io.ReaderAt, si
 		res = Result{}
 	}()
 	recipeIDs := map[string]string{}
-	maps.Copy(recipeIDs, linked)
+	maps.Copy(recipeIDs, outside)
 	photoIDs := make([]map[string]string, len(c.folders))
 	for i, f := range c.folders {
 		cr, photos, cerr := s.create(ctx, actor, f)
 		if cr.ID != "" {
-			created = append(created, cr)
+			created = append(created, CreatedRecipe{Created: cr})
 		}
 		if cerr != nil {
 			return Result{}, cerr
@@ -106,6 +131,7 @@ func (s *Service) Import(ctx context.Context, actor user.User, r io.ReaderAt, si
 		if err := s.link(ctx, actor, created[i].ID, f, recipeIDs, photoIDs[i]); err != nil {
 			return Result{}, err
 		}
+		created[i].Unlinked = unlinked(f.file.IngredientGroups, recipeIDs, outside)
 	}
 	// The recipes are committed: a client hanging up now must not cost the
 	// collections, since a repeat would import every recipe again.
@@ -118,7 +144,7 @@ func (s *Service) Import(ctx context.Context, actor user.User, r io.ReaderAt, si
 // resolves to the recipe this call created from it, or in a closing request
 // to the id created.json names; a collection none of whose folders resolves
 // to a recipe here is skipped.
-func (s *Service) importCollections(ctx context.Context, actor user.User, c checked, created []Created) []ImportCollection {
+func (s *Service) importCollections(ctx context.Context, actor user.User, c checked, created []CreatedRecipe) []ImportCollection {
 	folderIDs := map[string]string{}
 	for i, f := range c.folders {
 		folderIDs[f.name] = created[i].ID
@@ -246,35 +272,44 @@ func (s *Service) create(ctx context.Context, actor user.User, f folder) (Create
 
 // link writes what create left out because it names a recipe or a photo that
 // did not exist yet: the lines that link a recipe and the steps that link a
-// photo, with the ids both got here.
+// photo, with the ids both got here. A recipe deleted since recipeIDs was
+// filled leaves it, and its lines stay plain.
 func (s *Service) link(ctx context.Context, actor user.User, id string, f folder, recipeIDs, photoIDs map[string]string) error {
 	in := f.file.Input
-	groups, links := relink(in.IngredientGroups, recipeIDs, actor.Locale)
-	in.IngredientGroups = groups
+	photos := false
 	in.Steps = slices.Clone(in.Steps)
 	for i, st := range in.Steps {
 		in.Steps[i].Photos = slices.Clone(st.Photos)
 		for j, ph := range st.Photos {
-			links = true
+			photos = true
 			in.Steps[i].Photos[j].ImageID = photoIDs[ph.ImageID]
 		}
 	}
-	if !links {
-		return nil
+	for {
+		groups, links := relink(f.file.IngredientGroups, recipeIDs, actor.Locale)
+		if !links && !photos {
+			return nil
+		}
+		in.IngredientGroups = groups
+		_, err := s.recipes.Update(ctx, id, actor, in)
+		le, ok := errors.AsType[*recipe.LinkError](err)
+		switch {
+		case ok && le.Code == problem.NotFound:
+			// Every round takes a folder out, so this ends.
+			delete(recipeIDs, *f.file.IngredientGroups[le.Group].Ingredients[le.Ingredient].LinkedRecipeID)
+		case ok:
+			return linkError(f.name, le)
+		case err != nil:
+			return fmt.Errorf("link %s: %w", f.name, err)
+		default:
+			return nil
+		}
 	}
-	_, err := s.recipes.Update(ctx, id, actor, in)
-	if le, ok := errors.AsType[*recipe.LinkError](err); ok {
-		return linkError(f.name, le)
-	}
-	if err != nil {
-		return fmt.Errorf("link %s: %w", f.name, err)
-	}
-	return nil
 }
 
 // relink returns groups with every linked recipe named as names has it, and
-// whether a link is left: a line whose recipe names does not have becomes a
-// plain one.
+// whether a link is left: a line whose recipe names has no name for becomes
+// a plain one.
 func relink(groups []recipe.IngredientGroup, names map[string]string, locale user.Locale) (out []recipe.IngredientGroup, links bool) {
 	out = plain(groups, locale)
 	for g, group := range groups {
@@ -282,7 +317,7 @@ func relink(groups []recipe.IngredientGroup, names map[string]string, locale use
 			if ing.LinkedRecipeID == nil {
 				continue
 			}
-			if name, ok := names[*ing.LinkedRecipeID]; ok {
+			if name := names[*ing.LinkedRecipeID]; name != "" {
 				links = true
 				out[g].Ingredients[i].LinkedRecipeID = &name
 				out[g].Ingredients[i].LinkedAs = ing.LinkedAs
@@ -302,6 +337,28 @@ func plain(groups []recipe.IngredientGroup, locale user.Locale) []recipe.Ingredi
 			if ing.LinkedAs != "" && ing.Quantity != nil {
 				out[g].Ingredients[i].Unit = new(recipeimport.LinkedUnit(ing, string(locale)))
 			}
+		}
+	}
+	return out
+}
+
+// unlinked lists the lines relink makes plain, given the same recipeIDs: one of
+// outside had a recipe when the import began.
+func unlinked(groups []recipe.IngredientGroup, recipeIDs, outside map[string]string) []Unlinked {
+	out := []Unlinked{}
+	for g, group := range groups {
+		for i, ing := range group.Ingredients {
+			if ing.LinkedRecipeID == nil || recipeIDs[*ing.LinkedRecipeID] != "" {
+				continue
+			}
+			reason := ReasonMissing
+			if outside[*ing.LinkedRecipeID] != "" {
+				reason = ReasonGone
+			}
+			out = append(out, Unlinked{
+				Location: fmt.Sprintf("ingredientGroups[%d].ingredients[%d]", g, i),
+				Name:     ing.Name, Folder: *ing.LinkedRecipeID, Reason: reason,
+			})
 		}
 	}
 	return out

@@ -258,6 +258,9 @@ type Card struct {
 	// largest, so the size estimate runs high.
 	ImageCount int   `json:"imageCount"`
 	ImageBytes int64 `json:"imageBytes"`
+	// LinkedRecipeIDs are the recipes its lines link, so the export card can
+	// say which a selection leaves out; absent without links.
+	LinkedRecipeIDs []string `json:"linkedRecipeIds,omitempty" required:"false" nullable:"false" doc:"The recipes its ingredient lines link, each once; absent without links"`
 	// CoverWidth and CoverHeight are the cover's pixel size, so a card can
 	// hold its photo's shape before it loads.
 	CoverWidth  *int `json:"coverWidth" nullable:"true"`

@@ -552,6 +552,31 @@ func TestListedByIDSumsLinesAndKeepsOrder(t *testing.T) {
 	}
 }
 
+// A card names what its recipe links, so the export card can tell which
+// linked recipes a selection leaves out; without links the key is absent.
+func TestCardNamesLinkedRecipes(t *testing.T) {
+	svc, uid := setup(t)
+	spice := mustCreate(t, svc, uid, doc("Spice mix", 1, recipe.Ingredient{Name: "Cumin"}))
+	dough := mustCreate(t, svc, uid, doc("Dough", 3, linked("Spice", spice.ID, 1, recipe.LinkRecipes)))
+	tarte := mustCreate(t, svc, uid, doc("Tarte", 4,
+		linked("Base", dough.ID, 1, recipe.LinkServings), linked("Lid", dough.ID, 1, recipe.LinkServings)))
+	page, err := svc.List(context.Background(), recipe.ListParams{Page: 1, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	for _, c := range page.Items {
+		got[c.ID] = c.LinkedRecipeIDs
+		if raw, _ := json.Marshal(c); (len(c.LinkedRecipeIDs) > 0) != strings.Contains(string(raw), "linkedRecipeIds") {
+			t.Errorf("%s: %s", c.Title, raw)
+		}
+	}
+	want := map[string][]string{tarte.ID: {dough.ID}, dough.ID: {spice.ID}, spice.ID: nil}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("linked = %v, want %v", got, want)
+	}
+}
+
 func TestArchiveByIDNamesWhatTheLinesLink(t *testing.T) {
 	k := newKitchen(t)
 	full := mustRead(t, k.svc, k.tarte.ID)

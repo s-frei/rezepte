@@ -51,7 +51,7 @@ An export carries the collections of its recipes, and an import creates them or 
 
 **A row says what the import will do with its collection**: create it, or add how many recipes to the one here. The service matches by slug, so the card loads every page of `GET /collections?members=true` as the file is opened (`stored`) and compares slugs and ids (`planOf`). Without it only the count shows. `extended` with `added` at 0 reads "Unchanged", or "Created" when its first answer was lost.
 
-**A recipe already here joins without being imported again.** `members` maps each folder to the recipe imported from it or, while its row is unticked, to the one with the same title (`twinsOf`, the rule behind "already here"), of several the one its collection here holds. A recipe here stands for one folder only, so two recipes of one title both keep their place. A ticked row brings its own copy instead. An extension that involves a recipe already here says "are in", not "added", since it may have been a member before.
+**A recipe already here joins without being imported again.** `members` maps each folder to the recipe imported from it or, while its row is unticked, to the one with the same title (`twinsOf`, the rule behind "already here"), of several the one that [surely is it](/features/linked-recipes-archive#which-recipe-a-line-gets). A recipe here stands for one folder only, so two recipes of one title both keep their place. A ticked row brings its own copy instead. An extension that involves a recipe already here says "are in", not "added", since it may have been a member before.
 
 **A collection starts ticked unless it is here with all its recipes** (`nothingNew`). So the same file finishes an interrupted import.
 

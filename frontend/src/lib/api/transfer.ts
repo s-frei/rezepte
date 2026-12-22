@@ -19,8 +19,16 @@ export type ImportCollection = {
 	error?: { location: string; code: ErrorCode; message: string };
 };
 
+/** A line that linked `folder` in the archive and arrived without the link. */
+export type Unlinked = {
+	location: string;
+	name: string;
+	folder: string;
+	reason: 'missing' | 'gone';
+};
+
 export type ImportResult = {
-	created: { id: string; slug: string; title: string }[];
+	created: { id: string; slug: string; title: string; unlinked: Unlinked[] }[];
 	/** Empty for an archive without collections.json. */
 	collections: ImportCollection[];
 };
@@ -95,7 +103,7 @@ export function exportRecipes(
 	);
 }
 
-/** `linked` is what earlier requests imported from the same file: recipe id by folder. */
+/** `linked` is the recipe here, by id, for each folder `zip` links and does not hold. */
 export function importZip(
 	zip: Uint8Array,
 	onUpload: (fraction: number) => void,

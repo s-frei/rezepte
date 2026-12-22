@@ -655,6 +655,13 @@
             "format": "int64",
             "type": "integer"
           },
+          "linkedRecipeIds": {
+            "description": "The recipes its ingredient lines link, each once; absent without links",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "match": {
             "$ref": "#/components/schemas/Match"
           },
@@ -1889,6 +1896,34 @@
           "ownerDisplayName",
           "ownerColor",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "CreatedRecipe": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "unlinked": {
+            "description": "The lines whose link was not carried over; each kept its name and amount",
+            "items": {
+              "$ref": "#/components/schemas/Unlinked"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "unlinked",
+          "id",
+          "slug",
+          "title"
         ],
         "type": "object"
       },
@@ -3376,7 +3411,7 @@
           },
           "created": {
             "items": {
-              "$ref": "#/components/schemas/Created"
+              "$ref": "#/components/schemas/CreatedRecipe"
             },
             "type": "array"
           }
@@ -9095,6 +9130,38 @@
         ],
         "type": "object"
       },
+      "Unlinked": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "description": "The folder it linked",
+            "type": "string"
+          },
+          "location": {
+            "description": "The line, e.g. ingredientGroups[0].ingredients[2]",
+            "type": "string"
+          },
+          "name": {
+            "description": "The line's name",
+            "type": "string"
+          },
+          "reason": {
+            "description": "missing: neither the zip nor the request has a recipe for the folder; gone: the recipe the request named for it no longer exists",
+            "enum": [
+              "missing",
+              "gone"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "name",
+          "folder",
+          "reason"
+        ],
+        "type": "object"
+      },
       "UnsubscribeInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -12756,12 +12823,12 @@
         "operationId": "import-recipes",
         "parameters": [
           {
-            "description": "A recipe an earlier request imported from the same export: its folder, a colon and the id it got here (yeast-dough:0190…), one parameter each. A line that links its folder then links that recipe; a line that links a folder neither named here nor in the zip arrives without the link.",
+            "description": "A recipe here that stands for a folder of the export the zip lacks, such as one an earlier request imported: the folder, a colon and the recipe's id (yeast-dough:0190…), one parameter each. A line that links its folder then links that recipe; a line that links a folder neither named here nor in the zip arrives without the link and is listed in unlinked, as does one whose recipe was deleted since.",
             "explode": true,
             "in": "query",
             "name": "linked",
             "schema": {
-              "description": "A recipe an earlier request imported from the same export: its folder, a colon and the id it got here (yeast-dough:0190…), one parameter each. A line that links its folder then links that recipe; a line that links a folder neither named here nor in the zip arrives without the link.",
+              "description": "A recipe here that stands for a folder of the export the zip lacks, such as one an earlier request imported: the folder, a colon and the recipe's id (yeast-dough:0190…), one parameter each. A line that links its folder then links that recipe; a line that links a folder neither named here nor in the zip arrives without the link and is listed in unlinked, as does one whose recipe was deleted since.",
               "items": {
                 "type": "string"
               },

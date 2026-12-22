@@ -5,7 +5,7 @@
 	import { SvelteMap } from 'svelte/reactivity';
 	import type { RecipeCard } from '#lib/api/recipes.js';
 	import { listCollections } from '#lib/api/collections.js';
-	import { importZip } from '#lib/api/transfer.js';
+	import { importZip, type Unlinked } from '#lib/api/transfer.js';
 	import { allPages } from '#lib/recipe/paging.js';
 	import {
 		linkedFirst,
@@ -18,6 +18,8 @@
 		type ImportCollection,
 		type ImportRow
 	} from '#lib/transfer/zip.js';
+	import { broughtBy, fileMark, remember } from '#lib/transfer/brought.js';
+	import { linkedBy, tick, tickEach, type Ticks } from '#lib/transfer/linked.js';
 	import {
 		comesAlong,
 		didText,
@@ -31,6 +33,7 @@
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
+	import RecipeNames from '#lib/components/recipe/RecipeNames.svelte';
 	import { slipGutter } from './TransferList.svelte';
 	import HereStamp from './HereStamp.svelte';
 	import TransferRow from './TransferRow.svelte';
@@ -57,16 +60,18 @@
 		| { kind: 'waiting' }
 		| { kind: 'uploading'; percent: number }
 		| { kind: 'processing' }
-		| { kind: 'done'; slug: string }
+		| { kind: 'done'; slug: string; unlinked: string[] }
 		| { kind: 'failed'; message: string };
 
 	let fileName = $state('');
 	let fileError = $state('');
+	/** The file, for `remember`. */
+	let mark = '';
 	/** The opened zip; past each recipe.json and the pictures the rows show, unread until import. */
 	let bytes = $state.raw(new Uint8Array());
 	let rows = $state.raw<ImportRow[]>([]);
 	let thumbs = $state.raw(new Map<string, string>());
-	let ticked = $state<Record<string, boolean>>({});
+	let ticked = $state.raw<Ticks>(new Map());
 	// A folder or slug can be any word, `constructor` too: Maps, whose lookups
 	// know no built-in names.
 	const status = new SvelteMap<string, RowState>();
@@ -110,8 +115,13 @@
 	/** The recipe imported from each folder of this file. Beside `status`, so
 	 * what follows from it is not worked out again on every upload progress. */
 	const done = new SvelteMap<string, string>();
-	/** Whether a collection here that lists `folder` in the file holds the recipe `id`. */
-	const inItsCollection = (folder: string, id: string) =>
+	/** What earlier imports of this very file brought, by folder. */
+	let brought = $state.raw(new Map<string, string>());
+	/** Whether the recipe `id` is surely the one of `folder`, not only one of its
+	 * title: this file brought it, or a collection here that lists the folder in
+	 * the file holds it. */
+	const surely = (folder: string, id: string) =>
+		brought.get(folder) === id ||
 		collections.some((c) => stored?.get(c.slug)?.held.has(id) && c.folders.includes(folder));
 	/** The recipe here with the same title, by folder; one a row of this file
 	 * brought is that row's own. */
@@ -120,13 +130,23 @@
 			rows.filter((r) => !r.error && !done.has(r.folder)),
 			[...existing, ...imported.values()],
 			done.values(),
-			inItsCollection
+			surely
 		)
 	);
-	const pending = $derived(rows.filter((r) => ticked[r.folder] && !done.has(r.folder)));
+	const pending = $derived(rows.filter((r) => ticked.has(r.folder) && !done.has(r.folder)));
+	const byFolder = $derived(new Map(rows.map((r) => [r.folder, r])));
+	/** The recipe a line that links `folder` gets: the one imported from it, or
+	 * the one here that surely is it, unless its row is ticked for a copy. */
+	function targetOf(folder: string): string | undefined {
+		const twin = twins.get(folder);
+		return (
+			done.get(folder) ??
+			(twin && !ticked.has(folder) && surely(folder, twin.id) ? twin.id : undefined)
+		);
+	}
 	/** A count keeps to its noun when the button's label takes two lines. */
 	const unbroken = (count: string) => count.replace(' ', '\u00a0');
-	const tickedRows = $derived(rows.filter((r) => ticked[r.folder]).length);
+	const tickedRows = $derived(rows.filter((r) => ticked.has(r.folder)).length);
 	const anyDone = $derived(done.size > 0);
 	/**
 	 * The recipe each folder stands for in a collection: the one imported from
@@ -138,21 +158,20 @@
 			rows.flatMap((r): [string, string][] => {
 				const id = done.get(r.folder);
 				if (id) return [[r.folder, id]];
-				const twin = ticked[r.folder] ? undefined : twins.get(r.folder);
+				const twin = ticked.has(r.folder) ? undefined : twins.get(r.folder);
 				return twin ? [[r.folder, twin.id]] : [];
 			})
 		)
 	);
 	/** The archive's collections, each with the recipes of this file in its order. */
 	const live = $derived.by((): TransferCollection[] => {
-		const byFolder = new Map(rows.map((r) => [r.folder, r]));
 		return collections.flatMap((c) => {
 			const recipes = c.folders.flatMap((f) => {
 				const row = byFolder.get(f);
 				if (!row) return [];
 				let reason: string | null = null;
 				if (row.error) reason = errorText(row.error);
-				else if (!ticked[f] && !members.has(f))
+				else if (!ticked.has(f) && !members.has(f))
 					reason = m.settings_transfer_collection_not_ticked();
 				const here = reason === null && members.has(f) && !done.has(f);
 				return [{ key: f, title: row.title, thumb: thumbs.get(f) ?? null, reason, here }];
@@ -263,6 +282,8 @@
 		outcomes.clear();
 		written.clear();
 		bytes = raw;
+		mark = fileMark(raw);
+		brought = broughtBy(mark);
 		// A zip that is not an export at all - no folder with a recipe.json -
 		// says so too, rather than leaving the drop zone as if nothing happened.
 		if (found === null || found.length === 0) {
@@ -286,9 +307,42 @@
 			})
 		);
 		// A title already here stays unticked: importing it makes a second copy.
-		ticked = Object.fromEntries(
-			rows.map((r) => [r.folder, r.error === null && !twins.has(r.folder)])
+		ticked = new Map();
+		ticked = tickEach(
+			rows.filter((r) => r.error === null && !twins.has(r.folder)).map((r) => r.folder),
+			linksOf
 		);
+	}
+
+	/**
+	 * What a row links, or null when it is not imported now: unreadable, in
+	 * already, or surely here (`targetOf`). A linked recipe is ticked also when
+	 * only its title is here: the link goes to the imported copy.
+	 */
+	const linksOf = (folder: string) => {
+		const r = byFolder.get(folder);
+		return r && r.error === null && targetOf(folder) === undefined ? r.links : null;
+	};
+
+	/** A row ticked by hand is imported, whatever is here. */
+	function tickRow(r: ImportRow, on: boolean) {
+		ticked = tick(ticked, r.folder, on, (f) => (f === r.folder ? r.links : linksOf(f)));
+	}
+
+	/** One pass per tick and per recipe that lands, not one per row. */
+	const linking = $derived(linkedBy(pending));
+	/** The titles of the recipes still to import that link `r` and get no other for it. */
+	const neededBy = (r: ImportRow) =>
+		targetOf(r.folder) === undefined ? (linking.get(r.folder) ?? []) : [];
+
+	/** Why a line came without its link, told while the run is still at its recipe. */
+	function unlinkedText({ name, folder, reason }: Unlinked) {
+		if (reason === 'gone') return m.settings_transfer_unlinked_gone({ name });
+		if (!byFolder.has(folder)) return m.settings_transfer_unlinked_missing({ name });
+		// Linked recipes go first, so one still to come links this one in turn.
+		return status.get(folder)?.kind === 'waiting'
+			? m.settings_transfer_unlinked_circle({ name })
+			: m.settings_transfer_unlinked_skipped({ name });
 	}
 
 	function pick(e: Event & { currentTarget: HTMLInputElement }) {
@@ -309,11 +363,11 @@
 		leaveOpen = false;
 	}
 
-	/** What the recipes `r` links became here, by folder; one not imported is missing. */
+	/** The recipes here for what `r` links, by folder; one without is missing. */
 	const linkedTo = (r: ImportRow) =>
 		Object.fromEntries(
 			r.links.flatMap((folder): [string, string][] => {
-				const id = done.get(folder);
+				const id = targetOf(folder);
 				return id ? [[folder, id]] : [];
 			})
 		);
@@ -341,11 +395,13 @@
 					},
 					{ linked: linkedTo(r), signal: left.signal }
 				);
-				const { slug, id } = res.created[0];
-				status.set(r.folder, { kind: 'done', slug });
+				const { slug, id, ...created } = res.created[0];
+				const unlinked = created.unlinked.map(unlinkedText);
+				status.set(r.folder, { kind: 'done', slug, unlinked });
 				done.set(r.folder, id);
+				remember(mark, r.folder, id);
 				imported.set(id, { id, slug, title: r.title });
-				announcement = `${r.title}: ${m.settings_transfer_state_done()}`;
+				announcement = [`${r.title}: ${m.settings_transfer_state_done()}`, ...unlinked].join('. ');
 			} catch (error) {
 				const message = importFailure(error);
 				status.set(r.folder, { kind: 'failed', message });
@@ -522,8 +578,23 @@
 					{#each rows as r (r.folder)}
 						{@const st = status.get(r.folder) ?? { kind: 'idle' }}
 						{@const twin = twins.get(r.folder)}
+						{@const unlinked = st.kind === 'done' ? st.unlinked : []}
+						{@const needing = st.kind !== 'done' ? neededBy(r) : []}
+						{#snippet caption()}
+							{#if needing.length > 0}
+								{@const text = ticked.has(r.folder)
+									? m.settings_transfer_needed_by
+									: m.settings_transfer_needed_by_without}
+								{@const [before, after] = text({ titles: '\0' }).split('\0')}
+								{before}<RecipeNames names={needing} limit={2} />{after}
+							{:else}
+								{#each unlinked as line, i (i)}
+									<span class="block text-text">{line}</span>
+								{/each}
+							{/if}
+						{/snippet}
 						<TransferRow
-							bind:checked={ticked[r.folder]}
+							bind:checked={() => ticked.has(r.folder), (on) => tickRow(r, on)}
 							disabled={r.error !== null || locked || st.kind === 'done'}
 							title={r.title}
 							tags={r.tags}
@@ -535,6 +606,7 @@
 									? resolve('/recipes/[slug]', { slug: twin.slug })
 									: null}
 							note={r.error ? errorText(r.error) : st.kind === 'failed' ? st.message : null}
+							caption={needing.length > 0 || unlinked.length > 0 ? caption : undefined}
 							hrefLabel={st.kind === 'done'
 								? m.settings_transfer_open({ title: r.title })
 								: m.settings_transfer_open_existing({ title: r.title })}

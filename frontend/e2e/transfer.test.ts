@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { strToU8, unzipSync, zipSync } from 'fflate';
-import type { RecipeInput } from '../src/lib/api/recipes';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import type { Recipe, RecipeInput } from '../src/lib/api/recipes';
 import type { PdfRequest } from '../src/lib/recipe/pdf-document';
 import { tintFor } from '../src/lib/recipe/placeholder';
 import {
@@ -1439,12 +1439,9 @@ test('a broken collections.json is named and the recipes still import', async ({
 	await expect(page.getByRole('button', { name: 'Recipes imported', exact: true })).toBeDisabled();
 });
 
-test('recipes that link each other come back linked after an import', async ({ page }) => {
-	await login(page);
-	const token = uniqueToken();
-	const dough = await createRecipe(page, { ...loadFixture(0), title: `Dough ${token}` });
-	// Listed before its dough, so the import has to turn the two around.
-	const cake = await createRecipe(page, {
+/** A cake whose one line links `dough`, listed before it: the import turns the two around. */
+function createCake(page: Page, token: string, doughId: string) {
+	return createRecipe(page, {
 		...loadFixture(1),
 		title: `Cake ${token}`,
 		steps: [],
@@ -1455,40 +1452,328 @@ test('recipes that link each other come back linked after an import', async ({ p
 					{
 						quantity: 1,
 						unit: null,
-						name: 'Dough',
+						name: 'Base',
 						note: null,
-						linkedRecipeId: dough.id,
+						linkedRecipeId: doughId,
 						linkedAs: 'recipes'
 					}
 				]
 			}
 		]
 	});
+}
+
+/** The export of a cake and the dough it links; both are still here. */
+async function linkedExport(page: Page) {
+	const token = uniqueToken();
+	const dough = await createRecipe(page, { ...loadFixture(0), title: `Dough ${token}` });
+	const cake = await createCake(page, token, dough.id);
+	const res = await page.request.post('/api/v1/export', {
+		data: { recipeIds: [cake.id, dough.id] }
+	});
+	const file = { name: 'linked.zip', mimeType: 'application/zip', buffer: await res.body() };
+	const remove = async (id: string) =>
+		expect((await page.request.delete(`/api/v1/recipes/${id}`)).ok()).toBeTruthy();
+	/** Every recipe of this test now here, in full. */
+	const here = async (title: string): Promise<Recipe[]> => {
+		const { items } = await (await page.request.get(`/api/v1/recipes?q=${token}`)).json();
+		return Promise.all(
+			(items as Recipe[])
+				.filter((r) => r.title === title)
+				.map(async (r) => (await page.request.get(`/api/v1/recipes/${r.id}`)).json())
+		);
+	};
+	return { dough, cake, file, remove, here };
+}
+
+const importCard = (page: Page) => page.getByRole('region', { name: 'Import' });
+
+test('recipes that link each other come back linked after an import', async ({ page }) => {
+	await login(page);
+	const { dough, cake, file, remove, here } = await linkedExport(page);
+	await remove(cake.id);
+	await remove(dough.id);
 
 	await page.goto('/settings/transfer');
-	await page.getByRole('searchbox').fill(token);
-	await expect(page.getByRole('checkbox', { name: dough.title })).toBeVisible();
-	await page.getByRole('button', { name: 'Tick all' }).click();
-	const downloading = page.waitForEvent('download');
-	await page.getByRole('button', { name: 'Export .zip' }).click();
-	const file = await (await downloading).path();
-	for (const { id } of [cake, dough]) {
-		expect((await page.request.delete(`/api/v1/recipes/${id}`)).ok()).toBeTruthy();
-	}
-	await page.reload();
-
 	await page.getByLabel('Choose a file').setInputFiles(file);
 	await page.getByRole('button', { name: 'Import 2 recipes' }).click();
 	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(2);
 
-	const { items } = await (await page.request.get(`/api/v1/recipes?q=${token}`)).json();
-	const idOf = (title: string) => items.find((r: { title: string }) => r.title === title).id;
-	const back = await (await page.request.get(`/api/v1/recipes/${idOf(cake.title)}`)).json();
-	expect(back.linkedRecipes.map((r: { id: string }) => r.id)).toEqual([idOf(dough.title)]);
+	const [back] = await here(cake.title);
+	expect(back.linkedRecipes.map((r) => r.title)).toEqual([dough.title]);
 	expect(back.ingredientGroups[0].ingredients[0]).toMatchObject({
 		quantity: 1,
 		linkedAs: 'recipes'
 	});
+});
+
+test('ticking a recipe ticks the one it links with its reason, and the link goes to the copy', async ({
+	page
+}) => {
+	await login(page);
+	const { dough, cake, file, remove, here } = await linkedExport(page);
+	await remove(cake.id);
+
+	await page.goto('/settings/transfer');
+	await page.getByLabel('Choose a file').setInputFiles(file);
+	const card = importCard(page);
+	const doughBox = card.getByRole('checkbox', { name: dough.title });
+	const reason = card.getByText(`Needed by ${cake.title}`);
+	// The dough is already here; the cake brings its own.
+	await expect(doughBox).toBeChecked();
+	await expect(reason).toBeVisible();
+	await expect(card.getByText('already here')).toBeVisible();
+
+	// Without the cake nothing needs the dough: no second copy by accident.
+	const cakeBox = card.getByRole('checkbox', { name: cake.title });
+	await cakeBox.uncheck();
+	await expect(reason).toHaveCount(0);
+	await expect(doughBox).not.toBeChecked();
+	// Ticked by hand it stays, whatever becomes of the cake.
+	await doughBox.check();
+	await cakeBox.check();
+	await cakeBox.uncheck();
+	await expect(doughBox).toBeChecked();
+	await cakeBox.check();
+	await expect(doughBox).toBeChecked();
+
+	await page.getByRole('button', { name: 'Import 2 recipes' }).click();
+	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(2);
+	const doughs = await here(dough.title);
+	const copy = doughs.find((r) => r.id !== dough.id)!;
+	expect(doughs).toHaveLength(2);
+	expect(copy.usedIn.map((r) => r.title)).toEqual([cake.title]);
+	expect(doughs.find((r) => r.id === dough.id)!.usedIn).toEqual([]);
+});
+
+test('a recipe the same file brought before is linked, not copied', async ({ page }) => {
+	await login(page);
+	const { dough, cake, file, remove, here } = await linkedExport(page);
+	await remove(cake.id);
+	await remove(dough.id);
+
+	await page.goto('/settings/transfer');
+	await page.getByLabel('Choose a file').setInputFiles(file);
+	const card = importCard(page);
+	// The dough goes first; the cake never gets an answer.
+	await page.route('**/api/v1/import?linked=*', (route) => route.abort());
+	await page.getByRole('button', { name: 'Import 2 recipes' }).click();
+	await expect(card.getByText('✗ Failed')).toBeVisible();
+	await page.unroute('**/api/v1/import?linked=*');
+
+	await page.reload();
+	await page.getByLabel('Choose a file').setInputFiles(file);
+	await expect(card.getByText('already here')).toBeVisible();
+	await expect(card.getByRole('checkbox', { name: cake.title })).toBeChecked();
+	await expect(card.getByRole('checkbox', { name: dough.title })).not.toBeChecked();
+	await expect(card.getByText(/^Needed by/)).toHaveCount(0);
+	await page.getByRole('button', { name: 'Import 1 recipe' }).click();
+	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(1);
+	await expect(page.getByText(/^Not linked:/)).toHaveCount(0);
+	const doughs = await here(dough.title);
+	expect(doughs).toHaveLength(1);
+	expect(doughs[0].usedIn.map((r) => r.title)).toEqual([cake.title]);
+});
+
+test('a recipe in the matching collection is linked, unless it is ticked for a copy', async ({
+	page
+}) => {
+	await login(page);
+	const { dough, cake, remove, here } = await linkedExport(page);
+	await createCollection(page, { title: `K ${dough.title}`, recipeIds: [cake.id, dough.id] });
+	const res = await page.request.post('/api/v1/export', {
+		data: { recipeIds: [cake.id, dough.id] }
+	});
+	const file = { name: 'k.zip', mimeType: 'application/zip', buffer: await res.body() };
+	await remove(cake.id);
+
+	await page.goto('/settings/transfer');
+	await page.getByLabel('Choose a file').setInputFiles(file);
+	const card = importCard(page);
+	const doughBox = card.getByRole('checkbox', { name: dough.title, exact: true });
+	const cakeBox = card.getByRole('checkbox', { name: cake.title });
+	await expect(doughBox).not.toBeChecked();
+	await doughBox.check();
+	await expect(card.getByText(`Needed by ${cake.title}`)).toBeVisible();
+	await doughBox.uncheck();
+	await expect(cakeBox).toBeChecked();
+	await page.getByRole('button', { name: 'Import 1 recipe and 1 collection' }).click();
+	await expect(card.getByText('✓ Extended')).toBeVisible();
+	const doughs = await here(dough.title);
+	expect(doughs.map((r) => r.id)).toEqual([dough.id]);
+	expect(doughs[0].usedIn.map((r) => r.title)).toEqual([cake.title]);
+});
+
+test('an unticked linked recipe leaves a plain line and the result says so', async ({ page }) => {
+	await login(page);
+	const { dough, cake, file, remove, here } = await linkedExport(page);
+	await remove(cake.id);
+
+	await page.goto('/settings/transfer');
+	await page.getByLabel('Choose a file').setInputFiles(file);
+	await importCard(page).getByRole('checkbox', { name: dough.title }).uncheck();
+	await expect(
+		page.getByText(
+			`Needed by ${cake.title}. Without it, the line there is kept as an ordinary ingredient.`
+		)
+	).toBeVisible();
+	await page.getByRole('button', { name: 'Import 1 recipe' }).click();
+	await expect(
+		page.getByText(
+			`Not linked: “${dough.title}” was not imported, kept as an ordinary ingredient`,
+			{
+				exact: true
+			}
+		)
+	).toBeVisible();
+	const [back] = await here(cake.title);
+	expect(back.linkedRecipes).toEqual([]);
+	expect(back.ingredientGroups[0].ingredients[0]).toMatchObject({ quantity: 1, name: dough.title });
+});
+
+test('a linked recipe deleted after its import does not hold up the one that links it', async ({
+	page
+}) => {
+	await login(page);
+	const { dough, cake, file, remove, here } = await linkedExport(page);
+	await remove(cake.id);
+	await remove(dough.id);
+
+	await page.goto('/settings/transfer');
+	await page.getByLabel('Choose a file').setInputFiles(file);
+	const cakeBox = importCard(page).getByRole('checkbox', { name: cake.title });
+	await cakeBox.uncheck();
+	await page.getByRole('button', { name: 'Import 1 recipe' }).click();
+	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(1);
+	await remove((await here(dough.title))[0].id);
+	await cakeBox.check();
+	await page.getByRole('button', { name: 'Import remaining' }).click();
+	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(2);
+	await expect(
+		page.getByText(
+			`Not linked: “${dough.title}” no longer exists here, kept as an ordinary ingredient`,
+			{
+				exact: true
+			}
+		)
+	).toBeVisible();
+});
+
+/** An export of a cake on a dough on a spice, none of them here, as its files by path. */
+async function chainExport(page: Page) {
+	const token = uniqueToken();
+	const spice = await createRecipe(page, { ...loadFixture(0), title: `Spice ${token}` });
+	const dough = await createCake(page, `Dough ${token}`, spice.id);
+	const cake = await createCake(page, token, dough.id);
+	const recipes = [cake, dough, spice];
+	const res = await page.request.post('/api/v1/export', {
+		data: { recipeIds: recipes.map((r) => r.id) }
+	});
+	const files = unzipSync(new Uint8Array(await res.body()));
+	for (const r of recipes)
+		expect((await page.request.delete(`/api/v1/recipes/${r.id}`)).ok()).toBeTruthy();
+	await page.goto('/settings/transfer');
+	const box = (r: Recipe) => importCard(page).getByRole('checkbox', { name: r.title, exact: true });
+	const choose = () =>
+		page.getByLabel('Choose a file').setInputFiles({
+			name: 'chain.zip',
+			mimeType: 'application/zip',
+			buffer: Buffer.from(zipSync(files))
+		});
+	return { cake, dough, spice, files, box, choose };
+}
+
+test('ticking a recipe does not reach past one that is already imported', async ({ page }) => {
+	await login(page);
+	const { cake, dough, spice, box, choose } = await chainExport(page);
+	await choose();
+	await box(cake).uncheck();
+	await box(spice).uncheck();
+	await page.getByRole('button', { name: 'Import 1 recipe' }).click();
+	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(1);
+	await box(cake).check();
+	await expect(box(dough)).toBeChecked();
+	await expect(box(spice)).not.toBeChecked();
+});
+
+test('ticking a recipe does not reach past one that cannot be read', async ({ page }) => {
+	await login(page);
+	const { cake, dough, spice, files, box, choose } = await chainExport(page);
+	const path = `${dough.slug}/recipe.json`;
+	files[path] = strToU8(JSON.stringify({ ...JSON.parse(strFromU8(files[path])), version: 99 }));
+	await choose();
+	await box(cake).uncheck();
+	await box(spice).uncheck();
+	await box(cake).check();
+	await expect(box(dough)).not.toBeChecked();
+	await expect(box(spice)).not.toBeChecked();
+});
+
+test('a circle in the file leaves its closing link plain and names it', async ({ page }) => {
+	await login(page);
+	const { dough, cake, file, remove, here } = await linkedExport(page);
+	await remove(cake.id);
+	await remove(dough.id);
+	// No Rezepte writes a circle; the dough gets a line that links the cake.
+	const files = unzipSync(new Uint8Array(file.buffer));
+	const json = (r: Recipe) => `${r.slug}/recipe.json`;
+	const made = JSON.parse(strFromU8(files[json(dough)]));
+	made.ingredientGroups[0].ingredients.push({
+		name: 'Crumbs',
+		quantity: 1,
+		unit: null,
+		note: null,
+		linkedRecipeId: cake.slug,
+		linkedAs: 'recipes'
+	});
+	files[json(dough)] = strToU8(JSON.stringify(made));
+
+	await page.goto('/settings/transfer');
+	await page
+		.getByLabel('Choose a file')
+		.setInputFiles({ ...file, buffer: Buffer.from(zipSync(files)) });
+	await page.getByRole('button', { name: 'Import 2 recipes' }).click();
+	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(2);
+	await expect(page.getByText(/^Not linked:/)).toHaveText([
+		'Not linked: “Crumbs” would close a circle, kept as an ordinary ingredient'
+	]);
+	const [back] = await here(cake.title);
+	expect(back.linkedRecipes.map((r) => r.title)).toEqual([dough.title]);
+});
+
+test('the export names a linked recipe the selection leaves out and includes it', async ({
+	page
+}) => {
+	await login(page);
+	const { dough, cake } = await linkedExport(page);
+	await page.goto('/settings/transfer');
+	await page.getByRole('checkbox', { name: cake.title }).check();
+	const notice = page
+		.getByRole('paragraph')
+		.filter({ hasText: '1 linked recipe is missing from the .zip export:' });
+	await expect(notice).toContainText(
+		`${dough.title}. Without it, its line becomes an ordinary ingredient on import.`
+	);
+	await page.getByRole('button', { name: 'Include', exact: true }).click();
+	await expect(notice).toHaveCount(0);
+	await expect(page.getByRole('checkbox', { name: dough.title })).toBeChecked();
+	await expect(page.getByRole('button', { name: 'Export .zip' })).toBeFocused();
+});
+
+test('including a linked recipe ticks no collection beside the one picked', async ({ page }) => {
+	await login(page);
+	const { dough, cake } = await linkedExport(page);
+	const collect = (name: string, recipeIds: string[]) =>
+		createCollection(page, { title: `${name} ${cake.title}`, recipeIds });
+	const picked = await collect('Picked', [cake.id]);
+	const others = [await collect('Dough', [dough.id]), await collect('Both', [cake.id, dough.id])];
+	await page.goto('/settings/transfer');
+	const box = (title: string) => page.getByRole('checkbox', { name: title, exact: true });
+	await box(picked.title).check();
+	await page.getByRole('button', { name: 'Include', exact: true }).click();
+	await expect(box(dough.title)).toBeChecked();
+	await expect(box(picked.title)).toBeChecked();
+	for (const other of others) await expect(box(other.title)).not.toBeChecked();
 });
 
 test('an export of more recipes than the service takes is held back', async ({ page }) => {

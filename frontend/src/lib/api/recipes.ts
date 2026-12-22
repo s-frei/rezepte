@@ -45,6 +45,8 @@ export type RecipeCard = {
 	/** Photos on the recipe and the bytes their largest variants take. */
 	imageCount: number;
 	imageBytes: number;
+	/** The recipes its ingredient lines link; absent without links. */
+	linkedRecipeIds?: string[];
 	/** The cover's pixel size, so a card can hold its photo's shape before it loads. */
 	coverWidth: number | null;
 	coverHeight: number | null;

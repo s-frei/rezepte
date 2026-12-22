@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
 	import FileText from '@lucide/svelte/icons/file-text';
+	import Info from '@lucide/svelte/icons/info';
 	import {
 		getRecipe,
 		imageUrl,
@@ -19,9 +20,12 @@
 	import { ApiError, isSignedOut } from '#lib/api/client.js';
 	import { allPages } from '#lib/recipe/paging.js';
 	import { bulkPdfRequest } from '#lib/recipe/bulk-pdf.js';
+	import { leftOut } from '#lib/transfer/linked.js';
 	import { printOptions } from '#lib/recipe/print-options.svelte.js';
 	import ExportPdfDialog from './ExportPdfDialog.svelte';
+	import RecipeNames from '#lib/components/recipe/RecipeNames.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
+	import Notice from '#lib/components/ui/Notice.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import { slipGutter } from './TransferList.svelte';
@@ -33,6 +37,7 @@
 	import { collectionsCount } from '#lib/collections/counts.js';
 	import { failureHint } from '#lib/recipe/access.js';
 	import { dismissErrors, shortTitle } from '#lib/ui/toast.js';
+	import { joinNames } from '#lib/user/holders.js';
 	import { rules } from '#lib/validation/fields.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 
@@ -133,6 +138,14 @@
 			: b.updatedAt.localeCompare(a.updatedAt);
 	}
 	const selected = $derived(recipes.filter((r) => ticked[r.id]));
+	const byId = $derived(new Map(recipes.map((r) => [r.id, r])));
+	/** The recipes the ticked ones link, near and far, that are not ticked. */
+	const missing = $derived(
+		leftOut(
+			selected.map((r) => r.id),
+			(id) => byId.get(id)?.linkedRecipeIds ?? []
+		).flatMap((id) => byId.get(id) ?? [])
+	);
 	// The service refuses more in one export or one PDF; said here before it does.
 	const tooManyZip = $derived(selected.length > rules.transfer.export.maxItems);
 	const tooManyPdf = $derived(selected.length > rules.transfer.pdf.maxItems);
@@ -158,7 +171,6 @@
 
 	/** Each collection holding a recipe of the list, with those recipes in its order. */
 	const collections = $derived.by((): TransferCollection[] => {
-		const byId = new Map(recipes.map((r) => [r.id, r]));
 		const all = (stored ?? []).flatMap((c) => {
 			const rows = (c.recipeIds ?? []).flatMap((id) => {
 				const r = byId.get(id);
@@ -203,19 +215,26 @@
 			held.clear();
 		}
 	}
-	/** Ticks the recipes of `c`. Another collection sharing one is held back:
-	 * one was picked here, not whatever overlaps with it. Ticking one of its
-	 * recipes by hand lets it come along again. */
-	function tickCollection(c: TransferCollection) {
-		held.delete(c.slug);
+	/** Ticks recipes whose rows nobody ticked: those of the collection
+	 * `picked`, or the linked ones a pick is missing. Another collection
+	 * holding one is held back: it was not picked, it only overlaps. Ticking
+	 * one of its recipes by hand lets it come along again. */
+	function tickAlong(ids: string[], picked?: TransferCollection) {
+		if (picked) held.delete(picked.slug);
 		for (const other of collections) {
-			if (other.slug === c.slug || take[other.slug] === false || tickedOf(other) > 0) continue;
-			if (!other.recipes.some((o) => c.recipes.some((r) => r.key === o.key))) continue;
+			if (other.slug === picked?.slug || take[other.slug] === false || tickedOf(other) > 0)
+				continue;
+			if (!other.recipes.some((r) => ids.includes(r.key))) continue;
 			take[other.slug] = false;
 			held.add(other.slug);
 		}
-		for (const r of c.recipes) ticked[r.key] = true;
+		for (const id of ids) ticked[id] = true;
 	}
+	const tickCollection = (c: TransferCollection) =>
+		tickAlong(
+			c.recipes.map((r) => r.key),
+			c
+		);
 	// The service refuses more; the first ones go and a line says so.
 	const maxCollections = rules.transfer.collections.maxItems;
 	const ticking = $derived(collections.filter((c) => comesAlong(c, take)));
@@ -227,6 +246,14 @@
 			shown.map((r) => r.id),
 			on
 		);
+	}
+
+	let exportButton = $state<HTMLElement | null>(null);
+
+	/** Ticks what is missing; the notice goes with it, so the focus moves on. */
+	function include() {
+		tickAlong(missing.map((r) => r.id));
+		exportButton?.focus();
 	}
 
 	async function run() {
@@ -248,8 +275,7 @@
 			if (gone.length === 1)
 				toast.error(m.settings_transfer_export_gone_one({ title: shortTitle(gone[0]) }));
 			else if (gone.length) {
-				const titles = new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(gone);
-				toast.error(m.settings_transfer_export_gone({ titles: shortTitle(titles) }));
+				toast.error(m.settings_transfer_export_gone({ titles: shortTitle(joinNames(gone)) }));
 			} else toast.error(m.settings_transfer_export_failed(), { description: failureHint(error) });
 		} finally {
 			progress = null;
@@ -421,6 +447,27 @@
 						{m.settings_transfer_collections_too_many({ max: maxCollections })}
 					</span>
 				{/if}
+				{#if missing.length > 0}
+					<Notice class="w-full wrap-break-word" icon={Info}>
+						<p>
+							<!-- The words alone: the names hold the button that unfolds them. -->
+							<span role="status"
+								>{missing.length === 1
+									? m.settings_transfer_left_out_one()
+									: m.settings_transfer_left_out({ count: missing.length })}</span
+							>
+							<RecipeNames names={missing.map((r) => r.title)} />.
+							{missing.length === 1
+								? m.settings_transfer_left_out_then_one()
+								: m.settings_transfer_left_out_then()}
+						</p>
+						{#snippet actions()}
+							<Button variant="quiet" size="sm" onclick={include}>
+								{m.settings_transfer_include()}
+							</Button>
+						{/snippet}
+					</Notice>
+				{/if}
 			{/snippet}
 			{#snippet actions()}
 				{#if settings?.pdf.available}
@@ -434,6 +481,7 @@
 					</Button>
 				{/if}
 				<Button
+					bind:ref={exportButton}
 					variant="primary"
 					disabled={selected.length === 0 ||
 						tooManyZip ||
