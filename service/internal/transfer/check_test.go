@@ -129,6 +129,11 @@ func TestCheckRejects(t *testing.T) {
 		{"step photo without a name", []string{"a/recipe.json", "a/1.jpg"}, map[string][]byte{"a/recipe.json": recipeJSON(t, func(m map[string]any) {
 			m["steps"] = []any{map[string]any{"text": "Salz dazu.", "references": []any{}, "times": []any{}, "photos": []any{map[string]any{"phrase": "Salz dazu"}}}}
 		}), "a/1.jpg": jpg}, "a/recipe.json: body.steps[0].photos[0].imageId", "not a photo of this recipe"},
+		{"linked line with a unit", []string{"a/recipe.json"}, map[string][]byte{"a/recipe.json": recipeJSON(t, func(m map[string]any) {
+			noPhotos(m)
+			m["ingredientGroups"] = []any{map[string]any{"name": nil, "ingredients": []any{map[string]any{"name": "Mehl"},
+				map[string]any{"name": "Teig", "quantity": 1, "unit": "g", "linkedRecipeId": "teig", "linkedAs": "recipes"}}}}
+		})}, "a/recipe.json: body.ingredientGroups[0].ingredients[1].unit", "has no unit"},
 		{"missing photo", []string{"a/recipe.json"}, map[string][]byte{"a/recipe.json": recipeJSON(t, nil)}, "a/1.jpg", "missing"},
 		{"cover not listed", []string{"a/recipe.json", "a/1.jpg"}, map[string][]byte{"a/recipe.json": recipeJSON(t, func(m map[string]any) { m["cover"] = "2.jpg" }), "a/1.jpg": jpg}, "a/recipe.json: cover", "not one of images"},
 		{"not a jpeg", []string{"a/recipe.json", "a/1.jpg"}, map[string][]byte{"a/recipe.json": recipeJSON(t, nil), "a/1.jpg": []byte("GIF89a")}, "a/1.jpg", "not a JPEG"},

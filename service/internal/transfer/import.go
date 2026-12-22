@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"slices"
 
 	"github.com/s-frei/rezepte/service/internal/collection"
 	"github.com/s-frei/rezepte/service/internal/image"
 	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/recipe"
+	"github.com/s-frei/rezepte/service/internal/recipeimport"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
 
@@ -56,7 +58,11 @@ type Result struct {
 // collections, each on its own: a failing one is reported in
 // Result.Collections and rolls nothing back. Errors about the file are
 // *Error.
-func (s *Service) Import(ctx context.Context, actor user.User, r io.ReaderAt, size int64) (res Result, err error) {
+//
+// A line that links a folder of the zip links the recipe made from it. linked
+// adds folders an earlier call imported, by the id each recipe got; a line
+// that links any other folder arrives as a plain one.
+func (s *Service) Import(ctx context.Context, actor user.User, r io.ReaderAt, size int64, linked map[string]string) (res Result, err error) {
 	if size > maxImportBytes {
 		return Result{}, &Error{Msg: fmt.Sprintf("larger than %d bytes", maxImportBytes)}
 	}
@@ -83,13 +89,22 @@ func (s *Service) Import(ctx context.Context, actor user.User, r io.ReaderAt, si
 		}
 		res = Result{}
 	}()
-	for _, f := range c.folders {
-		cr, cerr := s.create(ctx, actor, f)
+	recipeIDs := map[string]string{}
+	maps.Copy(recipeIDs, linked)
+	photoIDs := make([]map[string]string, len(c.folders))
+	for i, f := range c.folders {
+		cr, photos, cerr := s.create(ctx, actor, f)
 		if cr.ID != "" {
 			created = append(created, cr)
 		}
 		if cerr != nil {
 			return Result{}, cerr
+		}
+		recipeIDs[f.name], photoIDs[i] = cr.ID, photos
+	}
+	for i, f := range c.folders {
+		if err := s.link(ctx, actor, created[i].ID, f, recipeIDs, photoIDs[i]); err != nil {
+			return Result{}, err
 		}
 	}
 	// The recipes are committed: a client hanging up now must not cost the
@@ -179,21 +194,19 @@ func clampFocus(p recipe.ImageFocus) recipe.ImageFocus {
 	return recipe.ImageFocus{X: min(max(p.X, 0), 1), Y: min(max(p.Y, 0), 1)}
 }
 
-// create writes one checked folder. A non-empty Created comes back even on
-// error, so the caller can roll the recipe back.
-func (s *Service) create(ctx context.Context, actor user.User, f folder) (Created, error) {
-	// Create refuses links to photos that do not exist yet; they are written
-	// by one Update once the photos are uploaded.
+// create writes one checked folder without its links, which link adds, and
+// returns the id each photo got by file name. A non-empty Created comes back
+// even on error, so the caller can roll the recipe back.
+func (s *Service) create(ctx context.Context, actor user.User, f folder) (Created, map[string]string, error) {
 	in := f.file.Input
+	in.IngredientGroups = plain(in.IngredientGroups, actor.Locale)
 	in.Steps = slices.Clone(in.Steps)
-	linked := false
 	for i := range in.Steps {
-		linked = linked || len(in.Steps[i].Photos) > 0
 		in.Steps[i].Photos = []recipe.StepPhoto{}
 	}
 	rec, err := s.recipes.Create(ctx, actor.ID, in)
 	if err != nil {
-		return Created{}, fmt.Errorf("create %s: %w", f.name, err)
+		return Created{}, nil, fmt.Errorf("create %s: %w", f.name, err)
 	}
 	c := Created{ID: rec.ID, Slug: rec.Slug, Title: rec.Title}
 	ids := make(map[string]string, len(f.file.Images))
@@ -201,22 +214,22 @@ func (s *Service) create(ctx context.Context, actor user.User, f folder) (Create
 		loc := f.name + "/" + name
 		rc, err := f.photos[name].Open()
 		if err != nil {
-			return c, &Error{Location: loc, Msg: "cannot be read"}
+			return c, nil, &Error{Location: loc, Msg: "cannot be read"}
 		}
 		img, err := s.images.Upload(ctx, rec.ID, actor, rc)
 		_ = rc.Close()
 		if errors.Is(err, image.ErrUnsupported) || errors.Is(err, image.ErrInvalid) || errors.Is(err, image.ErrTooLarge) {
-			return c, &Error{Location: loc, Msg: err.Error()}
+			return c, nil, &Error{Location: loc, Msg: err.Error()}
 		}
 		if err != nil {
-			return c, fmt.Errorf("upload %s: %w", loc, err)
+			return c, nil, fmt.Errorf("upload %s: %w", loc, err)
 		}
 		ids[name] = img.ID
 	}
 	// The first upload became the cover; move it when the file says so.
 	if f.file.Cover != nil && *f.file.Cover != f.file.Images[0] {
 		if err := s.images.SetCover(ctx, rec.ID, ids[*f.file.Cover], actor); err != nil {
-			return c, fmt.Errorf("set cover of %s: %w", f.name, err)
+			return c, nil, fmt.Errorf("set cover of %s: %w", f.name, err)
 		}
 	}
 	for i, name := range f.file.Images[:min(len(f.file.Images), len(f.file.ImageFocus))] {
@@ -225,21 +238,71 @@ func (s *Service) create(ctx context.Context, actor user.User, f folder) (Create
 			continue // the upload is centered already
 		}
 		if _, err := s.images.SetFocus(ctx, rec.ID, ids[name], actor, p); err != nil {
-			return c, fmt.Errorf("set focus of %s/%s: %w", f.name, name, err)
+			return c, nil, fmt.Errorf("set focus of %s/%s: %w", f.name, name, err)
 		}
 	}
-	if linked {
-		withIDs := slices.Clone(f.file.Steps)
-		for i, st := range withIDs {
-			withIDs[i].Photos = slices.Clone(st.Photos)
-			for j, ph := range st.Photos {
-				withIDs[i].Photos[j].ImageID = ids[ph.ImageID]
+	return c, ids, nil
+}
+
+// link writes what create left out because it names a recipe or a photo that
+// did not exist yet: the lines that link a recipe and the steps that link a
+// photo, with the ids both got here.
+func (s *Service) link(ctx context.Context, actor user.User, id string, f folder, recipeIDs, photoIDs map[string]string) error {
+	in := f.file.Input
+	groups, links := relink(in.IngredientGroups, recipeIDs, actor.Locale)
+	in.IngredientGroups = groups
+	in.Steps = slices.Clone(in.Steps)
+	for i, st := range in.Steps {
+		in.Steps[i].Photos = slices.Clone(st.Photos)
+		for j, ph := range st.Photos {
+			links = true
+			in.Steps[i].Photos[j].ImageID = photoIDs[ph.ImageID]
+		}
+	}
+	if !links {
+		return nil
+	}
+	_, err := s.recipes.Update(ctx, id, actor, in)
+	if le, ok := errors.AsType[*recipe.LinkError](err); ok {
+		return linkError(f.name, le)
+	}
+	if err != nil {
+		return fmt.Errorf("link %s: %w", f.name, err)
+	}
+	return nil
+}
+
+// relink returns groups with every linked recipe named as names has it, and
+// whether a link is left: a line whose recipe names does not have becomes a
+// plain one.
+func relink(groups []recipe.IngredientGroup, names map[string]string, locale user.Locale) (out []recipe.IngredientGroup, links bool) {
+	out = plain(groups, locale)
+	for g, group := range groups {
+		for i, ing := range group.Ingredients {
+			if ing.LinkedRecipeID == nil {
+				continue
+			}
+			if name, ok := names[*ing.LinkedRecipeID]; ok {
+				links = true
+				out[g].Ingredients[i].LinkedRecipeID = &name
+				out[g].Ingredients[i].LinkedAs = ing.LinkedAs
+				out[g].Ingredients[i].Unit = ing.Unit
 			}
 		}
-		in.Steps = withIDs
-		if _, err := s.recipes.Update(ctx, rec.ID, actor, in); err != nil {
-			return c, fmt.Errorf("link photos of %s: %w", f.name, err)
+	}
+	return out, links
+}
+
+// plain returns groups without links. A line that had one says what its
+// amount counts as its unit, or "2 Shortcrust" would read as two of them.
+func plain(groups []recipe.IngredientGroup, locale user.Locale) []recipe.IngredientGroup {
+	out := recipe.Unlinked(groups)
+	for g, group := range groups {
+		for i, ing := range group.Ingredients {
+			if ing.LinkedAs != "" && ing.Quantity != nil {
+				out[g].Ingredients[i].Unit = new(recipeimport.LinkedUnit(ing, string(locale)))
+			}
 		}
 	}
-	return c, nil
+	return out
 }

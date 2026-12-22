@@ -42,7 +42,7 @@ func rezip(t *testing.T, names []string, data map[string][]byte) []byte {
 
 func (e *env) importZip(t *testing.T, raw []byte) transfer.Result {
 	t.Helper()
-	res, err := e.svc.Import(context.Background(), e.admin, bytes.NewReader(raw), int64(len(raw)))
+	res, err := e.svc.Import(context.Background(), e.admin, bytes.NewReader(raw), int64(len(raw)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestImportFinishesTheCollectionsWithoutTheClient(t *testing.T) {
 			cancel()
 		}
 	}}
-	res, err := dst.svc.Import(ctx, dst.admin, zipped, int64(len(raw)))
+	res, err := dst.svc.Import(ctx, dst.admin, zipped, int64(len(raw)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

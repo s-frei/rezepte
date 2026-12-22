@@ -57,7 +57,7 @@ func TestImportRoundTrip(t *testing.T) {
 	archive := exportOf(t, src, r.ID)
 
 	dst := newEnv(t)
-	res, err := dst.svc.Import(ctx, dst.admin, bytes.NewReader(archive), int64(len(archive)))
+	res, err := dst.svc.Import(ctx, dst.admin, bytes.NewReader(archive), int64(len(archive)), nil)
 	created := res.Created
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestImportOfAnExistingTitleGetsANewSlug(t *testing.T) {
 		t.Fatal(err)
 	}
 	archive := exportOf(t, e, r.ID)
-	res, err := e.svc.Import(ctx, e.admin, bytes.NewReader(archive), int64(len(archive)))
+	res, err := e.svc.Import(ctx, e.admin, bytes.NewReader(archive), int64(len(archive)), nil)
 	created := res.Created
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestImportOfAnExistingTitleGetsANewSlug(t *testing.T) {
 func TestImportRefusesAFileThatIsNotAZip(t *testing.T) {
 	e := newEnv(t)
 	raw := []byte("not a zip")
-	_, err := e.svc.Import(context.Background(), e.admin, bytes.NewReader(raw), int64(len(raw)))
+	_, err := e.svc.Import(context.Background(), e.admin, bytes.NewReader(raw), int64(len(raw)), nil)
 	var te *transfer.Error
 	if !errors.As(err, &te) || te.Msg != "not a zip file" {
 		t.Fatalf("err = %v", err)
@@ -151,7 +151,7 @@ func TestImportWritesNothingWhenAPhotoIsCorrupt(t *testing.T) {
 	}
 
 	dst := newEnv(t)
-	_, err = dst.svc.Import(ctx, dst.admin, bytes.NewReader(archive), int64(len(archive)))
+	_, err = dst.svc.Import(ctx, dst.admin, bytes.NewReader(archive), int64(len(archive)), nil)
 	if _, ok := errors.AsType[*transfer.Error](err); !ok {
 		t.Fatalf("err = %v, want *transfer.Error", err)
 	}
@@ -192,7 +192,7 @@ func TestImportMovesAnOldExportsCoverFirst(t *testing.T) {
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	res, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	res, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()), nil)
 	created := res.Created
 	if err != nil {
 		t.Fatal(err)
@@ -265,7 +265,7 @@ func TestImportKeepsAStepPhotoLinkOnItsPhoto(t *testing.T) {
 	}
 
 	dst := newEnv(t)
-	res, err := dst.svc.Import(ctx, dst.admin, bytes.NewReader(archive), int64(len(archive)))
+	res, err := dst.svc.Import(ctx, dst.admin, bytes.NewReader(archive), int64(len(archive)), nil)
 	created := res.Created
 	if err != nil {
 		t.Fatal(err)
@@ -304,7 +304,7 @@ func importFocaccia(t *testing.T, extra string) []recipe.ImageFocus {
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	res, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	res, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()), nil)
 	created := res.Created
 	if err != nil {
 		t.Fatal(err)
@@ -384,7 +384,7 @@ func TestImportDropsBlankIngredientsAndSteps(t *testing.T) {
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	res, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	res, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()), nil)
 	created := res.Created
 	if err != nil {
 		t.Fatal(err)
@@ -420,7 +420,7 @@ func TestImportDropsALinkBuriedInAHyphenatedWord(t *testing.T) {
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	res, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	res, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()), nil)
 	created := res.Created
 	if err != nil {
 		t.Fatal(err)
@@ -454,7 +454,7 @@ func TestLinkedRecipesArriveUnlinked(t *testing.T) {
 	archive := exportOf(t, src, dough.ID, tarte.ID)
 
 	dst := newEnv(t)
-	res, err := dst.svc.Import(ctx, dst.admin, bytes.NewReader(archive), int64(len(archive)))
+	res, err := dst.svc.Import(ctx, dst.admin, bytes.NewReader(archive), int64(len(archive)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

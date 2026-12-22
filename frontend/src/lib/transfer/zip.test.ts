@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { strToU8, unzipSync, zipSync, type UnzipOptions } from 'fflate';
-import { twinsOf, packClosing, packFolder, readCollections, readExport, readPicture } from './zip';
+import {
+	linkedFirst,
+	packClosing,
+	packFolder,
+	readCollections,
+	readExport,
+	readPicture,
+	twinsOf
+} from './zip';
 
 // Records every entry the code under test lets fflate inflate.
 const inflated: string[] = [];
@@ -48,9 +56,26 @@ describe('readExport', () => {
 				tags: ['bread'],
 				imageCount: 2,
 				cover: new Uint8Array([2]),
+				links: [],
 				error: null
 			}
 		]);
+	});
+
+	it('lists the folders a recipe links, each once', () => {
+		const line = (linkedRecipeId?: unknown) => ({ name: 'x', linkedRecipeId });
+		const zip = zipSync({
+			'tarte/recipe.json': recipe({
+				ingredientGroups: [
+					{ ingredients: [line('dough'), line(), line(null), line(3)] },
+					{ ingredients: [line('custard'), line('dough')] }
+				]
+			}),
+			'odd/recipe.json': recipe({
+				ingredientGroups: [null, { ingredients: 'x' }, { ingredients: [null] }]
+			})
+		});
+		expect(readExport(zip).map((r) => r.links)).toEqual([['dough', 'custard'], []]);
 	});
 
 	it('marks a newer version and an unknown format as not importable', () => {
@@ -91,6 +116,7 @@ describe('readExport', () => {
 			'error',
 			'folder',
 			'imageCount',
+			'links',
 			'tags',
 			'title'
 		]);
@@ -122,6 +148,27 @@ describe('packFolder', () => {
 		});
 		const out = unzipSync(packFolder(zip, 'a'));
 		expect(Object.keys(out).sort()).toEqual(['a/1.jpg', 'a/recipe.json']);
+	});
+});
+
+describe('linkedFirst', () => {
+	const order = (links: Record<string, string[]>) =>
+		linkedFirst(Object.entries(links).map(([folder, to]) => ({ folder, links: to }))).map(
+			(r) => r.folder
+		);
+
+	it('puts a linked recipe before the ones that link it, through a chain', () => {
+		expect(order({ a: [], tarte: ['dough'], b: [], dough: ['spice'], spice: [] })).toEqual([
+			'a',
+			'spice',
+			'dough',
+			'tarte',
+			'b'
+		]);
+	});
+
+	it('leaves out folders that are not in the list and ends on a circle', () => {
+		expect(order({ a: ['b', 'gone'], b: ['a'], c: ['c'] })).toEqual(['b', 'a', 'c']);
 	});
 });
 

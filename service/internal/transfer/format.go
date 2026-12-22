@@ -52,6 +52,8 @@ const (
 // the rest centered. Export leaves it out while every photo is centered:
 // a Rezepte from before focus points validates recipe.json strictly and
 // refuses the key.
+//
+// A line's linkedRecipeId holds the folder of the linked recipe, not an id.
 type File struct {
 	Format  string `json:"format"`
 	Version int    `json:"version"`
@@ -100,8 +102,17 @@ type archiveStep struct {
 type Error struct {
 	Location string
 	Msg      string
-	// Detail is the coded refusal of a schema error, nil for any other.
+	// Detail is the coded refusal of a schema error or a recipe link, nil
+	// for any other.
 	Detail *problem.ErrorDetail
+}
+
+// linkError places a refused recipe link in the recipe.json of folder dir.
+func linkError(dir string, le *recipe.LinkError) *Error {
+	return &Error{
+		Location: dir + "/recipe.json: " + le.Location(), Msg: le.Msg,
+		Detail: &problem.ErrorDetail{Code: le.Code, Limit: le.Limit},
+	}
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.Location, e.Msg) }

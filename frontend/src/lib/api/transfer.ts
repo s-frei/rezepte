@@ -95,12 +95,16 @@ export function exportRecipes(
 	);
 }
 
+/** `linked` is what earlier requests imported from the same file: recipe id by folder. */
 export function importZip(
 	zip: Uint8Array,
 	onUpload: (fraction: number) => void,
-	signal?: AbortSignal
+	{ linked = {}, signal }: { linked?: Record<string, string>; signal?: AbortSignal } = {}
 ): Promise<ImportResult> {
-	return uploadWithProgress<ImportResult>('/import', zip, {
+	const query = new URLSearchParams();
+	for (const [folder, id] of Object.entries(linked)) query.append('linked', `${folder}:${id}`);
+	const search = query.size > 0 ? `?${query}` : '';
+	return uploadWithProgress<ImportResult>(`/import${search}`, zip, {
 		contentType: 'application/zip',
 		onProgress: onUpload,
 		signal

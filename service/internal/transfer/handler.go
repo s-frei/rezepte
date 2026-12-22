@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -27,6 +28,24 @@ type exportInput struct {
 		// collection holding an exported recipe, [] none.
 		CollectionIDs *[]string `json:"collectionIds,omitempty" required:"false" maxItems:"100" uniqueItems:"true" doc:"The collections to carry; those holding none of the recipes are left out. Absent: every collection holding one of them, refused above 100. Empty: none."`
 	}
+}
+
+type importInput struct {
+	Linked []string `query:"linked,explode" doc:"A recipe an earlier request imported from the same export: its folder, a colon and the id it got here (yeast-dough:0190…), one parameter each. A line that links its folder then links that recipe; a line that links a folder neither named here nor in the zip arrives without the link."`
+}
+
+// recipes is Linked as the recipe id by folder. An id holds no colon, a
+// folder may.
+func (in *importInput) recipes() (map[string]string, error) {
+	out := make(map[string]string, len(in.Linked))
+	for _, l := range in.Linked {
+		i := strings.LastIndex(l, ":")
+		if i < 1 || i == len(l)-1 {
+			return nil, huma.Error422UnprocessableEntity("validation failed", problem.At("query.linked", problem.Invalid, "expected <folder>:<recipe id>"))
+		}
+		out[l[:i]] = l[i+1:]
+	}
+	return out, nil
 }
 
 type importOutput struct {
@@ -130,8 +149,12 @@ func Register(api huma.API, svc *Service) {
 		},
 		Middlewares: huma.Middlewares{spoolBody(api, svc.tmpDir)},
 		Errors:      []int{403, 413, 422},
-	}, func(ctx context.Context, _ *struct{}) (*importOutput, error) {
+	}, func(ctx context.Context, in *importInput) (*importOutput, error) {
 		u, err := auth.RequireRole(ctx, user.RoleAdmin)
+		if err != nil {
+			return nil, err
+		}
+		linked, err := in.recipes()
 		if err != nil {
 			return nil, err
 		}
@@ -143,14 +166,14 @@ func Register(api huma.API, svc *Service) {
 		if err != nil {
 			return nil, fmt.Errorf("stat import: %w", err)
 		}
-		res, err := svc.Import(ctx, u, f, info.Size())
+		res, err := svc.Import(ctx, u, f, info.Size(), linked)
 		// errors.As, not a type switch: a failed rollback joins its delete
 		// error to the *Error, and the file is still what was wrong.
 		if te, ok := errors.AsType[*Error](err); ok {
 			d := problem.At(te.Location, problem.UnreadableFile, te.Msg)
 			if te.Detail != nil {
-				// A schema error keeps its code and limit; the location
-				// is the path inside the zip, then the field.
+				// A schema error or a refused link keeps its code and limit;
+				// the location is the path inside the zip, then the field.
 				d.Code, d.Limit = te.Detail.Code, te.Detail.Limit
 			}
 			return nil, huma.Error422UnprocessableEntity("the file cannot be imported", d)

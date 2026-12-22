@@ -12,6 +12,8 @@ export type ImportRow = {
 	tags: string[];
 	imageCount: number;
 	cover: Uint8Array | null;
+	/** The folders its ingredient lines link, each once. */
+	links: string[];
 	error: 'unknown-format' | 'unsupported-version' | 'newer-version' | 'unreadable' | null;
 };
 
@@ -48,6 +50,7 @@ function toRow(folder: string, json: Uint8Array): { row: ImportRow; cover: strin
 		tags: [],
 		imageCount: 0,
 		cover: null,
+		links: [],
 		error: null
 	};
 	let data: Record<string, unknown>;
@@ -62,6 +65,7 @@ function toRow(folder: string, json: Uint8Array): { row: ImportRow; cover: strin
 	if (typeof data.title === 'string') row.title = data.title;
 	if (Array.isArray(data.tags)) row.tags = data.tags.filter((t) => typeof t === 'string');
 	if (Array.isArray(data.images)) row.imageCount = data.images.length;
+	row.links = linkedFolders(data.ingredientGroups);
 	const cover = typeof data.cover === 'string' ? data.cover : null;
 	row.error = headError(data, FORMAT, VERSION);
 	return { row, cover };
@@ -76,6 +80,34 @@ function headError(
 	if (data.format !== format) return 'unknown-format';
 	if (typeof data.version !== 'number' || data.version < 1) return 'unsupported-version';
 	return data.version > version ? 'newer-version' : null;
+}
+
+/** The file is unchecked here, so a part of the wrong shape links nothing. */
+function linkedFolders(groups: unknown): string[] {
+	const list = (v: unknown) => (Array.isArray(v) ? v : []);
+	const folders = list(groups)
+		.flatMap((g) => list(g?.ingredients))
+		.map((line) => line?.linkedRecipeId);
+	return [...new Set(folders.filter((f) => typeof f === 'string'))];
+}
+
+/**
+ * The rows with every recipe behind the ones it links, else in their order:
+ * an import of one recipe per request can only link what is already there.
+ */
+export function linkedFirst<T extends Pick<ImportRow, 'folder' | 'links'>>(rows: T[]): T[] {
+	const byFolder = new Map(rows.map((r) => [r.folder, r]));
+	const seen = new Set<string>();
+	const out: T[] = [];
+	const visit = (folder: string) => {
+		const row = byFolder.get(folder);
+		if (!row || seen.has(folder)) return;
+		seen.add(folder);
+		row.links.forEach(visit);
+		out.push(row);
+	};
+	rows.forEach((r) => visit(r.folder));
+	return out;
 }
 
 /**

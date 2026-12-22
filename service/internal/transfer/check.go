@@ -347,6 +347,13 @@ func (s *Service) readFile(dir string, zf *zip.File) (File, error) {
 		}
 		return File{}, &Error{Location: loc, Msg: err.Error()}
 	}
+	// The folder a line links need not be in this zip; Import decides that.
+	if err := recipe.ValidateLinks(file.IngredientGroups); err != nil {
+		if le, ok := errors.AsType[*recipe.LinkError](err); ok {
+			return File{}, linkError(dir, le)
+		}
+		return File{}, &Error{Location: loc, Msg: err.Error()}
+	}
 	// Step photo links must name photos of this folder.
 	listed := make(map[string]struct{}, len(file.Images))
 	for _, name := range file.Images {

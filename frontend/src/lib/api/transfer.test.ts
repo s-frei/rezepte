@@ -81,7 +81,10 @@ class FakeXhr {
 	constructor() {
 		FakeXhr.last = this;
 	}
-	open() {}
+	url = '';
+	open(_method: string, url: string) {
+		this.url = url;
+	}
 	setRequestHeader() {}
 	send() {}
 	abort() {
@@ -101,6 +104,17 @@ describe('importZip', () => {
 		expect(seen).toEqual([1]);
 	});
 
+	it('names each linked folder with the recipe it became', () => {
+		vi.stubGlobal('XMLHttpRequest', FakeXhr);
+		void importZip(new Uint8Array(1), () => {});
+		expect(FakeXhr.last.url).toBe('/api/v1/import');
+		void importZip(new Uint8Array(1), () => {}, {
+			linked: { dough: 'id-1', 'a&b, c': 'id-2' }
+		});
+		const url = new URL(FakeXhr.last.url, 'http://x');
+		expect(url.searchParams.getAll('linked')).toEqual(['dough:id-1', 'a&b, c:id-2']);
+	});
+
 	it.each(['onabort', 'ontimeout'] as const)('rejects with an ApiError on %s', async (event) => {
 		vi.stubGlobal('XMLHttpRequest', FakeXhr);
 		const done = importZip(new Uint8Array(1), () => {});
@@ -111,7 +125,7 @@ describe('importZip', () => {
 	it('gives the request up with its signal', async () => {
 		vi.stubGlobal('XMLHttpRequest', FakeXhr);
 		const left = new AbortController();
-		const done = importZip(new Uint8Array(1), () => {}, left.signal);
+		const done = importZip(new Uint8Array(1), () => {}, { signal: left.signal });
 		left.abort();
 		await expect(done).rejects.toMatchObject({ status: 0 });
 	});

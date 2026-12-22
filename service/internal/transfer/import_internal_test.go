@@ -54,7 +54,7 @@ func TestImportRollsBackEverythingWhenAPhotoFailsToDecode(t *testing.T) {
 		t.Fatalf("phase 1 rejected the zip, so phase 2 is not exercised: %v", err)
 	}
 
-	_, err = svc.Import(ctx, admin, bytes.NewReader(raw), int64(len(raw)))
+	_, err = svc.Import(ctx, admin, bytes.NewReader(raw), int64(len(raw)), nil)
 	var te *Error
 	if !errors.As(err, &te) || te.Location != "b/1.jpg" {
 		t.Fatalf("err = %v, want *Error at b/1.jpg", err)

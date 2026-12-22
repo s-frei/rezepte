@@ -8,6 +8,7 @@
 	import { importZip } from '#lib/api/transfer.js';
 	import { allPages } from '#lib/recipe/paging.js';
 	import {
+		linkedFirst,
 		packClosing,
 		packFolder,
 		readCollections,
@@ -308,11 +309,21 @@
 		leaveOpen = false;
 	}
 
-	// One request per recipe, in order: each lands or fails on its own, and the
-	// first failure stops the run so its message can be read before carrying on.
+	/** What the recipes `r` links became here, by folder; one not imported is missing. */
+	const linkedTo = (r: ImportRow) =>
+		Object.fromEntries(
+			r.links.flatMap((folder): [string, string][] => {
+				const id = done.get(folder);
+				return id ? [[folder, id]] : [];
+			})
+		);
+
+	// One request per recipe, linked recipes first: each lands or fails on its
+	// own, and the first failure stops the run so its message can be read before
+	// carrying on.
 	// With every recipe in, a run sends only the closing request.
 	async function run() {
-		const queue = pending;
+		const queue = linkedFirst(pending);
 		for (const r of queue) status.set(r.folder, { kind: 'waiting' });
 		for (const r of queue) {
 			if (left.signal.aborted) return;
@@ -328,7 +339,7 @@
 							announcement = `${r.title}: ${m.settings_transfer_state_processing()}`;
 						}
 					},
-					left.signal
+					{ linked: linkedTo(r), signal: left.signal }
 				);
 				const { slug, id } = res.created[0];
 				status.set(r.folder, { kind: 'done', slug });
@@ -392,7 +403,7 @@
 			return { kind: 'failed', message, final: true };
 		}
 		try {
-			const [answer] = (await importZip(zip, () => {}, left.signal)).collections;
+			const [answer] = (await importZip(zip, () => {}, { signal: left.signal })).collections;
 			// Absent: none of its recipes is here, so the service skipped it.
 			if (!answer) return undefined;
 			if (answer.outcome === 'failed' || !answer.collection)
