@@ -40,8 +40,10 @@
 	import RecipeColophon from '#lib/components/recipe/RecipeColophon.svelte';
 	import RecipeByline from '#lib/components/recipe/RecipeByline.svelte';
 	import { HIT44 } from '#lib/components/recipe/TastyButton.svelte';
+	import RecipeListDialog from '#lib/components/recipe/RecipeListDialog.svelte';
 	import RecipeView from '#lib/components/recipe/RecipeView.svelte';
 	import ShareSheet from '#lib/components/recipe/ShareSheet.svelte';
+	import UsedIn from '#lib/components/recipe/UsedIn.svelte';
 	import { session } from '#lib/auth.svelte.js';
 	import { clear as clearChecked } from '#lib/recipe/checked.svelte.js';
 	import { printOptions } from '#lib/recipe/print-options.svelte.js';
@@ -228,6 +230,7 @@
 	let deleteOpen = $state(false);
 	// "Add to collection", from the menu and from the collections' list.
 	let pickerOpen = $state(false);
+	let usersOpen = $state(false);
 	let lightboxOpen = $state(false);
 	let lightboxIndex = $state(0);
 	// Whose photos it shows: this recipe's, or those of a linked one a step showed.
@@ -643,9 +646,10 @@
 				{/if}
 			{/snippet}
 			{#snippet belowSource()}
-				{#if recipe.collections.length}
+				{#if recipe.collections.length || recipe.usedIn.length}
 					<div class="mt-4 flex flex-wrap gap-2 max-md:flex-col">
 						<CollectionsPill collections={recipe.collections} onadd={() => (pickerOpen = true)} />
+						<UsedIn recipes={recipe.usedIn} editable={recipe.canEdit} />
 					</div>
 				{/if}
 			{/snippet}
@@ -676,11 +680,34 @@
 	<ConfirmDialog
 		bind:open={deleteOpen}
 		title={m.detail_delete_confirm_title()}
-		text={m.detail_delete_confirm_text({ title: recipe.title })}
+		text={recipe.usedIn.length === 0
+			? m.detail_delete_confirm_text({ title: recipe.title })
+			: recipe.usedIn.length === 1
+				? m.delete_used_one({ title: recipe.title })
+				: m.delete_used({ title: recipe.title, count: recipe.usedIn.length })}
 		confirmLabel={m.common_delete()}
 		destructive
 		onconfirm={handleDelete}
-	/>
+	>
+		{#if recipe.usedIn.length > 0}
+			<Button
+				variant="text-quiet"
+				size="sm"
+				class="mt-3 {HIT44}"
+				onclick={() => (usersOpen = true)}
+			>
+				{recipe.usedIn.length === 1 ? m.delete_used_which_one() : m.delete_used_which()}
+			</Button>
+			<RecipeListDialog
+				bind:open={usersOpen}
+				title={recipe.usedIn.length === 1
+					? m.used_in_title_one()
+					: m.used_in_title({ count: recipe.usedIn.length })}
+				recipes={recipe.usedIn}
+				plain
+			/>
+		{/if}
+	</ConfirmDialog>
 
 	<ShareSheet
 		bind:open={passOnOpen}

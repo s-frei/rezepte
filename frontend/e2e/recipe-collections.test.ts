@@ -385,20 +385,67 @@ test('Undo works after the recipe page is left', async ({ page }) => {
 	await expect.poll(() => recipeIds(page, shelf.id)).toEqual([]);
 });
 
-test('a long word in the pill keeps its start', async ({ page }) => {
+test('a long name is whole in either pill, which has its row to itself', async ({ page }) => {
 	const token = uniqueToken();
 	const recipe = await ownRecipe(page, token);
-	const title = `Weihnachtsplätzchensammlungsschublade${token}`;
-	await createCollection(page, { title, recipeIds: [recipe.id] });
-	await page.setViewportSize({ width: 320, height: 700 });
-	await open(page, recipe);
-	const pill = page.getByRole('main').getByRole('link', { name: `In ${title}` });
-	const lead = await pill.getByText(title).evaluate((fact) => ({
-		word: fact.getClientRects()[0].top,
-		line: fact.parentElement!.getBoundingClientRect().top
-	}));
-	// On the pill's one line, not wrapped onto a hidden second one.
-	expect(Math.abs(lead.word - lead.line)).toBeLessThan(6);
+	const names = [
+		`Weihnachtsplätzchensammlungsschublade${token}`,
+		`Everything my grandmother baked for the whole village on the Sundays before Christmas ${token}`
+	];
+	await createCollection(page, { title: names[0], recipeIds: [recipe.id] });
+	await createRecipe(page, {
+		...loadFixture(0),
+		title: names[1],
+		steps: [],
+		ingredientGroups: [
+			{
+				name: null,
+				ingredients: [
+					{
+						quantity: 1,
+						unit: null,
+						name: recipe.title,
+						note: null,
+						linkedRecipeId: recipe.id,
+						linkedAs: 'servings'
+					}
+				]
+			}
+		]
+	});
+	for (const width of [320, 820]) {
+		await page.setViewportSize({ width, height: 900 });
+		await open(page, recipe);
+		const main = page.getByRole('main');
+		const boxes = [];
+		for (const pill of [
+			main.getByRole('link', { name: `In ${names[0]}` }),
+			main.getByRole('link', { name: `Used in ${names[1]}` })
+		]) {
+			boxes.push((await pill.boundingBox())!);
+			// Nothing of the name is cut or runs out of the pill.
+			const text = pill.locator(':scope > span').last();
+			await expect
+				.poll(() =>
+					text.evaluate((el) => {
+						const range = document.createRange();
+						range.selectNodeContents(el);
+						const ink = range.getBoundingClientRect();
+						const frame = el.parentElement!.getBoundingClientRect();
+						return [
+							el.scrollWidth <= el.clientWidth,
+							el.scrollHeight <= el.clientHeight,
+							ink.left >= frame.left && ink.right <= frame.right,
+							ink.top >= frame.top && ink.bottom <= frame.bottom
+						];
+					})
+				)
+				.toEqual([true, true, true, true]);
+		}
+		// The collection first, the other below it; the long one took a second line.
+		expect(boxes[1].y).toBeGreaterThanOrEqual(boxes[0].y + boxes[0].height);
+		expect(boxes[1].height).toBeGreaterThan(50);
+	}
 });
 
 test('a collection that slid onto the next page shows once', async ({ page }) => {

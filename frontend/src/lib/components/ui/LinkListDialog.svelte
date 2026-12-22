@@ -6,6 +6,7 @@
 	import ResponsiveDialog from './ResponsiveDialog.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { narrow } from '#lib/ui/narrow.js';
+	import { scrollBox } from '#lib/ui/reveal.js';
 
 	/**
 	 * A titled list of `LinkRow`s: a sheet on the phone (closed by its handle),
@@ -35,11 +36,8 @@
 	// Whether the rows run past the scroller they sit in (the sheet's body or
 	// the dialog's box), which differs by layout, so it is found, not passed.
 	const watchOverflow: Attachment<HTMLElement> = (list) => {
-		let scroller: HTMLElement | null = list.parentElement;
-		while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY))
-			scroller = scroller.parentElement;
-		if (!scroller) return;
-		const box = scroller;
+		const box = scrollBox(list);
+		if (!box) return;
 		const measure = () => (overflows = box.scrollHeight > box.clientHeight + 1);
 		const observer = new ResizeObserver(measure);
 		observer.observe(box);

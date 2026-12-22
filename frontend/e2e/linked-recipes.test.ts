@@ -4,6 +4,7 @@ import {
 	createRecipe,
 	createUser,
 	openDialog,
+	openRecipeMenu,
 	signIn,
 	tinyPng,
 	uniqueToken,
@@ -1033,9 +1034,17 @@ test.describe('the recipe page', () => {
 	});
 
 	test('what leads to the recipe takes a 44px tap', async ({ page }) => {
-		const { line } = await openTart(page);
+		const { dough, line } = await openTart(page);
 		await line.click();
 		await expectTap(page.getByRole('link', { name: 'Open recipe' }).first());
+		await page.goto(`/recipes/${dough.slug}`);
+		await openRecipeMenu(page);
+		const confirm = await openDialog(
+			page,
+			page.getByRole('menuitem', { name: 'Delete' }),
+			'Delete recipe?'
+		);
+		await expectTap(confirm.getByRole('button', { name: 'Which recipe?' }));
 	});
 
 	test('a photo in the dough’s steps opens among the dough’s photos', async ({ page }) => {
@@ -1061,6 +1070,112 @@ test.describe('the recipe page', () => {
 		await page.getByRole('button', { name: 'View large' }).click();
 		const lightbox = page.getByRole('dialog', { name: dough.title });
 		await expect(lightbox.locator(`img[src*="${image.id}"]`).first()).toBeVisible();
+	});
+});
+
+test.describe('where a recipe is used', () => {
+	const pill = (page: Page) => page.locator('[data-used-in]');
+
+	/** The dough and `count` tarts that use it. */
+	async function createUsed(page: Page, count: number) {
+		await signIn(page);
+		const token = uniqueToken();
+		const dough = await createDough(page, token);
+		const tarts: Recipe[] = [];
+		for (let i = 1; i <= count; i++) {
+			tarts.push(await createTart(page, `${i} ${token}`, dough));
+		}
+		return { dough, tarts };
+	}
+
+	test('the dough says where it is used', async ({ page }) => {
+		const { dough, tarts } = await createUsed(page, 4);
+		await page.goto(`/recipes/${dough.slug}`);
+		await expect(pill(page)).toHaveText(/Used in\s+4\srecipes/);
+		await expect(pill(page).locator(':scope > span[aria-hidden] > *')).toHaveCount(3);
+		const list = await openDialog(page, pill(page), 'Used in 4 recipes');
+		await expect(list).toContainText('What you change here changes in all of them.');
+		const links = list.getByRole('listitem').getByRole('link');
+		await expect(links).toHaveText(tarts.map((tart) => new RegExp(tart.title)));
+		await links.nth(1).click();
+		await expect(page).toHaveURL(new RegExp(`/recipes/${tarts[1].slug}$`));
+		await expect(list).toBeHidden();
+		await expect(pill(page)).toHaveCount(0);
+	});
+
+	test('one user leads straight to that recipe', async ({ page }) => {
+		const { dough, tarts } = await createUsed(page, 1);
+		await page.goto(`/recipes/${dough.slug}`);
+		await page.getByRole('link', { name: `Used in ${tarts[0].title}` }).click();
+		await expect(page).toHaveURL(new RegExp(`/recipes/${tarts[0].slug}$`));
+	});
+
+	test(
+		'the arrow steps back to the recipe one came from, then to the overview',
+		{ tag: '@mobile-only' },
+		async ({ page }) => {
+			const { dough, tarts } = await createUsed(page, 1);
+			const at = (recipe: Recipe) => new RegExp(`/recipes/${recipe.slug}(\\?need=1)?$`);
+			const arrow = page.getByRole('button', { name: 'Back', exact: true });
+			await page.goto('/');
+			await page.goto(`/recipes/${dough.slug}`);
+			const depth = await page.evaluate(() => navigation.entries().length);
+			await page.getByRole('link', { name: `Used in ${tarts[0].title}` }).click();
+			await expect(page).toHaveURL(at(tarts[0]));
+			await lineOf(page, dough.title).click();
+			await page.getByRole('link', { name: 'Open recipe' }).first().click();
+			await expect(page).toHaveURL(at(dough));
+			await arrow.click();
+			await expect(page).toHaveURL(at(tarts[0]));
+			await expect(lineOf(page, dough.title)).toHaveAttribute('aria-expanded', 'true');
+			await arrow.click();
+			await expect(page).toHaveURL(at(dough));
+			// Every step was one back: none added an entry.
+			await expect.poll(() => page.evaluate(() => navigation.currentEntry!.index)).toBe(depth - 1);
+			await arrow.click();
+			await expect(page).toHaveURL(/\/$/);
+		}
+	);
+
+	test('deleting the dough says how many recipes use it and what stays there', async ({ page }) => {
+		const { dough, tarts } = await createUsed(page, 2);
+		await page.goto(`/recipes/${dough.slug}`);
+		await openRecipeMenu(page);
+		const confirm = await openDialog(
+			page,
+			page.getByRole('menuitem', { name: 'Delete' }),
+			'Delete recipe?'
+		);
+		await expect(confirm).toContainText(
+			`“${dough.title}” is used in 2 recipes. Its name and amount stay there; its ingredients and steps will be missing.`
+		);
+		// Enter never confirms unasked.
+		await expect(confirm.getByRole('button', { name: 'Delete' })).not.toBeFocused();
+		const list = await openDialog(
+			page,
+			confirm.getByRole('button', { name: 'Which recipes?' }),
+			'Used in 2 recipes'
+		);
+		await expect(list.getByRole('listitem')).toHaveText(tarts.map((t) => new RegExp(t.title)));
+		// Names only: following one would drop the question.
+		await expect(list.getByRole('link')).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(list).toBeHidden();
+		await expect(confirm).toBeVisible();
+		await confirm.getByRole('button', { name: 'Delete' }).click();
+		await expect(page.getByText('Recipe deleted')).toBeVisible();
+		await page.goto(`/recipes/${tarts[0].slug}`);
+		await expect(page.getByRole('listitem').filter({ hasText: 'Recipe deleted' })).toContainText(
+			dough.title
+		);
+	});
+
+	test('on a phone the pill spans the content', { tag: '@mobile-only' }, async ({ page }) => {
+		const { dough } = await createUsed(page, 2);
+		await page.goto(`/recipes/${dough.slug}`);
+		const box = (await pill(page).boundingBox())!;
+		const cook = (await page.getByRole('link', { name: 'Start cook mode' }).boundingBox())!;
+		expect([box.x, box.width]).toEqual([cook.x, cook.width]);
 	});
 });
 

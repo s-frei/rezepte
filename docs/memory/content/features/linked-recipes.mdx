@@ -71,6 +71,12 @@ An ingredient line can name another recipe instead of something one buys: the pl
 
 **A recipe the linked one links in turn is a way there**, `LinkMark.svelte` with an address, since an answer holds no more than its name. A photo in the linked steps opens among the linked recipe's photos: `onopenimage` hands over whose they are.
 
+### Used in
+
+**`UsedIn.svelte` says after the collections' pill which recipes an edit reaches**, from `usedIn` and only on the signed-in page. One user is a link to it; more open `RecipeListDialog`, which adds that an edit changes them all only for a reader who may edit.
+
+**Deleting a used recipe asks with what stays behind**: the count, and the same list behind "Which recipes?".
+
 ### Outside the instance
 
 **A public link never says which recipe a line links.** `toPublic` in `service/internal/share/public.go` passes the groups through `recipe.Unlinked`, so a stranger reads the line's name and no id ([Public shares](/features/public-shares)).

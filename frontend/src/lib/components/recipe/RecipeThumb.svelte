@@ -14,12 +14,13 @@
 			? { id: e.photo, focus: e.photoFocus, width: e.photoWidth, height: e.photoHeight }
 			: null;
 
-	/** A recipe's or a list entry's cover (`coverImageId`, `coverFocus`, …) as a thumb's `image`. */
+	/** A recipe's or a list entry's cover (`coverImageId`, `coverFocus`, …) as a thumb's `image`;
+	 * a `RecipeRef` has no focus and crops around the middle. */
 	export const coverOf = (r: {
 		coverImageId: string | null;
-		coverFocus: Focus | null;
-		coverWidth: number | null;
-		coverHeight: number | null;
+		coverFocus?: Focus | null;
+		coverWidth?: number | null;
+		coverHeight?: number | null;
 	}): Photo | null =>
 		r.coverImageId
 			? { id: r.coverImageId, focus: r.coverFocus, width: r.coverWidth, height: r.coverHeight }

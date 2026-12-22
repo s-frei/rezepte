@@ -1,14 +1,13 @@
 ---
 title: Design system - components
-description: Empty states, the AI notice, people marks and cards, settings rows and cards, stamps, toasts and small parts
+description: Empty states, the AI notice, people marks and cards, settings rows and cards, toasts and small parts
 ---
 
-This page owns the shared components that are not controls, dialogs or fields: states and the AI notice, people, settings rows, link stamps and the toast. The overview card is [Overview recipe card](/architecture/design-overview-card). Every component wraps a Bits UI primitive where one exists and is styled by hand; the code carries the measurements, and this page the rule a change could break.
+This page owns the shared components that are not controls, dialogs or fields: states and the AI notice, people, settings rows and the toast. The overview card is [Overview recipe card](/architecture/design-overview-card), a plan's and a list's stamps are [Stamps](/architecture/design-stamps). Every component wraps a Bits UI primitive where one exists and is styled by hand; the code carries the measurements, and this page the rule a change could break.
 
 <Callout type="warn" title="Traps">
 
 - Sonner's styles are unlayered and beat the utilities, so its classes carry Tailwind's `!` ([Toast](#toast-and-small-parts)).
-- A row of stamps must go through `StampRow`; a hand-laid row cuts or wraps names ([Stamps](#stamps)).
 - The overview recipe card has its own traps: a clamped title, a hidden measuring copy and the star's clearance ([Overview recipe card](/architecture/design-overview-card), [Measuring the card](/architecture/design-card-measures)).
 
 </Callout>
@@ -55,17 +54,9 @@ This page owns the shared components that are not controls, dialogs or fields: s
 
 **The list lives once, `settingsPages(role)` in `#lib/settings/pages.ts`**, and `byGroup` in `#lib/components/nav/contents.ts` turns it into the runs all three navs draw. The current entry is the bottom nav's `bg-accent` pill everywhere ([Phone bottom nav](/architecture/design-app-shell#phone-bottom-nav)).
 
-## Stamps
+## Lists of recipes
 
-**`LinkStamp` is the link between a plan and a list, on either side**: the kind's icon and tint (`CalendarDays` on the plan pair `plan-soft` / `plan-foreground`, `ShoppingBasket` green for a list; never swapped), its name and a detail. It links where the reader can open the other side and is plain text otherwise, and its accessible name says the kind. A plan the reader is not in is a `quiet` stamp, a hairline and no link, whose label names the kind itself.
-
-**Every row of stamps goes through `StampRow`, the one fit rule**, except a plan card's lists (below) (`fitStamps` in `#lib/shopping/stamp-fit.ts`, a pure function of measured widths, tested in `stamp-fit.test.ts`). A name is never cut and never wraps. When the stamps do not all fit, the whole row drops its details at once if that shows more of them, and the rest go behind a "+n" that opens a popover. When not even the first bare stamp fits beside its "+n", the row is one pill in its kind's tint with a chevron.
-
-**A stamp's date gives way before its name**, which needs a `@container` ancestor. Accessible names keep every detail, and a "+n" is named by its kind. The row is fitted before its first paint and stays hidden while it has no fit. Its popover is the shared `PopoverPanel`, which takes the focus itself with `preventScroll`: a tap lights up nothing, and a plain `focus()` before placing scrolls the page.
-
-**A plan card's lists are its foot (`ListFoot`)**: each list a bar in the list tint, basket, name and a check once its block is shopped (`cleared`). A column's card wears it as a band on its bottom edge; a row's bars reach `max-w-80`. `fitFoot` gives each list its own bar while a card holds one and a row two and no name is cut, else one "2 Listen" bar. An open list's bar is a `CardLink` above the title link. A bought one reads as done, not disabled: no link, `cursor-default`, the name in regular weight (opacity would drop the light tint under 4.5:1), an "All bought" tooltip under a mouse, no tab stop. The "…" menu skips it.
-
-**The summary's popover hangs below the card and spans it**, like the author panel (`AuthorInitials`): the column's `article`, a phone's day `section`. A desktop row runs across the page, so there it hangs from the foot. It wears the list tint with a rim (`ring-4 ring-background`, `shadow-float`); each list is a full-width bar on `bg-surface`, basket left, check right, its name wrapping and hyphenated.
+**`RecipeOption` is a recipe in a list to pick from or to arrange**, thumb and title. The meal plan's and the editor's searches share `RecipeOptions`, the list under the field, and `optionKeys` (`#lib/ui/option-keys`), its arrow keys and Enter; the editor's shows titles whole. **`HeadPill` is the quiet pill in a recipe's head**, `CollectionsPill` and `UsedIn`: up to three pictures, then a fact that leads there or opens a `LinkListDialog` ([Dialogs](/architecture/design-dialogs-and-sheets)). A long name wraps, never cut, and its pill takes the row alone. `RecipeListDialog` is that dialog filled with recipes; `plain` lists names that lead nowhere, as over a confirmation. A recipe's name in either is whole.
 
 ## Toast and small parts
 
@@ -79,4 +70,4 @@ This page owns the shared components that are not controls, dialogs or fields: s
 
 **`FieldBox` and `NoteToggle` (`editor/`) are the ingredient row's field and note toggle, shared with the review's edit row.** In an `@xl` container the boxes form one row under a column header. The review parts in `refine/` (`ReviewFrame`, `ProposalAdd`, `ProposalPair`, `ProposalEdit`, `BulkRow`, `ReviewFooter`) are [Recipe refine](/features/recipe-refine)'s, shared with the list preview.
 
-**Other components keep their rules with their feature.** Step links are [Ingredient references](/features/ingredient-references), image tiles [Images](/features/images), the scan's connected steps [Photo scan](/features/photo-scan#the-scan-screen), the timer dock [Cook timers](/features/cook-timers), the overview's search, chips and running head [Recipe search](/features/recipe-search) and [Recipe overview](/features/recipe-overview).
+**Other components keep their rules with their feature.** Step links are [Ingredient references](/features/ingredient-references), image tiles [Images](/features/images), the scan's connected steps [Photo scan](/features/photo-scan#the-scan-screen), the timer dock [Cook timers](/features/cook-timers), the overview's search, chips and running head [Recipe search](/features/recipe-search) and [Recipe overview](/features/recipe-overview). What hangs under a line, in the ring of a guide line, is `Thread`, in [Linked recipes](/features/linked-recipes#reading).

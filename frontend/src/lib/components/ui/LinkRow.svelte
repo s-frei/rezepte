@@ -7,7 +7,8 @@
 	 * One row of a `LinkListDialog`: a picture, a title, an optional line under
 	 * it. With `href` the row is a way there and ends in a chevron; without
 	 * it only shows. `muted` grays a row that does not count. The title wraps to
-	 * `lines` lines, two unless set, and ends on an ellipsis past them.
+	 * `lines` lines, two unless set, and ends on an ellipsis past them; with
+	 * `all` it stays whole.
 	 */
 	let {
 		href,
@@ -28,7 +29,7 @@
 		titleEnd?: Snippet;
 		sub?: string;
 		muted?: boolean;
-		lines?: 1 | 2;
+		lines?: 1 | 2 | 'all';
 	} = $props();
 
 	const row =
@@ -43,7 +44,11 @@
 			<span
 				class={[
 					'font-semibold',
-					lines === 1 ? 'min-w-0 truncate' : 'line-clamp-2 [hyphens:auto]',
+					lines === 1
+						? 'min-w-0 truncate'
+						: lines === 2
+							? 'line-clamp-2 [hyphens:auto]'
+							: 'min-w-0 break-words hyphens-auto [hyphenate-limit-chars:16_6_6]',
 					muted && 'text-text-muted'
 				]}>{title}</span
 			>

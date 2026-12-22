@@ -1,0 +1,26 @@
+---
+title: Design system - stamps
+description: The link between a plan and a shopping list as a stamp, the one rule that fits a row of them, and the lists at a plan card's foot
+---
+
+This page owns how a meal plan and a shopping list point at each other. What the link means is [Meal plan shopping](/features/meal-plan-shopping).
+
+<Callout type="warn" title="Traps">
+
+- A row of stamps must go through `StampRow`; a hand-laid row cuts or wraps names ([A stamp and its row](#a-stamp-and-its-row)).
+
+</Callout>
+
+## A stamp and its row
+
+**`LinkStamp` is the link between a plan and a list, on either side**: the kind's icon and tint (`CalendarDays` on the plan pair `plan-soft` / `plan-foreground`, `ShoppingBasket` green for a list; never swapped), its name and a detail. It links where the reader can open the other side and is plain text otherwise, and its accessible name says the kind. A plan the reader is not in is a `quiet` stamp, a hairline and no link, whose label names the kind itself.
+
+**Every row of stamps goes through `StampRow`, the one fit rule**, except [a plan card's lists](#a-plan-cards-lists) (`fitStamps` in `#lib/shopping/stamp-fit.ts`, a pure function of measured widths, tested in `stamp-fit.test.ts`). A name is never cut and never wraps. When the stamps do not all fit, the whole row drops its details at once if that shows more of them, and the rest go behind a "+n" that opens a popover. When not even the first bare stamp fits beside its "+n", the row is one pill in its kind's tint with a chevron.
+
+**A stamp's date gives way before its name**, which needs a `@container` ancestor. Accessible names keep every detail, and a "+n" is named by its kind. The row is fitted before its first paint and stays hidden while it has no fit. Its popover is the shared `PopoverPanel`, which takes the focus itself with `preventScroll`: a tap lights up nothing, and a plain `focus()` before placing scrolls the page.
+
+## A plan card's lists
+
+**A plan card's lists are its foot (`ListFoot`)**: each list a bar in the list tint, basket, name and a check once its block is shopped (`cleared`). A column's card wears it as a band on its bottom edge; a row's bars reach `max-w-80`. `fitFoot` gives each list its own bar while a card holds one and a row two and no name is cut, else one "2 Listen" bar. An open list's bar is a `CardLink` above the title link. A bought one reads as done, not disabled: no link, `cursor-default`, the name in regular weight (opacity would drop the light tint under 4.5:1), an "All bought" tooltip under a mouse, no tab stop. The "…" menu skips it.
+
+**The summary's popover hangs below the card and spans it**, like the author panel (`AuthorInitials`): the column's `article`, a phone's day `section`. A desktop row runs across the page, so there it hangs from the foot. It wears the list tint with a rim (`ring-4 ring-background`, `shadow-float`); each list is a full-width bar on `bg-surface`, basket left, check right, its name wrapping and hyphenated.
