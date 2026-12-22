@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BookOpen from '@lucide/svelte/icons/book-open';
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Moon from '@lucide/svelte/icons/moon';
@@ -18,6 +19,7 @@
 	import Lockup from '#lib/components/brand/Lockup.svelte';
 	import RecipeView from '#lib/components/recipe/RecipeView.svelte';
 	import IconButton from '#lib/components/ui/IconButton.svelte';
+	import RecipeNames from '#lib/components/recipe/RecipeNames.svelte';
 	import PersonRibbon from '#lib/components/ui/PersonRibbon.svelte';
 	import Lightbox from '#lib/components/ui/Lightbox.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -48,6 +50,7 @@
 		return images.map((image, position) => ({ ...image, position }));
 	}
 
+	const included = $derived((data.recipe?.linkedRecipes ?? []).map((linked) => linked.title));
 	const sharedBy = $derived(data.recipe?.sharedBy);
 
 	function imageSrc(imageId: string, variant: ImageVariant): string {
@@ -101,6 +104,17 @@
 		{#if recipe}
 			<RecipeView {recipe} {imageSrc} strangers onopenimage={openLightbox}>
 				{#snippet belowSource()}
+					<!-- What else the link shows, said once in the title block's
+					     quiet voice; the recipes themselves are at their lines. -->
+					{#if included.length > 0}
+						<p data-includes class="mt-4 flex items-start gap-2 pl-1 text-body-sm text-text-muted">
+							<BookOpen class="mt-[3px] size-4 shrink-0" aria-hidden="true" />
+							<span class="min-w-0 text-pretty break-words">
+								{included.length === 1 ? m.public_includes_one() : m.public_includes_other()}
+								<RecipeNames names={included} />
+							</span>
+						</p>
+					{/if}
 					<!-- Only while the owner lets the page name the sharer: the
 					     title block's last word, who handed the recipe on. -->
 					{#if sharedBy}

@@ -25,7 +25,7 @@
 	import ResponsiveDialog from '#lib/components/ui/ResponsiveDialog.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { recipesCount } from '#lib/collections/counts.js';
+	import { recipesCount } from '#lib/recipe/format.js';
 	import { tickedFirst, untouched } from '#lib/collections/draft.js';
 	import { failureHint } from '#lib/recipe/access.js';
 	import { allPages } from '#lib/recipe/paging.js';

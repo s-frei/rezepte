@@ -39,7 +39,8 @@
 	import { uploadErrorMessage } from '#lib/images/pick.js';
 	import { leaveTo } from '#lib/history.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { collectionFull, MAX_RECIPES, recipesCount } from '#lib/collections/counts.js';
+	import { collectionFull, MAX_RECIPES } from '#lib/collections/counts.js';
+	import { recipesCount } from '#lib/recipe/format.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { applyDndAriaStrings, flashPlaced } from '#lib/recipe/dnd.js';
 	import { collectionPolicyCopy, failureHint, refusalOr } from '#lib/recipe/access.js';

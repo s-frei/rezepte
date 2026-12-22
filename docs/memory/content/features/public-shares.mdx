@@ -72,6 +72,8 @@ A member shares a recipe with people outside the instance through a link that op
 
 **The photo route follows the links as they stand.** `GetPublicImage` finds a photo only in the shared recipe or in one its lines link at that moment, so an unlink closes it like a revoke. `TestPublicImagesServeLinkedStepPhotos` holds the boundary: another token, a second level, an unlinked recipe.
 
+**Whoever links or shares is told first.** The Link tab names the linked recipes before the link exists ([The audience choice](/features/share-link-tab#the-audience-choice)). `RecipePicker` warns in the editor of a recipe that is `public` itself; `publicThrough` does not count, since a recipe linked there is a second level.
+
 ### The public page
 
 **`/s/[token]` renders the shared `RecipeView` without the app shell, and names the sharer only while the owner allows it.** [The public page](/features/public-share-page) owns the page, its dead-token state, the credit and the sharer's picture.

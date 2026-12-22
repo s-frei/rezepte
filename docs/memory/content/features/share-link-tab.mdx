@@ -17,7 +17,7 @@ The public link is created and managed in one place: the **Link** tab of the rec
 
 ### The audience choice
 
-**The public link lives in the "Pass on" sheet and nowhere else.** There is no menu item and no separate dialog. A two-row choice says who can open the link: "Just for us" (the recipe's own address, which opens only after signing in and never expires) or "For everyone with the link" (the public link). The chosen row unfolds its detail.
+**The public link lives in the "Pass on" sheet and nowhere else.** There is no menu item and no separate dialog. A two-row choice says who can open the link: "Just for us" (the recipe's own address, which opens only after signing in and never expires) or "For everyone with the link" (the public link). The chosen row unfolds its detail. The public row's detail names the linked recipes, since the link shows them too; past six, a button unfolds the rest.
 
 **The second row is there while the instance switch and the member's own right are both on** (`canCreateShare` in `frontend/src/routes/recipes/[slug]/+page.svelte`), or whenever the member already has a link, which then shows as paused or limited. The sheet opens on "For everyone with the link" only when that link is active, otherwise on "Just for us". The choice is not remembered, and switching back to "Just for us" revokes nothing.
 
@@ -37,9 +37,11 @@ The public link is created and managed in one place: the **Link** tab of the rec
 
 **The "Shared publicly" marker in the tag row and the colophon line open the sheet straight on its Link tab.** Both describe the viewer's own link, from `get-my-public-share`. Under somebody else's link the marker is the same words and no button. `PublicMarkers.svelte` draws both. After a create or revoke the page reads `public` again, since only the service knows whether another member's link still serves.
 
+**A recipe with no serving link of its own says which recipes it is public through.** The marker reads "Public through Mushroom tart" and leads there; more than one open `RecipeListDialog`. A link of the reader's own that serves nothing keeps its muted chip beside it. The rows come from `publicThrough`.
+
 ### Fitting a phone sheet
 
-**On a phone, `fitRegion` fits the tab to the sheet in steps and never grows the sheet.** The region above the buttons holds the ticket, the perforation and the choice. `fitRegion` raises `data-fit` one step at a time until the region stops overflowing: the chip goes, the photo flattens, the photo goes, and last the ticket shrinks by `zoom` down to a floor. Only after the last step may the region scroll, and the ticket itself never goes.
+**On a phone, `fitRegion` fits the tab to the sheet in steps and never grows the sheet.** The region above the buttons holds the ticket, the perforation and the choice. `fitRegion` raises `data-fit` one step at a time until the region stops overflowing: the photo flattens, the chip goes, the photo goes, and last the ticket shrinks by `zoom` down to a floor. Only after the last step may the region scroll, and the ticket itself never goes.
 
 **`fitRegion` measures in a `requestAnimationFrame` after its `ResizeObserver` fires.** Changing the layout inside the observer's callback makes the observer fire again without end.
 

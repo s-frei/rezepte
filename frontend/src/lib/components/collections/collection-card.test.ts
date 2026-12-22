@@ -51,7 +51,7 @@ describe('CollectionCard', () => {
 	it('names the count on the tab', () => {
 		expect(draw()).toContain('No recipes yet');
 		expect(draw({ recipeCount: 1 })).toContain('1 recipe');
-		expect(draw({ recipeCount: 12 })).toContain('12 recipes');
+		expect(draw({ recipeCount: 12 })).toContain('12\u00a0recipes');
 	});
 
 	it('tints the shelf by its own id', () => {

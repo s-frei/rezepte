@@ -6,7 +6,7 @@
 	import LinkListDialog from '#lib/components/ui/LinkListDialog.svelte';
 	import LinkRow from '#lib/components/ui/LinkRow.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { recipesCount } from '#lib/collections/counts.js';
+	import { recipesCount } from '#lib/recipe/format.js';
 	import {
 		comesAlong,
 		didText,

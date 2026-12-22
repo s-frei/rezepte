@@ -2,12 +2,14 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
 	addDiaryEntry,
 	addDiaryPhoto,
+	createCollection,
 	createPublicShare,
 	createRecipe,
 	createFreshUser,
 	createUser,
 	loadFixture,
 	near,
+	openDialog,
 	openFromPeopleList,
 	openLinkTab,
 	openRecipeMenu,
@@ -1455,12 +1457,15 @@ test('a public link shows the linked recipes folded in, with their photos', asyn
 		});
 		await reader.goto(share.path);
 
+		await expect(reader.locator('[data-includes]')).toHaveText(
+			new RegExp(`Includes the recipe\\s+${plain.title}`)
+		);
 		const dough = lineOf(reader, plain.title);
 		await expect(dough).toHaveAttribute('aria-expanded', 'false');
 		await dough.click();
 		await expect(reader.getByRole('checkbox', { name: 'Yeast', exact: true })).toBeVisible();
 		await expect(reader.getByText('1 of 3 servings').first()).toBeVisible();
-		// What the dough links is a plain line, and nothing leads into the app.
+		// What the dough links keeps its amount's word, and nothing leads into the app.
 		await expect(reader.getByRole('checkbox', { name: 'Spices' })).toBeVisible();
 		await expect(reader.getByText(/^×\s+Spices$/)).toBeVisible();
 		await expect(reader.getByText('Recipe deleted')).toHaveCount(0);
@@ -1494,3 +1499,211 @@ test('a public link shows the linked recipes folded in, with their photos', asyn
 		await setPublicShares(page, false);
 	}
 });
+
+test('a public link says how many servings a whole linked recipe makes', async ({
+	page,
+	browser
+}) => {
+	await signIn(page);
+	const token = uniqueToken();
+	const dough = await createDough(page, token);
+	const tart = await create(page, {
+		title: `Tart ${token}`,
+		ingredientGroups: [
+			{
+				name: null,
+				ingredients: [line('Dough', 3, { linkedRecipeId: dough.id, linkedAs: 'servings' })]
+			}
+		]
+	});
+	const stranger = await browser.newContext();
+	try {
+		await setPublicShares(page, true);
+		const share = await createPublicShare(page, tart.id);
+		const reader = await stranger.newPage();
+		await reader.goto(share.path);
+		await lineOf(reader, dough.title).click();
+		// The line says it already; without a way to the recipe it stands beside the ring too.
+		await expect(reader.locator('[data-thread-ring] ~ * [data-thread-through]')).toHaveText(
+			/3\sservings/
+		);
+	} finally {
+		await stranger.close();
+		await setPublicShares(page, false);
+	}
+});
+
+test('the share dialog, the editor and the dough say what a public link shows', async ({
+	page
+}) => {
+	await signIn(page);
+	const token = uniqueToken();
+	const dough = await createDough(page, token);
+	const tart = await createTart(page, token, dough);
+	const other = await createTart(page, `2 ${token}`, dough);
+	const notice = page.getByText('This recipe is shared publicly.');
+	const addRecipe = async () => {
+		await page.goto(`/recipes/${tart.slug}/edit`);
+		await openDialog(page, page.getByRole('button', { name: 'Add recipe' }).first(), 'Add recipe');
+	};
+	try {
+		await setPublicShares(page, true);
+		await addRecipe();
+		await expect(page.getByRole('combobox', { name: 'Search recipes' })).toBeVisible();
+		await expect(notice).toHaveCount(0);
+
+		// Said before the link exists, and only for the public one.
+		await page.goto(`/recipes/${tart.slug}`);
+		const sheet = await openLinkTab(page);
+		const also = sheet.locator('[data-also]');
+		await expect(also).toHaveCount(0);
+		await sheet.getByRole('radio', { name: 'For everyone with the link' }).click();
+		await expect(also).toHaveText(
+			new RegExp(`The link also shows the recipe\\s+${dough.title}\\.`)
+		);
+
+		await createPublicShare(page, tart.id);
+		await addRecipe();
+		await expect(notice).toBeVisible();
+
+		// One recipe the dough is public through is a way to it, two are a list.
+		await page.goto(`/recipes/${dough.slug}`);
+		const marker = page.locator('[data-public]');
+		await expect(marker).toHaveText(new RegExp(`Public through\\s+${tart.title}`));
+		await expect(marker).toHaveAttribute('href', `/recipes/${tart.slug}`);
+		await createPublicShare(page, other.id);
+		await page.reload();
+		await expect(marker).toHaveText(/Public through\s+2\srecipes/);
+		const list = await openDialog(page, marker, 'Public through 2 recipes');
+		await expect(list.getByRole('listitem').getByRole('link')).toHaveText([
+			new RegExp(other.title),
+			new RegExp(tart.title)
+		]);
+		await page.keyboard.press('Escape');
+
+		// A link of its own is the plainer fact and takes the place.
+		await createPublicShare(page, dough.id);
+		await page.reload();
+		await expect(page.getByRole('button', { name: 'Shared publicly' })).toBeVisible();
+		await expect(marker).toHaveCount(0);
+
+		// One that serves nothing is not: the dough is still public through the tart.
+		await page.route('**/api/v1/recipes/by-slug/*', async (route) => {
+			const response = await route.fetch();
+			await route.fulfill({ response, json: { ...(await response.json()), public: false } });
+		});
+		await page.route('**/api/v1/shares/by-recipe/*', async (route) => {
+			const response = await route.fetch();
+			const { share } = (await response.json()) as { share: PublicShare };
+			await route.fulfill({ response, json: { share: { ...share, status: 'limited' } } });
+		});
+		await page.reload();
+		await expect(page.getByRole('button', { name: 'Shared publicly' })).toBeVisible();
+		await expect(marker).toContainText('Public through');
+	} finally {
+		await setPublicShares(page, false);
+	}
+});
+
+test('the share dialog and the public page fold a long list of linked recipes', async ({
+	page
+}) => {
+	await signIn(page);
+	const token = uniqueToken();
+	const parts = [];
+	for (let i = 1; i <= 9; i++) parts.push(await create(page, { title: `Part ${i} ${token}` }));
+	const buffet = await create(page, {
+		title: `Buffet ${token}`,
+		ingredientGroups: [
+			{
+				name: null,
+				ingredients: parts.map((part) =>
+					line(part.title, 1, { linkedRecipeId: part.id, linkedAs: 'recipes' })
+				)
+			}
+		]
+	});
+	try {
+		await setPublicShares(page, true);
+		await page.goto(`/recipes/${buffet.slug}`);
+		const sheet = await openLinkTab(page);
+		await sheet.getByRole('radio', { name: 'For everyone with the link' }).click();
+		const also = sheet.locator('[data-also]');
+		await expect(also).toContainText(`${parts[5].title}, and 3 more.`);
+		await expect(also).not.toContainText(parts[6].title);
+		await also.getByRole('button', { name: '3 more' }).click();
+		await expect(also).toContainText(`${parts[7].title}, and ${parts[8].title}.`);
+		await expect(also.getByRole('button')).toHaveCount(0);
+
+		const share = await createPublicShare(page, buffet.id);
+		await page.goto(share.path);
+		const includes = page.locator('[data-includes]');
+		await expect(includes).toContainText(`${parts[5].title}, and 3 more`);
+		await expect(includes).not.toContainText(parts[6].title);
+		await includes.getByRole('button', { name: '3 more' }).click();
+		await expect(includes).toContainText(`${parts[7].title}, and ${parts[8].title}`);
+		await expect(includes.getByRole('button')).toHaveCount(0);
+		await expect(includes.locator('[tabindex="-1"]')).toBeFocused();
+	} finally {
+		await setPublicShares(page, false);
+	}
+});
+
+async function addPhoto(page: Page) {
+	await page.getByRole('tab', { name: /^Comments/ }).click();
+	await page.getByRole('button', { name: 'Open photo 1 of 1' }).click();
+	const photo = page.getByRole('dialog');
+	await photo.getByRole('button', { name: 'Add to recipe photos' }).click();
+	await expect(photo.getByRole('button', { name: 'In the recipe photos' })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(photo).toBeHidden();
+}
+
+async function addToCollection(page: Page, title: string) {
+	await openRecipeMenu(page);
+	await page.getByRole('menuitem', { name: 'Add to collection' }).click();
+	const picker = page.getByRole('dialog', { name: 'Add to collection' });
+	await picker.getByRole('checkbox', { name: title }).click();
+	await page.keyboard.press('Escape');
+	await expect(picker).toBeHidden();
+	await expect(page.getByRole('link', { name: `In ${title}` })).toBeVisible();
+}
+
+// Each on its own: what the page loads for one would set right what the other missed.
+for (const [what, add] of [
+	['a photo', addPhoto],
+	['a collection', addToCollection]
+] as const)
+	test(`${what} added after revoking the link does not call the recipe public again`, async ({
+		page
+	}) => {
+		await signIn(page);
+		const recipe = await createRecipe(page, {
+			...loadFixture(0),
+			title: `Revoked ${uniqueToken()}`,
+			editPolicy: 'open'
+		});
+		const collection = await createCollection(page, { title: `Shelf ${uniqueToken()}` });
+		await addDiaryPhoto(page, recipe.id, 'Look at this', tinyPng());
+		try {
+			await setPublicShares(page, true);
+			await createPublicShare(page, recipe.id);
+			await page.goto(`/recipes/${recipe.slug}`);
+			await page.getByRole('button', { name: 'Shared publicly' }).click();
+			const sheet = page.getByRole('dialog', { name: 'Pass on recipe' });
+			await sheet.getByRole('button', { name: 'Revoke' }).click();
+			await page
+				.getByRole('dialog', { name: 'Revoke public link?' })
+				.getByRole('button', { name: 'Revoke' })
+				.click();
+			await expect(sheet.getByRole('radio', { name: 'Just for us' })).toBeChecked();
+			await page.keyboard.press('Escape');
+			await expect(sheet).toBeHidden();
+			await expect(page.getByText('Shared publicly')).toHaveCount(0);
+
+			await add(page, collection.title);
+			await expect(page.getByText('Shared publicly')).toHaveCount(0);
+		} finally {
+			await setPublicShares(page, false);
+		}
+	});

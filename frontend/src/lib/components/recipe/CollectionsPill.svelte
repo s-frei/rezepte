@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { CollectionRef } from '#lib/api/recipes.js';
-	import { collectionsCount, recipesCount } from '#lib/collections/counts.js';
+	import { collectionsCount } from '#lib/collections/counts.js';
+	import { recipesCount } from '#lib/recipe/format.js';
 	import CollectionCover from '#lib/components/collections/CollectionCover.svelte';
 	import CollectionLock from '#lib/components/collections/CollectionLock.svelte';
 	import AddRow from '#lib/components/ui/AddRow.svelte';

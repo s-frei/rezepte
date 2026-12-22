@@ -6,7 +6,7 @@
 	import RecipeThumb, { coverOf } from '#lib/components/recipe/RecipeThumb.svelte';
 	import CardLink from '#lib/components/ui/CardLink.svelte';
 	import PersonMark from '#lib/components/ui/PersonMark.svelte';
-	import { recipesCount } from '#lib/collections/counts.js';
+	import { recipesCount } from '#lib/recipe/format.js';
 	import { authorLabel } from '#lib/recipe/authorship.js';
 	import CollectionCover from './CollectionCover.svelte';
 	import CollectionLock from './CollectionLock.svelte';

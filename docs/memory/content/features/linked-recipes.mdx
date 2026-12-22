@@ -51,7 +51,11 @@ An ingredient line can name another recipe instead of something one buys: the pl
 
 ### Reading
 
-**A linked line unfolds twice, and the two folds know nothing of each other.** A list with such a line stays in one column. `LinkedIngredient.svelte` opens the ingredients under the line. `LinkedSteps.svelte` opens the steps under the first step that names the line (`stepNaming`), or before step 1 when none does, also in a recipe without steps of its own. Both start folded on every recipe, and the linked steps keep their own numbers.
+**A linked line unfolds twice, and the two folds know nothing of each other.** A list with such a line stays in one column. `LinkedIngredient.svelte` opens the ingredients under the line. `LinkedSteps.svelte` opens the steps where `linkedPlaces` puts them: under the first step that names the line, or before step 1 when none does, also in a recipe without steps of its own; past three there, a count unfolds the rest. Several in one place stand as the sentence names them, here and in cook mode (`linkedOrder`).
+
+**A recipe that two lines link has one fold in each place**: the first shows its steps at the sum to make, the later one, at its own amount, says it is made. The linked steps keep their own numbers.
+
+**All start folded, and what is unfolded is kept in the page's history entry** (`folds.ts`), so Back from a linked recipe finds the page as it was left.
 
 **The unfolded part says how many servings its amounts are for**, through `amountLabel`: "1 of 3 servings", "4 servings · 1 ⅓ recipes". `amountBeside` drops what the line already says. Its amounts are in muted ink (`quiet-amounts`, which mutes both `accent-foreground` and the dark theme's `primary`), so the orange ones stay the recipe's own.
 

@@ -746,6 +746,38 @@ test.describe('the recipe page', () => {
 		expect(bar.y + bar.height).toBeLessThanOrEqual(first.y);
 	});
 
+	test('counts the linked recipes past the third before step 1', async ({ page }) => {
+		await signIn(page);
+		const token = uniqueToken();
+		const parts: Recipe[] = [];
+		for (const name of ['One', 'Two', 'Three', 'Four', 'Five']) {
+			parts.push(
+				await create(page, {
+					title: `${name} ${token}`,
+					steps: [{ text: 'Stir.', references: [], times: [] }]
+				})
+			);
+		}
+		const menu = await create(page, {
+			title: `Menu ${token}`,
+			ingredientGroups: [
+				{
+					name: null,
+					ingredients: parts.map(({ id, title }) =>
+						line(title, 1, { linkedRecipeId: id, linkedAs: 'servings' })
+					)
+				}
+			],
+			steps: [{ text: 'Serve it.', references: [], times: [] }]
+		});
+		await page.goto(`/recipes/${menu.slug}`);
+		await expect(stepsOf(page, parts[2].title)).toBeVisible();
+		await expect(stepsOf(page, parts[3].title)).toHaveCount(0);
+		await page.getByRole('button', { name: '2 more' }).click();
+		await expect(stepsOf(page, parts[4].title)).toBeVisible();
+		await expect(stepsOf(page, parts[3].title)).toBeFocused();
+	});
+
 	test('shows the dough’s steps when the tart has none of its own', async ({ page }) => {
 		await signIn(page);
 		const token = uniqueToken();

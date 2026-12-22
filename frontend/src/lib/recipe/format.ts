@@ -230,3 +230,9 @@ export function formatDay(date: Date, { weekday = true, year = false } = {}): st
 	}
 	return format.format(date);
 }
+
+/** "3 recipes", for a collection's contents and the like; words for none. */
+export function recipesCount(count: number): string {
+	if (count === 0) return m.recipe_collections_count_none();
+	return count === 1 ? m.recipe_collections_count_one() : m.recipe_collections_count({ count });
+}

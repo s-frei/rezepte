@@ -38,7 +38,8 @@
 	import TransferCollections from './TransferCollections.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { leaveGuard, proceed, type Blocked } from '#lib/ui/leave-guard.js';
-	import { collectionsCount, recipesCount } from '#lib/collections/counts.js';
+	import { collectionsCount } from '#lib/collections/counts.js';
+	import { recipesCount } from '#lib/recipe/format.js';
 
 	/** The recipes already here, to mark a title that would arrive twice. */
 	let {
@@ -623,7 +624,7 @@
 							{m.settings_transfer_import_remaining()}
 						{:else if pending.length > 0 && collectionsPending > 0}
 							{m.settings_transfer_import_button_both({
-								recipes: unbroken(recipesCount(pending.length)),
+								recipes: recipesCount(pending.length),
 								collections: unbroken(collectionsCount(collectionsPending))
 							})}
 						{:else if pending.length === 0 && collectionsPending === 1}

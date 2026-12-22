@@ -105,6 +105,7 @@
 			| 'tastyCount'
 			| 'linkedRecipes'
 			| 'cannotLink'
+			| 'public'
 		>;
 		/** Set when editing an existing recipe; absent means the caller is creating it and is its author. */
 		access?: {
@@ -913,6 +914,7 @@
 					recipeId={existing?.id}
 					linked={existing?.linkedRecipes}
 					cannotLink={existing?.cannotLink}
+					isPublic={existing?.public}
 					ondrop={(group, row) => passLinksOn(form.steps, group, row)}
 				/>
 			</SectionCard>

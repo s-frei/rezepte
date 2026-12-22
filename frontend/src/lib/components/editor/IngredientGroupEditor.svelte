@@ -49,6 +49,7 @@
 		recipeId,
 		linked = [],
 		cannotLink = [],
+		isPublic = false,
 		ondrop = () => {}
 	}: {
 		groups?: FormGroup[];
@@ -62,6 +63,8 @@
 		linked?: LinkedRecipe[];
 		/** Ids of the recipes that lead to it, so linking one would close a circle. */
 		cannotLink?: string[];
+		/** Strangers read the recipe being edited, and with it whatever it links. */
+		isPublic?: boolean;
 		/** A row is about to go; the steps may link it. */
 		ondrop?: (group: FormGroup, row: FormIngredient) => void;
 	} = $props();
@@ -656,6 +659,7 @@
 	<RecipePicker
 		bind:open={picking}
 		replacing={target.row !== undefined}
+		{isPublic}
 		blocked={whyBlocked}
 		onpick={link}
 		onclosed={placeFocus}

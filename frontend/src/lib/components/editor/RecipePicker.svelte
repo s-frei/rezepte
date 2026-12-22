@@ -1,9 +1,11 @@
 <script lang="ts">
+	import Globe from '@lucide/svelte/icons/globe';
 	import { Dialog } from 'bits-ui';
 	import type { RecipeCard } from '#lib/api/recipes.js';
 	import RecipeOptions from '#lib/components/editor/RecipeOptions.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import LoadFailure from '#lib/components/ui/LoadFailure.svelte';
+	import QuietNote from '#lib/components/ui/QuietNote.svelte';
 	import ResponsiveDialog from '#lib/components/ui/ResponsiveDialog.svelte';
 	import { optionKeys } from '#lib/ui/option-keys.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -19,6 +21,7 @@
 	let {
 		open = $bindable(false),
 		replacing = false,
+		isPublic = false,
 		blocked,
 		onpick,
 		onclosed
@@ -26,6 +29,8 @@
 		open?: boolean;
 		/** Opened from a chip, to link another recipe in its place. */
 		replacing?: boolean;
+		/** Strangers read the recipe being edited, and with it whatever it links. */
+		isPublic?: boolean;
 		/** Why the row cannot link this recipe, or null. */
 		blocked: (recipe: RecipeCard) => string | null;
 		/** Resolves false when nothing was linked; the picker stays as it is then. */
@@ -97,6 +102,22 @@
 	<Dialog.Title class="mb-4 font-display text-heading font-medium">
 		{replacing ? m.editor_link_other() : m.editor_link_add()}
 	</Dialog.Title>
+	{#if isPublic}
+		<Dialog.Description>
+			{#snippet child({ props })}
+				<div {...props} class="-mt-1 mb-4">
+					<QuietNote
+						icon={Globe}
+						iconClass="mt-px text-accent-foreground"
+						class="py-2.5 max-md:bg-surface"
+					>
+						<span class="font-semibold text-accent-foreground">{m.editor_link_public()}</span>
+						{m.editor_link_public_detail()}
+					</QuietNote>
+				</div>
+			{/snippet}
+		</Dialog.Description>
+	{/if}
 	<Input
 		id="recipe-pick-field"
 		label={m.editor_link_search()}

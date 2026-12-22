@@ -15,7 +15,7 @@
 	import RecipeThumb, { coverOf } from '#lib/components/recipe/RecipeThumb.svelte';
 	import FindParts from '#lib/components/recipe/FindParts.svelte';
 	import { listCollections, type CollectionCard } from '#lib/api/collections.js';
-	import { recipesCount } from '#lib/collections/counts.js';
+	import { recipesCount } from '#lib/recipe/format.js';
 	import { LiveSearch } from '#lib/live-search.svelte.js';
 	import { RecipeSearch } from '#lib/recipe/recipe-search.svelte.js';
 	import { openImport } from '#lib/import.svelte.js';

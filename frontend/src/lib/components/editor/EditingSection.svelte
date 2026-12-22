@@ -5,6 +5,7 @@
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import type { EditPolicy } from '#lib/api/recipes.js';
 	import { getSettings, type Settings } from '#lib/api/settings.js';
+	import QuietNote from '#lib/components/ui/QuietNote.svelte';
 	import RadioMark from '#lib/components/ui/RadioMark.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { policyHint, type PolicyCopy } from '#lib/recipe/access.js';
@@ -103,10 +104,7 @@
 		</div>
 	</div>
 {:else}
-	<p
-		class="flex items-start gap-2 rounded-md bg-background px-4 py-3 text-body-sm text-pretty text-text-muted"
-	>
-		<LockOpen class="mt-0.5 size-[18px] shrink-0" aria-hidden="true" />
+	<QuietNote icon={LockOpen} iconClass="mt-0.5" roomy class="py-3">
 		{policy === 'open' ? copy.readonlyOpen(authorName) : hint('default')}
-	</p>
+	</QuietNote>
 {/if}

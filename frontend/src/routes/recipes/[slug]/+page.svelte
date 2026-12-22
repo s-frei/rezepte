@@ -22,7 +22,12 @@
 	import { getLocalTimeZone, today as todayIn } from '@internationalized/date';
 	import { markCommentsSeen } from '#lib/api/comments.js';
 	import { getRecipePlanDates, type RecipeDate } from '#lib/api/mealplan.js';
-	import { deleteRecipe, getRecipeBySlug, type LinkedContent } from '#lib/api/recipes.js';
+	import {
+		deleteRecipe,
+		getRecipeBySlug,
+		type LinkedContent,
+		type Recipe
+	} from '#lib/api/recipes.js';
 	import RecipePlanDate from '#lib/components/mealplan/RecipePlanDate.svelte';
 	import { onNewDay } from '#lib/mealplan/new-day.js';
 	import { pickShown } from '#lib/mealplan/recipe-dates.js';
@@ -319,6 +324,21 @@
 		return () => link.destroy();
 	});
 
+	/** Puts `part` of the recipe loaded anew on the page, and with it what
+	 * the star, the heart and `served` start again from. */
+	function renew(fresh: Recipe, part: Partial<Recipe>) {
+		const { favorite, tasty, tastyCount, publicThrough } = fresh;
+		recipe = {
+			...recipe,
+			...part,
+			favorite,
+			tasty,
+			tastyCount,
+			publicThrough,
+			public: fresh.public
+		};
+	}
+
 	// Not `refreshAll`: that reloads the comments too, dropping this
 	// visit's New marks. The gallery and the cover are all that changed.
 	async function reloadPhotos() {
@@ -326,19 +346,8 @@
 		try {
 			const fresh = await getRecipeBySlug(recipe.slug);
 			if (recipe?.id !== id) return;
-			// The reader's own marks come along: a new `recipe` resets the
-			// star's and the heart's local state to what it passes.
-			const { images, coverImageId, updatedAt, updatedBy, favorite, tasty, tastyCount } = fresh;
-			recipe = {
-				...recipe,
-				images,
-				coverImageId,
-				updatedAt,
-				updatedBy,
-				favorite,
-				tasty,
-				tastyCount
-			};
+			const { images, coverImageId, updatedAt, updatedBy } = fresh;
+			renew(fresh, { images, coverImageId, updatedAt, updatedBy });
 		} catch {
 			// The photo is in the recipe; the gallery shows it on the next visit.
 		}
@@ -353,8 +362,9 @@
 		const id = recipe.id;
 		const run = ++collectionReloads;
 		try {
-			const { collections } = await getRecipeBySlug(recipe.slug);
-			if (run === collectionReloads && recipe?.id === id) recipe = { ...recipe, collections };
+			const fresh = await getRecipeBySlug(recipe.slug);
+			if (run === collectionReloads && recipe?.id === id)
+				renew(fresh, { collections: fresh.collections });
 		} catch {
 			// The pill catches up on the next visit.
 		}
@@ -645,7 +655,12 @@
 			{#snippet kicker()}
 				<!-- In the tag row rather than beside the title, so it wraps with the
 				     tags instead of pushing the title into the photo. -->
-				<PublicMarkers {share} isPublic={served} onmanage={manageShare} />
+				<PublicMarkers
+					{share}
+					isPublic={served}
+					through={recipe.publicThrough}
+					onmanage={manageShare}
+				/>
 			{/snippet}
 			{#snippet belowSource()}
 				{#if recipe.collections.length || recipe.usedIn.length}

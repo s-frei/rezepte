@@ -58,7 +58,7 @@ test('the collection shows its header and its recipes in its order', async ({ pa
 	const byline = header(page).locator('[data-byline]');
 	await expect(byline.locator('[data-name]')).toHaveText('by admin');
 	await expect(byline).not.toContainText('recipes');
-	await expect(recipesLine(page)).toHaveText(/^\s*Recipes\s+3 recipes\s*$/);
+	await expect(recipesLine(page)).toHaveText(/^\s*Recipes\s+3\srecipes\s*$/);
 	await expect(cards(page)).toHaveText([c.title, a.title, b.title]);
 	await expect(page).toHaveTitle(`${collection.title} · Rezepte`);
 
@@ -550,7 +550,7 @@ test('an empty collection is filled in place', async ({ page }) => {
 	await expect(dialog).toBeHidden();
 	await expect(cards(page)).toHaveText([b.title, a.title]);
 	await expect(page).toHaveURL(`/collections/${collection.slug}`);
-	await expect(recipesLine(page)).toHaveText(/2 recipes/);
+	await expect(recipesLine(page)).toHaveText(/2\srecipes/);
 	await expect(page.getByText(`Added to “${collection.title}”`)).toBeVisible();
 	await expect(addRecipes(page)).toBeFocused();
 	const after = (await (

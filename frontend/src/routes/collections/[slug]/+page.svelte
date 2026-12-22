@@ -15,7 +15,8 @@
 	import RecipeCard from '#lib/components/recipe/RecipeCard.svelte';
 	import RecipeGrid from '#lib/components/recipe/RecipeGrid.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
-	import { collectionFull, MAX_RECIPES, recipesCount } from '#lib/collections/counts.js';
+	import { collectionFull, MAX_RECIPES } from '#lib/collections/counts.js';
+	import { recipesCount } from '#lib/recipe/format.js';
 	import { collectionsHref } from '#lib/collections/links.js';
 	import { leaveOnClick, leaveTo } from '#lib/history.js';
 	import { m } from '#lib/paraglide/messages.js';

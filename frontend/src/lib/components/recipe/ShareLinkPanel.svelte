@@ -2,6 +2,7 @@
 	import RadioMark from '#lib/components/ui/RadioMark.svelte';
 	import { refusedWith } from '#lib/validation/server-errors.js';
 	import { RadioGroup } from 'bits-ui';
+	import BookOpen from '@lucide/svelte/icons/book-open';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Copy from '@lucide/svelte/icons/copy';
 	import Globe from '@lucide/svelte/icons/globe';
@@ -30,12 +31,14 @@
 	} from '#lib/api/shares.js';
 	import Button from '#lib/components/ui/Button.svelte';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
+	import QuietNote from '#lib/components/ui/QuietNote.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { lifetimeOptions } from '#lib/recipe/lifetimes.js';
 	import { canShareLink, copyLink, shareLink } from '#lib/recipe/share.svelte.js';
 	import { stubFace, type StubFace } from '#lib/recipe/share-stub.js';
 	import LifetimePicker from './LifetimePicker.svelte';
+	import RecipeNames from './RecipeNames.svelte';
 	import Perforation from './Perforation.svelte';
 	import ShareTicket from './ShareTicket.svelte';
 
@@ -250,7 +253,7 @@
 	}
 
 	// The phone's preview gives way before the controls do: step by step
-	// the chip goes (1), the photo flattens (2), the photo goes (3), the
+	// the photo flattens (1), the chip goes (2), the photo goes (3), the
 	// ticket shrinks (4, `scale`, down to 60 %), and only then does the
 	// region scroll. The ticket itself never goes: on an iPhone in Safari
 	// the last step used to drop it and leave its room empty. Each step is
@@ -344,10 +347,10 @@
 			{recipe}
 			address={shownAddress()}
 			{face}
-			photo={fit >= 3 ? 'none' : fit >= 2 ? 'flat' : 'full'}
+			photo={fit >= 3 ? 'none' : fit >= 1 ? 'flat' : 'full'}
 		/>
 	</div>
-	{#if fit === 0 && offered}
+	{#if fit < 2 && offered}
 		{#if !everyone}
 			<span
 				class="inline-flex h-6.5 items-center gap-1.5 rounded-pill border border-border bg-surface px-2.5 text-micro font-semibold text-text-muted"
@@ -415,12 +418,7 @@
      public row by that height and the card around them keeps its size. -->
 {#snippet usDetail()}
 	<div class="flex flex-col gap-2.5 px-3.5 pt-px pb-0.5">
-		<p
-			class="flex min-h-13 items-center gap-3 rounded-md bg-background px-3 py-1.5 text-caption/[1.3] text-pretty text-text-muted"
-		>
-			<Lock class="size-4.5 shrink-0" aria-hidden="true" />
-			{m.share_us_detail()}
-		</p>
+		<QuietNote icon={Lock} centered class="min-h-13 py-1.5">{m.share_us_detail()}</QuietNote>
 		<div class={footer}>
 			<Button variant="text" size="sm" href={resolve('/settings/users')}>
 				<Users class="size-3.5" aria-hidden="true" />
@@ -470,6 +468,13 @@
 
 {#snippet publicDetail()}
 	<div class="flex flex-col gap-2.5 px-3.5 pt-px pb-0.5">
+		{#if recipe.linkedRecipes.length > 0}
+			<!-- What else a stranger will read, said before the link exists. -->
+			<QuietNote icon={BookOpen} data-also class="min-h-13 py-2">
+				{recipe.linkedRecipes.length === 1 ? m.share_also_one() : m.share_also_other()}
+				<RecipeNames names={recipe.linkedRecipes.map((linked) => linked.title)} />.
+			</QuietNote>
+		{/if}
 		<LifetimePicker
 			{options}
 			value={lifetime}
@@ -547,8 +552,8 @@
 			{#if offered}
 				<!-- The tilted ticket's corner reaches 6px below its box, hence the
 				     line's distance. Its scissors hang 10px over the line: the room
-				     around it is the region's. -->
-				<div class="pt-4"><Perforation /></div>
+				     around it is the region's. A shrunk preview keeps clear of it. -->
+				<div class={fit > 0 ? 'pt-5' : 'pt-4'}><Perforation /></div>
 				<div data-choice class="px-5 pt-3.5">{@render choice()}</div>
 			{/if}
 		</div>

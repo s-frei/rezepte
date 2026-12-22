@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import type { IngredientGroup, LinkedContent, Step, StepPhoto } from '#lib/api/recipes.js';
 	import {
 		linkedPlaces,
@@ -9,6 +10,7 @@
 	} from '#lib/recipe/links.js';
 	import LinkedSteps from './LinkedSteps.svelte';
 	import StepText from './StepText.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let {
@@ -88,8 +90,24 @@
 	const before = $derived(asides.filter((aside) => aside.at === null));
 
 	const uid = $props.id();
+	/** Past this many before step 1, the rest is a count that unfolds them. */
+	const LIMIT = 3;
+	let whole = $state(false);
+	let beforeBox = $state<HTMLElement>();
+	// Never folds a single one away: its row is as tall as the count.
+	const hidden = $derived(
+		!whole && !still && before.length > LIMIT + 1 ? before.length - LIMIT : 0
+	);
+
 	const line =
 		"before:pointer-events-none before:absolute before:border-l-2 before:border-(--thread-ink) before:content-['']";
+
+	async function unfold() {
+		whole = true;
+		await tick();
+		// The count held the focus and is gone.
+		beforeBox?.querySelectorAll<HTMLElement>('button[aria-expanded]')[LIMIT]?.focus();
+	}
 </script>
 
 {#snippet aside({ key, recipe, servings, need, typed, note, noteOpen }: Aside)}
@@ -107,10 +125,15 @@
 {/snippet}
 
 {#if before.length > 0}
-	<div class="mb-[22px] flex max-w-[calc(68ch+52px)] flex-col gap-1">
-		{#each before as one (one.key)}
+	<div bind:this={beforeBox} class="mb-[22px] flex max-w-[calc(68ch+52px)] flex-col gap-1">
+		{#each before.slice(0, before.length - hidden) as one (one.key)}
 			{@render aside(one)}
 		{/each}
+		{#if hidden}
+			<Button variant="text-quiet" onclick={unfold} class="ml-[52px] min-h-11 self-start"
+				>{m.names_more({ count: hidden })}</Button
+			>
+		{/if}
 	</div>
 {/if}
 
