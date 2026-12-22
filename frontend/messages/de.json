@@ -614,6 +614,13 @@
 	"collection_delete_forbidden": "Du darfst diese Sammlung nicht löschen.",
 	"servings_unit_one": "Portion",
 	"servings_unit_other": "Portionen",
+
+	"link_amount_part": "{amount} von {servings}",
+	"link_amount_over": "{servings} · {count} Rezepte",
+	"link_need_used": "{need} davon gebraucht",
+	"link_for_one": "für {a}",
+	"link_for_two": "für {a} und {b}",
+	"link_for_many": "für {count} Rezepte",
 	"servings_decrease": "Weniger Portionen",
 	"servings_increase": "Mehr Portionen",
 	"servings_reset": "Zurücksetzen",

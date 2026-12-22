@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { FormGroup, FormRef, FormStep } from './form';
+import { newIngredient, type FormGroup, type FormRef, type FormStep } from './form';
 import { firstWordMatch } from './references';
 import {
 	acceptAll,
@@ -29,11 +29,11 @@ function group(name: string, ...rows: [string, string, string][]): FormGroup {
 		id: `g-${name}`,
 		name,
 		ingredients: rows.map(([quantity, unit, ingredient], index) => ({
+			...newIngredient(),
 			id: `${name}-${index}`,
 			quantity,
 			unit,
-			name: ingredient,
-			note: ''
+			name: ingredient
 		}))
 	};
 }
@@ -65,8 +65,8 @@ describe('toIngredientGroups', () => {
 				id: 'g1',
 				name: '  ',
 				ingredients: [
-					{ id: 'a', quantity: '1.5', unit: ' TL ', name: ' Salz ', note: 'x' },
-					{ id: 'b', quantity: '2', unit: '', name: '   ', note: '' }
+					{ ...newIngredient(), id: 'a', quantity: '1.5', unit: ' TL ', name: ' Salz ', note: 'x' },
+					{ ...newIngredient(), id: 'b', quantity: '2', name: '   ' }
 				]
 			}
 		]);

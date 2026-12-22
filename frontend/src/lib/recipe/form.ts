@@ -5,6 +5,7 @@ import type {
 	Ingredient,
 	IngredientGroup,
 	IngredientRef,
+	LinkForm,
 	RecipeInput,
 	StepTime
 } from '#lib/api/recipes.js';
@@ -35,6 +36,10 @@ export type FormIngredient = {
 	unit: string;
 	name: string;
 	note: string;
+	/** The recipe the row links; null on a plain row and once that recipe was deleted. */
+	linkedRecipeId: string | null;
+	/** What a linked row's amount counts; '' on a plain row. */
+	linkedAs: LinkForm | '';
 	/** The line an import could not split with confidence; editor state only, never saved. */
 	source?: string;
 	/** `source` is an AI's line holding a number the member's text lacks. */
@@ -123,7 +128,15 @@ export function newId(): string {
 
 /** A blank ingredient row. */
 export function newIngredient(): FormIngredient {
-	return { id: newId(), quantity: '', unit: '', name: '', note: '' };
+	return {
+		id: newId(),
+		quantity: '',
+		unit: '',
+		name: '',
+		note: '',
+		linkedRecipeId: null,
+		linkedAs: ''
+	};
 }
 
 /** A blank, unnamed group holding one blank row. */
@@ -202,8 +215,11 @@ export function blankToNull(value: string): string | null {
 	return trimmed === '' ? null : trimmed;
 }
 
-/** An ingredient's or list item's four fields as an editor row holds them: text. */
-export type RowFields = Omit<FormIngredient, 'id' | 'source' | 'invented'>;
+/**
+ * An ingredient's or list item's four fields as an editor row holds them:
+ * text. Without the row's link, so a refine that rewrites them leaves it.
+ */
+export type RowFields = Pick<FormIngredient, 'quantity' | 'unit' | 'name' | 'note'>;
 
 /** An ingredient as the editor row's text fields. */
 export function rowFields(i: Pick<Ingredient, 'quantity' | 'unit' | 'name' | 'note'>): RowFields {
@@ -225,6 +241,29 @@ export function rowIngredient(v: RowFields): Ingredient {
 	};
 }
 
+/**
+ * Whether the row is saved as a linked line. One whose recipe was deleted
+ * stays one, so the page can say so, until it is given a unit or loses its
+ * amount: the API takes neither on a linked line, and then it is a plain
+ * ingredient the author has rewritten.
+ */
+export function isLinkedRow(row: FormIngredient): boolean {
+	if (row.linkedRecipeId !== null) return true;
+	return row.linkedAs !== '' && isBlank(row.unit) && (parseNumber(row.quantity) ?? 0) > 0;
+}
+
+/** A row as `toInput` sends it. */
+function rowInput(row: FormIngredient): Ingredient {
+	const plain = rowIngredient(row);
+	if (row.linkedAs === '' || !isLinkedRow(row)) return plain;
+	return {
+		...plain,
+		unit: null,
+		linkedRecipeId: row.linkedRecipeId,
+		linkedAs: row.linkedAs
+	};
+}
+
 /** True when a row carries any content at all - blank rows are dropped by `toInput`. */
 export function isFilledRow(row: FormIngredient): boolean {
 	return !isBlank(row.quantity) || !isBlank(row.unit) || !isBlank(row.name) || !isBlank(row.note);
@@ -238,12 +277,17 @@ export function isFilledRow(row: FormIngredient): boolean {
  * step. `toInput` drops those again if they stay blank.
  */
 export function fromRecipe(recipe: RecipeInput): RecipeForm {
-	const groups = recipe.ingredientGroups.map((group) => ({
+	const groups: FormGroup[] = recipe.ingredientGroups.map((group) => ({
 		id: newId(),
 		name: group.name ?? '',
 		ingredients:
 			group.ingredients.length > 0
-				? group.ingredients.map((ingredient) => ({ id: newId(), ...rowFields(ingredient) }))
+				? group.ingredients.map((ingredient) => ({
+						id: newId(),
+						...rowFields(ingredient),
+						linkedRecipeId: ingredient.linkedRecipeId ?? null,
+						linkedAs: ingredient.linkedAs ?? ''
+					}))
 				: [newIngredient()]
 	}));
 	const steps = recipe.steps.map((step) => ({
@@ -430,7 +474,7 @@ export function toInput(form: RecipeForm, photoIds?: Map<string, string>): Recip
 	const kept = keptRows(form);
 	const groups: IngredientGroup[] = kept.groups.map((group, g) => ({
 		name: blankToNull(group.name),
-		ingredients: kept.rows[g].map(rowIngredient)
+		ingredients: kept.rows[g].map(rowInput)
 	}));
 
 	return {
@@ -551,7 +595,7 @@ export function fieldsOf(form: RecipeForm): Field[] {
 			{ key: `group:${group.id}`, value: group.name.trim(), rule: r.groupName },
 			...group.ingredients.flatMap((row) => [
 				{ key: `name:${row.id}`, value: row.name.trim(), rule: r.name },
-				{ key: `quantity:${row.id}`, value: row.quantity, rule: r.quantity },
+				{ key: `quantity:${row.id}`, value: row.quantity, rule: quantityRule(row) },
 				{ key: `unit:${row.id}`, value: row.unit.trim(), rule: r.unit },
 				{ key: `note:${row.id}`, value: row.note.trim(), rule: r.note }
 			])
@@ -715,12 +759,19 @@ export function stepsFull(steps: FormStep[]): Problem | null {
 	return count && { ...count, why: m.editor_steps_limit({ count: count.limit! }) };
 }
 
+/** An amount's rule; a row that links a recipe has to say how much of it. */
+const quantityRule = (row: Partial<FormIngredient>): Rule =>
+	row.linkedRecipeId ? { required: true, exclusiveMinimum: 0 } : rules.recipe.quantity;
+
 /** A row's name and amount as Save checks them; the refine's edit row refuses "Done" on them too. */
-export function rowProblems(row: RowFields): { name: Problem | null; quantity: Problem | null } {
+export function rowProblems(row: RowFields & Partial<FormIngredient>): {
+	name: Problem | null;
+	quantity: Problem | null;
+} {
 	const r = rules.recipe;
 	return {
 		name: isBlank(row.name) ? nameMissing(row) : check(row.name.trim(), r.name),
-		quantity: check(row.quantity, r.quantity)
+		quantity: check(row.quantity, quantityRule(row))
 	};
 }
 

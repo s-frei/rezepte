@@ -1,5 +1,6 @@
-import type { Ingredient, IngredientGroup } from '#lib/api/recipes.js';
-import { readFor } from './scale';
+import type { Ingredient, IngredientGroup, LinkedRecipe, RecipeRef } from '#lib/api/recipes.js';
+import { hasIngredients } from './fill';
+import { linkAmount, linkedServings, linkOf, linkTitle } from './links';
 
 /**
  * The ingredient list as plain text for the clipboard, at the chosen
@@ -8,36 +9,66 @@ import { readFor } from './scale';
  * `fullList` is the list as the page shows it, for a message or a note.
  */
 
-function line(ingredient: Ingredient, from: number, to: number, withNote: boolean): string {
-	const reading = readFor(ingredient.quantity, ingredient.unit, from, to);
-	const text = [reading?.text, reading?.unit ?? ingredient.unit, ingredient.name]
-		.filter(Boolean)
-		.join(' ');
+function line(
+	ingredient: Ingredient,
+	from: number,
+	to: number,
+	withNote: boolean,
+	linked: RecipeRef[] = []
+): string {
+	const title = linkTitle(ingredient, linkOf(ingredient, linked));
+	// A unit without a number still says something here: "Prise Salz".
+	const amount = linkAmount(ingredient, from, to) || ingredient.unit;
+	const text = [amount, title].filter(Boolean).join(' ');
 	return withNote && ingredient.note ? `${text} (${ingredient.note})` : text;
 }
 
 /** One ingredient as the page reads it, unscaled: amount, unit, name, (note). */
 export const ingredientText = (ingredient: Ingredient): string => line(ingredient, 1, 1, true);
 
-/** Every ingredient not checked off, one per line, without groups or notes. */
+/**
+ * Every ingredient not checked off, one per line, without groups or notes. A
+ * line that links a recipe gives way to that recipe's own ingredients, as
+ * much of them as it needs; `child` is where one stands in there.
+ */
 export function shoppingList(
 	groups: IngredientGroup[],
 	from: number,
 	to: number,
-	isChecked: (groupIndex: number, ingredientIndex: number) => boolean
+	isChecked: (
+		groupIndex: number,
+		ingredientIndex: number,
+		child?: { g: number; i: number }
+	) => boolean,
+	linked: LinkedRecipe[] = []
 ): string {
 	return groups
 		.flatMap((group, g) =>
-			group.ingredients.filter((_, i) => !isChecked(g, i)).map((ing) => line(ing, from, to, false))
+			group.ingredients.flatMap((ing, i) => {
+				const recipe = linkOf(ing, linked)?.recipe;
+				if (!recipe || !hasIngredients(recipe.ingredientGroups))
+					return isChecked(g, i) ? [] : [line(ing, from, to, false, linked)];
+				const need = linkedServings(ing, recipe, from, to);
+				return recipe.ingredientGroups.flatMap((inner, cg) =>
+					inner.ingredients
+						.filter((_, ci) => !isChecked(g, i, { g: cg, i: ci }))
+						.map((child) => line(child, recipe.servings, need, false, recipe.links))
+				);
+			})
 		)
 		.join('\n');
 }
 
 /** Every ingredient with its note, each named group under its name. */
-export function fullList(groups: IngredientGroup[], from: number, to: number): string {
+export function fullList(
+	groups: IngredientGroup[],
+	from: number,
+	to: number,
+	linked: LinkedRecipe[] = []
+): string {
 	return groups
 		.map((group) =>
-			[group.name, ...group.ingredients.map((ing) => line(ing, from, to, true))]
+			[group.name, ...group.ingredients.map((ing) => line(ing, from, to, true, linked))]
 				.filter(Boolean)
 				.join('\n')
 		)

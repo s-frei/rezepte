@@ -614,6 +614,13 @@
 	"collection_delete_forbidden": "You may not delete this collection.",
 	"servings_unit_one": "serving",
 	"servings_unit_other": "servings",
+
+	"link_amount_part": "{amount} of {servings}",
+	"link_amount_over": "{servings} · {count} recipes",
+	"link_need_used": "{need} of them needed",
+	"link_for_one": "for {a}",
+	"link_for_two": "for {a} and {b}",
+	"link_for_many": "for {count} recipes",
 	"servings_decrease": "Fewer servings",
 	"servings_increase": "More servings",
 	"servings_reset": "Reset",

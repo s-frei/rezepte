@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyInput } from '#lib/api/recipes.js';
 import type { RefineAnswer, RefineResult } from '#lib/api/refine.js';
 import type { Pick } from '#lib/refine/bulk.js';
-import { fromRecipe, isDirty, keptRows, validate, type RecipeForm } from './form';
+import { fromRecipe, isDirty, keptRows, newIngredient, validate, type RecipeForm } from './form';
 import { applyRefine, rescales, type Choices } from './refine-apply';
 
 /** The `refine` event the Go service wrote for the e2e stub. */
@@ -145,13 +145,7 @@ describe('applyRefine', () => {
 	it('indices skip blank rows, blank steps and empty groups', () => {
 		const f = form();
 		f.ingredientGroups.unshift({ id: 'blank', name: '', ingredients: [] });
-		f.ingredientGroups[1].ingredients.unshift({
-			id: 'b1',
-			quantity: '',
-			unit: '',
-			name: '',
-			note: ''
-		});
+		f.ingredientGroups[1].ingredients.unshift(newIngredient());
 		f.steps.unshift({ id: 's0', text: ' ', references: [], times: [], photos: [] });
 		const a = answer({
 			ingredients: [{ op: 'delete', group: 0, ingredient: 0, check: false }],

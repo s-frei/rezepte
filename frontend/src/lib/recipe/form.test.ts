@@ -725,7 +725,7 @@ describe('validate', () => {
 	});
 
 	it('stops a save over two groups of one name, not over one name twice in a group', () => {
-		const ing = (id: string, name: string) => ({ id, quantity: '1', unit: '', name, note: '' });
+		const ing = (id: string, name: string) => ({ ...newIngredient(), id, quantity: '1', name });
 		const form = validForm({
 			ingredientGroups: [
 				{ id: 'a', name: 'Teig', ingredients: [ing('a1', 'Zucker'), ing('a2', 'Zucker')] },
@@ -1292,5 +1292,68 @@ describe('photoErrors', () => {
 		expect(photoErrors(form, ids)[`step:${form.steps[0].id}`].why).toBe(
 			'This phrase overlaps a time'
 		);
+	});
+});
+
+describe('a line that links a recipe', () => {
+	const withLine = (over: object): RecipeInput =>
+		baseInput({
+			ingredientGroups: [
+				{
+					name: null,
+					ingredients: [{ quantity: 1, unit: null, name: 'Hefeteig', note: null, ...over }]
+				}
+			]
+		});
+	const linked = () => withLine({ linkedRecipeId: 'dough', linkedAs: 'servings' });
+	const row = (form: RecipeForm) => form.ingredientGroups[0].ingredients[0];
+
+	it('a linked line survives fromRecipe → toInput unchanged', () => {
+		expect(toInput(fromRecipe(linked()))).toEqual(linked());
+	});
+
+	it('a plain line gains no link keys', () => {
+		const line = toInput(fromRecipe(withLine({}))).ingredientGroups[0].ingredients[0];
+		expect(Object.keys(line).sort()).toEqual(['name', 'note', 'quantity', 'unit']);
+	});
+
+	it('a deleted link (id null, form kept) is sent as written', () => {
+		const deleted = withLine({ linkedRecipeId: null, linkedAs: 'recipes' });
+		expect(toInput(fromRecipe(deleted))).toEqual(deleted);
+	});
+
+	it('a deleted link given a unit or no amount becomes a plain line', () => {
+		for (const change of [{ unit: 'g' }, { quantity: '' }]) {
+			const form = fromRecipe(withLine({ linkedRecipeId: null, linkedAs: 'recipes' }));
+			Object.assign(row(form), change);
+			expect(toInput(form).ingredientGroups[0].ingredients[0]).not.toHaveProperty('linkedAs');
+		}
+	});
+
+	it('is sent without a unit, whatever a refine put there', () => {
+		const form = fromRecipe(linked());
+		row(form).unit = 'g';
+		expect(toInput(form).ingredientGroups[0].ingredients[0].unit).toBeNull();
+	});
+
+	it('sends neither key once unlinked, and the form is dirty', () => {
+		const initial = fromRecipe(linked());
+		const form = structuredClone(initial);
+		Object.assign(row(form), { linkedRecipeId: null, linkedAs: '' });
+		const line = toInput(form).ingredientGroups[0].ingredients[0];
+		expect(line).not.toHaveProperty('linkedRecipeId');
+		expect(line).not.toHaveProperty('linkedAs');
+		expect(isDirty(form, initial)).toBe(true);
+	});
+
+	it('needs an amount above 0', () => {
+		for (const [quantity, kind] of [
+			['', 'required'],
+			['0', 'belowMin']
+		]) {
+			const form = fromRecipe(linked());
+			row(form).quantity = quantity;
+			expect(validate(form)[`quantity:${row(form).id}`]?.kind).toBe(kind);
+		}
 	});
 });

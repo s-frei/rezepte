@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { IngredientGroup } from '#lib/api/recipes.js';
+import type { IngredientGroup, LinkedRecipe } from '#lib/api/recipes.js';
 import { fullList, shoppingList } from './ingredient-text';
 
 vi.mock('#lib/paraglide/runtime.js', () => ({
@@ -57,5 +57,79 @@ describe('fullList', () => {
 			{ name: null, ingredients: [{ quantity: 1, unit: null, name: 'Onion', note: null }] }
 		];
 		expect(fullList(plain, 2, 2)).toBe('1 Onion');
+	});
+});
+
+describe('a linked line', () => {
+	const mayonnaise: LinkedRecipe = {
+		id: 'mayo',
+		slug: 'mayo',
+		title: 'Lemon basil mayonnaise',
+		coverImageId: null,
+		servings: 4,
+		ingredientGroups: [
+			{
+				name: 'Base',
+				ingredients: [
+					{ quantity: 200, unit: 'ml', name: 'Oil', note: 'neutral' },
+					{
+						quantity: 1,
+						unit: null,
+						name: 'Mustard',
+						note: null,
+						linkedRecipeId: 'mustard',
+						linkedAs: 'recipes'
+					}
+				]
+			}
+		],
+		steps: [],
+		images: [],
+		links: [
+			{ id: 'mustard', slug: 'mustard', title: 'Coarse mustard', coverImageId: null, servings: 4 }
+		]
+	};
+	const sandwich: IngredientGroup[] = [
+		{
+			name: null,
+			ingredients: [
+				{ quantity: 2, unit: null, name: 'Rolls', note: null },
+				{
+					quantity: 1,
+					unit: null,
+					name: 'Mayo',
+					note: 'chilled',
+					linkedRecipeId: 'mayo',
+					linkedAs: 'recipes'
+				}
+			]
+		}
+	];
+
+	it('stays one line in the full list, under the title of its recipe', () => {
+		expect(fullList(sandwich, 2, 2, [mayonnaise])).toBe(
+			'2 Rolls\n1 × Lemon basil mayonnaise (chilled)'
+		);
+	});
+
+	it('gives way to the scaled ingredients of its recipe on a shopping list', () => {
+		expect(shoppingList(sandwich, 2, 4, none, [mayonnaise])).toBe(
+			'4 Rolls\n400 ml Oil\n2 × Coarse mustard'
+		);
+	});
+
+	it('leaves out what is checked inside it', () => {
+		const oil = (g: number, i: number, child?: { g: number; i: number }) =>
+			i === 1 && child?.g === 0 && child.i === 0;
+		expect(shoppingList(sandwich, 2, 2, oil, [mayonnaise])).toBe('2 Rolls\n1 × Coarse mustard');
+	});
+
+	it('stands for itself once its recipe is gone or has no ingredients', () => {
+		const gone = structuredClone(sandwich);
+		gone[0].ingredients[1].linkedRecipeId = null;
+		expect(shoppingList(gone, 2, 2, none)).toBe('2 Rolls\n1 × Mayo');
+		expect(shoppingList(sandwich, 2, 2, none, [{ ...mayonnaise, ingredientGroups: [] }])).toBe(
+			'2 Rolls\n1 × Lemon basil mayonnaise'
+		);
 	});
 });

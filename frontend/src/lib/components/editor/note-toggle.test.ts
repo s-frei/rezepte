@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import { m } from '#lib/paraglide/messages.js';
+import { newIngredient } from '#lib/recipe/form.js';
 import IngredientRow from './IngredientRow.svelte';
 
 const noop = () => {};
-const row = (note: string) => ({ id: 'r1', quantity: '2', unit: 'tbsp', name: 'Mustard', note });
+const row = (note: string) => ({
+	...newIngredient(),
+	id: 'r1',
+	quantity: '2',
+	unit: 'tbsp',
+	name: 'Mustard',
+	note
+});
 const props = { problem: () => null, onenter: noop, onbackspace: noop, onremove: noop };
 const toggle = (body: string) =>
 	body.match(/<button[^>]*aria-controls="ingredient-note-r1"[^>]*>/)?.[0] ?? '';

@@ -1,0 +1,230 @@
+import type {
+	Ingredient,
+	IngredientGroup,
+	LinkedRecipe,
+	LinkForm,
+	RecipeRef,
+	Step
+} from '#lib/api/recipes.js';
+import { m } from '#lib/paraglide/messages.js';
+import { formatQuantity, formatServings, servingsUnit, typedQuantity } from './format';
+import { firstWordMatch } from './references';
+import { readFor, roundScaled, scaleQuantity } from './scale';
+
+/** How a line links another recipe; `recipe` is null once that recipe was deleted. */
+export type Link<T = LinkedRecipe> = { recipe: T | null; form: LinkForm };
+
+/**
+ * The link of a line, null for a plain one. A recipe missing from `linked`
+ * was not given to the caller, which is not the same as deleted: the line
+ * then reads as a plain one.
+ */
+export function linkOf<T extends { id: string }>(ing: Ingredient, linked: T[]): Link<T> | null {
+	if (!ing.linkedAs) return null;
+	if (!ing.linkedRecipeId) return { recipe: null, form: ing.linkedAs };
+	const recipe = linked.find((r) => r.id === ing.linkedRecipeId);
+	return recipe ? { recipe, form: ing.linkedAs } : null;
+}
+
+/** What the line is called: its recipe's current title, else the name it was stored with. */
+export const linkTitle = (ing: Ingredient, link: Link<Pick<RecipeRef, 'title'>> | null): string =>
+	link?.recipe?.title ?? ing.name;
+
+/**
+ * Servings of `linked` the line needs while the recipe that links it, written
+ * for `from` servings, is shown for `to`. May be a fraction.
+ */
+export function linkedServings(
+	ing: Ingredient,
+	linked: Pick<LinkedRecipe, 'servings'>,
+	from: number,
+	to: number
+): number {
+	const quantity = ing.quantity ?? 0;
+	return scaleQuantity(
+		ing.linkedAs === 'recipes' ? quantity * linked.servings : quantity,
+		from,
+		to
+	);
+}
+
+/** The word after a line's scaled amount: "×", "serving" or "servings" of a linked one, else the unit it reads in. */
+export function lineUnit(
+	ing: Pick<Ingredient, 'quantity' | 'unit' | 'linkedAs'>,
+	from: number,
+	to: number
+): string {
+	if (!ing.linkedAs) return readFor(ing.quantity, ing.unit, from, to)?.unit ?? ing.unit ?? '';
+	if (ing.linkedAs === 'recipes') return '×';
+	return servingsUnit(scaleQuantity(ing.quantity ?? 0, from, to), from === to);
+}
+
+/** A line's scaled amount with its unit, "1 ×" or "2 servings" on a linked one; empty without a number. */
+export function linkAmount(ing: Ingredient, from: number, to: number): string {
+	const amount = readFor(ing.quantity, ing.unit, from, to)?.text;
+	const gap = ing.linkedAs === 'servings' ? '\u00a0' : ' ';
+	return amount ? `${amount}${gap}${lineUnit(ing, from, to)}`.trim() : '';
+}
+
+type Group = Pick<IngredientGroup, 'name'>;
+
+/** The words of a step that reference the line, by group and name. */
+const wordsFor = (step: Step, group: Group, ing: Ingredient): string[] =>
+	step.references
+		.filter(
+			(ref) => ref.ingredientName === ing.name && (ref.groupName ?? null) === (group.name ?? null)
+		)
+		.map((ref) => ref.word);
+
+/** The steps that reference the line. */
+const stepsNaming = (steps: Step[], group: Group, ing: Ingredient): number[] =>
+	steps.flatMap((step, index) => (wordsFor(step, group, ing).length ? [index] : []));
+
+/** The first step that references the line; null when none does. */
+export const stepNaming = (...line: Parameters<typeof stepsNaming>): number | null =>
+	stepsNaming(...line)[0] ?? null;
+
+/** How far into the text of step `at` its first mention of the line is; past every other without one. */
+const mention = (steps: Step[], at: number | null, group: Group, ing: Ingredient): number =>
+	at === null
+		? Infinity
+		: Math.min(
+				...wordsFor(steps[at], group, ing).map(
+					(word) => firstWordMatch(steps[at].text, word)?.from ?? Infinity
+				)
+			);
+
+/** Ascending, for `sort`; two Infinities are equal. */
+const ascending = (a: number, b: number): number => (a === b ? 0 : a - b);
+
+/**
+ * The recipes a recipe links in the order a cook needs them: by the first
+ * step that names one and its place in that step's sentence, then those no
+ * step names, in the list's order. One
+ * linked twice stands once, where it is needed first, with the steps of all
+ * its lines.
+ */
+export function linkedOrder(recipe: {
+	ingredientGroups: IngredientGroup[];
+	steps: Step[];
+	linkedRecipes: LinkedRecipe[];
+}): { linked: LinkedRecipe; atSteps: number[] }[] {
+	const lines = recipe.ingredientGroups.flatMap((group) =>
+		group.ingredients.flatMap((line) => {
+			const linked = linkOf(line, recipe.linkedRecipes)?.recipe;
+			if (!linked) return [];
+			const atSteps = stepsNaming(recipe.steps, group, line);
+			return [{ linked, atSteps, from: mention(recipe.steps, atSteps[0] ?? null, group, line) }];
+		})
+	);
+	// `sort` is stable, so what is equal keeps the list's order.
+	lines.sort(
+		(a, b) =>
+			ascending(a.atSteps[0] ?? Infinity, b.atSteps[0] ?? Infinity) || ascending(a.from, b.from)
+	);
+	return lines
+		.filter((a, i) => lines.findIndex((b) => b.linked.id === a.linked.id) === i)
+		.map(({ linked }) => {
+			const all = lines.filter((b) => b.linked.id === linked.id).flatMap((b) => b.atSteps);
+			return { linked, atSteps: [...new Set(all)].sort((a, b) => a - b) };
+		});
+}
+
+/** Servings or recipes as they read: rounded like any scaled amount. */
+export const shown = (n: number) => formatQuantity(roundScaled(n, null), null);
+
+/** The recipes one may link; the service refuses more (`MaxLinks` in service/internal/recipe/links.go). */
+export const MAX_LINKS = 20;
+
+/** "1 serving", "½ serving", "2 servings" of a linked recipe, rounded as it reads; a `typed` amount keeps its number. */
+export const servingsLabel = (amount: number, typed = false): string =>
+	typed
+		? `${typedQuantity(amount, null)}\u00a0${servingsUnit(amount, true)}`
+		: formatServings(roundScaled(amount, null));
+
+/** Whether `neededServings` is the servings one line asks for, as somebody typed them. */
+export function needIsTyped(
+	groups: IngredientGroup[],
+	linked: Pick<LinkedRecipe, 'id'>,
+	from: number,
+	to: number
+): boolean {
+	const lines = groups.flatMap((g) => g.ingredients).filter((i) => i.linkedRecipeId === linked.id);
+	return from === to && lines.length === 1 && lines[0].linkedAs === 'servings';
+}
+
+/**
+ * An amount of a recipe against its own servings, always naming servings:
+ * "1 of 3 servings" of a part, "3 servings" of all of it, and past that
+ * "4 servings · 1 ⅓ recipes". What reads as all of it is all of it. An amount
+ * as `typed` keeps its number: "2.6 of 6 servings".
+ */
+export function amountLabel(amount: number, batch: number, typed = false): string {
+	const reads = typed ? typedQuantity(amount, null) : shown(amount);
+	const servings = servingsLabel(amount, typed);
+	if (reads === shown(batch)) return servings;
+	if (amount < batch) return m.link_amount_part({ amount: reads, servings: formatServings(batch) });
+	const count = shown(amount / batch);
+	return count === '1' ? servings : m.link_amount_over({ servings, count });
+}
+
+/** `amountLabel` beside the line that asks for it, without that line's own amount: "1 ⅓ recipes" beside "4 servings". */
+export function amountBeside(
+	line: string,
+	amount: number,
+	batch: number,
+	typed = line.startsWith(typedQuantity(amount, null) + '\u00a0')
+): string {
+	const label = amountLabel(amount, batch, typed);
+	if (label === line) return '';
+	return line && label.startsWith(`${line} · `) ? label.slice(line.length + 3) : label;
+}
+
+/**
+ * How much more than whole recipes still counts as whole. The editor stores
+ * three decimals, so 1 of 7 servings as "×" is 0.143 and at 7 × reads 1.001
+ * recipes. That error grows with the scale, so the slack is a share of the
+ * count: 1 % covers any amount from a twentieth of a recipe up, and stays
+ * under one serving in 99, the smallest real step (100 of 99 is two).
+ */
+const SLACK = 1.01;
+
+/** The servings of as many whole recipes as cover `need`. */
+export function wholeServings(need: number, batch: number): number {
+	const recipes = need / batch;
+	const near = Math.round(recipes);
+	return (recipes <= near * SLACK ? near : Math.ceil(recipes)) * batch;
+}
+
+/**
+ * What is bought of a recipe for `need` servings: the part needed, or with
+ * `whole` all of it and how much of that is used. In parts, so that a narrow
+ * line breaks between them.
+ */
+export function needParts(need: number, batch: number, whole: boolean): string[] {
+	const bought = wholeServings(need, batch);
+	// All of it, less than one part in a hundred aside.
+	if (need * SLACK >= bought) return [formatServings(bought)];
+	return whole
+		? [formatServings(bought), m.link_need_used({ need: shown(need) })]
+		: [amountLabel(need, bought)];
+}
+
+/** How long a title may be beside another one before it is cut. */
+const SHORT_TITLE = 24;
+
+/** A title cut at a word, without the dash or comma the cut would leave. */
+function shortTitle(title: string): string {
+	if (title.length <= SHORT_TITLE) return title;
+	const cut = title.slice(0, SHORT_TITLE + 1);
+	const at = cut.lastIndexOf(' ');
+	const kept = at > 0 ? cut.slice(0, at) : cut.slice(0, SHORT_TITLE);
+	return `${kept.replace(/[\s\p{P}]+$/u, '')}…`;
+}
+
+/** Which recipes something is for: "for Mushroom tart", "for A and B", "for 3 recipes". */
+export function forRecipes(titles: string[]): string {
+	const [a = '', b = ''] = titles.map(shortTitle);
+	if (titles.length > 2) return m.link_for_many({ count: titles.length });
+	return titles.length === 2 ? m.link_for_two({ a, b }) : m.link_for_one({ a });
+}

@@ -26,7 +26,9 @@ function canonical(r: RecipeInput) {
 				quantity: i.quantity ?? null,
 				unit: i.unit ?? null,
 				name: i.name,
-				note: i.note ?? null
+				note: i.note ?? null,
+				linkedRecipeId: i.linkedRecipeId ?? null,
+				linkedAs: i.linkedAs ?? null
 			}))
 		})),
 		steps: r.steps.map((s) => ({
