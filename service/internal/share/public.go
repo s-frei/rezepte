@@ -234,7 +234,7 @@ func RegisterPublic(api huma.API, svc *Service, recipes *recipe.Service, images 
 		if !ok {
 			return nil, errNotAvailable()
 		}
-		r, err := recipes.ByID(ctx, recipeID)
+		r, err := recipes.PageByID(ctx, recipeID)
 		if errors.Is(err, recipe.ErrNotFound) {
 			return nil, errNotAvailable()
 		}

@@ -58,7 +58,7 @@ A member shares a recipe with people outside the instance through a link that op
 
 ### The public API
 
-**`GET /api/v1/public/shares/{token}` answers `PublicRecipe`** (`service/internal/share/public.go`), built field by field so a field added to the recipe cannot reach a stranger by accident. Step `photos` name image ids only.
+**`GET /api/v1/public/shares/{token}` answers `PublicRecipe`** (`service/internal/share/public.go`), built field by field so a field added to the recipe cannot reach a stranger by accident. It is read through `PageByID`, which never loads people, marks or the recipes that use this one. Step `photos` name image ids only.
 
 **Every token that serves nothing answers the identical `404` `"not available"`**, so nobody learns whether it was unknown, revoked, paused, limited or expired. The `/public-images/{token}/…` routes (`RegisterPublic`) serve only while the share serves, and only the photos its page shows ([Linked recipes](#linked-recipes)) or its sharer's picture.
 

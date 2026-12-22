@@ -393,6 +393,21 @@ func (s *Service) ByID(ctx context.Context, id string) (Recipe, error) {
 	return s.load(ctx, row)
 }
 
+// PageByID loads what a public page shows of a recipe, by id: its content and
+// that of the recipes it links. Whatever is about the instance stays empty:
+// people, marks, collections, links' names and which recipes use it. It
+// returns ErrNotFound when no such recipe exists.
+func (s *Service) PageByID(ctx context.Context, id string) (Recipe, error) {
+	row, err := s.q.GetRecipe(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Recipe{}, ErrNotFound
+	}
+	if err != nil {
+		return Recipe{}, fmt.Errorf("get recipe %s: %w", id, err)
+	}
+	return s.page(ctx, row)
+}
+
 // BySlug loads a recipe by slug. It returns ErrNotFound when no such recipe
 // exists.
 func (s *Service) BySlug(ctx context.Context, slug string) (Recipe, error) {
@@ -580,6 +595,59 @@ func (s *Service) favoritesOf(ctx context.Context, userID string, ids []string) 
 
 // load assembles a Recipe from its row plus child tables.
 func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
+	r, err := s.page(ctx, row)
+	if err != nil {
+		return Recipe{}, err
+	}
+	for i := range r.LinkedRecipes {
+		l := &r.LinkedRecipes[i]
+		if l.Links, err = refs(ctx, s.q, linkTargets(l.IngredientGroups)); err != nil {
+			return Recipe{}, err
+		}
+	}
+	if r.UsedIn, r.CannotLink, err = users(ctx, s.q, row.ID); err != nil {
+		return Recipe{}, err
+	}
+	if r.Public, r.PublicThrough, err = s.publicOf(ctx, row.ID, r.UsedIn); err != nil {
+		return Recipe{}, err
+	}
+	authors, err := s.q.GetRecipeAuthors(ctx, row.ID)
+	if err != nil {
+		return Recipe{}, fmt.Errorf("get recipe authors: %w", err)
+	}
+	r.CreatedBy = Person{
+		ID:          row.CreatedBy,
+		Username:    authors.CreatedByUsername,
+		DisplayName: authors.CreatedByDisplayName,
+		Color:       authors.CreatedByColor,
+		AvatarID:    authors.CreatedByAvatarID,
+	}
+	r.UpdatedBy = Person{
+		ID:          row.UpdatedBy,
+		Username:    authors.UpdatedByUsername,
+		DisplayName: authors.UpdatedByDisplayName,
+		Color:       authors.UpdatedByColor,
+		AvatarID:    authors.UpdatedByAvatarID,
+	}
+	tastyRows, err := s.q.ListTastyUsers(ctx, row.ID)
+	if err != nil {
+		return Recipe{}, fmt.Errorf("list tasty users: %w", err)
+	}
+	// Never nil, like the steps' references: "nobody yet" is an empty list.
+	r.TastyBy = make([]Person, len(tastyRows))
+	for i, u := range tastyRows {
+		r.TastyBy[i] = Person{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Color: u.Color, AvatarID: u.AvatarID}
+	}
+	r.TastyCount = len(r.TastyBy)
+	if r.Collections, err = s.collectionsOf(ctx, row.ID); err != nil {
+		return Recipe{}, err
+	}
+	return r, nil
+}
+
+// page assembles what a recipe's row and content say, without what load adds
+// for members.
+func (s *Service) page(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 	groups, steps, images, err := s.content(ctx, row.ID)
 	if err != nil {
 		return Recipe{}, err
@@ -588,29 +656,9 @@ func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 	if err != nil {
 		return Recipe{}, err
 	}
-	usedIn, cannotLink, err := users(ctx, s.q, row.ID)
-	if err != nil {
-		return Recipe{}, err
-	}
-	public, publicThrough, err := s.publicOf(ctx, row.ID, usedIn)
-	if err != nil {
-		return Recipe{}, err
-	}
 	tagNames, err := s.q.ListTagNamesByRecipe(ctx, row.ID)
 	if err != nil {
 		return Recipe{}, fmt.Errorf("list tags: %w", err)
-	}
-	authors, err := s.q.GetRecipeAuthors(ctx, row.ID)
-	if err != nil {
-		return Recipe{}, fmt.Errorf("get recipe authors: %w", err)
-	}
-	tastyRows, err := s.q.ListTastyUsers(ctx, row.ID)
-	if err != nil {
-		return Recipe{}, fmt.Errorf("list tasty users: %w", err)
-	}
-	collections, err := s.collectionsOf(ctx, row.ID)
-	if err != nil {
-		return Recipe{}, err
 	}
 	created, err := db.ParseTime(row.CreatedAt)
 	if err != nil {
@@ -620,13 +668,6 @@ func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 	if err != nil {
 		return Recipe{}, err
 	}
-
-	// Never nil, like the steps' references: "nobody yet" is an empty list.
-	tastyBy := make([]Person, len(tastyRows))
-	for i, u := range tastyRows {
-		tastyBy[i] = Person{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Color: u.Color, AvatarID: u.AvatarID}
-	}
-
 	return Recipe{
 		ID:               row.ID,
 		Slug:             row.Slug,
@@ -645,29 +686,8 @@ func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 		CoverImageID:     row.CoverImageID,
 		Images:           images,
 		CreatedAt:        created,
-		CreatedBy: Person{
-			ID:          row.CreatedBy,
-			Username:    authors.CreatedByUsername,
-			DisplayName: authors.CreatedByDisplayName,
-			Color:       authors.CreatedByColor,
-			AvatarID:    authors.CreatedByAvatarID,
-		},
-		UpdatedAt: updated,
-		UpdatedBy: Person{
-			ID:          row.UpdatedBy,
-			Username:    authors.UpdatedByUsername,
-			DisplayName: authors.UpdatedByDisplayName,
-			Color:       authors.UpdatedByColor,
-			AvatarID:    authors.UpdatedByAvatarID,
-		},
-		TastyCount:    len(tastyBy),
-		TastyBy:       tastyBy,
-		Collections:   collections,
-		LinkedRecipes: linked,
-		UsedIn:        usedIn,
-		CannotLink:    cannotLink,
-		Public:        public,
-		PublicThrough: publicThrough,
+		UpdatedAt:        updated,
+		LinkedRecipes:    linked,
 	}, nil
 }
 

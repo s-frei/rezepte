@@ -136,7 +136,7 @@ func checkLinks(ctx context.Context, q *sqlc.Queries, selfID string, groups []In
 }
 
 // linkedRecipes loads the recipes the lines of groups link, each once in the
-// order of first use. Their own links are named, never followed.
+// order of first use. Their own links are not followed; load names them.
 func (s *Service) linkedRecipes(ctx context.Context, groups []IngredientGroup) ([]LinkedRecipe, error) {
 	out := []LinkedRecipe{}
 	for _, id := range linkTargets(groups) {
@@ -153,9 +153,6 @@ func (s *Service) linkedRecipes(ctx context.Context, groups []IngredientGroup) (
 		}
 		if l.IngredientGroups, l.Steps, l.Images, err = s.content(ctx, id); err != nil {
 			return nil, fmt.Errorf("load linked recipe %s: %w", id, err)
-		}
-		if l.Links, err = refs(ctx, s.q, linkTargets(l.IngredientGroups)); err != nil {
-			return nil, err
 		}
 		out = append(out, l)
 	}
