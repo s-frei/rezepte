@@ -37,25 +37,31 @@ export function stepServings(value: number, delta: 1 | -1): number {
 	return next < SERVINGS_MIN || (delta > 0 && next > SERVINGS_MAX) ? value : next;
 }
 
-/** Whole or in part, as a recipe that another links may be needed: "2", "0.333". */
-const NUMBER = /^\d{1,4}(\.\d{1,3})?$/;
-
-/** A stored value is only trusted when it is a number above 0 inside the range. */
+/** A stored value is only trusted when it is a whole number inside the range. */
 export function parseServings(raw: string | null): number | null {
-	if (raw === null || !NUMBER.test(raw)) {
+	if (raw === null || !/^\d{1,4}$/.test(raw)) {
 		return null;
 	}
 	const value = Number(raw);
-	return value > 0 && value <= SERVINGS_MAX ? value : null;
+	return value >= SERVINGS_MIN && value <= SERVINGS_MAX ? value : null;
 }
 
 /**
- * A link's `?servings=`, as the week opens a planned recipe and a recipe one
- * it links: a whole number, clamped into the range, or a part of a serving as
- * it is; anything else is no ask at all.
+ * A link's `?servings=`, as the week opens a planned recipe: a whole number,
+ * clamped into the range; anything else is no ask at all.
  */
 export function servingsParam(raw: string | null): number | null {
-	return raw === null || !NUMBER.test(raw)
-		? null
-		: (parseServings(raw) ?? clampServings(Number(raw)));
+	return raw !== null && /^\d{1,4}$/.test(raw) ? clampServings(Number(raw)) : null;
+}
+
+/** More servings than any need; an address past it was not written by the app. */
+const NEED_MAX = 100_000;
+
+/** Servings of a linked recipe in an address: exact enough that a third of 3 kg still reads "1 kg". */
+export const needText = (need: number): string => String(Math.round(need * 1e6) / 1e6);
+
+/** What `needText` wrote, a fraction or not; null when missing or no amount. */
+export function needParam(raw: string | null): number | null {
+	const need = Number(raw);
+	return need > 0 && need <= NEED_MAX ? need : null;
 }

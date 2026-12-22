@@ -630,7 +630,7 @@ test.describe('the recipe page', () => {
 		await expect(ingredients.getByRole('listitem')).toHaveText([/167\s+g\s+Flour/, /⅓\s+Yeast/]);
 		await expect(ingredients.getByRole('link', { name: 'Open recipe' })).toHaveAttribute(
 			'href',
-			`/recipes/${dough.slug}?servings=1`
+			`/recipes/${dough.slug}?need=1`
 		);
 
 		// The steps fold on their own, under step 2, with their own numbers.
@@ -815,8 +815,15 @@ test.describe('the recipe page', () => {
 		await expect(page.getByRole('listitem').filter({ hasText: 'Flour' }).first()).toContainText(
 			'167'
 		);
+		// A reload keeps them; the way into the recipe itself never knew them.
+		await page.reload();
+		await expect(page.getByText('1 serving', { exact: true })).toBeVisible();
+		await page.goto(`/recipes/${dough.slug}`);
+		await expect(page.getByText('3 servings', { exact: true })).toBeVisible();
+		await page.goto(`/recipes/${dough.slug}?need=1`);
 		await page.getByRole('button', { name: 'Back to 3 servings' }).click();
 		await expect(page.getByText('3 servings', { exact: true })).toBeVisible();
+		await expect(page).not.toHaveURL(/need=/);
 	});
 
 	test('a dough linked twice is made once, and opens at the sum', async ({ page }) => {

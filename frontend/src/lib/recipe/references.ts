@@ -1,17 +1,25 @@
 import type {
 	IngredientGroup,
 	IngredientRef,
+	LinkedRecipe,
 	Step,
 	StepPhoto,
 	StepTime
 } from '#lib/api/recipes.js';
-import { linkAmount } from './links';
+import { linkAmount, linkOf } from './links';
 
 /**
  * One piece of a step's text. `quantity` is present on a resolved reference, `time` on a stored step time,
  * `photo` on every piece inside a photo phrase (consecutive pieces with the same photo form one trigger).
+ * `link` is the recipe a referenced line links; a word a photo phrase touches is the photo's alone.
  */
-export type Segment = { text: string; quantity?: string; time?: StepTime; photo?: StepPhoto };
+export type Segment = {
+	text: string;
+	quantity?: string;
+	time?: StepTime;
+	photo?: StepPhoto;
+	link?: LinkedRecipe;
+};
 
 /**
  * Unicode letters and digits, shared by every place in this file that needs
@@ -131,14 +139,17 @@ function lookup(groups: IngredientGroup[], group: string | null, ingredient: str
  * unsaved editor state that has not been validated yet. The first reference
  * for a given word wins; every later one naming the same word is dropped
  * outright, so which ingredient (if any) it pointed at never matters.
+ *
+ * `linked` are the recipes the lines link, for a reader who can open them.
  */
 export function segmentStep(
 	step: Step,
 	groups: IngredientGroup[],
 	servings: number,
-	baseServings: number
+	baseServings: number,
+	linked: LinkedRecipe[] = []
 ): Segment[] {
-	type Hit = { start: number; end: number; quantity?: string; time?: StepTime };
+	type Hit = Omit<Segment, 'text' | 'photo'> & { start: number; end: number };
 	const hits: Hit[] = [];
 	const seenWords = new Set<string>();
 	for (const ref of step.references) {
@@ -152,7 +163,9 @@ export function segmentStep(
 		// is more confusing than the plain word alone.
 		const quantity = linkAmount(found, baseServings, servings);
 		if (!quantity) continue;
-		hits.push({ start: match.index, end: match.index + match[0].length, quantity });
+		const link = linkOf(found, linked)?.recipe;
+		const end = match.index + match[0].length;
+		hits.push({ start: match.index, end, quantity, ...(link ? { link } : {}) });
 	}
 	// Stored times are marked like references: first occurrence only, earlier start wins.
 	for (const time of step.times) {
@@ -166,13 +179,9 @@ export function segmentStep(
 	for (const hit of hits) {
 		if (hit.start < cursor) continue; // overlapping hits: first one wins
 		if (hit.start > cursor) out.push({ text: step.text.slice(cursor, hit.start), at: cursor });
-		const text = step.text.slice(hit.start, hit.end);
-		out.push(
-			hit.time
-				? { text, time: hit.time, at: hit.start }
-				: { text, quantity: hit.quantity, at: hit.start }
-		);
-		cursor = hit.end;
+		const { start, end, ...mark } = hit;
+		out.push({ text: step.text.slice(start, end), ...mark, at: start });
+		cursor = end;
 	}
 	if (cursor < step.text.length) out.push({ text: step.text.slice(cursor), at: cursor });
 

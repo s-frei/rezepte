@@ -1,3 +1,5 @@
+import { needParam, needText } from './servings.js';
+
 export type TimerState = 'running' | 'paused' | 'ringing';
 
 export type Timer = {
@@ -16,11 +18,21 @@ export type Timer = {
 	remainingMs: number | null;
 	/** The server-side push alarm, when one was scheduled. */
 	alarmId?: string;
+} & CookedFrom;
+
+/** What a linked recipe opened from another's cook mode carries: the way back and its amount. */
+type CookedFrom = {
+	/** The slug of the recipe it was opened from. */
+	from?: string;
+	/** The step left there, 0-based; -1 is the screen before its first step. */
+	fromStep?: number;
+	/** The servings it is cooked in, maybe a fraction. */
+	amount?: number;
 };
 
 export type TimerStart = Pick<
 	Timer,
-	'recipeId' | 'slug' | 'recipeTitle' | 'step' | 'phrase' | 'seconds'
+	'recipeId' | 'slug' | 'recipeTitle' | 'step' | 'phrase' | 'seconds' | keyof CookedFrom
 >;
 
 export const TIMERS_STORAGE_KEY = 'rezepte-timers';
@@ -61,9 +73,31 @@ export function byEnding(list: Timer[], now: number): Timer[] {
 	return [...list].sort((a, b) => remainingMs(a, now) - remainingMs(b, now));
 }
 
-/** Cook mode at the timer's step (`?step` is 1-based), as a path for `resolve()`. */
-export function cookPath(t: Pick<Timer, 'slug' | 'step'>): `recipes/${string}/cook?step=${number}` {
-	return `recipes/${t.slug}/cook?step=${t.step + 1}`;
+/**
+ * Cook mode at a step (0-based here, 1-based in `?step`; -1 is the screen
+ * before the first), as a path for `resolve()`. With `from` the recipe opens
+ * inside the one that links it, at the amount that one needs.
+ */
+export function cookPath(
+	t: Pick<Timer, 'slug' | 'step' | keyof CookedFrom>
+): `recipes/${string}/cook?step=${string}` {
+	const path = `recipes/${t.slug}/cook?step=${t.step + 1}` as const;
+	if (!t.from) return path;
+	const amount = t.amount === undefined ? '' : `&amount=${needText(t.amount)}`;
+	return `${path}&from=${encodeURIComponent(t.from)}&fromStep=${(t.fromStep ?? 0) + 1}${amount}`;
+}
+
+/** A `URL`, or the read-only one `page` holds. */
+type CookAddress = { searchParams: Pick<URLSearchParams, 'get'> };
+
+/** `?amount=` of a cook address: the servings a linked recipe is cooked in, null when missing or no amount. */
+export const amountParam = (url: CookAddress): number | null =>
+	needParam(url.searchParams.get('amount'));
+
+/** The step a linked recipe's cook mode returns to, 0-based as in `cookPath`; the first without a readable `?fromStep=`. */
+export function returnStep(url: CookAddress): number {
+	const raw = url.searchParams.get('fromStep') ?? '';
+	return /^\d{1,4}$/.test(raw) ? Number(raw) - 1 : 0;
 }
 
 function isTimer(v: unknown): v is Timer {
@@ -83,7 +117,10 @@ function isTimer(v: unknown): v is Timer {
 		(t.state === 'running' || t.state === 'paused' || t.state === 'ringing') &&
 		(t.endsAt === null || num(t.endsAt)) &&
 		(t.remainingMs === null || num(t.remainingMs)) &&
-		(t.alarmId === undefined || typeof t.alarmId === 'string')
+		(t.alarmId === undefined || typeof t.alarmId === 'string') &&
+		(t.from === undefined || typeof t.from === 'string') &&
+		(t.fromStep === undefined || num(t.fromStep)) &&
+		(t.amount === undefined || num(t.amount))
 	);
 }
 
@@ -109,12 +146,16 @@ export function formatClock(ms: number): string {
 	return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
 
-export function clampStep(step: number, count: number): number {
-	return Math.max(0, Math.min(step, count - 1));
+export function clampStep(step: number, count: number, first = 0): number {
+	return Math.max(first, Math.min(step, count - 1));
 }
 
-/** The step index a cook-mode `?step=N` (1-based) opens: clamped, or the first step when missing or malformed. */
-export function stepFromParam(param: string | null, count: number): number {
+/**
+ * The step index a cook-mode `?step=N` (1-based) opens: clamped, or the first
+ * one when missing or malformed. `first` is -1 where a screen comes before
+ * step 1, which `?step=0` names.
+ */
+export function stepFromParam(param: string | null, count: number, first = 0): number {
 	const n = Number.parseInt(param ?? '', 10);
-	return Number.isFinite(n) ? clampStep(n - 1, count) : 0;
+	return Number.isFinite(n) ? clampStep(n - 1, count, first) : first;
 }

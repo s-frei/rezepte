@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { servingsUnit } from './format';
 import { firstWordMatch, segmentStep, suggestReferences } from './references';
-import type { IngredientGroup } from '#lib/api/recipes.js';
+import type { IngredientGroup, LinkedRecipe } from '#lib/api/recipes.js';
 
 const groups: IngredientGroup[] = [
 	{
@@ -579,5 +579,43 @@ describe('segmentStep photo phrases', () => {
 		);
 		expect(out.filter((s) => s.photo)).toHaveLength(1);
 		expect(out[0]).toEqual({ text: 'Rühren, dann ' });
+	});
+});
+
+describe('segmentStep links', () => {
+	const dough = { id: 'd', slug: 'dough', title: 'Yeast dough', servings: 3 } as LinkedRecipe;
+	const tart = (linkedRecipeId: string | null): IngredientGroup[] => [
+		{
+			name: null,
+			ingredients: [
+				{ quantity: 1, unit: null, name: 'Teig', note: null, linkedRecipeId, linkedAs: 'servings' }
+			]
+		}
+	];
+	const step = {
+		text: 'Teig ausrollen.',
+		references: [{ word: 'Teig', groupName: null, ingredientName: 'Teig' }],
+		times: []
+	};
+	const word = (...args: Parameters<typeof segmentStep>) => segmentStep(...args)[0];
+
+	it('hands the word its recipe', () => {
+		expect(word(step, tart('d'), 2, 1, [dough])).toEqual({
+			text: 'Teig',
+			quantity: `2\u00a0${servingsUnit(2)}`,
+			link: dough
+		});
+	});
+
+	it('has none for a deleted recipe or one the caller was not given', () => {
+		expect(word(step, tart(null), 1, 1, [dough]).link).toBeUndefined();
+		expect(word(step, tart('d'), 1, 1)).not.toHaveProperty('link');
+	});
+
+	it('leaves a word inside a photo phrase to the photo', () => {
+		const photos = [{ phrase: 'Teig ausrollen', imageId: 'x' }];
+		const out = segmentStep({ ...step, photos }, tart('d'), 1, 1, [dough]);
+		expect(out[0].photo).toEqual(photos[0]);
+		expect(out.every((segment) => !segment.link)).toBe(true);
 	});
 });

@@ -33,6 +33,12 @@ export function toggleAll(all: string[]): void {
 	saveCheckedKeys(keys);
 }
 
+/** Drops every tick (on sign-out). */
+export function clearAll(): void {
+	keys.clear();
+	saveCheckedKeys(keys);
+}
+
 /** Drops every checked key belonging to `recipeId` (e.g. once it's deleted). */
 export function clear(recipeId: string): void {
 	for (const key of [...keys]) {

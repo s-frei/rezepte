@@ -2,7 +2,7 @@
 	import { tick, untrack } from 'svelte';
 	import { afterNavigate, goto, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
+	import { navigating, page } from '$app/state';
 	import { DropdownMenu } from 'bits-ui';
 	import MenuContent from '#lib/components/ui/MenuContent.svelte';
 	import MenuItem from '#lib/components/ui/MenuItem.svelte';
@@ -50,11 +50,12 @@
 	import ShareSheet from '#lib/components/recipe/ShareSheet.svelte';
 	import UsedIn from '#lib/components/recipe/UsedIn.svelte';
 	import { session } from '#lib/auth.svelte.js';
+	import { cookSession } from '#lib/recipe/cook-session.svelte.js';
 	import { clear as clearChecked } from '#lib/recipe/checked.svelte.js';
 	import { printOptions } from '#lib/recipe/print-options.svelte.js';
 	import { printRecipe, recipeRequest } from '#lib/recipe/print.js';
 	import { clearServings, createServings } from '#lib/recipe/servings.svelte.js';
-	import { servingsParam } from '#lib/recipe/servings.js';
+	import { needParam, servingsParam } from '#lib/recipe/servings.js';
 	import { copyLink, ShareLink } from '#lib/recipe/share.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { leaveTo, previousUrl } from '#lib/history.js';
@@ -394,15 +395,36 @@
 		}
 	}
 
+	// A photo leaves `page.url` at the address the page loaded with, while
+	// `page.shallow` holds what was written since.
+	const address = $derived(page.shallow?.url ?? page.url);
+	function dropParam(name: string) {
+		const url = new URL(address.href);
+		url.searchParams.delete(name);
+		replaceState(url, page.state);
+	}
+	// `?need=`, from a recipe that links this one, stays, so a reload and Back
+	// find those amounts, until the reader picks other servings. Cook mode finds
+	// it in the session; a recipe opened for itself ends it there. Back onto an
+	// address with it, after others were picked in cook mode, drops it too.
+	const need = $derived(needParam(address.searchParams.get('need')));
+	$effect.pre(() => {
+		if (!recipeId) return;
+		const [id, value] = [recipeId, need];
+		untrack(() => {
+			if (navigating.type === 'popstate' && cookSession.picked(id)) return;
+			cookSession.setNeed(id, value);
+		});
+	});
+	$effect(() => {
+		if (recipeId && need !== null && cookSession.need(recipeId) === null)
+			untrack(() => dropParam('need'));
+	});
 	afterNavigate(() => {
 		// The week's `?servings=` is applied once, as the reader's choice
 		// (`RecipeView`), then dropped: left in the address, a reload, or the
 		// recipe loaded again after a photo, would undo a change made since.
-		if (page.url.searchParams.has('servings')) {
-			const url = new URL(page.url.href);
-			url.searchParams.delete('servings');
-			replaceState(url, page.state);
-		}
+		if (page.url.searchParams.has('servings')) dropParam('servings');
 	});
 
 	// Contributed to the desktop top bar via the `shell` store (see
@@ -633,6 +655,7 @@
 			editHref={recipe.canEdit ? editHref : undefined}
 			titleEnd={star}
 			servingsAsked={servingsParam(page.url.searchParams.get('servings'))}
+			{need}
 			onopenimage={openLightbox}
 			diaryCount={diaryEntries.length}
 			diaryNew={!diarySeen && diaryEntries.some((e) => e.new)}

@@ -15,6 +15,8 @@ declare global {
 			// A list just made on /lists/new: its page fades in what the
 			// draft did not have and puts the caret into "What do you need?".
 			created?: boolean;
+			// What lies open over cook mode, on an entry of its own (`#lib/ui/back-entry.svelte.ts`).
+			over?: 'sheet' | 'recipes';
 			// The linked recipes unfolded on a recipe's page (`#lib/recipe/folds.ts`).
 			folds?: string[];
 		}

@@ -52,10 +52,13 @@
 		diaryFirst = false,
 		addable = false,
 		sheet = false,
-		servingsAsked = null
+		servingsAsked = null,
+		need
 	}: {
 		/** The servings a link asked for (`?servings=` from the week), else the remembered ones. */
 		servingsAsked?: number | null;
+		/** The servings a recipe that links this one needs, for this visit; as in `Servings`. */
+		need?: number | null;
 		recipe: RecipeContent;
 		/** Offers "add to shopping list"; only the signed-in recipe page sets it. */
 		addable?: boolean;
@@ -123,7 +126,7 @@
 	// caller reusing this component for another recipe), reading that
 	// recipe's stored choice. Mutations go through `servings.set()`, not this
 	// binding.
-	const servings = $derived(createServings(recipe.id, recipe.servings, servingsAsked));
+	const servings = $derived(createServings(recipe.id, recipe.servings, servingsAsked, need));
 	const photographed = $derived(recipe.images.length > 0);
 	// No ingredients: no servings to scale, nothing to copy or shop.
 	const stocked = $derived(hasIngredients(recipe.ingredientGroups));

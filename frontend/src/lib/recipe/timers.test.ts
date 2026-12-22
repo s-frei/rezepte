@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	amountParam,
 	byEnding,
 	clampStep,
 	cookPath,
@@ -7,6 +8,7 @@ import {
 	fraction,
 	parseTimers,
 	remainingMs,
+	returnStep,
 	settle,
 	stepFromParam,
 	timerId,
@@ -96,6 +98,33 @@ describe('cookPath', () => {
 	it('points at the 1-based step', () => {
 		expect(cookPath({ slug: 'soup', step: 2 })).toBe('recipes/soup/cook?step=3');
 	});
+	it('carries the way back and the amount of a linked recipe', () => {
+		const dough = { slug: 'dough', step: 0, from: 'tarte', fromStep: 1 };
+		expect(cookPath({ ...dough, amount: 2 })).toBe(
+			'recipes/dough/cook?step=1&from=tarte&fromStep=2&amount=2'
+		);
+		expect(cookPath({ ...dough, fromStep: -1, amount: 1 / 3 })).toBe(
+			'recipes/dough/cook?step=1&from=tarte&fromStep=0&amount=0.333333'
+		);
+	});
+});
+
+describe('amountParam', () => {
+	const amount = (raw: string) => amountParam(new URL(`http://x/?amount=${raw}`));
+	it('takes a fraction and refuses what is no amount', () => {
+		expect(amount('0.333')).toBe(0.333);
+		for (const raw of ['0', '-1', 'abc', 'Infinity', '1e300', '']) expect(amount(raw)).toBeNull();
+		expect(amountParam(new URL('http://x/'))).toBeNull();
+	});
+});
+
+describe('returnStep', () => {
+	it('reads the step left, the first one when it is missing or broken', () => {
+		const at = (query: string) => returnStep(new URL(`http://x/?${query}`));
+		expect(at('fromStep=2')).toBe(1);
+		expect(at('fromStep=0')).toBe(-1);
+		expect(['', 'fromStep=', 'fromStep=-3', 'fromStep=x'].map(at)).toEqual([0, 0, 0, 0]);
+	});
 });
 
 describe('parseTimers', () => {
@@ -106,7 +135,13 @@ describe('parseTimers', () => {
 	});
 	it('drops malformed entries and keeps valid ones', () => {
 		const good = timer();
-		const raw = JSON.stringify([good, { id: 'x' }, null, { ...good, state: 'bogus' }]);
+		const raw = JSON.stringify([
+			good,
+			{ id: 'x' },
+			null,
+			{ ...good, state: 'bogus' },
+			{ ...good, from: 1 }
+		]);
 		expect(parseTimers(raw)).toEqual([good]);
 	});
 });

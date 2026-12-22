@@ -60,7 +60,7 @@
 			<Button
 				variant="text-quiet"
 				size="sm"
-				href={`${resolve('/recipes/[slug]', { slug })}?servings=${Math.round(need * 1000) / 1000}`}
+				href={`${resolve('/recipes/[slug]', { slug })}?need=${Math.round(need * 1000) / 1000}`}
 				class="{HIT44} z-1"
 			>
 				{m.link_open()}

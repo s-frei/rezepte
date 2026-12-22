@@ -1,4 +1,6 @@
+import { untrack } from 'svelte';
 import { load, save } from '#lib/storage.js';
+import { cookSession } from './cook-session.svelte';
 import { clampServings, parseServings, servingsKey } from './servings';
 
 function writeStored(recipeId: string, value: number | null): void {
@@ -17,11 +19,17 @@ export class Servings {
 	readonly base: number;
 	value = $state(1);
 
-	/** `asked`, a link's servings (the week's planned ones, what a linking recipe needs), wins and is kept as the choice. */
-	constructor(recipeId: string, base: number, asked: number | null = null) {
+	/**
+	 * `asked`, the week's planned servings, wins and is kept as the choice.
+	 * `need`, what a linking recipe needs, wins without becoming the choice; the
+	 * recipe page gives it from its address and keeps it for the visit, where
+	 * cook mode, which gives none, finds it.
+	 */
+	constructor(recipeId: string, base: number, asked: number | null = null, need?: number | null) {
 		this.recipeId = recipeId;
 		this.base = base;
-		this.value = parseServings(load(servingsKey(recipeId))) ?? base;
+		const visit = need === undefined ? untrack(() => cookSession.need(recipeId)) : need;
+		this.value = visit ?? parseServings(load(servingsKey(recipeId))) ?? base;
 		if (asked !== null) {
 			this.value = asked;
 			writeStored(recipeId, asked === base ? null : asked);
@@ -36,6 +44,7 @@ export class Servings {
 	set(next: number): void {
 		const clamped = next === this.value ? next : clampServings(next);
 		this.value = clamped;
+		cookSession.pick(this.recipeId);
 		writeStored(this.recipeId, clamped === this.base ? null : clamped);
 	}
 
@@ -48,9 +57,10 @@ export class Servings {
 export function createServings(
 	recipeId: string,
 	base: number,
-	asked: number | null = null
+	asked: number | null = null,
+	need?: number | null
 ): Servings {
-	return new Servings(recipeId, base, asked);
+	return new Servings(recipeId, base, asked, need);
 }
 
 /** Forgets the choice for a recipe (called when the recipe is deleted). */
