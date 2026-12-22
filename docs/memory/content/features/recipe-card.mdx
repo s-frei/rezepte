@@ -8,6 +8,7 @@ A member can pass a recipe on as a picture: one long PNG with the cover, title, 
 <Callout type="warn" title="Traps">
 
 - Nothing may be awaited between the tap and `navigator.share`, so every picture action waits for the drawn blob ([Nothing is drawn after the tap](#nothing-is-drawn-after-the-tap)).
+- Chromium's page crashes when `modern-screenshot` draws a CSS `subgrid`. Nothing in the card may use one, which is why `Thread` takes `--thread-columns`.
 - WebKit smudges a `box-shadow` inside the `foreignObject` that `modern-screenshot` draws through, so the card uses no shadows ([Limits](#limits)).
 
 </Callout>
@@ -20,7 +21,7 @@ A member can pass a recipe on as a picture: one long PNG with the cover, title, 
 
 **The tab is remembered per device** (`localStorage` key `rezepte-share-tab` through `#lib/storage.js`, defaulting to Image) unless the opener names one: the "Shared publicly" marker and the colophon line open it on Link. From `md` the dialog draws one switch above every tab's stage: with one per tab, its pill jumped and the focus fell to Close.
 
-**Image** shows the drawn PNG itself as the preview, beside an "In the picture" card (servings, ingredients, steps, and the service's `totalMinutes` when the recipe has one). Its primary says what this browser will do:
+**Image** shows the drawn PNG itself as the preview, beside an "In the picture" card (servings, ingredients, steps, and the service's `totalMinutes` when the recipe has one). The counts include linked recipes' ingredients and steps. A recipe linked twice counts its ingredients once, as on the shopping slip, but its steps at each place they unfold (`linkedPlaces`). Its primary says what this browser will do:
 
 | Where | Primary | Beside it |
 | --- | --- | --- |
@@ -35,7 +36,9 @@ A member can pass a recipe on as a picture: one long PNG with the cover, title, 
 
 **The card is drawn off-screen, once per opening.** While the sheet is open, `ShareSheet` mounts `ShareCard.svelte` in a host that is fixed off the viewport, `inert` and `aria-hidden` (not `display: none`, which has no layout to draw). An attachment on the host calls `renderShareImage` (`#lib/recipe/share-image.ts`, the only importer of `modern-screenshot`). It waits for `document.fonts.ready` and every `<img>`'s `decode()`, gives a failed cover one `tick()` to swap in `PlaceholderTile`, then calls `domToBlob`. Closing the sheet drops the blob and revokes the preview's object URL. The host is keyed on the recipe, so reloaded page data draws again. Tests find it by `data-testid="share-card"`.
 
-**Laid out like the phone page.** The card is one fixed width with the page's type sizes and tokens, and it inherits the active theme from `<html>`. Quantities follow the servings chosen on the page: `createServings` is read afresh on each opening. Left off: the source, tags, further photos, favorite and tasty, author, dates and anything that names the instance. A recipe without ingredients has no servings pill and no Ingredients section, one without steps no Method, as on the page.
+**Laid out like the phone page.** The card is one fixed width with the page's type sizes and tokens, and it inherits the active theme from `<html>`. Quantities follow the servings chosen on the page: `createServings` is read afresh on each opening. Left off: the source, tags, further photos, favorite and tasty, author, dates and anything that names the instance. A recipe without ingredients has no servings pill and no Ingredients section, one without steps to show no Method, as on the page.
+
+**A linked recipe stands unfolded**, since nobody can open it from a picture: its ingredients under the line, its steps where [the page](/features/linked-recipes#reading) puts them, both on `Thread`; with no tick beside a line, the ring stands before its name. `still` on `StepList` and `LinkedSteps` takes away what could be pressed. What a linked recipe links in turn is a plain line.
 
 **Sharp, but never too big.** `pickScale` draws at 3x and lowers the scale for tall recipes so the canvas stays under the browsers' area and side limits ([Limits](#limits)), never below 1x. Legibility depends on the proportion of type to width, so a messenger scaling the picture down leaves it readable.
 

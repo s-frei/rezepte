@@ -22,6 +22,8 @@ import {
 	noShareSheet,
 	DRAW
 } from './helpers';
+import { create, createDough, createTart, line } from './linked-helpers';
+import { MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE } from '../src/lib/recipe/share-image';
 
 // Stubs that await `route.fetch()` must not outlive the page.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
@@ -98,6 +100,81 @@ test(
 		await expect(card.getByText('Only for the members.')).toHaveCount(0);
 	}
 );
+
+test(
+	'the image of the tart holds the dough’s ingredients and steps',
+	{ tag: '@webkit-phone' },
+	async ({ page }, testInfo) => {
+		await noShareSheet(page);
+		await login(page);
+		const token = uniqueToken();
+		const dough = await createDough(page, token);
+		const tart = await createTart(page, token, dough);
+		await page.goto(`/recipes/${tart.slug}`);
+		const sheet = await openPassOn(page, testInfo);
+		// The phone sheet shows the card, not the facts: the dough's count too.
+		if (!isPhone(testInfo)) await expect(sheet).toContainText(/Ingredients\s*3\s*Steps\s*4/);
+
+		const card = page.locator('[data-testid="share-card"]');
+		const doughLine = card.locator('li', { hasText: dough.title }).first();
+		// 500 g of flour for 3 servings: a third of it.
+		await expect(doughLine.locator('li', { hasText: 'Flour' })).toContainText('167 g');
+		await expect(doughLine).toContainText('1 of 3 servings');
+		const step = card.locator('ol > li', { hasText: 'Roll out the Dough' });
+		await expect(step.locator('ol > li')).toHaveCount(2);
+		await expect(step.locator('ol > li').first()).toContainText(/Knead the Flour\s*\(167 g\)/);
+		// A picture has nothing to press.
+		await expect(card.locator('a, button')).toHaveCount(0);
+	}
+);
+
+// Not in WebKit: on a CI core its Linux build draws a card this tall for longer than a test may take.
+test('a card with three linked recipes stays under the canvas limits', async ({
+	page
+}, testInfo) => {
+	await noShareSheet(page);
+	await login(page);
+	const token = uniqueToken();
+	const parts = [];
+	for (const name of ['Dough', 'Sauce', 'Spice']) {
+		parts.push(
+			await create(page, {
+				title: `${name} ${token}`,
+				ingredientGroups: [
+					{
+						name: null,
+						ingredients: Array.from({ length: 12 }, (_, i) => line(`Item ${i}`, i + 1))
+					}
+				],
+				steps: Array.from({ length: 12 }, (_, i) => ({
+					text: `Step ${i + 1}. ${'Stir it well and wait until it thickens. '.repeat(4)}`,
+					references: [],
+					times: []
+				}))
+			})
+		);
+	}
+	const host = await create(page, {
+		title: `Feast ${token}`,
+		ingredientGroups: [
+			{
+				name: null,
+				ingredients: parts.map((r) =>
+					line(r.title, 1, { linkedRecipeId: r.id, linkedAs: 'recipes' })
+				)
+			}
+		]
+	});
+	await page.goto(`/recipes/${host.slug}`);
+	const sheet = await openPassOn(page, testInfo);
+	// The feast has no steps of its own; what it links is drawn all the same.
+	await expect(page.locator('[data-testid="share-card"] ol > li')).toHaveCount(36);
+	const { width, height } = await pngSize(await saveCard(page, sheet));
+	expect(width).toBeGreaterThanOrEqual(420);
+	expect(height).toBeGreaterThan(5000);
+	expect(height).toBeLessThanOrEqual(MAX_CANVAS_SIDE);
+	expect(width * height).toBeLessThanOrEqual(MAX_CANVAS_PIXELS);
+});
 
 // The card leaves out what the page leaves out: no empty sections, no servings.
 test(

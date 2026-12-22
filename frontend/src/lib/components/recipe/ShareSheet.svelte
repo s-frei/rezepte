@@ -28,6 +28,7 @@
 		shareImage
 	} from '#lib/recipe/share.svelte.js';
 	import { renderShareImage } from '#lib/recipe/share-image.js';
+	import { linkedPlaces } from '#lib/recipe/links.js';
 	import { ingredientCount } from '#lib/shopping/add.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { load, save } from '#lib/storage.js';
@@ -79,11 +80,17 @@
 	const fileName = $derived(`${recipe.slug}.png`);
 	// What the picture holds, said beside it in the dialog.
 	const count = $derived(ingredientCount(recipe.ingredientGroups, recipe.linkedRecipes));
+	const stepCount = $derived(
+		linkedPlaces(recipe).reduce(
+			(sum, { recipe: { steps } }) => sum + steps.length,
+			recipe.steps.length
+		)
+	);
 	const facts = $derived(
 		[
 			[m.share_fact_servings(), formatQuantity(servings, null)],
 			count ? [m.share_fact_ingredients(), String(count)] : null,
-			recipe.steps.length ? [m.share_fact_steps(), String(recipe.steps.length)] : null,
+			stepCount ? [m.share_fact_steps(), String(stepCount)] : null,
 			recipe.totalMinutes ? [m.share_fact_time(), formatMinutes(recipe.totalMinutes)] : null
 		].filter((fact) => fact !== null)
 	);
