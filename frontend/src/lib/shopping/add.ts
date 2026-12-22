@@ -1,4 +1,4 @@
-import type { IngredientGroup, LinkedRecipe } from '#lib/api/recipes.js';
+import type { IngredientGroup, LinkedContent } from '#lib/api/recipes.js';
 import type { LinkedAdd } from '#lib/api/shopping.js';
 import { tickKey } from '#lib/recipe/checked.js';
 import { hasIngredients } from '#lib/recipe/fill.js';
@@ -20,14 +20,14 @@ const keysOf = (groups: IngredientGroup[]) =>
 	groups.flatMap((g, group) => g.ingredients.map((_, index) => pickKey(group, index)));
 
 /** A recipe that lines of another one link, with the `pickKey`s of those lines. */
-export type Host = { recipe: LinkedRecipe; keys: string[] };
+export type Host = { recipe: LinkedContent; keys: string[] };
 
 /**
  * The linked recipes that go on a list as a block of their own, in list
  * order; one that two lines link comes once, as the service adds those up.
  * One without ingredients is left out: its line stays a plain one.
  */
-export function hostsOf(groups: IngredientGroup[], linked: LinkedRecipe[]): Host[] {
+export function hostsOf(groups: IngredientGroup[], linked: LinkedContent[]): Host[] {
 	const hosts: Host[] = [];
 	groups.forEach((group, g) =>
 		group.ingredients.forEach((line, i) => {
@@ -54,7 +54,7 @@ export const hostLines = ({ recipe }: Host) =>
 	recipe.ingredientGroups.flatMap((group, g) =>
 		group.ingredients.map((line, i) => {
 			const key = pickKey(g, i);
-			const nested = linkOf(line, recipe.links);
+			const nested = linkOf(line, recipe.links ?? []);
 			return {
 				key,
 				name: nested?.recipe ? linkTitle(line, nested) : line.name,
@@ -115,7 +115,7 @@ export function countLines(
 }
 
 /** How many ingredients a recipe takes to cook: its own and those of the recipes it links. */
-export function ingredientCount(groups: IngredientGroup[], linked: LinkedRecipe[]): number {
+export function ingredientCount(groups: IngredientGroup[], linked: LinkedContent[]): number {
 	const hosts = hostsOf(groups, linked);
 	return hosts.reduce((sum, host) => sum + hostLines(host).length, ownKeys(groups, hosts).length);
 }

@@ -9,6 +9,19 @@ SELECT * FROM images WHERE recipe_id = ? ORDER BY position, id;
 -- name: GetImage :one
 SELECT * FROM images WHERE recipe_id = ? AND id = ?;
 
+-- A photo a public link to recipe_id shows: one of the recipe's own or of a
+-- recipe its lines link right now. One level deep, as the public page is.
+-- name: GetPublicImage :one
+SELECT p.* FROM images p
+WHERE p.id = sqlc.arg(id) AND (
+    p.recipe_id = sqlc.arg(recipe_id)
+    OR p.recipe_id IN (
+        SELECT i.linked_recipe_id FROM ingredients i
+        JOIN ingredient_groups g ON g.id = i.group_id
+        WHERE g.recipe_id = sqlc.arg(recipe_id)
+    )
+);
+
 -- Whether an image of any recipe has this id.
 -- name: ImageExists :one
 SELECT EXISTS (SELECT 1 FROM images WHERE id = ?);

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { IngredientGroup, LinkedRecipe, Step, StepPhoto } from '#lib/api/recipes.js';
+	import type { IngredientGroup, LinkedContent, Step, StepPhoto } from '#lib/api/recipes.js';
 	import {
 		linkedPlaces,
 		linkedServings,
@@ -29,10 +29,10 @@
 			photo: StepPhoto,
 			trigger: HTMLElement,
 			stepNumber: number,
-			of?: LinkedRecipe
+			of?: LinkedContent
 		) => void;
 		/** The recipes the ingredients link; their steps unfold where they are needed. */
-		linked?: LinkedRecipe[];
+		linked?: LinkedContent[];
 		/** In a picture: linked steps stand unfolded, with nothing to press. */
 		still?: boolean;
 	} = $props();
@@ -41,7 +41,7 @@
 	// made once.
 	type Aside = {
 		key: string;
-		recipe: LinkedRecipe;
+		recipe: LinkedContent;
 		/** Servings its steps are shown for. */
 		servings: number;
 		at: number | null;

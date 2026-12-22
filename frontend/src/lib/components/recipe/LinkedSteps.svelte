@@ -1,7 +1,7 @@
 <script lang="ts">
 	import BookOpen from '@lucide/svelte/icons/book-open';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import type { LinkedRecipe, StepPhoto } from '#lib/api/recipes.js';
+	import type { LinkedContent, StepPhoto } from '#lib/api/recipes.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import DotLine from '#lib/components/ui/DotLine.svelte';
 	import { unfold } from '#lib/ui/unfold.svelte.js';
@@ -26,7 +26,7 @@
 	}: {
 		/** Of the unfolded part, for whatever else unfolds it. */
 		id: string;
-		recipe: LinkedRecipe;
+		recipe: LinkedContent;
 		/** Servings of the linked recipe that are made here. */
 		servings: number;
 		/** Servings the linking recipe needs in all, which the way to it opens at. */

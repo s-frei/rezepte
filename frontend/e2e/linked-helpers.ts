@@ -1,6 +1,9 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import type { Ingredient, Recipe, RecipeInput } from '../src/lib/api/recipes';
-import { createRecipe } from './helpers';
+import { createRecipe, tinyPng, uploadImage } from './helpers';
+
+// Recipes that link each other, made through the API, for the specs of
+// linked recipes and of what a public link shows of them.
 
 /** An ingredient line: a name, an amount and what else it says. */
 export const line = (
@@ -74,6 +77,31 @@ export const createTart = (page: Page, token: string, dough: Recipe) =>
 			}
 		]
 	});
+
+/** Gives the dough's first step a photo at "Knead", and `more` lines after its own. */
+export async function photographDough(page: Page, dough: Recipe, more: Ingredient[] = []) {
+	const image = await uploadImage(page, dough.id, tinyPng([200, 120, 40]));
+	const { title, servings, ingredientGroups, steps } = dough;
+	const [group] = ingredientGroups;
+	const updated = await page.request.put(`/api/v1/recipes/${dough.id}`, {
+		data: {
+			...emptyRest,
+			title,
+			servings,
+			ingredientGroups: [{ ...group, ingredients: [...group.ingredients, ...more] }],
+			steps: [{ ...steps[0], photos: [{ phrase: 'Knead', imageId: image.id }] }, steps[1]]
+		}
+	});
+	expect(updated.ok(), await updated.text()).toBe(true);
+	return image;
+}
+
+/** The folded line of a linked recipe, in the ingredients. */
+export const lineOf = (page: Page, title: string) =>
+	page.locator('li').getByRole('button', { name: title }).first();
+/** The bar its steps unfold from. */
+export const stepsOf = (page: Page, title: string) =>
+	page.getByRole('button', { name: new RegExp(`^${title}\\s+Separate recipe`) });
 
 /** Holds the requests to `url` back until the returned call. */
 export async function holdBack(page: Page, url: string) {

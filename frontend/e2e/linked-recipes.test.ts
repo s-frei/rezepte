@@ -5,18 +5,23 @@ import {
 	openDialog,
 	openRecipeMenu,
 	signIn,
-	tinyPng,
 	uniqueToken,
-	uploadImage,
 	type Refusal
 } from './helpers';
-import { create, createDough, createTart, emptyRest, line } from './linked-helpers';
+import {
+	create,
+	createDough,
+	createTart,
+	holdBack,
+	line,
+	lineOf,
+	photographDough,
+	stepsOf
+} from './linked-helpers';
 
 const stored = async (page: Page, recipe: Recipe): Promise<Recipe> =>
 	(await page.request.get(`/api/v1/recipes/${recipe.id}`)).json();
 const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click();
-const lineOf = (page: Page, title: string) =>
-	page.locator('li').getByRole('button', { name: title }).first();
 const chip = (page: Page, title: string) =>
 	page.getByRole('button', { name: `Linked recipe: ${title}` });
 
@@ -333,16 +338,11 @@ test.describe('the editor', () => {
 		await signIn(page);
 		const dough = await createDough(page, token);
 		await page.goto(`/recipes/${dough.slug}/edit`);
-		let answer = () => {};
-		const held = new Promise<void>((done) => (answer = done));
-		await page.route('**/api/v1/recipes?*', async (route) => {
-			await held;
-			await route.continue();
-		});
+		const answer = await holdBack(page, '**/api/v1/recipes?*');
 		const dialog = await pickerFor(page, '');
 		const height = async () => (await dialog.boundingBox())!.height;
 		const full = await height();
-		answer();
+		await answer();
 		await expect(dialog.getByRole('option').first()).toBeVisible();
 		await expect.poll(height).toBeCloseTo(full, 0);
 		await dialog.getByRole('combobox', { name: 'Search recipes' }).fill(dough.title);
@@ -608,10 +608,6 @@ test.describe('the editor', () => {
 });
 
 test.describe('the recipe page', () => {
-	/** The folded line of a linked recipe, in the ingredients. */
-	/** The bar its steps unfold from. */
-	const stepsOf = (page: Page, title: string) =>
-		page.getByRole('button', { name: new RegExp(`^${title}\\s+Separate recipe`) });
 	const panel = async (trigger: Locator) =>
 		trigger.page().locator(`[id="${await trigger.getAttribute('aria-controls')}"]`);
 
@@ -983,22 +979,24 @@ test.describe('the recipe page', () => {
 		await signIn(page);
 		const token = uniqueToken();
 		const dough = await createDough(page, token);
-		const image = await uploadImage(page, dough.id, tinyPng([200, 120, 40]));
-		const { title, servings, ingredientGroups, steps } = dough;
-		const updated = await page.request.put(`/api/v1/recipes/${dough.id}`, {
-			data: {
-				...emptyRest,
-				title,
-				servings,
-				ingredientGroups,
-				steps: [{ ...steps[0], photos: [{ phrase: 'Knead', imageId: image.id }] }, steps[1]]
-			}
-		});
-		expect(updated.ok(), await updated.text()).toBe(true);
+		const image = await photographDough(page, dough);
 		const tart = await createTart(page, token, dough);
 		await page.goto(`/recipes/${tart.slug}`);
 		await stepsOf(page, dough.title).click();
 		await page.getByRole('button', { name: /^Show photo: Knead/ }).click();
+		// Its step is the dough's, not the tart's; the caption above stays out of the light.
+		await expect(
+			page.getByRole('dialog', { name: `${dough.title}, step 1 · Knead` })
+		).toBeVisible();
+		const clear = await page
+			.locator('[data-step]')
+			.first()
+			.evaluate((step) => {
+				const caption = step.closest('ol')!.previousElementSibling!.querySelector('span')!;
+				return step.getBoundingClientRect().top - caption.getBoundingClientRect().bottom;
+			});
+		// The spotlight stands out by 10px (`SPOTLIGHT_MARGIN`).
+		expect(clear).toBeGreaterThanOrEqual(10);
 		await page.getByRole('button', { name: 'View large' }).click();
 		const lightbox = page.getByRole('dialog', { name: dough.title });
 		await expect(lightbox.locator(`img[src*="${image.id}"]`).first()).toBeVisible();

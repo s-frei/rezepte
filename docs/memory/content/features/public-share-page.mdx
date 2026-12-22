@@ -20,7 +20,9 @@ A public link opens `/s/[token]` (`frontend/src/routes/s/[token]`): the recipe r
 
 **`PublicRecipe` carries no recipe id.** The client builds a synthetic one, `"share:" + token`, only for `RecipeView`'s own bookkeeping such as the servings memory key; nothing sends it back to the server.
 
-**Images load through `publicImageUrl`.** `RecipeView`, `ImageGallery` and `Lightbox` take an optional `src` override that defaults to the session-authenticated `imageUrl`. The public page passes `publicImageUrl`, which points at `/public-images/{token}/…`.
+**Images load through `publicImageUrl`.** `RecipeView`, `ImageGallery` and `Lightbox` take an optional override of the session-authenticated `imageUrl`. The public page passes `publicImageUrl`, which points at `/public-images/{token}/…`, and a linked recipe's step photos go through it too.
+
+**Linked recipes unfold as in the app, without a way to them.** The page hands `RecipeView` a `LinkedContent` without a `slug`, and `LinkedHint` offers "Open recipe" only with one. `strangers` drops the "Recipe deleted" note.
 
 **A token that serves nothing renders the page's own "This link has expired" state, never SvelteKit's error page.** Every dead case reads the same, because the API's `404` is the same ([Design system](/architecture/design-brand#wordmark-and-lockups) owns the pose). `e2e/public-shares-stateless.test.ts` holds it.
 

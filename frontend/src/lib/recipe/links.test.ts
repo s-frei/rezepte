@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Ingredient, IngredientGroup, LinkedRecipe, Step } from '#lib/api/recipes.js';
+import type { Ingredient, LinkedRecipe, Step } from '#lib/api/recipes.js';
 import {
 	amountBeside,
 	amountLabel,
@@ -14,7 +14,6 @@ import {
 	needParts,
 	readServings,
 	sameNeed,
-	stepNaming,
 	wholeLabel
 } from './links';
 import { readFor } from './scale';
@@ -124,21 +123,20 @@ describe('linkAmount', () => {
 	});
 });
 
-describe('stepNaming', () => {
-	const group: IngredientGroup = { name: null, ingredients: [oneServing] };
-
-	it('finds the first step that references the line in its group', () => {
-		const steps = [step('Rest.'), step('Roll the Dough.', 'Dough'), step('Fold Dough.', 'Dough')];
-		expect(stepNaming(steps, group, oneServing)).toBe(1);
-		expect(stepNaming(steps, { ...group, name: 'Base' }, oneServing)).toBeNull();
-	});
-
-	it('is null when no step names the line', () => {
-		expect(stepNaming([step('Rest.')], group, oneServing)).toBeNull();
-	});
-});
-
 describe('linkedPlaces', () => {
+	it('is the first step that references the line in its group', () => {
+		const at = (group: string | null, ...steps: Step[]) =>
+			linkedPlaces({
+				ingredientGroups: [{ name: group, ingredients: [oneServing] }],
+				steps,
+				linkedRecipes: [linked({ steps: [step('Knead.')] })]
+			})[0].at;
+		const steps = [step('Rest.'), step('Roll the Dough.', 'Dough'), step('Fold Dough.', 'Dough')];
+		expect(at(null, ...steps)).toBe(1);
+		expect(at('Base', ...steps)).toBeNull();
+		expect(at(null, step('Rest.'))).toBeNull();
+	});
+
 	it('has a recipe with steps once per place, with the lines that share it', () => {
 		const base = line({ name: 'Base', linkedRecipeId: 'dough', linkedAs: 'servings' });
 		const lid = { ...base, name: 'Lid' };

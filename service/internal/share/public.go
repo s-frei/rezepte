@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -31,13 +32,41 @@ const notAvailable = "not available"
 // stranger which case they hit.
 func errNotAvailable() error { return httpserver.PublicNotFound(notAvailable) }
 
-// PublicImage is a photo of a publicly shared recipe. Its files are served at
+// PublicImage is a photo of a publicly shared recipe or of one it links. Its files are served at
 // /public-images/{token}/{id}/{thumb|detail|original}.jpg.
 type PublicImage struct {
 	ID     string            `json:"id"`
 	Width  int               `json:"width" doc:"Width of the original variant in pixels"`
 	Height int               `json:"height" doc:"Height of the original variant in pixels"`
 	Focus  recipe.ImageFocus `json:"focus"`
+}
+
+// PublicIngredient is an ingredient line as a stranger reads it. A line that
+// links a recipe names it by its key among the shown ones.
+type PublicIngredient struct {
+	Quantity       *float64        `json:"quantity" nullable:"true"`
+	Unit           *string         `json:"unit" nullable:"true"`
+	Name           string          `json:"name"`
+	Note           *string         `json:"note" nullable:"true"`
+	LinkedRecipeID *string         `json:"linkedRecipeId,omitempty" required:"false" nullable:"true" doc:"A key into linkedRecipes, not a recipe id. Absent with linkedAs set, the linked recipe is not shown here."`
+	LinkedAs       recipe.LinkForm `json:"linkedAs,omitempty" required:"false" enum:"recipes,servings" doc:"What the quantity of a linked line counts: whole recipes or servings"`
+}
+
+// PublicIngredientGroup is a named (or unnamed) group of PublicIngredients.
+type PublicIngredientGroup struct {
+	Name        *string            `json:"name" nullable:"true"`
+	Ingredients []PublicIngredient `json:"ingredients" nullable:"false"`
+}
+
+// PublicLinkedRecipe is a recipe the shared one links, as much of it as the
+// page unfolds. Its own links carry no key: a stranger gets one level.
+type PublicLinkedRecipe struct {
+	ID               string                  `json:"id" doc:"The key ingredient lines name it by, not a recipe id"`
+	Title            string                  `json:"title"`
+	Servings         int                     `json:"servings"`
+	IngredientGroups []PublicIngredientGroup `json:"ingredientGroups" nullable:"false"`
+	Steps            []recipe.Step           `json:"steps" nullable:"false"`
+	Images           []PublicImage           `json:"images" nullable:"false"`
 }
 
 // PublicRecipe is what a public link shows: the recipe's content and nothing
@@ -47,20 +76,21 @@ type PublicImage struct {
 // page name them, since the page has no session to read the settings with. It is its own type, built field by field, never recipe.Recipe:
 // a field added there must not reach a stranger by accident.
 type PublicRecipe struct {
-	Title            string                   `json:"title"`
-	Description      string                   `json:"description"`
-	Servings         int                      `json:"servings"`
-	PrepMinutes      *int                     `json:"prepMinutes" nullable:"true"`
-	CookMinutes      *int                     `json:"cookMinutes" nullable:"true"`
-	SourceURL        *string                  `json:"sourceUrl" nullable:"true"`
-	SourceName       *string                  `json:"sourceName" nullable:"true"`
-	Tags             []string                 `json:"tags" nullable:"false"`
-	IngredientGroups []recipe.IngredientGroup `json:"ingredientGroups" nullable:"false"`
-	Steps            []recipe.Step            `json:"steps" nullable:"false"`
-	Images           []PublicImage            `json:"images" nullable:"false"`
-	CoverImageID     *string                  `json:"coverImageId" nullable:"true"`
-	Attribution      bool                     `json:"attribution" doc:"Whether the page names Rezepte, with a link to the project, at its foot"`
-	SharedBy         *Sharer                  `json:"sharedBy,omitempty" required:"false" doc:"The member who shared the recipe, only while the owner lets public pages name them (publicShareSharer)"`
+	Title            string                  `json:"title"`
+	Description      string                  `json:"description"`
+	Servings         int                     `json:"servings"`
+	PrepMinutes      *int                    `json:"prepMinutes" nullable:"true"`
+	CookMinutes      *int                    `json:"cookMinutes" nullable:"true"`
+	SourceURL        *string                 `json:"sourceUrl" nullable:"true"`
+	SourceName       *string                 `json:"sourceName" nullable:"true"`
+	Tags             []string                `json:"tags" nullable:"false"`
+	IngredientGroups []PublicIngredientGroup `json:"ingredientGroups" nullable:"false"`
+	Steps            []recipe.Step           `json:"steps" nullable:"false"`
+	Images           []PublicImage           `json:"images" nullable:"false"`
+	CoverImageID     *string                 `json:"coverImageId" nullable:"true"`
+	LinkedRecipes    []PublicLinkedRecipe    `json:"linkedRecipes" nullable:"false" doc:"The recipes its ingredient lines link, each once, one level deep"`
+	Attribution      bool                    `json:"attribution" doc:"Whether the page names Rezepte, with a link to the project, at its foot"`
+	SharedBy         *Sharer                 `json:"sharedBy,omitempty" required:"false" doc:"The member who shared the recipe, only while the owner lets public pages name them (publicShareSharer)"`
 }
 
 // Sharer is the member behind a public link as a stranger may see them: a
@@ -72,23 +102,25 @@ type Sharer struct {
 	AvatarURL   string `json:"avatarUrl,omitempty" required:"false" doc:"The sharer's picture, served at /public-images/{token}/sharer.jpg; absent when they have none"`
 }
 
-// toPublic copies the recipe's content into a PublicRecipe.
+// toPublic copies the content of the recipe and of those it links into a
+// PublicRecipe. The linked ones get keys instead of their ids.
 func toPublic(r recipe.Recipe) PublicRecipe {
-	images := make([]PublicImage, 0, len(r.Images))
-	for _, im := range r.Images {
-		images = append(images, PublicImage{ID: im.ID, Width: im.Width, Height: im.Height, Focus: im.Focus})
-	}
 	tags := r.Tags
 	if tags == nil {
 		tags = []string{}
 	}
-	groups := recipe.Unlinked(r.IngredientGroups)
-	if groups == nil {
-		groups = []recipe.IngredientGroup{}
-	}
-	steps := r.Steps
-	if steps == nil {
-		steps = []recipe.Step{}
+	keys := make(map[string]string, len(r.LinkedRecipes))
+	linked := make([]PublicLinkedRecipe, len(r.LinkedRecipes))
+	for i, l := range r.LinkedRecipes {
+		keys[l.ID] = strconv.Itoa(i + 1)
+		linked[i] = PublicLinkedRecipe{
+			ID:               keys[l.ID],
+			Title:            l.Title,
+			Servings:         l.Servings,
+			IngredientGroups: publicGroups(l.IngredientGroups, nil),
+			Steps:            l.Steps,
+			Images:           publicImages(l.Images),
+		}
 	}
 	return PublicRecipe{
 		Title:            r.Title,
@@ -99,11 +131,38 @@ func toPublic(r recipe.Recipe) PublicRecipe {
 		SourceURL:        r.SourceURL,
 		SourceName:       r.SourceName,
 		Tags:             tags,
-		IngredientGroups: groups,
-		Steps:            steps,
-		Images:           images,
+		IngredientGroups: publicGroups(r.IngredientGroups, keys),
+		Steps:            r.Steps,
+		Images:           publicImages(r.Images),
 		CoverImageID:     r.CoverImageID,
+		LinkedRecipes:    linked,
 	}
+}
+
+// publicGroups copies the lines, naming a linked recipe by its key in keys.
+// One without a key keeps its form, which words its amount, and no more: a
+// stranger does not learn whether it was deleted or is one level too deep.
+func publicGroups(groups []recipe.IngredientGroup, keys map[string]string) []PublicIngredientGroup {
+	out := make([]PublicIngredientGroup, len(groups))
+	for g, group := range groups {
+		lines := make([]PublicIngredient, len(group.Ingredients))
+		for i, ing := range group.Ingredients {
+			lines[i] = PublicIngredient{Quantity: ing.Quantity, Unit: ing.Unit, Name: ing.Name, Note: ing.Note, LinkedAs: ing.LinkedAs}
+			if key, ok := keys[recipe.Deref(ing.LinkedRecipeID)]; ok {
+				lines[i].LinkedRecipeID = &key
+			}
+		}
+		out[g] = PublicIngredientGroup{Name: group.Name, Ingredients: lines}
+	}
+	return out
+}
+
+func publicImages(images []recipe.Image) []PublicImage {
+	out := make([]PublicImage, len(images))
+	for i, im := range images {
+		out[i] = PublicImage{ID: im.ID, Width: im.Width, Height: im.Height, Focus: im.Focus}
+	}
+	return out
 }
 
 type publicInput struct {
@@ -200,8 +259,8 @@ func RegisterPublic(api huma.API, svc *Service, recipes *recipe.Service, images 
 		OperationID: "get-public-image-file",
 		Method:      http.MethodGet,
 		Path:        "/public-images/{token}/{imageId}/{file}",
-		Summary:     "Read a photo of the recipe behind a public link",
-		Description: "No session needed, like get-public-recipe. A photo of another recipe, one removed from the recipe, an unknown size and a link that serves nothing answer 404 alike.",
+		Summary:     "Read a photo of the recipe behind a public link, or of one it links",
+		Description: "No session needed, like get-public-recipe. A photo of a recipe the shared one does not link itself, one removed from its recipe, an unknown size and a link that serves nothing answer 404 alike.",
 		Tags:        []string{"public"},
 		Errors:      []int{404},
 		Responses:   image.JPEGResponses,
@@ -333,14 +392,16 @@ func (s *Service) openPublicImage(ctx context.Context, images *image.Service, to
 		return nil, errNotServed
 	}
 	// The row, not only the file: a photo removed from the recipe is gone
-	// from the link even if its files have not been cleaned up yet.
-	if _, err := s.q.GetImage(ctx, sqlc.GetImageParams{RecipeID: recipeID, ID: imageID}); err != nil {
+	// from the link even if its files have not been cleaned up yet, and so
+	// are those of a recipe it no longer links.
+	img, err := s.q.GetPublicImage(ctx, sqlc.GetPublicImageParams{RecipeID: recipeID, ID: imageID})
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, errNotServed
 		}
 		return nil, fmt.Errorf("get image %s: %w", imageID, err)
 	}
-	f, err := images.Open(recipeID, imageID, variant)
+	f, err := images.Open(img.RecipeID, img.ID, variant)
 	if errors.Is(err, image.ErrNotFound) {
 		return nil, errNotServed
 	}

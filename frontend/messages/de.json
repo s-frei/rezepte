@@ -2593,6 +2593,7 @@
 	"editor_section_has_error": "enthält Fehler",
 	"step_photo_show": "Foto zeigen:",
 	"step_photo_caption": "Schritt {step} · {phrase}",
+	"step_photo_caption_linked": "{recipe}, Schritt {step} · {phrase}",
 	"step_photo_position": "Foto {number} von {count}",
 	"step_photo_enlarge": "Groß ansehen",
 	"step_photo_close": "Foto schließen",

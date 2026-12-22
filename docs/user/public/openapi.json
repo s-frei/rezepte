@@ -6461,6 +6461,120 @@
         ],
         "type": "object"
       },
+      "PublicIngredient": {
+        "additionalProperties": false,
+        "properties": {
+          "linkedAs": {
+            "description": "What the quantity of a linked line counts: whole recipes or servings",
+            "enum": [
+              "recipes",
+              "servings"
+            ],
+            "type": "string"
+          },
+          "linkedRecipeId": {
+            "description": "A key into linkedRecipes, not a recipe id. Absent with linkedAs set, the linked recipe is not shown here.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quantity": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "quantity",
+          "unit",
+          "name",
+          "note"
+        ],
+        "type": "object"
+      },
+      "PublicIngredientGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "ingredients": {
+            "items": {
+              "$ref": "#/components/schemas/PublicIngredient"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "ingredients"
+        ],
+        "type": "object"
+      },
+      "PublicLinkedRecipe": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The key ingredient lines name it by, not a recipe id",
+            "type": "string"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/PublicImage"
+            },
+            "type": "array"
+          },
+          "ingredientGroups": {
+            "items": {
+              "$ref": "#/components/schemas/PublicIngredientGroup"
+            },
+            "type": "array"
+          },
+          "servings": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "servings",
+          "ingredientGroups",
+          "steps",
+          "images"
+        ],
+        "type": "object"
+      },
       "Quantity": {
         "additionalProperties": false,
         "properties": {
@@ -14803,7 +14917,14 @@
                     },
                     "ingredientGroups": {
                       "items": {
-                        "$ref": "#/components/schemas/IngredientGroup"
+                        "$ref": "#/components/schemas/PublicIngredientGroup"
+                      },
+                      "type": "array"
+                    },
+                    "linkedRecipes": {
+                      "description": "The recipes its ingredient lines link, each once, one level deep",
+                      "items": {
+                        "$ref": "#/components/schemas/PublicLinkedRecipe"
                       },
                       "type": "array"
                     },
@@ -14863,6 +14984,7 @@
                     "steps",
                     "images",
                     "coverImageId",
+                    "linkedRecipes",
                     "attribution"
                   ],
                   "type": "object"
@@ -24153,7 +24275,7 @@
     },
     "/public-images/{token}/{imageId}/{file}": {
       "get": {
-        "description": "No session needed, like get-public-recipe. A photo of another recipe, one removed from the recipe, an unknown size and a link that serves nothing answer 404 alike.",
+        "description": "No session needed, like get-public-recipe. A photo of a recipe the shared one does not link itself, one removed from its recipe, an unknown size and a link that serves nothing answer 404 alike.",
         "operationId": "get-public-image-file",
         "parameters": [
           {
@@ -24239,7 +24361,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Read a photo of the recipe behind a public link",
+        "summary": "Read a photo of the recipe behind a public link, or of one it links",
         "tags": [
           "public"
         ]

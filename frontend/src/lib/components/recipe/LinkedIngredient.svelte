@@ -1,7 +1,7 @@
 <script lang="ts">
 	import BookOpen from '@lucide/svelte/icons/book-open';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import type { Ingredient, LinkedRecipe } from '#lib/api/recipes.js';
+	import type { Ingredient, LinkedContent } from '#lib/api/recipes.js';
 	import { lineKeys } from '#lib/recipe/checked.js';
 	import { isChecked, toggleAll } from '#lib/recipe/checked.svelte.js';
 	import { hasIngredients } from '#lib/recipe/fill.js';
@@ -23,12 +23,13 @@
 		to,
 		need,
 		lineKey,
+		strangers = false,
 		open = foldOpen(lineKey),
 		onfold,
 		class: klass = ''
 	}: {
 		ingredient: Ingredient;
-		link: Link & { recipe: LinkedRecipe };
+		link: Link & { recipe: LinkedContent };
 		/** The servings the line is written for. */
 		from: number;
 		/** The servings it is shown for. */
@@ -37,6 +38,8 @@
 		need: number;
 		/** The line's `tickKey`; the ingredients' ticks are kept under it. */
 		lineKey: string;
+		/** As `IngredientList`'s. */
+		strangers?: boolean;
 		open?: boolean;
 		/** The line is about to fold or unfold. */
 		onfold?: () => void;
@@ -108,7 +111,8 @@
 						groups={link.recipe.ingredientGroups}
 						servings={used}
 						baseServings={link.recipe.servings}
-						nested={link.recipe.links}
+						nested={link.recipe.links ?? []}
+						{strangers}
 					/>
 				</div>
 			{/if}

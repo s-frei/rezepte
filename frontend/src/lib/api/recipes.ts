@@ -178,6 +178,15 @@ export type LinkedRecipe = RecipeRef & {
 	links: LinkRef[];
 };
 
+/**
+ * A linked recipe as `RecipeView` unfolds it. On the public page `id` is only
+ * a key and there is no `slug`: a stranger has no way to the recipe itself.
+ */
+export type LinkedContent = Pick<
+	LinkedRecipe,
+	'id' | 'title' | 'servings' | 'ingredientGroups' | 'steps'
+> & { slug?: string; images: GalleryImage[]; links?: LinkRef[] };
+
 export type Recipe = RecipeInput & {
 	id: string;
 	slug: string;
@@ -249,7 +258,7 @@ export type RecipeContent = Pick<
 	// The share's photos carry no size or date: only the editor shows those.
 	images: GalleryImage[];
 	/** As `Recipe.linkedRecipes`; a page without them reads every line as a plain one. */
-	linkedRecipes?: LinkedRecipe[];
+	linkedRecipes?: LinkedContent[];
 };
 
 export type RecipePage = {

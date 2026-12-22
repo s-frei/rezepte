@@ -17,6 +17,7 @@ import (
 	"github.com/s-frei/rezepte/service/internal/image"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/settings"
+	"github.com/s-frei/rezepte/service/internal/share"
 )
 
 // publicHeaders are what every public route sends, success or not.
@@ -65,7 +66,7 @@ func TestPublicRecipeCarriesOnlyTheRecipe(t *testing.T) {
 		t.Fatalf("public recipe: %d %s", rec.Code, rec.Body.String())
 	}
 	checkPublicHeaders(t, "public recipe", rec)
-	want := []string{"attribution", "coverImageId", "cookMinutes", "description", "images", "ingredientGroups", "prepMinutes", "servings", "sourceName", "sourceUrl", "steps", "tags", "title"}
+	want := []string{"attribution", "coverImageId", "cookMinutes", "description", "images", "ingredientGroups", "linkedRecipes", "prepMinutes", "servings", "sourceName", "sourceUrl", "steps", "tags", "title"}
 	slices.Sort(want)
 	if got := keysOf(t, rec.Body.Bytes()); !slices.Equal(got, want) {
 		t.Errorf("keys = %v, want %v", got, want)
@@ -564,38 +565,213 @@ func TestPublicRecipeCarriesStepPhotoLinksByPublicImageID(t *testing.T) {
 	}
 }
 
-// TestPublicRecipeCarriesNoRecipeIDs: a stranger learns the linked line's
-// name, never which recipe of the instance it names.
-func TestPublicRecipeCarriesNoRecipeIDs(t *testing.T) {
-	s := newStack(t)
-	ctx := context.Background()
-	in := s.recipe.Input
-	in.Title = "Hidden dough"
-	dough, err := s.recipes.Create(ctx, s.member.ID, in)
-	if err != nil {
-		t.Fatal(err)
+// linkedStack is a stack with a chain of linked recipes, each with a photo in
+// its first step: the shared tarte links the dough, the dough a spice mix.
+type linkedStack struct {
+	*stack
+	tarte, dough, spice                recipe.Recipe
+	tartePhoto, doughPhoto, spicePhoto recipe.Image
+	share                              share.Share
+	mia                                *http.Cookie
+}
+
+func newLinkedStack(t *testing.T) *linkedStack {
+	t.Helper()
+	l := &linkedStack{stack: newStack(t)}
+	recipeWith := func(title string, line recipe.Ingredient) (recipe.Recipe, recipe.Image) {
+		t.Helper()
+		r := l.newRecipe(t, title)
+		photo := l.upload(t, r.ID)
+		in := r.Input
+		in.Servings = 3
+		in.IngredientGroups = []recipe.IngredientGroup{{Ingredients: []recipe.Ingredient{line}}}
+		in.Steps = []recipe.Step{{
+			Text:       line.Name + " vorbereiten.",
+			References: []recipe.IngredientRef{{Word: line.Name, IngredientName: line.Name}},
+			Photos:     []recipe.StepPhoto{{Phrase: "vorbereiten", ImageID: photo.ID}},
+		}}
+		r, err := l.recipes.Update(context.Background(), r.ID, l.member, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, photo
 	}
-	in.Title = "Tarte"
-	in.IngredientGroups = []recipe.IngredientGroup{{Ingredients: []recipe.Ingredient{
-		{Quantity: new(1.0), Name: "Base", LinkedRecipeID: &dough.ID, LinkedAs: recipe.LinkRecipes},
-	}}}
-	in.Steps = nil
-	tarte, err := s.recipes.Create(ctx, s.member.ID, in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sh := s.create(t, s.login(t, s.member), tarte.ID, `{"days":null}`)
-	rec := s.do(http.MethodGet, "/api/v1/public/shares/"+tokenOf(sh), "", nil)
+	l.spice, l.spicePhoto = recipeWith("Geheimgewürz", recipe.Ingredient{Name: "Kardamom"})
+	l.dough, l.doughPhoto = recipeWith("Hefeteig", recipe.Ingredient{Name: "Würze", Quantity: new(1.0), LinkedRecipeID: &l.spice.ID, LinkedAs: recipe.LinkRecipes})
+	l.tarte, l.tartePhoto = recipeWith("Tarte", recipe.Ingredient{Name: "Boden", Quantity: new(1.0), LinkedRecipeID: &l.dough.ID, LinkedAs: recipe.LinkServings})
+	l.mia = l.login(t, l.member)
+	l.share = l.create(t, l.mia, l.tarte.ID, `{"days":null}`)
+	return l
+}
+
+func (l *linkedStack) public(t *testing.T) (share.PublicRecipe, string) {
+	t.Helper()
+	rec := l.do(http.MethodGet, "/api/v1/public/shares/"+tokenOf(l.share), "", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("public recipe: %d %s", rec.Code, rec.Body.String())
 	}
-	body := rec.Body.String()
-	if !strings.Contains(body, `"Base"`) {
-		t.Errorf("the line's name is missing: %s", body)
+	return decode[share.PublicRecipe](t, rec), rec.Body.String()
+}
+
+// wantPhoto checks how the token's image route answers for every variant.
+func (l *linkedStack) wantPhoto(t *testing.T, what, token string, photo recipe.Image, status int) {
+	t.Helper()
+	for _, variant := range []string{"thumb", "detail", "original"} {
+		rec := l.do(http.MethodGet, "/public-images/"+token+"/"+photo.ID+"/"+variant+".jpg", "", nil)
+		if rec.Code != status {
+			t.Errorf("%s, %s: %d, want %d", what, variant, rec.Code, status)
+		}
+		checkPublicHeaders(t, what, rec)
 	}
-	for _, secret := range []string{dough.ID, dough.Slug, "linkedRecipeId", "linkedAs"} {
+}
+
+// unlink makes the tarte's line a plain one.
+func (l *linkedStack) unlink(t *testing.T) {
+	t.Helper()
+	in := l.tarte.Input
+	in.IngredientGroups = recipe.Unlinked(in.IngredientGroups)
+	if _, err := l.recipes.Update(context.Background(), l.tarte.ID, l.member, in); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPublicRecipeFoldsLinkedRecipesIn(t *testing.T) {
+	l := newLinkedStack(t)
+	got, _ := l.public(t)
+	line := got.IngredientGroups[0].Ingredients[0]
+	if line.Name != "Boden" || recipe.Deref(line.LinkedRecipeID) != "1" || line.LinkedAs != recipe.LinkServings {
+		t.Errorf("line = %+v, want Boden keyed 1 as servings", line)
+	}
+	if len(got.LinkedRecipes) != 1 {
+		t.Fatalf("linked recipes = %+v, want the dough", got.LinkedRecipes)
+	}
+	dough := got.LinkedRecipes[0]
+	if dough.ID != "1" || dough.Title != "Hefeteig" || dough.Servings != 3 || len(dough.Steps) != 1 {
+		t.Errorf("dough = %+v", dough)
+	}
+	if len(dough.Images) != 1 || dough.Steps[0].Photos[0].ImageID != dough.Images[0].ID {
+		t.Errorf("the dough's step photo is not among its images: %+v", dough)
+	}
+	nested := dough.IngredientGroups[0].Ingredients[0]
+	if nested.Name != "Würze" || nested.LinkedRecipeID != nil || nested.LinkedAs != recipe.LinkRecipes {
+		t.Errorf("nested line = %+v, want its form and no key", nested)
+	}
+}
+
+// TestPublicRecipeKeysEachLinkedRecipe: every linked line leads to its own
+// recipe's content, and a plain one keeps its unit.
+func TestPublicRecipeKeysEachLinkedRecipe(t *testing.T) {
+	l := newLinkedStack(t)
+	in := l.tarte.Input
+	in.Steps = nil
+	in.IngredientGroups = []recipe.IngredientGroup{{Ingredients: []recipe.Ingredient{
+		{Name: "Boden", Quantity: new(1.0), LinkedRecipeID: &l.dough.ID, LinkedAs: recipe.LinkServings},
+		{Name: "Gewürz", Quantity: new(1.0), LinkedRecipeID: &l.spice.ID, LinkedAs: recipe.LinkRecipes},
+		{Name: "Boden für den Deckel", Quantity: new(1.0), LinkedRecipeID: &l.dough.ID, LinkedAs: recipe.LinkServings},
+		{Name: "Mehl", Quantity: new(200.0), Unit: new("g")},
+	}}}
+	if _, err := l.recipes.Update(context.Background(), l.tarte.ID, l.member, in); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := l.public(t)
+	type content struct{ title, ingredient string }
+	byKey := map[string]content{}
+	for _, r := range got.LinkedRecipes {
+		byKey[r.ID] = content{r.Title, r.IngredientGroups[0].Ingredients[0].Name}
+	}
+	if len(got.LinkedRecipes) != 2 || len(byKey) != 2 {
+		t.Fatalf("linked recipes = %+v, want the dough and the spice mix under a key each", got.LinkedRecipes)
+	}
+	lines := got.IngredientGroups[0].Ingredients
+	for i, want := range []content{{"Hefeteig", "Würze"}, {"Geheimgewürz", "Kardamom"}, {"Hefeteig", "Würze"}} {
+		if c := byKey[recipe.Deref(lines[i].LinkedRecipeID)]; c != want {
+			t.Errorf("%s leads to %+v, want %+v", lines[i].Name, c, want)
+		}
+	}
+	if flour := lines[3]; recipe.Deref(flour.Unit) != "g" || flour.LinkedRecipeID != nil {
+		t.Errorf("flour = %+v, want 200 g and no key", flour)
+	}
+}
+
+// TestPublicRecipeCarriesNoRecipeIDs: a stranger reads what the shared recipe
+// links, never which recipe of the instance that is, and nothing of a recipe
+// two links away.
+func TestPublicRecipeCarriesNoRecipeIDs(t *testing.T) {
+	l := newLinkedStack(t)
+	_, body := l.public(t)
+	secrets := []string{
+		l.tarte.ID, l.dough.ID, `"` + l.dough.Slug + `"`, l.spice.ID, l.spice.Slug, l.spice.Title, "Kardamom", l.spicePhoto.ID,
+		l.member.ID, l.member.Username, "usedIn", "cannotLink", "publicThrough", "createdBy", "slug",
+	}
+	for _, secret := range secrets {
 		if strings.Contains(body, secret) {
 			t.Errorf("the public answer holds %q: %s", secret, body)
 		}
 	}
+
+	l.unlink(t)
+	got, body := l.public(t)
+	if len(got.LinkedRecipes) != 0 || strings.Contains(body, "Hefeteig") || strings.Contains(body, l.doughPhoto.ID) {
+		t.Errorf("the dough is still there after the tarte unlinked it: %s", body)
+	}
+}
+
+// TestPublicImagesServeLinkedStepPhotos: a token opens the photos of the
+// shared recipe and of the recipes it links itself, while it links them and
+// while the link serves, and no others.
+func TestPublicImagesServeLinkedStepPhotos(t *testing.T) {
+	l := newLinkedStack(t)
+	ctx := context.Background()
+	token := tokenOf(l.share)
+	stranger := l.newRecipe(t, "Tomatensalat")
+	strangerPhoto := l.upload(t, stranger.ID)
+	other := tokenOf(l.create(t, l.mia, stranger.ID, `{"days":null}`))
+	doughOnly := tokenOf(l.create(t, l.mia, l.dough.ID, `{"days":null}`))
+
+	l.wantPhoto(t, "the tarte's own", token, l.tartePhoto, http.StatusOK)
+	l.wantPhoto(t, "the linked dough's", token, l.doughPhoto, http.StatusOK)
+	l.wantPhoto(t, "one two levels deep", token, l.spicePhoto, http.StatusNotFound)
+	l.wantPhoto(t, "one of a recipe not linked", token, strangerPhoto, http.StatusNotFound)
+	l.wantPhoto(t, "the dough's by another recipe's token", other, l.doughPhoto, http.StatusNotFound)
+	l.wantPhoto(t, "one of a recipe that links the shared one", doughOnly, l.tartePhoto, http.StatusNotFound)
+
+	if err := l.settings.SetPublicShares(ctx, l.owner, false); err != nil {
+		t.Fatal(err)
+	}
+	l.wantPhoto(t, "the dough's while sharing is off", token, l.doughPhoto, http.StatusNotFound)
+	if err := l.settings.SetPublicShares(ctx, l.owner, true); err != nil {
+		t.Fatal(err)
+	}
+
+	l.unlink(t)
+	l.wantPhoto(t, "the dough's after the unlink", token, l.doughPhoto, http.StatusNotFound)
+	l.wantPhoto(t, "the tarte's after the unlink", token, l.tartePhoto, http.StatusOK)
+	if _, err := l.recipes.Update(ctx, l.tarte.ID, l.member, l.tarte.Input); err != nil {
+		t.Fatal(err)
+	}
+	l.wantPhoto(t, "the dough's, linked again", token, l.doughPhoto, http.StatusOK)
+
+	if rec := l.do(http.MethodDelete, "/api/v1/shares/"+l.share.ID, "", l.mia); rec.Code != http.StatusNoContent {
+		t.Fatalf("revoke: %d", rec.Code)
+	}
+	l.wantPhoto(t, "the dough's after the revoke", token, l.doughPhoto, http.StatusNotFound)
+	if rec := l.do(http.MethodGet, "/api/v1/public/shares/"+token, "", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("the recipe after the revoke: %d", rec.Code)
+	}
+}
+
+func TestPublicRecipeSurvivesDeletedLink(t *testing.T) {
+	l := newLinkedStack(t)
+	if err := l.recipes.Delete(context.Background(), l.dough.ID, l.member); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := l.public(t)
+	line := got.IngredientGroups[0].Ingredients[0]
+	if line.Name != "Hefeteig" || recipe.Deref(line.Quantity) != 1 || line.LinkedRecipeID != nil || line.LinkedAs != recipe.LinkServings {
+		t.Errorf("line = %+v, want a readable one that keeps its form", line)
+	}
+	if len(got.LinkedRecipes) != 0 {
+		t.Errorf("linked recipes = %+v, want none", got.LinkedRecipes)
+	}
+	l.wantPhoto(t, "the deleted dough's", tokenOf(l.share), l.doughPhoto, http.StatusNotFound)
 }

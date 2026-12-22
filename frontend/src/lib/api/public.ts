@@ -10,6 +10,16 @@ import { BASE } from './client';
 
 export type PublicImage = { id: string; width: number; height: number; focus: ImageFocus };
 
+/** A recipe the shared one links; `id` is the key its lines name it by, not a recipe id. */
+export type PublicLinkedRecipe = {
+	id: string;
+	title: string;
+	servings: number;
+	ingredientGroups: IngredientGroup[];
+	steps: Step[];
+	images: PublicImage[];
+};
+
 export type PublicRecipe = {
 	title: string;
 	description: string;
@@ -23,6 +33,8 @@ export type PublicRecipe = {
 	steps: Step[];
 	images: PublicImage[];
 	coverImageId: string | null;
+	/** One level deep: a link of theirs is a plain line. */
+	linkedRecipes: PublicLinkedRecipe[];
 	/** Whether the page names Rezepte at its foot - the owner's setting, since a stranger has no session to read it with. */
 	attribution: boolean;
 	/** Who shared it, only while the owner lets public pages name them: a name, a color and, when they have one, their picture at the share-scoped `/public-images/{token}/sharer.jpg`. */

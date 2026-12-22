@@ -4,9 +4,14 @@
 	import Moon from '@lucide/svelte/icons/moon';
 	import Sun from '@lucide/svelte/icons/sun';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { publicImageUrl } from '#lib/api/public.js';
+	import { publicImageUrl, type PublicImage } from '#lib/api/public.js';
 	import { PROJECT_URL, SOURCE_URL } from '#lib/docs.js';
-	import type { ImageVariant, RecipeContent } from '#lib/api/recipes.js';
+	import type {
+		GalleryImage,
+		ImageVariant,
+		LinkedContent,
+		RecipeContent
+	} from '#lib/api/recipes.js';
 	import linkExpiredArt from '$brand/lockups/rezepte-mascot-link-expired.webp?url';
 	import BrandTab from '#lib/components/brand/BrandTab.svelte';
 	import PoseCard from '#lib/components/brand/PoseCard.svelte';
@@ -31,9 +36,17 @@
 		data.recipe && {
 			...data.recipe,
 			id: `share:${data.token}`,
-			images: data.recipe.images.map((image, position) => ({ ...image, position }))
+			images: placed(data.recipe.images),
+			linkedRecipes: data.recipe.linkedRecipes.map((linked) => ({
+				...linked,
+				images: placed(linked.images)
+			}))
 		}
 	);
+
+	function placed(images: PublicImage[]): GalleryImage[] {
+		return images.map((image, position) => ({ ...image, position }));
+	}
 
 	const sharedBy = $derived(data.recipe?.sharedBy);
 
@@ -51,7 +64,12 @@
 	let lightboxOpen = $state(false);
 	let lightboxIndex = $state(0);
 
-	function openLightbox(index: number) {
+	// Whose photos it shows: this recipe's, or those of a linked one a step showed.
+	let lightboxOf = $state.raw<LinkedContent>();
+	const pictured = $derived(lightboxOf ?? recipe);
+
+	function openLightbox(index: number, of?: LinkedContent) {
+		lightboxOf = of;
 		lightboxIndex = index;
 		lightboxOpen = true;
 	}
@@ -81,7 +99,7 @@
 
 	<main class="flex-1">
 		{#if recipe}
-			<RecipeView {recipe} {imageSrc} onopenimage={openLightbox}>
+			<RecipeView {recipe} {imageSrc} strangers onopenimage={openLightbox}>
 				{#snippet belowSource()}
 					<!-- Only while the owner lets the page name the sharer: the
 					     title block's last word, who handed the recipe on. -->
@@ -159,13 +177,13 @@
 	{/if}
 </div>
 
-{#if recipe}
+{#if pictured}
 	<Lightbox
 		bind:open={lightboxOpen}
 		bind:index={lightboxIndex}
-		recipeId={recipe.id}
-		title={recipe.title}
-		images={recipe.images}
+		recipeId={pictured.id}
+		title={pictured.title}
+		images={pictured.images}
 		src={imageSrc}
 	/>
 {/if}

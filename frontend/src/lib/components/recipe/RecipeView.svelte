@@ -8,7 +8,7 @@
 	import {
 		imageUrl,
 		type ImageVariant,
-		type LinkedRecipe,
+		type LinkedContent,
 		type RecipeContent,
 		type StepPhoto
 	} from '#lib/api/recipes.js';
@@ -33,6 +33,7 @@
 	let {
 		recipe,
 		imageSrc,
+		strangers = false,
 		tagHref,
 		onopenimage,
 		byline,
@@ -63,13 +64,16 @@
 		 * padding, so only a page with exactly those sets it (the recipe page;
 		 * the share page has its own header above). */
 		sheet?: boolean;
-		/** Forwarded to `ImageGallery`; defaults there to the signed-in `imageUrl` route. */
+		/** Every photo's address, those of linked recipes too; by default the signed-in
+		 * `imageUrl` route. */
 		imageSrc?: (imageId: string, variant: ImageVariant) => string;
+		/** Read through a public link, by someone who learns nothing of a recipe that is not shown. */
+		strangers?: boolean;
 		/** A tag's destination. Omitted renders plain, non-interactive chips. */
 		tagHref?: (tag: string) => string;
 		/** Called with the index of the picture the caller tapped/clicked, for a lightbox it
 		 * owns; `of` is the linked recipe the picture belongs to, if not this one. */
-		onopenimage: (index: number, of?: LinkedRecipe) => void;
+		onopenimage: (index: number, of?: LinkedContent) => void;
 		/** The line under the title, before the description - the detail
 		 * page's byline: the author, then Lecker (`RecipeByline`). */
 		byline?: Snippet;
@@ -138,7 +142,7 @@
 		photo: StepPhoto;
 		anchor: HTMLElement;
 		step: number;
-		of?: LinkedRecipe;
+		of?: LinkedContent;
 	} | null>(null);
 	let photoOpen = $state(false);
 </script>
@@ -399,6 +403,7 @@
 					cover={recipe.images.find((i) => i.id === recipe.coverImageId) ?? null}
 					{onplanned}
 					linked={recipe.linkedRecipes}
+					{strangers}
 				/>
 			{/key}
 		{/if}
@@ -500,10 +505,8 @@
 	photo={photo?.photo ?? null}
 	anchor={photo?.anchor ?? null}
 	images={photo?.of?.images ?? recipe.images}
-	src={(id, variant) =>
-		photo?.of || !imageSrc
-			? imageUrl(photo?.of?.id ?? recipe.id, id, variant)
-			: imageSrc(id, variant)}
+	src={imageSrc ?? ((id, variant) => imageUrl(photo?.of?.id ?? recipe.id, id, variant))}
 	stepNumber={photo?.step ?? 1}
+	of={photo?.of?.title}
 	onenlarge={(index) => onopenimage(index, photo?.of)}
 />

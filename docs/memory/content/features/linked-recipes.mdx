@@ -8,7 +8,7 @@ An ingredient line can name another recipe instead of something one buys: the pl
 <Callout type="warn" title="Traps">
 
 - A whole-document write that leaves out `linkedRecipeId` unlinks the line, so every client sends both fields back ([what a line stores](#what-a-line-stores)).
-- A new surface that hands a recipe to a stranger runs its groups through `Unlinked` first ([outside the instance](#outside-the-instance)).
+- A new surface that hands a recipe to a stranger never passes on a linked recipe's id ([outside the instance](#outside-the-instance)).
 
 </Callout>
 
@@ -79,7 +79,7 @@ An ingredient line can name another recipe instead of something one buys: the pl
 
 ### Outside the instance
 
-**A public link never says which recipe a line links.** `toPublic` in `service/internal/share/public.go` passes the groups through `recipe.Unlinked`, so a stranger reads the line's name and no id ([Public shares](/features/public-shares)).
+**A public link shows the linked recipes folded in, one level deep, and never which recipes of the instance they are** ([Public shares](/features/public-shares#linked-recipes)).
 
 ## Why it is this way
 

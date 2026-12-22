@@ -60,11 +60,17 @@ A member shares a recipe with people outside the instance through a link that op
 
 **`GET /api/v1/public/shares/{token}` answers `PublicRecipe`** (`service/internal/share/public.go`), built field by field so a field added to the recipe cannot reach a stranger by accident. Step `photos` name image ids only.
 
-**Every token that serves nothing answers the identical `404` `"not available"`**, so nobody learns whether it was unknown, revoked, paused, limited or expired. The `/public-images/{token}/…` routes (`RegisterPublic`) serve only while the share serves, and only its recipe's photos or its sharer's picture.
+**Every token that serves nothing answers the identical `404` `"not available"`**, so nobody learns whether it was unknown, revoked, paused, limited or expired. The `/public-images/{token}/…` routes (`RegisterPublic`) serve only while the share serves, and only the photos its page shows ([Linked recipes](#linked-recipes)) or its sharer's picture.
 
 **`/s/{token}` gets its link preview from `Service.ForRequest`.** `main.go` composes it ahead of the internal preview in `httpserver.PreviewFuncs`. The preview shows the recipe's cover only, never a person's picture.
 
 **Every public route sends `no-referrer`, `noindex` and `private, no-cache` headers.** The API, the image routes and the `/s/*` shell (`share.ShellHeaders`, also covering `/unsubscribe`) get them. No `Referer` carries the token, nothing is indexed, and a revoke stops a cached page or picture at once. `SourceCredit.svelte` sets `rel="noreferrer"` on every page alike.
+
+### Linked recipes
+
+**A link shows the recipes its recipe links, one level deep.** `PublicRecipe.linkedRecipes` holds each one's title, servings, ingredients, steps and photos. A line names it by a key ("1", "2"), never by its id. A link one level deeper and one to a deleted recipe both keep `linkedAs` without a key: the amount still reads as written. In the shared recipe such a line is a deleted link and stays unmarked; inside a linked recipe the two cannot be told apart, so both get the closed book.
+
+**The photo route follows the links as they stand.** `GetPublicImage` finds a photo only in the shared recipe or in one its lines link at that moment, so an unlink closes it like a revoke. `TestPublicImagesServeLinkedStepPhotos` holds the boundary: another token, a second level, an unlinked recipe.
 
 ### The public page
 

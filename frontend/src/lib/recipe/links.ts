@@ -1,6 +1,7 @@
 import type {
 	Ingredient,
 	IngredientGroup,
+	LinkedContent,
 	LinkedRecipe,
 	LinkForm,
 	RecipeRef,
@@ -20,7 +21,7 @@ import { readFor, roundScaled, scaleQuantity } from './scale';
 import { clampServings } from './servings';
 
 /** How a line links another recipe; `recipe` is null once that recipe was deleted. */
-export type Link<T = LinkedRecipe> = { recipe: T | null; form: LinkForm };
+export type Link<T = LinkedContent> = { recipe: T | null; form: LinkForm };
 
 /**
  * The link of a line, null for a plain one. A recipe missing from `linked`
@@ -104,26 +105,43 @@ const wordsFor = (step: Step, group: Group, ing: Ingredient): string[] =>
 		)
 		.map((ref) => ref.word);
 
-/** The steps that reference the line. */
-const stepsNaming = (steps: Step[], group: Group, ing: Ingredient): number[] =>
-	steps.flatMap((step, index) => (wordsFor(step, group, ing).length ? [index] : []));
+type Linking<T extends { id: string }> = {
+	ingredientGroups: IngredientGroup[];
+	steps: Step[];
+	linkedRecipes: T[];
+};
 
-/** The first step that references the line; null when none does. */
-export const stepNaming = (...line: Parameters<typeof stepsNaming>): number | null =>
-	stepsNaming(...line)[0] ?? null;
+/** A linked line, the steps that name it, and how far into the first one's text; Infinity without one. */
+type Named<T> = { linked: T; line: Ingredient; atSteps: number[]; from: number };
 
-/** How far into the text of step `at` its first mention of the line is; past every other without one. */
-const mention = (steps: Step[], at: number | null, group: Group, ing: Ingredient): number =>
-	at === null
-		? Infinity
-		: Math.min(
-				...wordsFor(steps[at], group, ing).map(
-					(word) => firstWordMatch(steps[at].text, word)?.from ?? Infinity
-				)
-			);
-
-/** Ascending, for `sort`; two Infinities are equal. */
-const ascending = (a: number, b: number): number => (a === b ? 0 : a - b);
+/**
+ * The lines that link a recipe by the first step that names one, then its
+ * place in that step's sentence, then the list. Those no step names stand at
+ * `unnamed`.
+ */
+function linkedLines<T extends { id: string }>(
+	{ ingredientGroups, steps, linkedRecipes }: Linking<T>,
+	unnamed: number
+): Named<T>[] {
+	return (
+		ingredientGroups
+			.flatMap((group) =>
+				group.ingredients.flatMap((line): Named<T>[] => {
+					const linked = linkOf(line, linkedRecipes)?.recipe;
+					if (!linked) return [];
+					const words = steps.map((step) => wordsFor(step, group, line));
+					const atSteps = words.flatMap((some, index) => (some.length ? [index] : []));
+					const [at] = atSteps;
+					const mentions = (words[at] ?? []).map(
+						(word) => firstWordMatch(steps[at].text, word)?.from ?? Infinity
+					);
+					return [{ linked, line, atSteps, from: Math.min(...mentions) }];
+				})
+			)
+			// Two Infinities differ by NaN and are equal, which keeps the list's order.
+			.sort((a, b) => (a.atSteps[0] ?? unnamed) - (b.atSteps[0] ?? unnamed) || a.from - b.from || 0)
+	);
+}
 
 /**
  * Where the method unfolds the steps of linked recipes: under the first step
@@ -131,27 +149,16 @@ const ascending = (a: number, b: number): number => (a === b ? 0 : a - b);
  * Lines that link one recipe in one place share it. Those of one step stand
  * as its sentence names them.
  */
-export function linkedPlaces(recipe: {
-	ingredientGroups: IngredientGroup[];
-	steps: Step[];
-	linkedRecipes: LinkedRecipe[];
-}): { recipe: LinkedRecipe; at: number | null; lines: Ingredient[] }[] {
-	const places: (ReturnType<typeof linkedPlaces>[number] & { from: number })[] = [];
-	for (const group of recipe.ingredientGroups)
-		for (const line of group.ingredients) {
-			const linked = linkOf(line, recipe.linkedRecipes)?.recipe;
-			if (!linked?.steps.length) continue;
-			const at = stepNaming(recipe.steps, group, line);
-			const from = mention(recipe.steps, at, group, line);
-			const same = places.find((one) => one.at === at && one.recipe.id === linked.id);
-			if (same) {
-				same.lines.push(line);
-				same.from = Math.min(same.from, from);
-			} else places.push({ recipe: linked, at, lines: [line], from });
-		}
-	return places
-		.sort((a, b) => ascending(a.at ?? -1, b.at ?? -1) || ascending(a.from, b.from))
-		.map(({ recipe, at, lines }) => ({ recipe, at, lines }));
+export function linkedPlaces(recipe: Linking<LinkedContent>) {
+	const places: { recipe: LinkedContent; at: number | null; lines: Ingredient[] }[] = [];
+	for (const { linked, line, atSteps } of linkedLines(recipe, -1)) {
+		if (!linked.steps.length) continue;
+		const at = atSteps[0] ?? null;
+		const same = places.find((one) => one.at === at && one.recipe === linked);
+		if (same) same.lines.push(line);
+		else places.push({ recipe: linked, at, lines: [line] });
+	}
+	return places;
 }
 
 /**
@@ -161,30 +168,14 @@ export function linkedPlaces(recipe: {
  * linked twice stands once, where it is needed first, with the steps of all
  * its lines.
  */
-export function linkedOrder(recipe: {
-	ingredientGroups: IngredientGroup[];
-	steps: Step[];
-	linkedRecipes: LinkedRecipe[];
-}): { linked: LinkedRecipe; atSteps: number[] }[] {
-	const lines = recipe.ingredientGroups.flatMap((group) =>
-		group.ingredients.flatMap((line) => {
-			const linked = linkOf(line, recipe.linkedRecipes)?.recipe;
-			if (!linked) return [];
-			const atSteps = stepsNaming(recipe.steps, group, line);
-			return [{ linked, atSteps, from: mention(recipe.steps, atSteps[0] ?? null, group, line) }];
-		})
-	);
-	// `sort` is stable, so what is equal keeps the list's order.
-	lines.sort(
-		(a, b) =>
-			ascending(a.atSteps[0] ?? Infinity, b.atSteps[0] ?? Infinity) || ascending(a.from, b.from)
-	);
-	return lines
-		.filter((a, i) => lines.findIndex((b) => b.linked.id === a.linked.id) === i)
-		.map(({ linked }) => {
-			const all = lines.filter((b) => b.linked.id === linked.id).flatMap((b) => b.atSteps);
-			return { linked, atSteps: [...new Set(all)].sort((a, b) => a - b) };
-		});
+export function linkedOrder(
+	recipe: Linking<LinkedRecipe>
+): { linked: LinkedRecipe; atSteps: number[] }[] {
+	const lines = linkedLines(recipe, Infinity);
+	return [...new Set(lines.map((line) => line.linked))].map((linked) => {
+		const all = lines.filter((line) => line.linked === linked).flatMap((line) => line.atSteps);
+		return { linked, atSteps: [...new Set(all)].sort((a, b) => a - b) };
+	});
 }
 
 /** Servings or recipes as they read: rounded like any scaled amount. */

@@ -122,6 +122,43 @@ func (q *Queries) GetImage(ctx context.Context, arg GetImageParams) (Image, erro
 	return i, err
 }
 
+const getPublicImage = `-- name: GetPublicImage :one
+SELECT p.id, p.recipe_id, p.filename, p.width, p.height, p.size_bytes, p.position, p.created_at, p.focus_x, p.focus_y FROM images p
+WHERE p.id = ?1 AND (
+    p.recipe_id = ?2
+    OR p.recipe_id IN (
+        SELECT i.linked_recipe_id FROM ingredients i
+        JOIN ingredient_groups g ON g.id = i.group_id
+        WHERE g.recipe_id = ?2
+    )
+)
+`
+
+type GetPublicImageParams struct {
+	ID       string
+	RecipeID string
+}
+
+// A photo a public link to recipe_id shows: one of the recipe's own or of a
+// recipe its lines link right now. One level deep, as the public page is.
+func (q *Queries) GetPublicImage(ctx context.Context, arg GetPublicImageParams) (Image, error) {
+	row := q.db.QueryRowContext(ctx, getPublicImage, arg.ID, arg.RecipeID)
+	var i Image
+	err := row.Scan(
+		&i.ID,
+		&i.RecipeID,
+		&i.Filename,
+		&i.Width,
+		&i.Height,
+		&i.SizeBytes,
+		&i.Position,
+		&i.CreatedAt,
+		&i.FocusX,
+		&i.FocusY,
+	)
+	return i, err
+}
+
 const imageExists = `-- name: ImageExists :one
 SELECT EXISTS (SELECT 1 FROM images WHERE id = ?)
 `

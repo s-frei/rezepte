@@ -4,7 +4,12 @@
 	import CalendarPlus from '@lucide/svelte/icons/calendar-plus';
 	import ShoppingBasket from '@lucide/svelte/icons/shopping-basket';
 	import { resolve } from '$app/paths';
-	import type { GalleryImage, IngredientGroup, LinkedRecipe, RecipeRef } from '#lib/api/recipes.js';
+	import type {
+		GalleryImage,
+		IngredientGroup,
+		LinkedContent,
+		RecipeRef
+	} from '#lib/api/recipes.js';
 	import { lineKeys, tickKey } from '#lib/recipe/checked.js';
 	import { isChecked, toggleAll } from '#lib/recipe/checked.svelte.js';
 	import { formatFactor, formatServings } from '#lib/recipe/format.js';
@@ -42,7 +47,8 @@
 		onplanned,
 		linked = [],
 		unfold = true,
-		nested
+		nested,
+		strangers = false
 	}: {
 		recipeId: string;
 		groups: IngredientGroup[];
@@ -63,13 +69,15 @@
 		/** Called once the plan dialog has put the recipe on a plan. */
 		onplanned?: () => void;
 		/** The recipes its lines link; such a line unfolds. */
-		linked?: LinkedRecipe[];
+		linked?: LinkedContent[];
 		/** Off, a linked line stays one plain row; its tick still stands for its recipe's ingredients. */
 		unfold?: boolean;
 		/** Set, the list is a linked recipe unfolded in another one: bare rows, one
 		 * type step down. A recipe one of its lines links in turn, named here, is
 		 * a way to that recipe and does not unfold. */
 		nested?: RecipeRef[];
+		/** Read through a public link: a line whose recipe is not shown says nothing of why. */
+		strangers?: boolean;
 	} = $props();
 
 	const uid = $props.id();
@@ -211,6 +219,7 @@
 							from={baseServings}
 							to={servings}
 							need={neededServings(groups, host.recipe, baseServings, servings)}
+							{strangers}
 							lineKey={key}
 							onfold={holdColumns}
 							class="{topRow} {rowRule(part, ingredientIndex)}"
@@ -241,12 +250,12 @@
 									from={baseServings}
 									to={servings}
 									struck={rowChecked}
-									href={link?.recipe
+									href={link?.recipe?.slug
 										? resolve('/recipes/[slug]', { slug: link.recipe.slug })
 										: undefined}
 									class={nameSize}
 								>
-									{#if link && !link.recipe}
+									{#if link && !link.recipe && !strangers}
 										<LinkGone />
 									{/if}
 								</IngredientLine>

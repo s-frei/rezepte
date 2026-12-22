@@ -20,6 +20,7 @@
 		images,
 		src,
 		stepNumber,
+		of,
 		onenlarge
 	}: {
 		open?: boolean;
@@ -31,6 +32,8 @@
 		images: GalleryImage[];
 		src: (imageId: string, variant: 'thumb' | 'detail') => string;
 		stepNumber: number;
+		/** The linked recipe whose step it is, if not the page's own. */
+		of?: string;
 		onenlarge: (index: number) => void;
 	} = $props();
 
@@ -49,14 +52,27 @@
 		if (event.target instanceof Node && anchor?.contains(event.target)) event.preventDefault();
 	}
 
+	const caption = $derived.by(() => {
+		const { phrase = '' } = photo ?? {};
+		return of
+			? m.step_photo_caption_linked({ recipe: of, step: stepNumber, phrase })
+			: m.step_photo_caption({ step: stepNumber, phrase });
+	});
+
 	let sheetBody = $state<HTMLElement | null>(null);
 
 	/**
 	 * The step the dim leaves out: its scroll box where it has one, cut to
-	 * what shows of it, else its list item (number and text) or paragraph.
+	 * what shows of it, else its `data-step` or list item (number and text)
+	 * or paragraph.
 	 */
 	const spotlight = $derived(
-		anchor ? (scrollBox(anchor) ?? anchor.closest('li') ?? anchor.closest('p') ?? anchor) : null
+		anchor
+			? (scrollBox(anchor) ??
+					anchor.closest<HTMLElement>('[data-step], li') ??
+					anchor.closest('p') ??
+					anchor)
+			: null
 	);
 
 	/** A phone's sheet keeps the phrase in sight above it (`revealAbove`). */
@@ -98,7 +114,7 @@
 			class="mx-auto min-h-0 w-full max-w-[max(22rem,calc(35dvh*4/3+2.5rem))] flex-1 overflow-y-auto px-5 pb-8"
 		>
 			<Dialog.Title class="mb-3 text-body-sm font-semibold text-text">
-				{m.step_photo_caption({ step: stepNumber, phrase: photo.phrase })}
+				{caption}
 			</Dialog.Title>
 			<img
 				src={src(photo.imageId, 'detail')}
@@ -116,7 +132,7 @@
 		<Popover.Portal>
 			<Popover.Content
 				role="dialog"
-				aria-label={m.step_photo_caption({ step: stepNumber, phrase: photo.phrase })}
+				aria-label={caption}
 				customAnchor={anchor}
 				onCloseAutoFocus={restoreFocus}
 				onInteractOutside={keepOnAnchor}

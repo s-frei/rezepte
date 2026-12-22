@@ -23,6 +23,15 @@ import {
 	uploadImage,
 	type Refusal
 } from './helpers';
+import {
+	create,
+	createDough,
+	createTart,
+	line,
+	lineOf,
+	photographDough,
+	stepsOf
+} from './linked-helpers';
 
 // Public sharing is an instance-wide switch, like link previews: this file
 // runs in the desktop project only (the mobile project ignores it), and
@@ -1418,6 +1427,70 @@ test('a title-only recipe on a public link', async ({ page, browser }) => {
 			await context.close();
 		}
 	} finally {
+		await setPublicShares(page, false);
+	}
+});
+
+test('a public link shows the linked recipes folded in, with their photos', async ({
+	page,
+	browser
+}) => {
+	await signIn(page);
+	const token = uniqueToken();
+	const spice = await create(page, { title: `Spice mix ${token}` });
+	const plain = await createDough(page, token);
+	const image = await photographDough(page, plain, [
+		line('Spices', 1, { linkedRecipeId: spice.id, linkedAs: 'recipes' })
+	]);
+	const tart = await createTart(page, token, plain);
+	const stranger = await browser.newContext();
+	try {
+		await setPublicShares(page, true);
+		const share = await createPublicShare(page, tart.id);
+		const reader = await stranger.newPage();
+		const refused: string[] = [];
+		reader.on('response', (response) => {
+			const path = new URL(response.url()).pathname;
+			if (path.startsWith('/images/') || response.status() >= 400) refused.push(path);
+		});
+		await reader.goto(share.path);
+
+		const dough = lineOf(reader, plain.title);
+		await expect(dough).toHaveAttribute('aria-expanded', 'false');
+		await dough.click();
+		await expect(reader.getByRole('checkbox', { name: 'Yeast', exact: true })).toBeVisible();
+		await expect(reader.getByText('1 of 3 servings').first()).toBeVisible();
+		// What the dough links is a plain line, and nothing leads into the app.
+		await expect(reader.getByRole('checkbox', { name: 'Spices' })).toBeVisible();
+		await expect(reader.getByText(/^×\s+Spices$/)).toBeVisible();
+		await expect(reader.getByText('Recipe deleted')).toHaveCount(0);
+		await stepsOf(reader, plain.title).click();
+		await expect(reader.getByText('Let it rise.')).toBeVisible();
+		await expect(reader.getByText('Open recipe')).toHaveCount(0);
+		await expect(reader.locator('a[href*="/recipes/"]')).toHaveCount(0);
+
+		// The dough's photo comes by the link's own address, small and large.
+		await reader.getByRole('button', { name: /^Show photo: Knead/ }).click();
+		await reader.getByRole('button', { name: 'View large' }).click();
+		const photo = reader
+			.getByRole('dialog', { name: plain.title })
+			.locator(`img[src*="${image.id}"]`)
+			.first();
+		await expect(photo).toBeVisible();
+		await expect
+			.poll(() => photo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
+			.toBe(true);
+		await expect(photo).toHaveAttribute('src', /^\/public-images\//);
+		expect(refused).toEqual([]);
+
+		// The dough deleted: a stranger reads the line and not that it is gone.
+		await page.request.delete(`/api/v1/recipes/${plain.id}`);
+		await reader.goto(share.path);
+		await expect(reader.getByText(new RegExp(`serving\\s+${plain.title}`))).toBeVisible();
+		await expect(reader.getByText('Recipe deleted')).toHaveCount(0);
+		await expect(reader.locator('[aria-expanded]')).toHaveCount(0);
+	} finally {
+		await stranger.close();
 		await setPublicShares(page, false);
 	}
 });

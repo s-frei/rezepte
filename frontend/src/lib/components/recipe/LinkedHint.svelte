@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import type { LinkedRecipe } from '#lib/api/recipes.js';
+	import type { LinkedContent } from '#lib/api/recipes.js';
 	import { amountBeside } from '#lib/recipe/links.js';
 	import Button from '#lib/components/ui/Button.svelte';
 	import { HIT44 } from './TastyButton.svelte';
@@ -20,7 +20,7 @@
 		inset = false,
 		passive = false
 	}: {
-		recipe: LinkedRecipe;
+		recipe: LinkedContent;
 		/** Servings of the linked recipe the amounts are for. */
 		servings: number;
 		/** Servings its page opens at: what all lines that link it need. */

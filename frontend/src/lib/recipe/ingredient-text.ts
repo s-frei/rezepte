@@ -1,4 +1,4 @@
-import type { Ingredient, IngredientGroup, LinkedRecipe, RecipeRef } from '#lib/api/recipes.js';
+import type { Ingredient, IngredientGroup, LinkedContent } from '#lib/api/recipes.js';
 import { hasIngredients } from './fill';
 import { lineAmount, linkedServings, linkOf, linkTitle } from './links';
 
@@ -15,7 +15,7 @@ function line(
 	from: number,
 	to: number,
 	withNote: boolean,
-	linked: RecipeRef[] = []
+	linked: Pick<LinkedContent, 'id' | 'title'>[] = []
 ): string {
 	const title = linkTitle(ingredient, linkOf(ingredient, linked));
 	const text = [lineAmount(ingredient, from, to), title].filter(Boolean).join(' ');
@@ -39,7 +39,7 @@ export function shoppingList(
 		ingredientIndex: number,
 		child?: { g: number; i: number }
 	) => boolean,
-	linked: LinkedRecipe[] = []
+	linked: LinkedContent[] = []
 ): string {
 	return groups
 		.flatMap((group, g) =>
@@ -67,7 +67,7 @@ export function fullList(
 	groups: IngredientGroup[],
 	from: number,
 	to: number,
-	linked: LinkedRecipe[] = []
+	linked: LinkedContent[] = []
 ): string {
 	return groups
 		.map((group) =>

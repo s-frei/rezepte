@@ -6,7 +6,7 @@
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import { isSignedOut } from '#lib/api/client.js';
-	import type { IngredientGroup, LinkedRecipe } from '#lib/api/recipes.js';
+	import type { IngredientGroup, LinkedContent } from '#lib/api/recipes.js';
 	import {
 		addRecipeToList,
 		createShoppingList,
@@ -76,7 +76,7 @@
 		recipeId: string;
 		groups: IngredientGroup[];
 		/** The recipes its lines link: each a group of its own ingredients. */
-		linked?: LinkedRecipe[];
+		linked?: LinkedContent[];
 		baseServings: number;
 		/** The reader's servings; the dialog starts there, unless the list misses some of this recipe. */
 		servings: number;
