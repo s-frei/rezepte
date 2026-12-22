@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/s-frei/rezepte/service/internal/db/sqlc"
 	"github.com/s-frei/rezepte/service/internal/problem"
@@ -82,11 +84,19 @@ func ValidateLinks(groups []IngredientGroup) error {
 // BEGIN, so two saves cannot close a circle between them. The refusal is a
 // *LinkError.
 func checkLinks(ctx context.Context, q *sqlc.Queries, selfID string, groups []IngredientGroup) error {
-	// The recipes known not to lead to selfID, shared by all lines.
-	safe := map[string]bool{}
+	if len(linkTargets(groups)) == 0 {
+		return nil
+	}
+	var circular []string
+	if selfID != "" {
+		var err error
+		if _, circular, err = users(ctx, q, selfID); err != nil {
+			return err
+		}
+	}
 	for g, group := range groups {
 		for i, ing := range group.Ingredients {
-			if ing.LinkedRecipeID == nil || safe[*ing.LinkedRecipeID] {
+			if ing.LinkedRecipeID == nil {
 				continue
 			}
 			refuse := func(code problem.Code, msg string) error {
@@ -102,15 +112,7 @@ func checkLinks(ctx context.Context, q *sqlc.Queries, selfID string, groups []In
 			if target.ID == selfID {
 				return refuse(problem.CircularLink, "a recipe cannot link itself")
 			}
-			if selfID == "" {
-				safe[target.ID] = true
-				continue
-			}
-			circular, err := leadsTo(ctx, q, target.ID, selfID, safe)
-			if err != nil {
-				return err
-			}
-			if circular {
+			if slices.Contains(circular, target.ID) {
 				return refuse(problem.CircularLink, fmt.Sprintf("%q already leads back to this recipe", target.Title))
 			}
 		}
@@ -118,24 +120,184 @@ func checkLinks(ctx context.Context, q *sqlc.Queries, selfID string, groups []In
 	return nil
 }
 
-// leadsTo reports whether from is goal or links it, directly or through
-// others, walking breadth first past the recipes in visited, which it adds to.
-func leadsTo(ctx context.Context, q *sqlc.Queries, from, goal string, visited map[string]bool) (bool, error) {
-	visited[from] = true
-	for queue := []string{from}; len(queue) > 0; queue = queue[1:] {
-		if queue[0] == goal {
-			return true, nil
+// linkedRecipes loads the recipes the lines of groups link, each once in the
+// order of first use. Their own links are named, never followed.
+func (s *Service) linkedRecipes(ctx context.Context, groups []IngredientGroup) ([]LinkedRecipe, error) {
+	out := []LinkedRecipe{}
+	for _, id := range linkTargets(groups) {
+		row, err := s.q.GetRecipe(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue // deleted since the lines were read
 		}
-		links, err := q.ListRecipeLinks(ctx, queue[0])
 		if err != nil {
-			return false, fmt.Errorf("list links of recipe %s: %w", queue[0], err)
+			return nil, fmt.Errorf("get linked recipe %s: %w", id, err)
 		}
-		for _, id := range links {
-			if !visited[*id] {
-				visited[*id] = true
-				queue = append(queue, *id)
+		l := LinkedRecipe{
+			ID: row.ID, Slug: row.Slug, Title: row.Title, CoverImageID: row.CoverImageID,
+			Servings: int(row.Servings),
+		}
+		if l.IngredientGroups, l.Steps, l.Images, err = s.content(ctx, id); err != nil {
+			return nil, fmt.Errorf("load linked recipe %s: %w", id, err)
+		}
+		if l.Links, err = s.refs(ctx, linkTargets(l.IngredientGroups)); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, nil
+}
+
+// linkTargets are the ids the lines of groups link, each once in the order
+// of first use.
+func linkTargets(groups []IngredientGroup) []string {
+	var ids []string
+	for _, group := range groups {
+		for _, ing := range group.Ingredients {
+			if id := ing.LinkedRecipeID; id != nil && !slices.Contains(ids, *id) {
+				ids = append(ids, *id)
 			}
 		}
 	}
-	return false, nil
+	return ids
+}
+
+// maxNameLength is how many characters Ingredient.Name takes; a title may have
+// more, and the editor cuts it at the same place (nameOf in
+// frontend/src/lib/recipe/form.ts).
+const maxNameLength = 120
+
+// titled returns groups with every line that links a recipe titles names under
+// that title. A line keeps its own name where another line of its group has or
+// gets the same: a step finds its line by name. groups is left as it was.
+func titled(groups []IngredientGroup, titles map[string]string) []IngredientGroup {
+	title := func(ing Ingredient) string {
+		if ing.LinkedRecipeID == nil {
+			return ""
+		}
+		t := []rune(titles[*ing.LinkedRecipeID])
+		return strings.TrimSpace(string(t[:min(len(t), maxNameLength)]))
+	}
+	out := slices.Clone(groups)
+	for g, group := range groups {
+		out[g].Ingredients = slices.Clone(group.Ingredients)
+		for i, ing := range group.Ingredients {
+			name := title(ing)
+			shared := slices.ContainsFunc(group.Ingredients, func(other Ingredient) bool {
+				return other.Name != ing.Name && (other.Name == name || title(other) == name)
+			})
+			if name != "" && !shared {
+				out[g].Ingredients[i].Name = name
+			}
+		}
+	}
+	return out
+}
+
+// WithCurrentTitles is the recipe's Input with every linked line, and the step
+// references to it, under the current title of the recipe it links; the line
+// itself stores the title of when it was saved.
+func (r Recipe) WithCurrentTitles() Input {
+	titles := make(map[string]string, len(r.LinkedRecipes))
+	for _, l := range r.LinkedRecipes {
+		titles[l.ID] = l.Title
+	}
+	in := r.Input
+	in.IngredientGroups = titled(r.IngredientGroups, titles)
+	in.Steps = slices.Clone(r.Steps)
+	for s := range in.Steps {
+		refs := slices.Clone(in.Steps[s].References)
+		for n, ref := range refs {
+			for g, group := range r.IngredientGroups {
+				i := slices.IndexFunc(group.Ingredients, func(ing Ingredient) bool { return ing.Name == ref.IngredientName })
+				if i >= 0 && Deref(group.Name) == Deref(ref.GroupName) {
+					refs[n].IngredientName = in.IngredientGroups[g].Ingredients[i].Name
+				}
+			}
+		}
+		in.Steps[s].References = refs
+	}
+	return in
+}
+
+// keepTitle writes the title of recipe, which is about to be deleted, into
+// the lines that link it: from then on their name is all that says what it was.
+func keepTitle(ctx context.Context, q *sqlc.Queries, recipe sqlc.Recipe) error {
+	holders, err := q.ListRecipeUsers(ctx, &recipe.ID)
+	if err != nil {
+		return fmt.Errorf("list users of recipe %s: %w", recipe.ID, err)
+	}
+	for _, holder := range holders {
+		groups, err := IngredientGroups(ctx, q, holder.ID)
+		if err != nil {
+			return err
+		}
+		// The same lines in the same order, with their ids.
+		rows, err := q.ListIngredientsByRecipe(ctx, holder.ID)
+		if err != nil {
+			return fmt.Errorf("list ingredients of recipe %s: %w", holder.ID, err)
+		}
+		groups = titled(groups, map[string]string{recipe.ID: recipe.Title})
+		n := 0
+		for _, group := range groups {
+			for _, ing := range group.Ingredients {
+				if ing.Name != rows[n].Name {
+					if err := q.RenameIngredient(ctx, sqlc.RenameIngredientParams{Name: ing.Name, ID: rows[n].ID}); err != nil {
+						return fmt.Errorf("rename ingredient %s: %w", rows[n].ID, err)
+					}
+				}
+				n++
+			}
+		}
+		row, err := q.GetRecipe(ctx, holder.ID)
+		if err != nil {
+			return fmt.Errorf("get recipe %s: %w", holder.ID, err)
+		}
+		tags, err := q.ListTagNamesByRecipe(ctx, holder.ID)
+		if err != nil {
+			return fmt.Errorf("list tag names of recipe %s: %w", holder.ID, err)
+		}
+		// The search finds a recipe by the names of its ingredients.
+		in := Input{Title: row.Title, Description: row.Description, IngredientGroups: groups}
+		if err := reindex(ctx, q, holder.ID, in, tags); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// refs names the recipes ids, in their order.
+func (s *Service) refs(ctx context.Context, ids []string) ([]LinkRef, error) {
+	out := []LinkRef{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := s.q.ListRecipeRefs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list recipe refs: %w", err)
+	}
+	for _, r := range rows {
+		out = append(out, LinkRef{Ref{ID: r.ID, Slug: r.Slug, Title: r.Title, CoverImageID: r.CoverImageID}, int(r.Servings)})
+	}
+	slices.SortFunc(out, func(a, b LinkRef) int {
+		return slices.Index(ids, a.ID) - slices.Index(ids, b.ID)
+	})
+	return out, nil
+}
+
+// users returns the recipes with a line that links id, by title, and the ids
+// of every recipe that leads to id through any chain, by id: two statements
+// however many lead to it.
+func users(ctx context.Context, q *sqlc.Queries, id string) (usedIn []Ref, cannotLink []string, err error) {
+	rows, err := q.ListRecipeUsers(ctx, &id)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list users of recipe %s: %w", id, err)
+	}
+	usedIn = make([]Ref, len(rows))
+	for i, r := range rows {
+		usedIn[i] = Ref(r)
+	}
+	if cannotLink, err = q.ListRecipesLeadingTo(ctx, &id); err != nil {
+		return nil, nil, fmt.Errorf("list recipes leading to %s: %w", id, err)
+	}
+	return usedIn, cannotLink, nil
 }

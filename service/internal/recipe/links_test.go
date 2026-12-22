@@ -6,9 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/s-frei/rezepte/service/internal/db"
+	"github.com/s-frei/rezepte/service/internal/db/sqlc"
 	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 )
@@ -248,6 +252,9 @@ func TestPutWithoutLinkFieldsUnlinks(t *testing.T) {
 	if got.LinkedRecipeID != nil || got.LinkedAs != "" || got.Name != "Yeast dough" || got.Quantity == nil || *got.Quantity != 2 {
 		t.Fatalf("line = %+v, want a plain one with its name and quantity", got)
 	}
+	if used := mustRead(t, svc, dough.ID).UsedIn; len(used) != 0 {
+		t.Fatalf("the unlinked recipe is still used in %+v", used)
+	}
 }
 
 func TestLockedRecipeCanBeLinked(t *testing.T) {
@@ -259,5 +266,225 @@ func TestLockedRecipeCanBeLinked(t *testing.T) {
 	mine := mustCreate(t, e.svc, e.other.ID, doc("Mine", 1, recipe.Ingredient{Name: "Ham"}))
 	if _, err := e.svc.Update(context.Background(), mine.ID, e.other, in); err != nil {
 		t.Fatalf("link a locked recipe on update: %v", err)
+	}
+}
+
+// kitchen is the recipes of the issue: a tarte that links the dough twice
+// and the custard once, and a dough with a photo that links a starter, then a
+// spice mix.
+type kitchen struct {
+	svc                                   *recipe.Service
+	uid                                   string
+	spice, starter, dough, custard, tarte recipe.Recipe
+}
+
+func newKitchen(t *testing.T) kitchen {
+	t.Helper()
+	svc, uid := setup(t)
+	k := kitchen{svc: svc, uid: uid}
+	k.spice = mustCreate(t, svc, uid, doc("Spice mix", 10, recipe.Ingredient{Name: "Cumin"}))
+	k.starter = mustCreate(t, svc, uid, doc("Starter", 1, recipe.Ingredient{Name: "Rye"}))
+	dough := doc("Yeast dough", 3, recipe.Ingredient{Quantity: new(500.0), Unit: new("g"), Name: "Flour"},
+		linked("Starter", k.starter.ID, 1, recipe.LinkRecipes),
+		linked("Spice mix", k.spice.ID, 1, recipe.LinkRecipes))
+	dough.Steps = []recipe.Step{{
+		Text:       "Knead the Flour for 10 minutes.",
+		References: []recipe.IngredientRef{{Word: "Flour", IngredientName: "Flour"}},
+		Times:      []recipe.StepTime{{Phrase: "10 minutes", Seconds: 600}},
+	}}
+	k.dough = mustCreate(t, svc, uid, dough)
+	q, now := sqlc.New(testConns[t]), db.FormatTime(time.Now())
+	if _, err := q.InsertImage(context.Background(), sqlc.InsertImageParams{
+		ID: "img-dough", RecipeID: k.dough.ID, Filename: "img-dough.jpg",
+		Width: 1200, Height: 1600, SizeBytes: 1000, CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.SetRecipeCover(context.Background(), sqlc.SetRecipeCoverParams{
+		CoverImageID: new("img-dough"), UpdatedBy: uid, UpdatedAt: now, ID: k.dough.ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	k.dough = mustRead(t, svc, k.dough.ID)
+	k.custard = mustCreate(t, svc, uid, doc("Custard", 3, recipe.Ingredient{Name: "Egg"}))
+	k.tarte = mustCreate(t, svc, uid, doc("Tarte", 1,
+		linked("Yeast dough", k.dough.ID, 1, recipe.LinkServings),
+		linked("Custard", k.custard.ID, 1, recipe.LinkServings),
+		linked("Lid", k.dough.ID, 1, recipe.LinkRecipes)))
+	return k
+}
+
+func linkedIDs(r recipe.Recipe) []string {
+	ids := []string{}
+	for _, l := range r.LinkedRecipes {
+		ids = append(ids, l.ID)
+	}
+	return ids
+}
+
+func refIDs(refs []recipe.Ref) []string {
+	ids := []string{}
+	for _, r := range refs {
+		ids = append(ids, r.ID)
+	}
+	return ids
+}
+
+func TestReadEmbedsLinkedRecipesOneLevel(t *testing.T) {
+	k := newKitchen(t)
+	tarte := mustRead(t, k.svc, k.tarte.ID)
+	if got, want := linkedIDs(tarte), []string{k.dough.ID, k.custard.ID}; !slices.Equal(got, want) {
+		t.Fatalf("linked recipes = %v, want the dough once, then the custard: %v", got, want)
+	}
+	dough := tarte.LinkedRecipes[0]
+	if dough.Title != "Yeast dough" || dough.Slug != "yeast-dough" || dough.Servings != 3 {
+		t.Fatalf("dough = %+v", dough)
+	}
+	if !reflect.DeepEqual(dough.IngredientGroups, k.dough.IngredientGroups) || !reflect.DeepEqual(dough.Steps, k.dough.Steps) {
+		t.Fatalf("the embedded content differs from the recipe's own:\n%+v\n%+v", dough, k.dough)
+	}
+	if s := dough.Steps[0]; len(s.References) != 1 || len(s.Times) != 1 || s.Photos == nil {
+		t.Fatalf("dough step = %+v", s)
+	}
+	if c := dough.CoverImageID; c == nil || *c != "img-dough" || len(dough.Images) != 1 || !reflect.DeepEqual(dough.Images, k.dough.Images) {
+		t.Fatalf("dough cover = %v, images = %+v; want its photo", c, dough.Images)
+	}
+	// Neither the order the two were created in nor that of their titles.
+	if got, want := refIDs([]recipe.Ref{dough.Links[0].Ref, dough.Links[1].Ref}), []string{k.starter.ID, k.spice.ID}; !slices.Equal(got, want) || dough.Links[0].Title != "Starter" || dough.Links[0].Servings != k.starter.Servings {
+		t.Fatalf("dough links = %+v, want the starter, then the spice mix", dough.Links)
+	}
+	if custard := tarte.LinkedRecipes[1]; custard.Links == nil || custard.Images == nil || custard.CoverImageID != nil {
+		t.Fatalf("custard = %+v, want empty links and images and no cover", custard)
+	}
+}
+
+func TestUsedInAndCannotLink(t *testing.T) {
+	k := newKitchen(t)
+	another := mustCreate(t, k.svc, k.uid, doc("Another tarte", 1, linked("Yeast dough", k.dough.ID, 1, recipe.LinkRecipes)))
+
+	dough := mustRead(t, k.svc, k.dough.ID)
+	if got, want := refIDs(dough.UsedIn), []string{another.ID, k.tarte.ID}; !slices.Equal(got, want) {
+		t.Fatalf("dough used in %v, want each once by title: %v", got, want)
+	}
+	spice := mustRead(t, k.svc, k.spice.ID)
+	if got := refIDs(spice.UsedIn); !slices.Equal(got, []string{k.dough.ID}) {
+		t.Fatalf("spice mix used in %v, want the dough alone", got)
+	}
+	// The dough directly, both tartes through it, each once and by id.
+	want := slices.Sorted(slices.Values([]string{k.dough.ID, k.tarte.ID, another.ID}))
+	if got := spice.CannotLink; !slices.Equal(got, want) {
+		t.Fatalf("spice mix cannot link %v, want %v", got, want)
+	}
+	if tarte := mustRead(t, k.svc, k.tarte.ID); len(tarte.CannotLink) != 0 {
+		t.Fatalf("tarte cannot link %v, want nothing", tarte.CannotLink)
+	}
+
+	raw, err := json.Marshal(mustCreate(t, k.svc, k.uid, doc("Plain", 1, recipe.Ingredient{Name: "Salt"})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"linkedRecipes", "usedIn", "cannotLink"} {
+		if !strings.Contains(string(raw), `"`+key+`":[]`) {
+			t.Errorf("%s of a recipe without links is not []: %s", key, raw)
+		}
+	}
+}
+
+func TestDeletedLinkLeavesReadableLine(t *testing.T) {
+	k := newKitchen(t)
+	if err := k.svc.Delete(context.Background(), k.dough.ID, adminActor(k.uid)); err != nil {
+		t.Fatal(err)
+	}
+	check := func(r recipe.Recipe) {
+		t.Helper()
+		l := r.IngredientGroups[0].Ingredients[0]
+		if l.LinkedRecipeID != nil || l.LinkedAs != recipe.LinkServings || l.Name != "Yeast dough" || *l.Quantity != 1 {
+			t.Fatalf("line = %+v", l)
+		}
+		if got := linkedIDs(r); !slices.Equal(got, []string{k.custard.ID}) {
+			t.Fatalf("linked recipes = %v, want the custard alone", got)
+		}
+	}
+	tarte := mustRead(t, k.svc, k.tarte.ID)
+	check(tarte)
+	if !tarte.UpdatedAt.Equal(k.tarte.UpdatedAt) {
+		t.Fatalf("deleting the dough moved the tarte's updatedAt to %v", tarte.UpdatedAt)
+	}
+	check(mustUpdate(t, k.svc, k.uid, tarte.ID, tarte.Input))
+}
+
+// A line whose recipe is deleted keeps the title the app last showed, not the
+// one it was saved with; the steps that name it and the search follow.
+func TestDeleteWritesTheCurrentTitleIntoTheLines(t *testing.T) {
+	ctx := context.Background()
+	k := newKitchen(t)
+	sauce := mustCreate(t, k.svc, k.uid, doc("Plain sauce", 2, recipe.Ingredient{Name: "Tomatoes"}))
+	in := doc("Pasta", 2, linked("Plain sauce", sauce.ID, 2, recipe.LinkServings), recipe.Ingredient{Name: "Penne"})
+	in.Tags = []string{"quick"}
+	in.Steps = []recipe.Step{{Text: "Warm the sauce.", References: []recipe.IngredientRef{{Word: "sauce", IngredientName: "Plain sauce"}}}}
+	pasta := mustCreate(t, k.svc, k.uid, in)
+	twice := mustCreate(t, k.svc, k.uid, doc("Lasagna", 2,
+		linked("Base", sauce.ID, 1, recipe.LinkServings), linked("Top", sauce.ID, 1, recipe.LinkServings)))
+	sauce.Title = strings.Repeat("Ö", 119) + " smoked"
+	mustUpdate(t, k.svc, k.uid, sauce.ID, sauce.Input)
+	if err := k.svc.Delete(ctx, sauce.ID, adminActor(k.uid)); err != nil {
+		t.Fatal(err)
+	}
+
+	got := mustRead(t, k.svc, pasta.ID)
+	want := strings.Repeat("Ö", 119)
+	if name := got.IngredientGroups[0].Ingredients[0].Name; name != want {
+		t.Errorf("line = %q, want the title at the length a name takes", name)
+	}
+	if name := got.Steps[0].References[0].IngredientName; name != want {
+		t.Errorf("reference = %q, want the line's name", name)
+	}
+	mustUpdate(t, k.svc, k.uid, pasta.ID, got.Input) // still saves as it is
+	for _, query := range []string{want, "penne", "quick"} {
+		page, err := k.svc.List(ctx, recipe.ListParams{Query: query})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Items) != 1 || page.Items[0].ID != pasta.ID {
+			t.Errorf("search %q found %d recipes, want the pasta", query, len(page.Items))
+		}
+	}
+	lines := mustRead(t, k.svc, twice.ID).IngredientGroups[0].Ingredients
+	if lines[0].Name != "Base" || lines[1].Name != "Top" {
+		t.Errorf("lines = %q and %q, want their own names, which tell them apart", lines[0].Name, lines[1].Name)
+	}
+}
+
+// The stored number counts what was written, so it stays when the linked
+// recipe makes more.
+func TestLinkSurvivesServingsChange(t *testing.T) {
+	k := newKitchen(t)
+	in := k.dough.Input
+	in.Servings = 4
+	mustUpdate(t, k.svc, k.uid, k.dough.ID, in)
+	tarte := mustRead(t, k.svc, k.tarte.ID)
+	lines := tarte.IngredientGroups[0].Ingredients
+	if l := lines[0]; *l.Quantity != 1 || l.LinkedAs != recipe.LinkServings {
+		t.Fatalf("servings line = %+v", l)
+	}
+	if l := lines[2]; *l.Quantity != 1 || l.LinkedAs != recipe.LinkRecipes {
+		t.Fatalf("recipes line = %+v", l)
+	}
+	if got := tarte.LinkedRecipes[0].Servings; got != 4 {
+		t.Fatalf("embedded servings = %d, want 4", got)
+	}
+}
+
+func TestEditToLinkedRecipeShowsInUser(t *testing.T) {
+	k := newKitchen(t)
+	lock := k.tarte.Input
+	lock.EditPolicy = recipe.PolicyLocked
+	mustUpdate(t, k.svc, k.uid, k.tarte.ID, lock)
+
+	in := k.dough.Input
+	in.IngredientGroups[0].Ingredients[0].Quantity = new(600.0)
+	mustUpdate(t, k.svc, k.uid, k.dough.ID, in)
+	if got := mustRead(t, k.svc, k.tarte.ID).LinkedRecipes[0].IngredientGroups[0].Ingredients[0]; *got.Quantity != 600 {
+		t.Fatalf("the locked tarte shows %+v, want the edited flour", got)
 	}
 }

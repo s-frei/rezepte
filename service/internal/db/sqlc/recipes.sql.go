@@ -872,36 +872,6 @@ func (q *Queries) ListIngredientsByRecipe(ctx context.Context, recipeID string) 
 	return items, nil
 }
 
-const listRecipeLinks = `-- name: ListRecipeLinks :many
-SELECT DISTINCT i.linked_recipe_id FROM ingredients i
-JOIN ingredient_groups g ON g.id = i.group_id
-WHERE g.recipe_id = ? AND i.linked_recipe_id IS NOT NULL
-`
-
-// The recipes one recipe's lines link, each once.
-func (q *Queries) ListRecipeLinks(ctx context.Context, recipeID string) ([]*string, error) {
-	rows, err := q.db.QueryContext(ctx, listRecipeLinks, recipeID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []*string{}
-	for rows.Next() {
-		var linked_recipe_id *string
-		if err := rows.Scan(&linked_recipe_id); err != nil {
-			return nil, err
-		}
-		items = append(items, linked_recipe_id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listRecipeRefs = `-- name: ListRecipeRefs :many
 SELECT id, slug, title, cover_image_id, servings FROM recipes WHERE id IN (/*SLICE:ids*/?)
 `
@@ -1032,6 +1002,44 @@ func (q *Queries) ListRecipesBySourcePrefix(ctx context.Context, prefix *string)
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecipesLeadingTo = `-- name: ListRecipesLeadingTo :many
+WITH RECURSIVE leading AS (
+    SELECT g.recipe_id FROM ingredients i
+    JOIN ingredient_groups g ON g.id = i.group_id
+    WHERE i.linked_recipe_id = ?1
+    UNION
+    SELECT g.recipe_id FROM leading l
+    JOIN ingredients i ON i.linked_recipe_id = l.recipe_id
+    JOIN ingredient_groups g ON g.id = i.group_id
+)
+SELECT recipe_id FROM leading ORDER BY recipe_id
+`
+
+// The ids of every recipe that leads to this one through any chain of links,
+// in one statement however many there are.
+func (q *Queries) ListRecipesLeadingTo(ctx context.Context, id *string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listRecipesLeadingTo, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var recipe_id string
+		if err := rows.Scan(&recipe_id); err != nil {
+			return nil, err
+		}
+		items = append(items, recipe_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -1394,6 +1402,20 @@ func (q *Queries) ListTastyUsers(ctx context.Context, recipeID string) ([]ListTa
 		return nil, err
 	}
 	return items, nil
+}
+
+const renameIngredient = `-- name: RenameIngredient :exec
+UPDATE ingredients SET name = ? WHERE id = ?
+`
+
+type RenameIngredientParams struct {
+	Name string
+	ID   string
+}
+
+func (q *Queries) RenameIngredient(ctx context.Context, arg RenameIngredientParams) error {
+	_, err := q.db.ExecContext(ctx, renameIngredient, arg.Name, arg.ID)
+	return err
 }
 
 const setFavorite = `-- name: SetFavorite :exec

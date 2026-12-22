@@ -4039,6 +4039,39 @@
         ],
         "type": "object"
       },
+      "LinkRef": {
+        "additionalProperties": false,
+        "properties": {
+          "coverImageId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "servings": {
+            "description": "What one times the recipe makes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "servings",
+          "id",
+          "slug",
+          "title",
+          "coverImageId"
+        ],
+        "type": "object"
+      },
       "LinkedIdentity": {
         "additionalProperties": false,
         "properties": {
@@ -4087,6 +4120,67 @@
           "id",
           "name",
           "openCount"
+        ],
+        "type": "object"
+      },
+      "LinkedRecipe": {
+        "additionalProperties": false,
+        "properties": {
+          "coverImageId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/Image"
+            },
+            "type": "array"
+          },
+          "ingredientGroups": {
+            "items": {
+              "$ref": "#/components/schemas/IngredientGroup"
+            },
+            "type": "array"
+          },
+          "links": {
+            "description": "The recipes its own lines link; shown as links, never unfolded",
+            "items": {
+              "$ref": "#/components/schemas/LinkRef"
+            },
+            "type": "array"
+          },
+          "servings": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "servings",
+          "ingredientGroups",
+          "steps",
+          "images",
+          "links",
+          "id",
+          "slug",
+          "title",
+          "coverImageId"
         ],
         "type": "object"
       },
@@ -6054,6 +6148,13 @@
           "canEdit": {
             "type": "boolean"
           },
+          "cannotLink": {
+            "description": "Ids of every recipe that links this one, directly or through others; linking one of them from here would close a circle",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "collections": {
             "items": {
               "$ref": "#/components/schemas/CollectionRef"
@@ -6112,6 +6213,13 @@
             },
             "maxItems": 20,
             "minItems": 1,
+            "type": "array"
+          },
+          "linkedRecipes": {
+            "description": "The recipes its lines link, each once in the order of first use; a link of theirs is not followed",
+            "items": {
+              "$ref": "#/components/schemas/LinkedRecipe"
+            },
             "type": "array"
           },
           "locked": {
@@ -6200,6 +6308,13 @@
           },
           "updatedBy": {
             "$ref": "#/components/schemas/Person"
+          },
+          "usedIn": {
+            "description": "The recipes with a line that links this one, by title",
+            "items": {
+              "$ref": "#/components/schemas/Ref"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -6221,6 +6336,9 @@
           "canDelete",
           "canChangePolicy",
           "collections",
+          "linkedRecipes",
+          "usedIn",
+          "cannotLink",
           "title",
           "description",
           "servings",
@@ -6312,6 +6430,33 @@
           "id",
           "slug",
           "title"
+        ],
+        "type": "object"
+      },
+      "Ref": {
+        "additionalProperties": false,
+        "properties": {
+          "coverImageId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "coverImageId"
         ],
         "type": "object"
       },

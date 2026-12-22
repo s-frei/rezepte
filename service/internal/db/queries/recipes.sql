@@ -37,11 +37,8 @@ INSERT INTO ingredient_groups (id, recipe_id, name, position) VALUES (?, ?, ?, ?
 INSERT INTO ingredients (id, group_id, quantity, unit, name, note, position, linked_recipe_id, linked_as)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
--- The recipes one recipe's lines link, each once.
--- name: ListRecipeLinks :many
-SELECT DISTINCT i.linked_recipe_id FROM ingredients i
-JOIN ingredient_groups g ON g.id = i.group_id
-WHERE g.recipe_id = ? AND i.linked_recipe_id IS NOT NULL;
+-- name: RenameIngredient :exec
+UPDATE ingredients SET name = ? WHERE id = ?;
 
 -- The recipes with a line that links this one, by title.
 -- name: ListRecipeUsers :many
@@ -50,6 +47,20 @@ JOIN ingredient_groups g ON g.recipe_id = r.id
 JOIN ingredients i ON i.group_id = g.id
 WHERE i.linked_recipe_id = ?
 ORDER BY r.title COLLATE unicode, r.id;
+
+-- The ids of every recipe that leads to this one through any chain of links,
+-- in one statement however many there are.
+-- name: ListRecipesLeadingTo :many
+WITH RECURSIVE leading AS (
+    SELECT g.recipe_id FROM ingredients i
+    JOIN ingredient_groups g ON g.id = i.group_id
+    WHERE i.linked_recipe_id = sqlc.arg(id)
+    UNION
+    SELECT g.recipe_id FROM leading l
+    JOIN ingredients i ON i.linked_recipe_id = l.recipe_id
+    JOIN ingredient_groups g ON g.id = i.group_id
+)
+SELECT recipe_id FROM leading ORDER BY recipe_id;
 
 -- name: ListRecipeRefs :many
 SELECT id, slug, title, cover_image_id, servings FROM recipes WHERE id IN (sqlc.slice(ids));

@@ -191,6 +191,37 @@ type Recipe struct {
 	CanChangePolicy bool `json:"canChangePolicy"`
 	// Collections are the collections the recipe sits in, by title.
 	Collections []CollectionRef `json:"collections" nullable:"false"`
+	// How the recipe hangs together with others, the same for every caller,
+	// so ByID and BySlug fill it.
+	LinkedRecipes []LinkedRecipe `json:"linkedRecipes" nullable:"false" doc:"The recipes its lines link, each once in the order of first use; a link of theirs is not followed"`
+	UsedIn        []Ref          `json:"usedIn" nullable:"false" doc:"The recipes with a line that links this one, by title"`
+	CannotLink    []string       `json:"cannotLink" nullable:"false" doc:"Ids of every recipe that links this one, directly or through others; linking one of them from here would close a circle"`
+}
+
+// Ref names another recipe: enough to show it and link to it. Not RecipeRef:
+// the OpenAPI document needs every schema name once, and share has that one.
+type Ref struct {
+	ID           string  `json:"id"`
+	Slug         string  `json:"slug"`
+	Title        string  `json:"title"`
+	CoverImageID *string `json:"coverImageId" nullable:"true"`
+}
+
+// LinkedRecipe is a recipe a line links, as much of it as the linking recipe
+// shows.
+type LinkedRecipe struct {
+	Ref
+	Servings         int               `json:"servings"`
+	IngredientGroups []IngredientGroup `json:"ingredientGroups" nullable:"false"`
+	Steps            []Step            `json:"steps" nullable:"false"`
+	Images           []Image           `json:"images" nullable:"false"`
+	Links            []LinkRef         `json:"links" nullable:"false" doc:"The recipes its own lines link; shown as links, never unfolded"`
+}
+
+// LinkRef is a recipe a linked one links in turn.
+type LinkRef struct {
+	Ref
+	Servings int `json:"servings" doc:"What one times the recipe makes"`
 }
 
 // Card is the summary of a recipe shown in listings.

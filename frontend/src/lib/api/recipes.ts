@@ -163,6 +163,21 @@ export type RecipeInput = {
 	editPolicy?: EditPolicy;
 };
 
+/** Another recipe, as much of it as naming and linking it takes. */
+export type RecipeRef = { id: string; slug: string; title: string; coverImageId: string | null };
+
+/** A recipe a linked one links in turn: a way there, and what one "×" of it makes. */
+export type LinkRef = RecipeRef & { servings: number };
+
+/** A recipe a line links, one level deep: its own links are only named, in `links`. */
+export type LinkedRecipe = RecipeRef & {
+	servings: number;
+	ingredientGroups: IngredientGroup[];
+	steps: Step[];
+	images: Image[];
+	links: LinkRef[];
+};
+
 export type Recipe = RecipeInput & {
 	id: string;
 	slug: string;
@@ -189,6 +204,12 @@ export type Recipe = RecipeInput & {
 	canChangePolicy: boolean;
 	/** The collections the recipe sits in, by title. */
 	collections: CollectionRef[];
+	/** The recipes its lines link, each once in the order of first use. */
+	linkedRecipes: LinkedRecipe[];
+	/** The recipes with a line that links this one, by title. */
+	usedIn: RecipeRef[];
+	/** Ids of every recipe that leads here through any chain: linking one would close a circle. */
+	cannotLink: string[];
 };
 
 /** A collection a recipe sits in, as the recipe page lists it. */

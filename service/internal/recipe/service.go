@@ -250,6 +250,9 @@ func (s *Service) Delete(ctx context.Context, id string, actor user.User) error 
 		if err != nil {
 			return fmt.Errorf("get recipe rowid %s: %w", id, err)
 		}
+		if err := keepTitle(ctx, q, row); err != nil {
+			return err
+		}
 		n, err := q.DeleteRecipe(ctx, id)
 		if err != nil {
 			return fmt.Errorf("delete recipe %s: %w", id, err)
@@ -545,25 +548,17 @@ func (s *Service) favoritesOf(ctx context.Context, userID string, ids []string) 
 
 // load assembles a Recipe from its row plus child tables.
 func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
-	outGroups, err := IngredientGroups(ctx, s.q, row.ID)
+	groups, steps, images, err := s.content(ctx, row.ID)
 	if err != nil {
 		return Recipe{}, err
 	}
-	steps, err := s.q.ListStepsByRecipe(ctx, row.ID)
+	linked, err := s.linkedRecipes(ctx, groups)
 	if err != nil {
-		return Recipe{}, fmt.Errorf("list steps: %w", err)
+		return Recipe{}, err
 	}
-	refRows, err := s.q.ListStepReferencesByRecipe(ctx, row.ID)
+	usedIn, cannotLink, err := users(ctx, s.q, row.ID)
 	if err != nil {
-		return Recipe{}, fmt.Errorf("list step references: %w", err)
-	}
-	timeRows, err := s.q.ListStepTimesByRecipe(ctx, row.ID)
-	if err != nil {
-		return Recipe{}, fmt.Errorf("list step times: %w", err)
-	}
-	photoRows, err := s.q.ListStepPhotosByRecipe(ctx, row.ID)
-	if err != nil {
-		return Recipe{}, fmt.Errorf("list step photos: %w", err)
+		return Recipe{}, err
 	}
 	tagNames, err := s.q.ListTagNamesByRecipe(ctx, row.ID)
 	if err != nil {
@@ -577,10 +572,6 @@ func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 	if err != nil {
 		return Recipe{}, fmt.Errorf("list tasty users: %w", err)
 	}
-	imgRows, err := s.q.ListImagesByRecipe(ctx, row.ID)
-	if err != nil {
-		return Recipe{}, fmt.Errorf("list images: %w", err)
-	}
 	collections, err := s.collectionsOf(ctx, row.ID)
 	if err != nil {
 		return Recipe{}, err
@@ -592,6 +583,83 @@ func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 	updated, err := db.ParseTime(row.UpdatedAt)
 	if err != nil {
 		return Recipe{}, err
+	}
+
+	// Never nil, like the steps' references: "nobody yet" is an empty list.
+	tastyBy := make([]Person, len(tastyRows))
+	for i, u := range tastyRows {
+		tastyBy[i] = Person{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Color: u.Color, AvatarID: u.AvatarID}
+	}
+
+	return Recipe{
+		ID:               row.ID,
+		Slug:             row.Slug,
+		Title:            row.Title,
+		Description:      row.Description,
+		Servings:         int(row.Servings),
+		PrepMinutes:      db.Conv[int](row.PrepMinutes),
+		CookMinutes:      db.Conv[int](row.CookMinutes),
+		SourceURL:        row.SourceUrl,
+		SourceName:       row.SourceName,
+		Tags:             tagNames,
+		IngredientGroups: groups,
+		Steps:            steps,
+		EditPolicy:       PolicyFromDB(row.EditPolicy),
+		TotalMinutes:     totalMinutes(row.PrepMinutes, row.CookMinutes),
+		CoverImageID:     row.CoverImageID,
+		Images:           images,
+		CreatedAt:        created,
+		CreatedBy: Person{
+			ID:          row.CreatedBy,
+			Username:    authors.CreatedByUsername,
+			DisplayName: authors.CreatedByDisplayName,
+			Color:       authors.CreatedByColor,
+			AvatarID:    authors.CreatedByAvatarID,
+		},
+		UpdatedAt: updated,
+		UpdatedBy: Person{
+			ID:          row.UpdatedBy,
+			Username:    authors.UpdatedByUsername,
+			DisplayName: authors.UpdatedByDisplayName,
+			Color:       authors.UpdatedByColor,
+			AvatarID:    authors.UpdatedByAvatarID,
+		},
+		TastyCount:    len(tastyBy),
+		TastyBy:       tastyBy,
+		Collections:   collections,
+		LinkedRecipes: linked,
+		UsedIn:        usedIn,
+		CannotLink:    cannotLink,
+	}, nil
+}
+
+// content loads what a recipe and one embedded in another both show: its
+// ingredient groups, its steps with their references, times and photos, and
+// its images. No list in it is nil.
+func (s *Service) content(ctx context.Context, id string) ([]IngredientGroup, []Step, []Image, error) {
+	outGroups, err := IngredientGroups(ctx, s.q, id)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	steps, err := s.q.ListStepsByRecipe(ctx, id)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("list steps: %w", err)
+	}
+	refRows, err := s.q.ListStepReferencesByRecipe(ctx, id)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("list step references: %w", err)
+	}
+	timeRows, err := s.q.ListStepTimesByRecipe(ctx, id)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("list step times: %w", err)
+	}
+	photoRows, err := s.q.ListStepPhotosByRecipe(ctx, id)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("list step photos: %w", err)
+	}
+	imgRows, err := s.q.ListImagesByRecipe(ctx, id)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("list images: %w", err)
 	}
 
 	refsByStep := make(map[string][]IngredientRef, len(steps))
@@ -633,56 +701,13 @@ func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 		outSteps[i] = Step{Text: st.Text, References: refs, Times: times, Photos: photos}
 	}
 
-	// Never nil, like the steps' references: "nobody yet" is an empty list.
-	tastyBy := make([]Person, len(tastyRows))
-	for i, u := range tastyRows {
-		tastyBy[i] = Person{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Color: u.Color, AvatarID: u.AvatarID}
-	}
-
 	images := make([]Image, len(imgRows))
 	for i, im := range imgRows {
 		if images[i], err = ToImage(im); err != nil {
-			return Recipe{}, err
+			return nil, nil, nil, err
 		}
 	}
-
-	return Recipe{
-		ID:               row.ID,
-		Slug:             row.Slug,
-		Title:            row.Title,
-		Description:      row.Description,
-		Servings:         int(row.Servings),
-		PrepMinutes:      db.Conv[int](row.PrepMinutes),
-		CookMinutes:      db.Conv[int](row.CookMinutes),
-		SourceURL:        row.SourceUrl,
-		SourceName:       row.SourceName,
-		Tags:             tagNames,
-		IngredientGroups: outGroups,
-		Steps:            outSteps,
-		EditPolicy:       PolicyFromDB(row.EditPolicy),
-		TotalMinutes:     totalMinutes(row.PrepMinutes, row.CookMinutes),
-		CoverImageID:     row.CoverImageID,
-		Images:           images,
-		CreatedAt:        created,
-		CreatedBy: Person{
-			ID:          row.CreatedBy,
-			Username:    authors.CreatedByUsername,
-			DisplayName: authors.CreatedByDisplayName,
-			Color:       authors.CreatedByColor,
-			AvatarID:    authors.CreatedByAvatarID,
-		},
-		UpdatedAt: updated,
-		UpdatedBy: Person{
-			ID:          row.UpdatedBy,
-			Username:    authors.UpdatedByUsername,
-			DisplayName: authors.UpdatedByDisplayName,
-			Color:       authors.UpdatedByColor,
-			AvatarID:    authors.UpdatedByAvatarID,
-		},
-		TastyCount:  len(tastyBy),
-		TastyBy:     tastyBy,
-		Collections: collections,
-	}, nil
+	return outGroups, outSteps, images, nil
 }
 
 // collectionsOf lists the collections recipeID sits in, by title.
