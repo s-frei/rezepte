@@ -68,7 +68,7 @@ type RefineAnswer struct {
 	Steps       []RefineStep       `json:"steps" nullable:"false"`
 	Tags        []RefineTag        `json:"tags" nullable:"false"`
 	Unreadable  int                `json:"unreadable"`
-	Hints       []string           `json:"hints,omitempty" nullable:"false" enum:"unreadable,estimated" doc:"What the answer noticed about itself, absent when nothing. unreadable: parts could not be read; estimated: amounts were converted or estimated"`
+	Hints       []string           `json:"hints,omitempty" nullable:"false" enum:"unreadable,estimated,linked_name,linked_amount" doc:"What the answer noticed about itself, absent when nothing. unreadable: parts could not be read; estimated: amounts were converted or estimated; linked_name: it wanted another ingredient in place of a linked recipe, which stays; linked_amount: how much of a linked recipe it wanted could not be read, so that stays"`
 	OtherRecipe bool               `json:"otherRecipe,omitempty" doc:"The photos, sent without a note, seem to show another recipe: the answer renamed this titled recipe to another dish, and keeps no change"`
 	// RemovalsAsked: the member asked for the deletes, so the review
 	// starts them taken; ReadRefine sets it.
@@ -312,7 +312,8 @@ func PartialOps(answer string) (complete string, words int) {
 // each such line of an add on its own; the
 // limits count the sent recipe, since the member may keep a row the answer
 // deletes. An empty answer is an empty RefineAnswer; one without JSON is
-// ErrNoRecipeInText.
+// ErrNoRecipeInText. A line that links a recipe keeps its
+// name and link: a replace changes its amount and note (linkedChange).
 func ReadOps(answer string, sent recipe.Input) (RefineAnswer, error) {
 	ops, bad, err := decodeOps(answer)
 	if err != nil {
@@ -467,7 +468,8 @@ func fieldText(field, text string) string {
 // details it states (a servings or time line without a digit states
 // none), its tags joined to the sent ones. Every line the recipe had
 // gets a remove, since the page's recipe replaces it, unless a page line
-// names it the same (pairRows); the member reviews each. An unnamed group, or one named as sent's first, goes into the
+// names it the same (pairRows), or it links a recipe, which no page
+// replaces; the member reviews each. An unnamed group, or one named as sent's first, goes into the
 // first group, any other is a new group. Its hint line is the answer's
 // hints (hintLine). An empty answer or code block (the pages hold no
 // recipe) is an empty RefineAnswer; text without an ingredient or a step,
@@ -525,9 +527,11 @@ func ReadImport(answer string, sent recipe.Input) (RefineAnswer, error) {
 	}
 	n := 0
 	for _, g := range sent.IngredientGroups {
-		for range g.Ingredients {
+		for _, i := range g.Ingredients {
 			n++
-			cs = append(cs, change{kind: "i", op: "delete", n: n})
+			if !linkedRow(i) {
+				cs = append(cs, change{kind: "i", op: "delete", n: n})
+			}
 		}
 	}
 	out := readAnswer(pairRows(cs, sent, lang), sent)
@@ -554,7 +558,7 @@ func pairRows(cs []change, sent recipe.Input, lang *language) []change {
 			row, first = grp.Ingredients[0], g == 0
 		}
 	}
-	if rows != 1 {
+	if rows != 1 || linkedRow(row) {
 		return cs
 	}
 	cs = unique(cs) // a line the page lists twice is one line, never a tie with itself
@@ -681,6 +685,18 @@ func (a *RefineAnswer) readIngredients(cs []change, sent recipe.Input, lang *lan
 		if c.n > 0 {
 			at = rows[c.n-1]
 		}
+		if c.op == "change" {
+			if row := sent.IngredientGroups[at.g].Ingredients[at.i]; linkedRow(row) {
+				v, hint := linkedChange(c.text, row, lang)
+				if hint != "" && !slices.Contains(a.Hints, hint) {
+					a.Hints = append(a.Hints, hint)
+				}
+				if recipe.Deref(v.Quantity) != recipe.Deref(row.Quantity) || v.LinkedAs != row.LinkedAs || recipe.Deref(v.Note) != recipe.Deref(row.Note) {
+					a.Ingredients = append(a.Ingredients, RefineIngredient{Op: c.op, Group: at.g, Ingredient: at.i, Value: &v})
+				}
+				continue
+			}
+		}
 		r := RefineIngredient{Op: c.op, Group: at.g, Ingredient: at.i}
 		if c.op != "delete" {
 			v, sure := parseLine(c.text, lang)
@@ -725,6 +741,115 @@ func (a *RefineAnswer) readIngredients(cs []change, sent recipe.Input, lang *lan
 		}
 		a.Ingredients = append(a.Ingredients, r)
 	}
+}
+
+// linkedRow says whether i links a recipe, or did until that was deleted.
+func linkedRow(i recipe.Ingredient) bool { return i.LinkedAs != "" }
+
+// What an answer wanted of a linked line and did not get (RefineAnswer.Hints).
+const (
+	hintLinkedName   = "linked_name"
+	hintLinkedAmount = "linked_amount"
+)
+
+// linkedChange is row, which links a recipe, as text changes it: how much of
+// the recipe, whether that counts recipes ("2 ×") or servings
+// ("6 Portionen"), a bare number counting as the row does, and the note. The
+// name and the link stay the member's. A line that names something else, or
+// whose amount does not read, changes nothing; the hint says which. A line
+// with a new note alone leaves the amount as it is.
+func linkedChange(text string, row recipe.Ingredient, lang *language) (recipe.Ingredient, string) {
+	quantity, rest := linkedQuantity(text, lang)
+	form, unread := row.LinkedAs, false
+	// The name first: it may begin like a unit itself ("Glas Nudeln", "X Burger").
+	short, _ := splitTrailingNote(row.Name)
+	note, ok := "", false
+	if n := len(short); len(rest) >= n && strings.EqualFold(rest[:n], short) {
+		note, ok = linkedNote(row.Name, rest)
+	}
+	if !ok {
+		rest, form, unread = linkedForm(rest, form, lang)
+		note, ok = linkedNote(row.Name, rest)
+	}
+	for !ok {
+		word, after := leadingWord(rest)
+		if !slices.Contains(anyLanguage.ofWords, strings.ToLower(word)) {
+			return row, hintLinkedName
+		}
+		rest = strings.TrimSpace(after)
+		note, ok = linkedNote(row.Name, rest)
+	}
+	if unread || quantity < 0 || quantity == 0 && (note == "" || note == recipe.Deref(row.Note)) {
+		return row, hintLinkedAmount
+	}
+	if note != "" {
+		row.Note = &note
+	}
+	if quantity > 0 {
+		row.Quantity, row.LinkedAs = &quantity, form
+	}
+	return row, ""
+}
+
+// linkedForm takes what an amount counts off the start of rest: recipes,
+// servings, or, as nothing here can (unread), a unit.
+func linkedForm(rest string, form recipe.LinkForm, lang *language) (string, recipe.LinkForm, bool) {
+	unread := false
+	word, after := leadingWord(rest)
+	is := func(w string) bool { return strings.EqualFold(w, word) }
+	if times := strings.TrimLeft(rest, "×"); times != rest {
+		rest, form = times, recipe.LinkRecipes
+	} else if is("x") {
+		rest, form = after, recipe.LinkRecipes
+	} else if slices.ContainsFunc(anyLanguage.servingWords, is) {
+		rest, form = after, recipe.LinkServings
+	} else if _, after, ok := leadingUnit(rest, lang.patterns().units); ok {
+		rest, unread = after, true
+	}
+	return strings.TrimSpace(rest), form, unread
+}
+
+// linkedQuantity takes the amount off the start of a linked line, in digits
+// or in words ("sechs Portionen"); 0 for none, -1 for one that is not above 0
+// or past maxQuantity.
+func linkedQuantity(text string, lang *language) (float64, string) {
+	text = collapse(text)
+	if m := lang.patterns().quantity.FindStringSubmatchIndex(text); m != nil {
+		q, ok := readQuantity(text[m[2]:m[3]], lang)
+		if !ok {
+			q = -1
+		}
+		return q, strings.TrimSpace(text[m[1]:])
+	}
+	word, after := leadingWord(text)
+	word = strings.ToLower(word)
+	q := anyLanguage.numberWords[word]
+	if slices.Contains(anyLanguage.oneWords, word) {
+		q = 1
+	}
+	if q == 0 {
+		return 0, text
+	}
+	return q, strings.TrimSpace(after)
+}
+
+// linkedNote reads s as the recipe called name and a note behind it; false
+// when s names something else. A name may hold a comma or end in parentheses
+// itself ("Hefeteig, süß"), so it is looked for whole before s is split. One
+// in parentheses may be left out, unless s has another in its place.
+func linkedNote(name, s string) (note string, ok bool) {
+	if sameName(name, s) >= 0 {
+		return "", true
+	}
+	if n := len(name); len(s) > n && s[n] == ',' && strings.EqualFold(s[:n], name) {
+		return strings.TrimSpace(s[n+1:]), true
+	}
+	short, note := splitTrailingNote(s)
+	if sameName(name, short) >= 0 {
+		return note, true
+	}
+	own, _ := splitTrailingNote(name)
+	return "", note == "" && sameName(own, short) >= 0
 }
 
 // sameIngredient says whether a and b read alike, their words compared

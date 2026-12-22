@@ -21,6 +21,9 @@ func TestPromptSnapshots(t *testing.T) {
 		sample := rouladen()
 		untitled := sample
 		untitled.Title = ""
+		linked := rouladen()
+		dough := "dough"
+		linked.IngredientGroups[0].Ingredients[0] = recipe.Ingredient{Quantity: new(4.0), Name: "Hefeteig", LinkedRecipeID: &dough, LinkedAs: recipe.LinkServings}
 		refine := func(r recipe.Input, note string, photos []ai.Photo) ai.Request {
 			mode := ai.ModeText
 			if photos != nil {
@@ -37,6 +40,7 @@ func TestPromptSnapshots(t *testing.T) {
 			"import-text-keep":   show(ai.ScanRequest(ai.Input{Mode: ai.ModeText, Locale: loc, Text: "Pancakes …", KeepLanguage: true})),
 			"import-photo-keep":  show(ai.ScanRequest(ai.Input{Mode: ai.ModePhoto, Locale: loc, Photos: photo, KeepLanguage: true})),
 			"refine-note":        show(refine(sample, "Sechs Portionen", nil)),
+			"refine-linked":      show(refine(linked, "Vom Hefeteig brauche ich 6 Portionen, nicht 4.", nil)),
 			"refine-untitled":    show(refine(untitled, "Sechs Portionen", nil)),
 			"refine-photo":       show(refine(sample, "", photo)),
 			"refine-photo-note":  show(refine(sample, "Nur die Zeiten", photo)),

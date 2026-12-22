@@ -6,6 +6,7 @@ import type { Region } from '#lib/scan/region.js';
 import {
 	isBlank,
 	isFilledRow,
+	isLinkedRow,
 	keptRows,
 	newId,
 	newIngredient,
@@ -163,10 +164,21 @@ function chosenRows(
 	form: RecipeForm,
 	answer: RefineAnswer,
 	choices: Choices
-): Map<FormIngredient, { amount: string; unit: string; name: string }> {
+): Map<
+	FormIngredient,
+	{ amount: string; unit: string; name: string; linkedAs: FormIngredient['linkedAs'] }
+> {
 	const { rows } = keptRows(form);
 	const chosen = new Map(
-		rows.flat().map((row) => [row, { amount: row.quantity, unit: row.unit, name: row.name.trim() }])
+		rows.flat().map((row) => [
+			row,
+			{
+				amount: row.quantity,
+				unit: row.unit,
+				name: row.name.trim(),
+				linkedAs: row.linkedAs
+			}
+		])
 	);
 	answer.ingredients.forEach((c, n) => {
 		const row = c.op === 'add' ? undefined : rows[c.group]?.[c.ingredient];
@@ -179,7 +191,8 @@ function chosenRows(
 			chosen.set(row, {
 				amount: quantityToText(value.quantity),
 				unit: value.unit ?? '',
-				name: value.name
+				name: value.name,
+				linkedAs: value.linkedAs ?? ''
 			});
 	});
 	return chosen;
@@ -198,33 +211,54 @@ export function rescales(
 	form: RecipeForm,
 	answer: RefineAnswer,
 	choices: Choices
-): { id: string; name: string; unit: string; from: string; to: string }[] {
+): {
+	id: string;
+	name: string;
+	unit: string;
+	linkedAs: FormIngredient['linkedAs'];
+	from: string;
+	to: string;
+}[] {
 	const to = rescaleTo(answer, choices);
 	const from = parseNumber(form.servings);
 	if (!to || !from || to === from) return [];
-	return [...chosenRows(form, answer, choices)].flatMap(([row, { amount, unit, name }]) => {
-		const scaled = scaledAmount(amount, unit, from, to);
-		return scaled === amount ? [] : [{ id: row.id, name, unit, from: amount, to: scaled }];
-	});
+	return [...chosenRows(form, answer, choices)].flatMap(
+		([row, { amount, unit, name, linkedAs }]) => {
+			const scaled = scaledAmount(amount, unit, from, to, isLinkedRow(row));
+			return scaled === amount
+				? []
+				: [{ id: row.id, name, unit, linkedAs, from: amount, to: scaled }];
+		}
+	);
 }
 
 /**
  * An amount as the field shows it, scaled from `from` to `to` servings and
  * rounded like the servings control; a whole count of pieces stays whole.
- * An amount that is no number stays as it is.
+ * How much of a linked recipe is wanted scales exactly, "1 ×" to "0.5 ×":
+ * a recipe can be made in part, and rounding would change every amount in
+ * it. An amount that is no number stays as it is.
  */
-export function scaledAmount(amount: string, unit: string, from: number, to: number): string {
+export function scaledAmount(
+	amount: string,
+	unit: string,
+	from: number,
+	to: number,
+	linked = false
+): string {
 	const quantity = parseNumber(amount);
 	if (quantity === null) return amount;
 	const exact = scaleQuantity(quantity, from, to);
+	if (linked) return quantityToText(exact);
 	const whole = Number.isInteger(quantity) && dimensionOf(unit) === 'count';
 	if (whole) return quantityToText(Math.max(1, Math.round(exact)));
 	// The field keeps its unit: 0.667 kg is the 667 g the page reads.
 	return quantityToText(toTheGram(roundScaled(exact, unit), unit));
 }
 
+/** A line that links a recipe keeps the link; the value says what its amount counts. */
 function setRow(row: FormIngredient, value: Ingredient, source: string | undefined) {
-	Object.assign(row, rowFields(value));
+	Object.assign(row, rowFields(value), { linkedAs: value.linkedAs ?? '' });
 	delete row.invented;
 	if (source) row.source = source;
 	else delete row.source;

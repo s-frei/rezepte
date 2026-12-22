@@ -1,9 +1,9 @@
 ---
 title: AI hints
-description: The fixed findings shown beside an AI answer (unreadable parts, estimated amounts), where each comes from - an import's hint line or the device's text recognition, sent with the start - and where the app shows them
+description: The fixed findings shown beside an AI answer (unreadable parts, estimated amounts, a linked line left unchanged), where each comes from - an import's hint line or the device's text recognition, sent with the start - and where the app shows them
 ---
 
-An AI answer may come with what the member should check: parts of the pages could not be read, or amounts were converted or estimated. These are fixed codes, never a confidence score; the answer applies all the same, and the member decides. A hint is its code as a bare string: `Page.Hints` and the API's `hints` are a deduplicated `[]string` (`AiHint` in `frontend/src/lib/api/refine.ts`). `hintLine` in `service/internal/recipeimport/page.go` reads them, and `AiHints.svelte` (`frontend/src/lib/components/scan/`) shows them.
+An AI answer may come with what the member should check: parts of the pages could not be read, amounts were converted or estimated, or a linked line was left unchanged. These are fixed codes, never a confidence score; the rest of the answer applies all the same, and the member decides. A hint is its code as a bare string: `Page.Hints` and the API's `hints` are a deduplicated `[]string` (`AiHint` in `frontend/src/lib/api/refine.ts`). `hintLine` in `service/internal/recipeimport/page.go` reads them, and `AiHints.svelte` (`frontend/src/lib/components/scan/`) shows them.
 
 <Callout type="warn" title="Traps">
 
@@ -20,6 +20,7 @@ An AI answer may come with what the member should check: parts of the pages coul
 | --- | --- | --- |
 | `unreadable` | Parts of the pages could not be read: smudged, cut off | the device's text recognition, an import's hint line, the chat |
 | `estimated` | Amounts, times or temperatures were converted or estimated | the chat, the service's number check |
+| `linked_name`, `linked_amount` | A refine's change to a [linked line](/features/linked-recipes-editor) was left out: its name, or an amount unreadable, not above 0 or past `maxQuantity` | the refine's reader |
 
 **Own text and a list write ask the model for no hint:** nothing in them is unreadable, and neither may estimate; the service's [number check](/features/ai-invented-numbers) still catches an estimate in own text ([AI prompt rules](/features/ai-prompt-rules)).
 
@@ -38,6 +39,8 @@ An AI answer may come with what the member should check: parts of the pages coul
 **The edge threshold is 2 % of the page, measured on the eval pages:** the cut-off `kartoffelsalat.png` puts its last line at 1.1 % of the edge, every whole page its nearest word at 5.9 % or more. The handwritten card reads 14 % of its lines well and stays silent. tesseract skips the smudge itself, reading the lines around it at full confidence, so only the cut-off edge flags that page.
 
 ### Showing them
+
+**A refine whose only change was left out of a linked line says so on the "suggests nothing" card** (`arrived` in `RefineDialog`), in the hint's words.
 
 **`AiHints` shows each hint as the editor's orange "Please check · …" line, only once the answer is done, and nothing without one.** On the done step of a scan or a refine it sits under "Recipe written" or "Suggestions written", in the card head on a computer and under the status row on a phone. In the review it sits under "Review suggestions". An imported draft's hints open Basics in the editor until "Looks right"; they live in the editor's state, so a reload loses them with the draft. The e2e specs give a stubbed stream hints in its final `draft` event (`aiHints` in `scan-helpers.ts`); `fixtures/scan/cut-off.png` makes the start carry the flag.
 

@@ -44,6 +44,28 @@ const result = (over: Partial<RefineAnswer>, recipe = happy.recipe): RefineResul
 	answer: answer(over)
 });
 
+describe('a line that links a recipe', () => {
+	it('starts kept, even where the member asked for removals', () => {
+		const [group, ...rest] = happy.recipe.ingredientGroups;
+		const [first, ...others] = group.ingredients;
+		const dough = { ...first, unit: null, linkedRecipeId: 'a', linkedAs: 'recipes' as const };
+		const recipe = {
+			...happy.recipe,
+			ingredientGroups: [{ ...group, ingredients: [dough, ...others] }, ...rest]
+		};
+		const gone = (ingredient: number) => ({
+			op: 'delete' as const,
+			group: 0,
+			ingredient,
+			check: false
+		});
+		const { proposals } = buildReview(
+			result({ ingredients: [gone(0), gone(1)], removalsAsked: true }, recipe)
+		);
+		expect(proposals.map((p) => p.pick)).toEqual(['keep', 'remove']);
+	});
+});
+
 describe('sameInput', () => {
 	it('is true for the sent form, false after an edit', () => {
 		const form = sent();
@@ -54,6 +76,20 @@ describe('sameInput', () => {
 		const steps = sent();
 		steps.steps[1].times = [];
 		expect(sameInput(toInput(steps), input)).toBe(false);
+	});
+
+	it('sees a link set, changed or counted another way', () => {
+		const form = sent();
+		const plain = toInput(form);
+		const row = form.ingredientGroups[0].ingredients[1];
+		row.unit = '';
+		Object.assign(row, { linkedRecipeId: 'a', linkedAs: 'recipes' });
+		const linked = toInput(form);
+		expect(sameInput(linked, plain)).toBe(false);
+		row.linkedRecipeId = 'b';
+		expect(sameInput(toInput(form), linked)).toBe(false);
+		Object.assign(row, { linkedRecipeId: 'a', linkedAs: 'servings' });
+		expect(sameInput(toInput(form), linked)).toBe(false);
 	});
 
 	it('treats editPolicy missing vs "" and null vs [] as equal', () => {

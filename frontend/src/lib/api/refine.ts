@@ -59,8 +59,16 @@ export type RefineAnswer = {
 	removalsAsked?: boolean;
 };
 
-/** A note about an AI answer for the member to check: parts could not be read, amounts were estimated. */
-export type AiHint = 'unreadable' | 'estimated';
+/**
+ * What only a refine can say: a line that links a recipe stayed as it was,
+ * asked for another one in its place or for an amount that was not recognized.
+ */
+export type LinkedHint = 'linked_name' | 'linked_amount';
+/**
+ * A note about an AI answer for the member: parts could not be read, amounts
+ * were estimated, or a change to a linked line was left out.
+ */
+export type AiHint = 'unreadable' | 'estimated' | LinkedHint;
 
 /** A finished refine's final `refine` event: the recipe as sent and the changes, whose indices address it. */
 /** `nothing`: the final answer holds no change, as the service decides; absent on a preview. */

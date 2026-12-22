@@ -15,7 +15,8 @@ import (
 // details (prep and cook even when empty, so the model knows them),
 // ingredient lines "[i1] …" numbered across all groups and steps "[s1] …"
 // numbered on their own, a step's line breaks written as spaces, so an
-// answer addresses each line by id (ReadOps).
+// answer addresses each line by id (ReadOps). A line that links a recipe has
+// its amount as the page does, "1 × Hefeteig" or "4 Portionen Hefeteig".
 // WriteText({Title "Suppe", Servings 2, 1 l Wasser, "Kochen."}, "de") =
 // "[title] Suppe\n[servings] Portionen: 2\n[prep] Vorbereitung:\n[cook] Kochzeit:\n\n" +
 // "Zutaten\n[i1] 1 l Wasser\n\nZubereitung\n[s1] Kochen.".
@@ -67,7 +68,10 @@ func WriteText(in recipe.Input, lang string) string {
 			// id line or a request line in the prompt.
 			name := collapse(i.Name)
 			line := name
-			if i.Unit != nil {
+			switch {
+			case i.LinkedAs != "":
+				line = linkedUnit(i, l) + " " + line
+			case i.Unit != nil:
 				line = collapse(*i.Unit) + " " + line
 			}
 			if i.Quantity != nil {
@@ -97,4 +101,25 @@ func WriteText(in recipe.Input, lang string) string {
 	}
 	blocks = append(blocks, strings.Join(stepLines, "\n"))
 	return strings.Join(blocks, "\n\n")
+}
+
+// LinkedUnit is what the amount of a line that links a recipe counts, as
+// text in the language locale names, English for any other: "×" for whole
+// recipes, "Portionen" for servings.
+func LinkedUnit(i recipe.Ingredient, locale string) string {
+	l := byTag(locale)
+	if l == nil {
+		l = english
+	}
+	return linkedUnit(i, l)
+}
+
+func linkedUnit(i recipe.Ingredient, l *language) string {
+	switch {
+	case i.LinkedAs == recipe.LinkRecipes:
+		return "×"
+	case recipe.Deref(i.Quantity) <= 1:
+		return l.servingWords[1]
+	}
+	return l.servingWords[0]
 }

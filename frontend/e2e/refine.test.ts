@@ -30,6 +30,7 @@ import {
 	stubRefine,
 	toReview
 } from './refine-helpers';
+import { createDough, createTart } from './linked-helpers';
 import { aiHints, dialog, gemma, noOverflow, qwen, stubAi } from './scan-helpers';
 
 // Refining the recipe open in the editor with the AI: the entries, the
@@ -690,6 +691,108 @@ test(
 		await expect(page.getByRole('dialog', { name: 'Discard changes?' })).toBeVisible();
 	}
 );
+
+test('a linked line takes another amount, and keeps its link', async ({ page }) => {
+	const { seen, finish } = await stubAnswers(page);
+	const token = uniqueToken();
+	const dough = await createDough(page, token);
+	const tart = await createTart(page, token, dough);
+	await page.goto(`/recipes/${tart.slug}/edit`);
+	await openRefine(page);
+	await sendNote(page);
+	await expect.poll(() => seen.held.length).toBe(1);
+	const [row] = tart.ingredientGroups[0].ingredients;
+	const value = { ...row, quantity: 2, linkedAs: 'recipes' };
+	const answer = {
+		fields: {},
+		ingredients: [{ op: 'change', group: 0, ingredient: 0, value, check: false }],
+		steps: [],
+		tags: [],
+		unreadable: 0
+	};
+	await finish(
+		`event: refine\ndata: ${JSON.stringify({ ...resultOf(sse('happy')), recipe: tart, answer })}\n\n`
+	);
+	await toReview(page);
+	await expect(review(page).getByRole('radio', { name: 'Before 1 serving' })).toBeVisible();
+	await expect(review(page).getByRole('radio', { name: 'New 2 ×' })).toBeChecked();
+	// Only how much: neither name nor unit can be written over.
+	await expect(review(page).getByRole('button', { name: 'Adjust new value' })).toHaveCount(0);
+	await review(page)
+		.getByRole('button', { name: /^Apply/ })
+		.click();
+	await expect(review(page)).toBeHidden();
+	await expect(page.getByRole('button', { name: `Linked recipe: ${dough.title}` })).toBeVisible();
+	await expect(page.getByRole('textbox', { name: 'Amount' }).first()).toHaveValue('2');
+});
+
+test('a seeded recipe shows what it links', { tag: '@desktop-only' }, async ({ page }) => {
+	const { seen, finish } = await stubAnswers(page);
+	await newUntitled(page);
+	const dough = await createRecipe(page, {
+		...resultOf(sse('happy')).recipe,
+		title: `Dough ${uniqueToken()}`
+	});
+	const more = await Promise.all(
+		['Filling', 'Glaze', 'Crumble'].map((name) =>
+			createRecipe(page, { ...resultOf(sse('happy')).recipe, title: `${name} ${uniqueToken()}` })
+		)
+	);
+	const gone = await createRecipe(page, {
+		...resultOf(sse('happy')).recipe,
+		title: `Gone ${uniqueToken()}`
+	});
+	await page.request.delete(`/api/v1/recipes/${gone.id}`);
+	const linked = [dough, ...more, gone];
+	const asked: string[] = [];
+	page.on('request', (request) => {
+		const id = new URL(request.url()).pathname.split('/api/v1/recipes/')[1];
+		if (linked.some((recipe) => recipe.id === id)) asked.push(id);
+	});
+	await openRefine(page);
+	await sendNote(page);
+	await expect.poll(() => seen.held.length).toBe(1);
+	const result = resultOf(sse('happy'));
+	const [group, ...rest] = result.recipe.ingredientGroups;
+	const link = (recipe: { id: string }, name: string) => ({
+		quantity: 1,
+		unit: null,
+		name,
+		note: null,
+		linkedRecipeId: recipe.id,
+		linkedAs: 'recipes' as const
+	});
+	const ingredients = [
+		...group.ingredients,
+		link(dough, 'Dough'),
+		...more.map((recipe) => link(recipe, recipe.title)),
+		link(gone, 'Gone')
+	];
+	const recipe = {
+		...result.recipe,
+		ingredientGroups: [{ ...group, ingredients }, ...rest]
+	};
+	await finish(`event: refine\ndata: ${JSON.stringify({ ...result, recipe })}\n\n`);
+	await page.goto('/');
+	await capsule(page).getByRole('button').click();
+	await toReview(page);
+	await review(page).getByRole('button', { name: 'Discard' }).click();
+	await page
+		.getByRole('dialog', { name: 'Discard the suggestions?' })
+		.getByRole('button', { name: 'Discard' })
+		.click();
+	await expect(page.getByRole('button', { name: `Linked recipe: ${dough.title}` })).toBeVisible();
+	await expect(
+		page.getByRole('listitem', { name: 'Gone' }).getByText('Recipe deleted')
+	).toBeVisible();
+	for (const recipe of more) {
+		await expect(
+			page.getByRole('button', { name: `Linked recipe: ${recipe.title}` })
+		).toBeVisible();
+	}
+	// Each linked recipe is asked for once: answers that arrive together keep each other.
+	expect(asked.sort()).toEqual(linked.map((recipe) => recipe.id).sort());
+});
 
 test(
 	'a push for a new recipe while another new recipe has unsaved edits does not overwrite them',
@@ -1791,6 +1894,43 @@ test(
 		await expect(r).toContainText('Amounts stay for 4 servings');
 		await tap(page, 'Change: Servings', 'Before');
 		await expect(toggle).toHaveCount(0);
+	}
+);
+
+test(
+	'a linked line is kept and scales exactly, with its form',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		const { seen, finish } = await stubAnswers(page);
+		const { recipe: sent } = resultOf(sse('happy'));
+		const pickles = await createRecipe(page, { ...sent, title: `Pickles ${uniqueToken()}` });
+		const link = { linkedRecipeId: pickles.id, linkedAs: 'recipes' } as const;
+		const recipe = await createRecipe(page, {
+			...sent,
+			title: `Rolls ${uniqueToken()}`,
+			ingredientGroups: sent.ingredientGroups.map((group) => ({
+				...group,
+				ingredients: group.ingredients.map((row) =>
+					row.name === 'Gewürzgurken' ? { ...row, quantity: 1, unit: null, ...link } : row
+				)
+			}))
+		});
+		await page.goto(`/recipes/${recipe.slug}/edit`);
+		await openRefine(page);
+		await sendNote(page, 'Six rolls, no pickles.');
+		await expect.poll(() => seen.held.length).toBe(1);
+		const result = resultOf(sse('happy'));
+		await finish(`event: refine\ndata: ${JSON.stringify({ ...result, recipe })}\n\n`);
+		await toReview(page);
+		// Asked for or not, a removal that drops a link is the member's to pick.
+		await expect(picked(page, 'Remove: Gewürzgurken', 'Keep')).toBeChecked();
+		await expect(pair(page, 'Remove: Gewürzgurken')).toContainText('1 × Gewürzgurken');
+		await review(page)
+			.getByRole('button', { name: /amounts rescaled to 6 servings/ })
+			.click();
+		await expect(
+			review(page).getByRole('listitem').filter({ hasText: 'Gewürzgurken' })
+		).toContainText('1 ×→1.5 ×');
 	}
 );
 

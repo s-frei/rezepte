@@ -68,8 +68,10 @@ func TestPromptEveryLanguage(t *testing.T) {
 		for _, pages := range []bool{false, true} {
 			if p := execute(pieces, "refine", struct {
 				slots
-				Pages bool
-			}{slotsFor(loc, FormatRecipe, false), pages}); strings.Contains(p, "<no value>") || !strings.Contains(p, "New text is in "+i18n.EnglishName(loc)) {
+				Pages  bool
+				Linked string
+				Unit   string
+			}{slotsFor(loc, FormatRecipe, false), pages, "Line i1", linkedServings(loc)}); strings.Contains(p, "<no value>") || !strings.Contains(p, "New text is in "+i18n.EnglishName(loc)) {
 				t.Errorf("%s: the refine prompt leaves a slot unfilled or names no language", loc)
 			}
 		}

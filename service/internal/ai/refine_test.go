@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/s-frei/rezepte/service/internal/ai"
 	"github.com/s-frei/rezepte/service/internal/db/dbtest"
 	"github.com/s-frei/rezepte/service/internal/recipe"
+	"github.com/s-frei/rezepte/service/internal/recipeimport"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
 
@@ -196,6 +198,20 @@ func TestReadRefineSameDish(t *testing.T) {
 	}
 }
 
+// "6 servings" for the whole recipe leaves a linked line to the rescale; a
+// note that mentions the linked recipe changes its line.
+func TestReadRefineLinkedLineWithServings(t *testing.T) {
+	r := rouladen()
+	r.IngredientGroups[0].Ingredients[0] = recipe.Ingredient{Quantity: new(2.0), Name: "Hefeteig (Grundrezept)", LinkedAs: recipe.LinkServings}
+	for note, want := range map[string]int{"Mach alles für 6": 0, "Alles für 6, und 6 Portionen vom Hefeteig": 1} {
+		in := ai.Input{Mode: ai.ModeText, Locale: "de", Refine: &ai.RefineInput{Recipe: r, Note: note, Lang: "de"}}
+		a, err := ai.ReadRefine(in, `{"changes":[{"op":"replace","id":"servings","text":"6"},{"op":"replace","id":"i1","text":"6 Portionen Hefeteig (Grundrezept)"}]}`)
+		if err != nil || a.Fields.Servings == nil || len(a.Ingredients) != want {
+			t.Errorf("%q: %+v, %v, want %d ingredient changes and the servings", note, a, err, want)
+		}
+	}
+}
+
 // The member asked for the deletes with a note sent without pages, or
 // with pages imported into a near-empty recipe; a page's deletes to a
 // recipe it adds to start kept, with a note or without.
@@ -227,6 +243,31 @@ func TestReadRefineRemovalsAsked(t *testing.T) {
 		a, err := ai.ReadRefine(in, answer)
 		if err != nil || a.RemovalsAsked != tc.asked {
 			t.Errorf("%s: removals asked %v, %v; want %v", name, a.RemovalsAsked, err, tc.asked)
+		}
+	}
+}
+
+// A linked line the answer removes is a proposal like any row's, alone or
+// beside other changes; a note alone brings no hint.
+func TestReadRefineLinkedRemoval(t *testing.T) {
+	id := "dough"
+	in := recipe.Input{Title: "Kuchen", Servings: 4, IngredientGroups: []recipe.IngredientGroup{{Ingredients: []recipe.Ingredient{
+		{Quantity: new(1.0), Name: "Hefeteig", LinkedRecipeID: &id, LinkedAs: recipe.LinkRecipes},
+		{Quantity: new(1.0), Name: "Zimt"},
+	}}}}
+	for name, c := range map[string]struct {
+		answer  string
+		removed bool
+		changes int
+	}{
+		"alone":   {`{"changes":[{"op":"remove","id":"i1"}]}`, true, 1},
+		"mixed":   {`{"changes":[{"op":"remove","id":"i1"},{"op":"replace","id":"i2","text":"2 Zimt"},{"op":"add_ingredient","id":"i2","group":"","text":"1 Blätterteig"},{"op":"replace","id":"servings","text":"6"}]}`, true, 3},
+		"nothing": {`{"changes":[]}`, false, 0},
+	} {
+		a, err := ai.ReadRefine(ai.Input{Mode: ai.ModeText, Locale: "de", Refine: &ai.RefineInput{Recipe: in, Note: "Nimm den Hefeteig raus", Lang: "de"}}, c.answer)
+		removed := slices.ContainsFunc(a.Ingredients, func(r recipeimport.RefineIngredient) bool { return r.Op == "delete" && r.Ingredient == 0 })
+		if err != nil || removed != c.removed || len(a.Ingredients) != c.changes || a.Hints != nil {
+			t.Errorf("%s: %+v, hints %v, %v; want the line removed %v", name, a.Ingredients, a.Hints, err, c.removed)
 		}
 	}
 }

@@ -25,7 +25,7 @@ The member picks which of a [refine](/features/recipe-refine)'s changes go in. `
 
 ### Preselection
 
-**Everything the member asked for starts taken; a deletion only when asked for** (the answer's `removalsAsked`, from `ReadRefine`). A note sent without pages asks ("Without the bacon"), and so do pages imported into a near-empty recipe, whose stray line ("Test") goes (owner's decision). Any other deletion starts on "Keep", a page's beside a note too, since a page may ask for it. So does a tag's unless the service marks it `asked`: the deletes are asked and the note names the tag as whole words (`HoldsName`), since the model writes the whole tag list and drops a tag unasked.
+**Everything the member asked for starts taken; a deletion only when asked for** (the answer's `removalsAsked`, from `ReadRefine`). A note sent without pages asks ("Without the bacon"), and so do pages imported into a near-empty recipe, whose stray line ("Test") goes (owner's decision). Any other deletion starts on "Keep", a page's beside a note too, since a page may ask for it. So does a [linked line](/features/linked-recipes-editor#refining)'s, always. So does a tag's unless the service marks it `asked`: the deletes are asked and the note names the tag as whole words (`HoldsName`), since the model writes the whole tag list and drops a tag unasked.
 
 **A change starts on "New", an add ticked.** A field the sent recipe left empty is an add, not a change (`emptyField`): no value, or the servings of a recipe without a named ingredient, which are the new recipe's default. `choicesOf` hands such an add to `applyRefine` as "New" or "Old". A hand pick sets `touched`; a restored pick counts as touched only where it differs from its preselection.
 

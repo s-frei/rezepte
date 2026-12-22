@@ -291,6 +291,15 @@ describe('noticeCard', () => {
 		);
 	});
 
+	it('says how a linked recipe is swapped when that was the whole wish', () => {
+		expect(noticeCard('linked_name', null, on)!.text).toBe(
+			`${m.ai_hint_linked_name()} ${m.refine_kept_note()}`
+		);
+		expect(noticeCard('linked_amount', null, on)!.text).toBe(
+			`${m.ai_hint_linked_amount()} ${m.refine_kept_note()}`
+		);
+	});
+
 	it('names the recipe when the photos seem to show another, with no kept sentence', () => {
 		expect(noticeCard('other-recipe', null, { ...on, photo: true, pages: 1 })).toEqual({
 			tone: 'info',

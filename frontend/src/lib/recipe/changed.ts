@@ -39,7 +39,9 @@ export function changedFields(form: RecipeForm, saved: RecipeForm): Set<string> 
 			if (row.linkedRecipeId !== was.linkedRecipeId) changed.add(`name:${row.id}`);
 			if (row.linkedAs !== was.linkedAs) changed.add(`unit:${row.id}`);
 			const rescaled =
-				from && to && from !== to ? scaledAmount(was.quantity, was.unit, from, to) : was.quantity;
+				from && to && from !== to
+					? scaledAmount(was.quantity, was.unit, from, to, was.linkedAs !== '')
+					: was.quantity;
 			if (row.quantity !== was.quantity && row.quantity !== rescaled)
 				changed.add(`quantity:${row.id}`);
 		}

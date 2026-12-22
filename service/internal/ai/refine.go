@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -113,8 +114,10 @@ func RefineRequest(in Input) Request {
 	}
 	system := execute(pieces, "refine", struct {
 		slots
-		Pages bool
-	}{sl, len(pages) > 0})
+		Pages  bool
+		Linked string
+		Unit   string // what a linked line's amount counts, as WriteText writes it
+	}{sl, len(pages) > 0, linkedLines(r.Recipe), linkedServings(lang)})
 	if r.Recipe.Title == "" {
 		req += "\n" + execute(pieces, "refine_untitled", nil)
 	}
@@ -127,6 +130,32 @@ func RefineRequest(in Input) Request {
 	}
 	user = append(user, Part{Text: req})
 	return Request{System: system, User: user, Schema: RefineSchema(r.Recipe), MaxTokens: answerTokens(user), trace: traceOf(in)}
+}
+
+func linkedServings(lang string) string {
+	return recipeimport.LinkedUnit(recipe.Ingredient{LinkedAs: recipe.LinkServings, Quantity: new(2.0)}, lang)
+}
+
+// linkedLines names the lines of rec that link a recipe, "Line i1" or "Lines
+// i1, i4"; "" for none, and the prompt says nothing about them.
+func linkedLines(rec recipe.Input) string {
+	var ids []string
+	n := 0
+	for _, g := range rec.IngredientGroups {
+		for _, i := range g.Ingredients {
+			n++
+			if i.LinkedAs != "" {
+				ids = append(ids, "i"+strconv.Itoa(n))
+			}
+		}
+	}
+	switch len(ids) {
+	case 0:
+		return ""
+	case 1:
+		return "Line " + ids[0]
+	}
+	return "Lines " + strings.Join(ids, ", ") + ", each"
 }
 
 // refineImports says whether in's refine is an import: pages to fill it
@@ -225,7 +254,22 @@ func ReadRefine(in Input, answer string) (recipeimport.RefineAnswer, error) {
 	for i, t := range a.Tags {
 		a.Tags[i].Asked = a.RemovalsAsked && t.Op == "delete" && recipeimport.HoldsName(in.Refine.Note, t.Tag)
 	}
+	if a.Fields.Servings != nil && note && len(pageParts(in)) == 0 {
+		a.Ingredients = slices.DeleteFunc(a.Ingredients, func(c recipeimport.RefineIngredient) bool {
+			return c.Op == "change" && c.Value.LinkedAs != "" && !mentions(in.Refine.Note, c.Value.Name)
+		})
+	}
 	return a, err
+}
+
+// mentions says whether note holds a telling word of name, one of four
+// letters or more. A note that asks for other servings of the whole recipe
+// and does not mention a linked one changes that one by the rescale alone:
+// gemma4:e4b also gives the linked line the recipe's new number.
+func mentions(note, name string) bool {
+	return slices.ContainsFunc(strings.Fields(name), func(w string) bool {
+		return utf8.RuneCountInString(w) >= 4 && recipeimport.HoldsName(note, w)
+	}) || recipeimport.HoldsName(note, name)
 }
 
 // otherRecipe reads a, the answer to pages sent with the default request

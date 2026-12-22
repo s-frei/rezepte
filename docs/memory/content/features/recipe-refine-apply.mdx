@@ -31,7 +31,7 @@ Apply writes a [refine](/features/recipe-refine)'s chosen changes into the edito
 
 ### Rescale
 
-**"Rescale amounts too" scales the amounts each kept row will hold.** With "New" picked for servings and the switch on, `rescales` takes the old, new or edited amount with its own unit and scales it by the chosen servings over the form's with `scaleQuantity` and `roundScaled`. A whole count of pieces (no unit, or a `count` unit of `measures.ts`) rounds to a whole number, so "200 g" changed to "1 Stück" for 6 instead of 4 servings becomes 2. The prompt forbids the model to rescale, so `applyRefine` scales last, after the changes. Adds already carry amounts for the new servings and stay.
+**"Rescale amounts too" scales the amounts each kept row will hold.** With "New" picked for servings and the switch on, `rescales` takes the old, new or edited amount with its own unit and scales it by the chosen servings over the form's with `scaleQuantity` and `roundScaled`. A whole count of pieces (no unit, or a `count` unit of `measures.ts`) rounds to a whole number, so "200 g" changed to "1 Stück" for 6 instead of 4 servings becomes 2. A [linked line](/features/linked-recipes) scales exactly, "1 ×" to "1.5 ×". The prompt forbids the model to rescale, so `applyRefine` scales last, after the changes. Adds already carry amounts for the new servings and stay.
 
 ### Marks in the editor
 

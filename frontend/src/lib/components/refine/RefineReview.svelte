@@ -2,7 +2,7 @@
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Unlink from '@lucide/svelte/icons/unlink';
 	import type { Snippet } from 'svelte';
-	import { imageUrl } from '#lib/api/recipes.js';
+	import { imageUrl, type Ingredient } from '#lib/api/recipes.js';
 	import type { RefineFields, RefineIngredient } from '#lib/api/refine.js';
 	import BulkRow from '#lib/components/refine/BulkRow.svelte';
 	import IngredientLine from '#lib/components/refine/IngredientLine.svelte';
@@ -26,6 +26,7 @@
 	import { cut, MARK } from '#lib/i18n/mark.js';
 	import { wordDiff } from '#lib/refine/word-diff.js';
 	import {
+		parseNumber,
 		rowFields,
 		rowIngredient,
 		rowProblems,
@@ -34,6 +35,8 @@
 		type RowFields
 	} from '#lib/recipe/form.js';
 	import { sameInput } from '#lib/recipe/refine-review.js';
+	import { ingredientText } from '#lib/recipe/ingredient-text.js';
+	import { lineUnit, linkAmount } from '#lib/recipe/links.js';
 	import { rescales } from '#lib/recipe/refine-apply.js';
 	import type { RefineReview } from '#lib/recipe/refine-review.svelte.js';
 	import type { Block, LostLink } from '#lib/recipe/refine-review.js';
@@ -367,16 +370,17 @@
 				<!-- The old amount muted, never struck: a struck lone "1" reads as a glyph. -->
 				<ul class="mt-1 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3">
 					{#each scaled as row (row.id)}
-						{@const unit = row.unit ? ` ${row.unit}` : ''}
+						{@const amount = (text: string) =>
+							`${text} ${lineUnit({ unit: row.unit, linkedAs: row.linkedAs || undefined, quantity: parseNumber(text) }, 1, 1)}`.trim()}
 						<li
 							class="col-span-full grid grid-cols-subgrid border-b border-dashed border-border py-0.75 last:border-b-0"
 						>
 							<span class="min-w-0 break-words">{row.name}</span>
 							<span class="text-right whitespace-nowrap tabular-nums">
-								<span class="text-[0.85em] text-text-muted">{row.from}{unit}</span><span
+								<span class="text-[0.85em] text-text-muted">{amount(row.from)}</span><span
 									class="mx-1 text-text-muted"
 									aria-hidden="true">→</span
-								><b class="font-semibold">{row.to}{unit}</b>
+								><b class="font-semibold">{amount(row.to)}</b>
 							</span>
 						</li>
 					{/each}
@@ -468,6 +472,11 @@
 	</ProposalPair>
 {/snippet}
 
+<!-- A row of the sent recipe; a linked one as on the recipe page: "1 × Dough". -->
+{#snippet rowLine(row: Ingredient)}{#if row.linkedAs}{ingredientText(row)}{:else}<IngredientLine
+			value={rowFields(row)}
+		/>{/if}{/snippet}
+
 {#snippet ingredientPair(p: Proposal)}
 	{@const c = answer.ingredients[at(p.id)]}
 	{@const row = recipe.ingredientGroups[c.group].ingredients[c.ingredient]}
@@ -478,10 +487,21 @@
 			bind:touched={p.touched}
 			kind="delete"
 		>
-			{#snippet before()}<IngredientLine value={rowFields(row)} />{/snippet}
+			{#snippet before()}{@render rowLine(row)}{/snippet}
 			<!-- What goes, struck with its amount: "~~Carrot 2~~". -->
-			{#snippet after()}<del><IngredientLine value={rowFields(row)} /></del>{/snippet}
+			{#snippet after()}<del>{@render rowLine(row)}</del>{/snippet}
 			{#if review.lostFor(p.id).length || review.pointers.has(p.id)}{@render links(p)}{/if}
+		</ProposalPair>
+	{:else if c.value?.linkedAs}
+		<!-- How much of the recipe it links, and nothing else of the line. -->
+		<ProposalPair
+			label={m.refine_review_verb_change({ name: row.name })}
+			bind:pick={p.pick}
+			bind:touched={p.touched}
+			kind="change"
+		>
+			{#snippet before()}{linkAmount(row, 1, 1)}{/snippet}
+			{#snippet after()}<b class="font-semibold">{linkAmount(c.value!, 1, 1)}</b>{/snippet}
 		</ProposalPair>
 	{:else if c.value}
 		{@const original = rowFields(c.value)}

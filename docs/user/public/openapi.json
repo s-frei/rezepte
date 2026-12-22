@@ -6467,11 +6467,13 @@
             "$ref": "#/components/schemas/RefineFields"
           },
           "hints": {
-            "description": "What the answer noticed about itself, absent when nothing. unreadable: parts could not be read; estimated: amounts were converted or estimated",
+            "description": "What the answer noticed about itself, absent when nothing. unreadable: parts could not be read; estimated: amounts were converted or estimated; linked_name: it wanted another ingredient in place of a linked recipe, which stays; linked_amount: how much of a linked recipe it wanted could not be read, so that stays",
             "items": {
               "enum": [
                 "unreadable",
-                "estimated"
+                "estimated",
+                "linked_name",
+                "linked_amount"
               ],
               "type": "string"
             },

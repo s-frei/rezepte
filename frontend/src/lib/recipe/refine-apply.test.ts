@@ -384,6 +384,7 @@ describe('applyRefine', () => {
 			id: g.ingredientGroups[0].ingredients[1].id,
 			name: 'Dijonsenf',
 			unit: 'EL',
+			linkedAs: '',
 			from: '2',
 			to: '3'
 		});
@@ -428,6 +429,55 @@ describe('applyRefine', () => {
 			['Zwiebel', '2'],
 			['Zitrone', '0.75'],
 			['Öl', '1.5']
+		]);
+	});
+
+	it.each([
+		['recipes', 8, '2'],
+		['recipes', 2, '0.5'],
+		['recipes', 1, '0.25'],
+		['recipes', 6, '1.5'],
+		['servings', 2, '0.5']
+	] as const)('scales a linked line in %s exactly, 1 for 4 to %d', (linkedAs, to, quantity) => {
+		const dough = { quantity: 1, unit: null, name: 'Teig', note: null, linkedAs };
+		const f = fromRecipe({
+			...happy.recipe,
+			servings: 4,
+			ingredientGroups: [{ name: null, ingredients: [{ ...dough, linkedRecipeId: 'a' }, dough] }]
+		});
+		const a = answer({ fields: { servings: to } });
+		applyRefine(f, a, { ...all(a), rescale: true });
+		const kept = { quantity, unit: '', name: 'Teig', linkedAs };
+		expect(f.ingredientGroups[0].ingredients).toMatchObject([
+			{ ...kept, linkedRecipeId: 'a' },
+			{ ...kept, linkedRecipeId: null }
+		]);
+	});
+
+	it('changes how much of a linked recipe a line wants, then rescales that', () => {
+		const dough = { quantity: 1, unit: null, name: 'Teig', note: 'kalt', linkedRecipeId: 'a' };
+		const f = fromRecipe({
+			...happy.recipe,
+			servings: 4,
+			ingredientGroups: [{ name: null, ingredients: [{ ...dough, linkedAs: 'recipes' }] }]
+		});
+		const value = { ...dough, quantity: 6, linkedAs: 'servings' as const };
+		const a = answer({
+			fields: { servings: 8 },
+			ingredients: [{ op: 'change', group: 0, ingredient: 0, value, check: false }]
+		});
+		const choices = { ...all(a), rescale: true };
+		expect(rescales(f, a, choices)).toMatchObject([{ linkedAs: 'servings', from: '6', to: '12' }]);
+		applyRefine(f, a, choices);
+		expect(f.ingredientGroups[0].ingredients).toMatchObject([
+			{
+				quantity: '12',
+				unit: '',
+				name: 'Teig',
+				note: 'kalt',
+				linkedRecipeId: 'a',
+				linkedAs: 'servings'
+			}
 		]);
 	});
 

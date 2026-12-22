@@ -284,9 +284,14 @@ export function buildReview(result: RefineResult, photos = 0, cover = false) {
 	// in the row's place.
 	const place = placement(answer);
 	const { pairs, replacing } = place;
-	const ingredientIds = answer.ingredients.map((c, n) =>
-		pairs.has(n) ? '' : propose(`ingredient:${n}`, replacing.has(n) ? 'related' : c.op)
-	);
+	const ingredientIds = answer.ingredients.map((c, n) => {
+		if (pairs.has(n)) return '';
+		if (replacing.has(n)) return propose(`ingredient:${n}`, 'related');
+		// A line that links a recipe goes only when the member says so here.
+		const linked =
+			c.op === 'delete' && recipe.ingredientGroups[c.group].ingredients[c.ingredient].linkedAs;
+		return propose(`ingredient:${n}`, c.op, linked ? 'keep' : undefined);
+	});
 	for (const [d, n] of pairs) ingredientIds[d] = ingredientIds[n];
 	/** The new groups created after group `g` (-1: before the first), each one block. */
 	const newGroupBlocks = (g: number, anchor: string | null | undefined) => {

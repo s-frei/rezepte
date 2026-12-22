@@ -2999,5 +2999,7 @@
 	"ai_clock_took": "Die KI brauchte {time}",
 	"ai_clock_done": "in {time}",
 	"ai_hint_unreadable": "Ein Teil der Seite war nicht lesbar. Vergleich die Mengen mit dem Foto.",
-	"ai_hint_estimated": "Einige Mengen, Zeiten oder Temperaturen sind umgerechnet oder geschätzt."
+	"ai_hint_estimated": "Einige Mengen, Zeiten oder Temperaturen sind umgerechnet oder geschätzt.",
+	"ai_hint_linked_name": "Ein verlinktes Rezept tauschst du in der Zutatenzeile.",
+	"ai_hint_linked_amount": "Verlinkte Zeile nicht geändert: Menge nicht erkannt."
 }

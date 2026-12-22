@@ -2999,5 +2999,7 @@
 	"ai_clock_took": "The AI took {time}",
 	"ai_clock_done": "in {time}",
 	"ai_hint_unreadable": "Part of the page was unreadable. Compare the amounts with the photo.",
-	"ai_hint_estimated": "Some amounts, times or temperatures were converted or estimated."
+	"ai_hint_estimated": "Some amounts, times or temperatures were converted or estimated.",
+	"ai_hint_linked_name": "You swap a linked recipe in its ingredient line.",
+	"ai_hint_linked_amount": "Linked line not changed: its amount was not recognized."
 }

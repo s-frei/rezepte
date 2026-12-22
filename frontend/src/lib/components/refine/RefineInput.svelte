@@ -1,21 +1,34 @@
 <script lang="ts" module>
+	import type { LinkedHint } from '#lib/api/refine.js';
 	import type { ScanFailure } from '#lib/api/scan.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { RefineSent } from '#lib/recipe/refine.svelte.js';
+	import { hintText } from '#lib/scan/hints.js';
 	import { REASONS } from '#lib/scan/reasons.js';
 
 	/**
-	 * What the input says above the field: a failed or empty answer, one of
-	 * only unreadable lines, photos that seem to show another recipe, photos
-	 * without a note that hold nothing the recipe lacks (`empty-pages`), pages
-	 * read as nothing, a full model.
+	 * What the input says above the field: a failed or empty answer, one whose
+	 * only change was to a linked line and left out, only unreadable lines,
+	 * photos that seem to show another recipe, photos without a note that hold
+	 * nothing the recipe lacks (`empty-pages`), pages read as nothing, a full
+	 * model.
 	 */
 	export type InputNotice =
-		ScanFailure | 'nothing' | 'other-recipe' | 'empty-pages' | 'unreadable' | 'unread-pages';
+		| ScanFailure
+		| 'nothing'
+		| LinkedHint
+		| 'other-recipe'
+		| 'empty-pages'
+		| 'unreadable'
+		| 'unread-pages';
 
 	/** An answer that changes nothing: the same input would bring it again. */
 	export const emptyAnswer = (notice: InputNotice | null) =>
-		notice === 'nothing' || notice === 'other-recipe' || notice === 'empty-pages';
+		notice === 'nothing' ||
+		notice === 'linked_name' ||
+		notice === 'linked_amount' ||
+		notice === 'other-recipe' ||
+		notice === 'empty-pages';
 
 	/**
 	 * What a send asks, as one string: the note, and on the photo side the
@@ -87,6 +100,10 @@
 				return null;
 			case 'nothing':
 				return card('info', m.refine_nothing_title(), m.refine_nothing_text());
+			// All it changed was a linked line's, left out.
+			case 'linked_name':
+			case 'linked_amount':
+				return card('info', m.refine_nothing_title(), hintText(notice));
 			// Their actions say what comes next, and the photos stay: no kept sentence.
 			case 'other-recipe':
 				return {

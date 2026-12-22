@@ -84,7 +84,9 @@ type language struct {
 	// "servings": {"Portionen"}. Matched as the whole key before the colon,
 	// ignoring case. Every table's keys are read in every text, so a word
 	// must not be one table's key and another's heading.
-	detailKeys map[string][]string
+	detailKeys   map[string][]string
+	servingWords []string // "servings", "serving": how much of a linked recipe a line wants
+	ofWords      []string // may stand before its name then, in lower case: "of", "the"
 
 	// hintKeys open the hint line an AI answer writes under the title
 	// ("Hinweise: unlesbar"), matched like detailKeys, the app's own
@@ -101,9 +103,10 @@ type language struct {
 	minuteWords []string
 	hourWords   []string
 
-	// numberWords, oneWords and halfWords read the numbers a member writes
-	// out, for the check for invented numbers only (invented.go): "drei
-	// Eier" in a member's text covers a 3 in the AI's answer.
+	// numberWords, oneWords and halfWords read numbers written out,
+	// for the check for invented numbers (invented.go), where "drei Eier"
+	// in a member's text covers a 3 in the AI's answer, and for how much of
+	// a linked recipe an answer wants.
 	// numberWords maps each word, in lower case and every inflection, to
 	// its value; e.g. "drei": 3, "dutzend": 12, "halbe": 0.5. A word below
 	// 1 after a number multiplies it ("zwei Drittel"). oneWords are the
@@ -176,6 +179,8 @@ func combine(ls ...*language) *language {
 	for _, l := range ls {
 		maps.Copy(u.numberWords, l.numberWords)
 		u.oneWords = append(u.oneWords, l.oneWords...)
+		u.servingWords = append(u.servingWords, l.servingWords...)
+		u.ofWords = append(u.ofWords, l.ofWords...)
 		u.halfWords = append(u.halfWords, l.halfWords...)
 		for f, keys := range l.detailKeys {
 			u.detailKeys[f] = append(u.detailKeys[f], keys...)

@@ -33,6 +33,8 @@ var german = &language{
 	listUnits:          []string{"g", "kg", "ml", "l", "Stück", "Bund", "Dose", "Glas", "Becher", "Flasche", "Packung"},
 	countUnits:         []string{"Stück", "Stücke", "Stk"},
 	listWord:           "Liste",
+	servingWords:       []string{"Portionen", "Portion"},
+	ofWords:            []string{"vom", "von", "der", "dem", "des"},
 	detailKeys: map[string][]string{
 		"servings": {"Portionen"}, "prep": {"Vorbereitung"}, "cook": {"Kochzeit"}, "tags": {"Tags"}, "source": {"Quelle"},
 	},

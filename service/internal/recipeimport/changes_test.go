@@ -486,9 +486,134 @@ func TestReadImportPairs(t *testing.T) {
 	}
 }
 
-// A replace that fixes a typed row's plural, or names
-// another row's near namesake, is a change: only the import pairs by the
-// fuzzy name rule, the ops' echoes compare exactly.
+// A line that links a recipe, or did until that was deleted, takes another
+// amount, form and note and keeps its name and link; what it does not take is
+// hinted. A remove still reaches the member.
+func TestReadOpsLinkedLine(t *testing.T) {
+	in := rouladen()
+	id := "dough"
+	in.IngredientGroups[0].Ingredients[0] = recipe.Ingredient{Quantity: new(1.0), Name: "Hefeteig", LinkedRecipeID: &id, LinkedAs: recipe.LinkRecipes}
+	in.IngredientGroups[0].Ingredients[1] = recipe.Ingredient{Quantity: new(2.0), Name: "Brot", LinkedAs: recipe.LinkServings}
+	in.IngredientGroups[0].Ingredients = append(in.IngredientGroups[0].Ingredients[:3:3],
+		recipe.Ingredient{Quantity: new(1.0), Name: "Hefeteig, süß", LinkedRecipeID: &id, LinkedAs: recipe.LinkRecipes},
+		recipe.Ingredient{Quantity: new(1.0), Name: "Pesto (Grundrezept)", LinkedRecipeID: &id, LinkedAs: recipe.LinkRecipes},
+		recipe.Ingredient{Quantity: new(1.0), Name: "Glas Nudeln", LinkedRecipeID: &id, LinkedAs: recipe.LinkRecipes},
+		recipe.Ingredient{Quantity: new(1.0), Name: "X Burger", LinkedRecipeID: &id, LinkedAs: recipe.LinkRecipes},
+		recipe.Ingredient{Quantity: new(1.0), Name: "Portion Glück", LinkedRecipeID: &id, LinkedAs: recipe.LinkRecipes})
+	got, err := recipeimport.ReadOps(ops(replace("i1", "500 g Pizzateig"), replace("i2", "200 g Brot"), replace("i3", "50 g Speck")), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bacon := ing(50, "g", "Speck", "")
+	want := answer(func(a *recipeimport.RefineAnswer) {
+		a.Ingredients = append(a.Ingredients, ingChange("change", 0, 2, &bacon))
+		a.Hints = []string{"linked_name", "linked_amount"}
+	})
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	for _, c := range []struct {
+		id, text string
+		row      int
+		quantity float64 // 0: the row's
+		form     recipe.LinkForm
+		note     string
+		hint     string
+	}{
+		{"i1", "6 Portionen Hefeteig", 0, 6, recipe.LinkServings, "", ""},
+		{"i1", "1 serving Hefeteig", 0, 1, recipe.LinkServings, "", ""},
+		{"i1", "1½ × Hefeteig, ausgerollt", 0, 1.5, recipe.LinkRecipes, "ausgerollt", ""},
+		{"i1", "2x Hefeteig", 0, 2, recipe.LinkRecipes, "", ""},
+		{"i1", "2 Hefeteig", 0, 2, recipe.LinkRecipes, "", ""},
+		{"i1", "sechs Portionen Hefeteig", 0, 6, recipe.LinkServings, "", ""},
+		{"i1", "eine Portion Hefeteig", 0, 1, recipe.LinkServings, "", ""},
+		{"i1", "6 Portionen vom Hefeteig", 0, 6, recipe.LinkServings, "", ""},
+		{"i1", "six servings of the Hefeteig", 0, 6, recipe.LinkServings, "", ""},
+		{"i1", "1 × Hefeteig, kalt", 0, 1, recipe.LinkRecipes, "kalt", ""},
+		{"i2", "6 Brot", 1, 6, recipe.LinkServings, "", ""},
+		{"i2", "1 × Brot", 1, 1, recipe.LinkRecipes, "", ""},
+		{"i4", "6 Portionen Hefeteig, süß", 3, 6, recipe.LinkServings, "", ""},
+		{"i4", "6 Portionen Hefeteig, süß, kalt", 3, 6, recipe.LinkServings, "kalt", ""},
+		{"i4", "6 Portionen Hefeteig", 3, 6, recipe.LinkServings, "", ""},
+		{"i5", "3 × Pesto (Grundrezept)", 4, 3, recipe.LinkRecipes, "", ""},
+		{"i5", "3 × Pesto", 4, 3, recipe.LinkRecipes, "", ""},
+		{"i1", "1 × Hefeteig", 0, 0, "", "", ""},
+		{"i2", "2 Portionen Brot", 1, 0, "", "", ""},
+		{"i1", "6 Portionen Pizzateig", 0, 0, "", "", "linked_name"},
+		{"i1", "Blätterteig", 0, 0, "", "", "linked_name"},
+		{"i1", "Hefeteig", 0, 0, "", "", "linked_amount"},
+		{"i1", "500 g Hefeteig", 0, 0, "", "", "linked_amount"},
+		{"i1", "500 g Hefeteig, kalt", 0, 0, "", "", "linked_amount"},
+		{"i1", "Hefeteig, kalt", 0, 1, recipe.LinkRecipes, "kalt", ""},
+		{"i1", "0 × Hefeteig", 0, 0, "", "", "linked_amount"},
+		{"i1", "100001 × Hefeteig", 0, 0, "", "", "linked_amount"},
+		{"i5", "3 × Pesto (Rosso)", 4, 0, "", "", "linked_name"},
+		{"i6", "2 Glas Nudeln", 5, 2, recipe.LinkRecipes, "", ""},
+		{"i6", "2 × Glas Nudeln", 5, 2, recipe.LinkRecipes, "", ""},
+		{"i7", "3 Portionen X Burger", 6, 3, recipe.LinkServings, "", ""},
+		{"i7", "2 X Burger", 6, 2, recipe.LinkRecipes, "", ""},
+		{"i8", "2 Portion Glück", 7, 2, recipe.LinkRecipes, "", ""},
+	} {
+		got, err := recipeimport.ReadOps(ops(replace(c.id, c.text)), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := answer(nil)
+		if c.hint != "" {
+			want.Hints = []string{c.hint}
+		}
+		if c.quantity != 0 {
+			row := in.IngredientGroups[0].Ingredients[c.row]
+			row.Quantity, row.LinkedAs = &c.quantity, c.form
+			if c.note != "" {
+				row.Note = &c.note
+			}
+			want.Ingredients = append(want.Ingredients, ingChange("change", 0, c.row, &row))
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v, want %+v", c.text, got, want)
+		}
+	}
+	text := recipeimport.WriteText(in, "de")
+	for _, line := range []string{"[i1] 1 × Hefeteig", "[i2] 2 Portionen Brot"} {
+		if !strings.Contains(text, line+"\n") {
+			t.Errorf("the model reads %q, want a line %q", text, line)
+		}
+	}
+	got, err = recipeimport.ReadOps(ops(remove("i1")), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := answer(func(a *recipeimport.RefineAnswer) {
+		a.Ingredients = append(a.Ingredients, ingChange("delete", 0, 0, nil))
+	}); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+// A page read into a near-empty recipe adds its lines beside a linked one,
+// named the same, alike or not.
+func TestReadImportKeepsLinkedLine(t *testing.T) {
+	id := "x"
+	for _, name := range []string{"Butter", "Eier vom Hof", "Hefeteig"} {
+		in := recipe.Input{Servings: 4, IngredientGroups: []recipe.IngredientGroup{{Ingredients: []recipe.Ingredient{
+			{Quantity: new(1.0), Name: name, LinkedRecipeID: &id, LinkedAs: recipe.LinkRecipes},
+		}}}}
+		got, err := recipeimport.ReadImport("Kuchen\n\nZutaten\n- 200 g Butter\n- 3 Eier\n\nZubereitung\n1. Alles verrühren und backen.", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Ingredients) != 2 {
+			t.Fatalf("got %+v, want the page's two lines", got.Ingredients)
+		}
+		for _, c := range got.Ingredients {
+			if c.Op != "add" {
+				t.Errorf("%s: got %s, want only adds", name, c.Op)
+			}
+		}
+	}
+}
+
 func TestReadOpsKeepsNearNames(t *testing.T) {
 	rows := func(names ...string) recipe.Input {
 		var in []recipe.Ingredient

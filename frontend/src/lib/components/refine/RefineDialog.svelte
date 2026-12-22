@@ -324,14 +324,16 @@
 			const unasked =
 				!!(sent?.pages.length || run.job?.photos) && !(sent?.note ?? run.job?.refine?.note);
 			// Lines it could not read are not "nothing to change".
+			const linked = result.answer.hints?.find((h) => h !== 'unreadable' && h !== 'estimated');
 			notice =
-				result.answer.unreadable > 0
+				linked ??
+				(result.answer.unreadable > 0
 					? 'unreadable'
 					: result.answer.otherRecipe
 						? 'other-recipe'
 						: unasked
 							? 'empty-pages'
-							: 'nothing';
+							: 'nothing');
 			stale = null;
 			// The job stays until the next send or the import: after a reload its
 			// answer brings this card and the photos back (`sentOf`).

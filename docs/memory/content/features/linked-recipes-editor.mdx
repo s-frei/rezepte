@@ -1,0 +1,42 @@
+---
+title: Linked recipes in the editor
+description: The row of a linked recipe - its picker, the chip and the unit switch, what a deleted or refused link shows and offers, and what a refine may do to it
+---
+
+An author links a recipe on an ingredient's row of the [editor](/features/recipes). What the line stores and which links the service refuses is on [Linked recipes](/features/linked-recipes); this page holds the row.
+
+## How it works
+
+### Picking a recipe
+
+**A linked row is an ordinary row whose name field is a chip.** `AddIngredient.svelte` splits a group's add control into "Recipe" and "Add ingredient"; the first opens `RecipePicker.svelte`, which searches through `RecipeSearch`, shared with the meal plan's add sheet. A recipe in `cannotLink` and the recipe itself stay listed, barred, with the reason. From `MAX_LINKS` on, "Recipe" is off and a note says why. Picking loads the whole recipe first: a card has no servings, and the caption ("1 × = 8 servings") and the switch between "×" and servings need them.
+
+**`FormIngredient` keeps the link beside the row's four text fields, not among them.** `RowFields` leaves it out. `linkRow`, `unlinkRow` and `switchForm` in `form.ts` are the only writers. `IngredientGroupEditor` loads a linked recipe nobody gave it, as after a reload seeded from a refine. A title may be longer than an ingredient's name, so both cut it.
+
+### Deleted and refused
+
+**A row whose recipe was deleted is a plain field with a note.** Its unit field shows the form, "×" or "servings", and `isLinkedRow` still sends it, so the recipe page keeps the note after a save. Another unit or name, or no amount, makes the row plain. The note is a menu with the chip's own two ways on (`LinkMenuItems`): another recipe, or unlink. Unlinking keeps "servings" as the unit's text and answers with a toast whose Undo brings the link back. The toast goes as soon as the row changes or the last of the 20 links is taken, so Undo never overwrites anything.
+
+**A step's word follows the line it names.** When a row goes and its group has another of the same name, that one takes the word over (`passLinksOn`). Two rows that a step cannot tell apart block the save only when a step names them, and both the rows and the word say so (`duplicateProblem`).
+
+**The row words a refused link itself** (`linkProblem` in `form.ts`), because only the row knows the recipe's name. `linkedRecipeId` lands on the name's cell, `linkedAs` on the unit's. Its bubble takes the place of the caption under the field, so it points at the field.
+
+### Refining
+
+**A refine may change how much of a linked recipe a line wants, and the line's note, never its name or link.** The model reads the line as the page shows it, "1 × Yeast dough" or "4 servings Yeast dough" (`WriteText`), and the prompt names the ids of such lines. `linkedChange` in `recipeimport/changes.go` takes the number, the form and the note from its answer onto the member's own row, found by the row's full name before a unit is split off ("Glass noodles"). A bare number keeps the form. Another name drops the change, as does an amount that is unreadable, not above 0 or past `maxQuantity`, never in silence: the answer carries the [hint](/features/ai-hints) `linked_name` or `linked_amount`.
+
+A line the model removes is always a proposal, alone or among others. The review offers no pencil there, a removal starts on "Keep", and new servings scale the amount exactly ([Rescale](/features/recipe-refine-apply#rescale)).
+
+**A request that names a linked recipe changes its line, never the servings.** gemma4:e4b took "6 servings of the dough, not 4" for the whole cake, so `refine.tmpl` holds that example. `ReadRefine` drops the line's change where the servings were meant (`TestReadRefineLinkedLineWithServings`).
+
+## Why it is this way
+
+**A recipe that would close a circle stays in the search**, since a missing one reads as a broken search.
+
+## Rejected
+
+- **`ui/Select` for the unit of a linked row.** Its trigger brings a border and a name of its own, and the column would read differently on a plain and a linked row.
+
+## Limits
+
+- A linked row seeded from a refine has no caption until its recipe has loaded.

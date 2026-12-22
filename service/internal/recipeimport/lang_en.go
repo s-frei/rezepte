@@ -27,6 +27,8 @@ var english = &language{
 	listUnits:          []string{"g", "kg", "ml", "l", "piece", "bunch", "can", "jar", "cup", "bottle", "pack"},
 	countUnits:         []string{"piece", "pieces", "pc", "pcs"},
 	listWord:           "List",
+	servingWords:       []string{"servings", "serving"},
+	ofWords:            []string{"of", "the"},
 	detailKeys: map[string][]string{
 		"servings": {"Servings"}, "prep": {"Prep time"}, "cook": {"Cook time"}, "tags": {"Tags"}, "source": {"Source"},
 	},
