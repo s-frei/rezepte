@@ -105,7 +105,12 @@ func TestServingsFollowIntoList(t *testing.T) {
 	id := e.shared(t)
 	entry := e.planned(t, e.a.ID, id, e.dal(t), 4)
 	_, listID := e.toList(t, e.a.ID, id, "", entry)
-	before := e.list(t, e.a.ID, listID).Revision
+	linsen := e.list(t, e.a.ID, listID).Items[0].ID
+	ticked, err := e.lists.SetChecked(ctx, e.a.ID, listID, []string{linsen}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := ticked.Revision
 	events, cancel := e.lists.Hub().Subscribe(listID)
 	defer cancel()
 	if _, err := e.svc.Update(ctx, e.b.ID, id, entry, mon, sun, mealplan.EntryChange{Servings: new(6)}); err != nil {
@@ -115,6 +120,9 @@ func TestServingsFollowIntoList(t *testing.T) {
 	l := e.list(t, e.a.ID, listID)
 	if l.Entries[0].Servings != 6 || *l.Items[0].Quantity != 300 || l.Revision <= before {
 		t.Fatalf("after servings 6: entry %+v, Linsen %v, revision %d (was %d)", l.Entries[0], *l.Items[0].Quantity, l.Revision, before)
+	}
+	if l.Items[0].Checked {
+		t.Fatal("more Linsen to buy, yet they stayed ticked")
 	}
 }
 
@@ -489,10 +497,11 @@ func TestPreviewKeepsTypedQuantitiesAtBaseline(t *testing.T) {
 	}
 	e.planned(t, e.a.ID, id, r, 4)
 	e.planned(t, e.a.ID, id, r, 8)
-	got, err := e.svc.Preview(ctx, e.a.ID, id, mon, sun, false)
+	p, err := e.svc.Preview(ctx, e.a.ID, id, mon, sun, false)
 	if err != nil {
 		t.Fatal(err)
 	}
+	got := p.Entries
 	if len(got) != 2 || *got[0].Ingredients[0].Quantity != 1.1 || math.Abs(*got[1].Ingredients[0].Quantity-2.2) > 1e-9 {
 		t.Fatalf("preview = %+v", got)
 	}

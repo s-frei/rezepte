@@ -39,6 +39,14 @@ A recipe that another one links goes on a shopping list as a block of its own: t
 
 **The overview leaves linked blocks out of a list's recipes** (`TestOverviewLeavesLinkedBlocksOut`), since nobody picked them. Their items count like all others.
 
+### From a meal plan
+
+**The shopping preview lists a linked recipe once for all planned entries**, in `linked`: its ingredients for one batch, and in `for` what each entry needs at its planned servings. The client adds up `for` over the entries it keeps. The entry's own line carries only `linkedRecipeId`. `ToList` takes one `linked` for all its picks, so two planned cakes share one block (`TestToListSharesOneBlock`).
+
+**An entry that is on a list already is left out of `for`**, since it brings nothing more. The preview of one entry keeps it, because that dialog can put it on a second list.
+
+**`PreviewList.WithoutStaples` is the pick when nobody picks by hand** (MCP's `put_meal_plan_on_list`, the demo). It leaves out the plan's staples among the linked recipe's ingredients as well, and the linking line when nothing but staples is behind it.
+
 ### When a block leaves
 
 **`dropEmptyEntries` ends blocks.** A linked block goes once it has no items or no entry needs it. An ordinary entry without items stays while it still needs a block, or bought broccoli would take the unbought dough off the list (`TestEntryStaysWhileItNeedsABlock`). A block a person removes leaves the needs of its users behind.

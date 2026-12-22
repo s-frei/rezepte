@@ -55,10 +55,11 @@ type (
 		Ingredients []shopping.IngredientPick `json:"ingredients" minItems:"1" doc:"The recipe ingredients to copy, by group and position"`
 	}
 	planShoppingBody struct {
-		ListID      *string        `json:"listId,omitempty" doc:"A list the caller can access; give this or newListName"`
-		NewListName *string        `json:"newListName,omitempty" maxLength:"80" pattern:"\\S" doc:"The name of a new list of the caller's"`
-		Picks       []planPickBody `json:"picks" minItems:"1" maxItems:"200"`
-		AlsoListed  bool           `json:"alsoListed,omitempty" doc:"Skip an entry only when it is on this list already; left out, an entry on any list the caller can access is skipped"`
+		ListID      *string              `json:"listId,omitempty" doc:"A list the caller can access; give this or newListName"`
+		NewListName *string              `json:"newListName,omitempty" maxLength:"80" pattern:"\\S" doc:"The name of a new list of the caller's"`
+		Picks       []planPickBody       `json:"picks" minItems:"1" maxItems:"200"`
+		AlsoListed  bool                 `json:"alsoListed,omitempty" doc:"Skip an entry only when it is on this list already; left out, an entry on any list the caller can access is skipped"`
+		Linked      []shopping.LinkedAdd `json:"linked,omitempty" maxItems:"200" doc:"How single linked recipes go on the list, each once for all picks; one left out goes on with all its ingredients, as much as is needed"`
 	}
 	// ToListResult is the response body of the plan-to-shopping-list operation.
 	ToListResult struct {
@@ -72,10 +73,6 @@ type (
 	// StapleList is the response body of the staples operations.
 	StapleList struct {
 		Staples []Staple `json:"staples" nullable:"false"`
-	}
-	// PreviewList is the response body of the shopping-preview operation.
-	PreviewList struct {
-		Entries []PreviewEntry `json:"entries" nullable:"false"`
 	}
 
 	planID struct {
@@ -386,7 +383,7 @@ func Register(api huma.API, svc *Service) {
 		func(ctx context.Context, in *shoppingIn) (*toListOut, error) {
 			var listID string
 			out, err := mutation(ctx, in.Range, "picks", func(ctx context.Context, uid, from, to string) (Plan, error) {
-				t := ToList{ListID: in.Body.ListID, NewListName: in.Body.NewListName, AlsoListed: in.Body.AlsoListed}
+				t := ToList{ListID: in.Body.ListID, NewListName: in.Body.NewListName, AlsoListed: in.Body.AlsoListed, Linked: in.Body.Linked}
 				for _, p := range in.Body.Picks {
 					t.Picks = append(t.Picks, ToListPick{EntryID: p.EntryID, Include: p.Ingredients})
 				}
@@ -410,18 +407,16 @@ func Register(api huma.API, svc *Service) {
 			if err != nil {
 				return nil, err
 			}
-			var entries []PreviewEntry
+			var p PreviewList
 			if in.Entry != "" {
-				var one PreviewEntry
-				one, err = svc.PreviewOne(ctx, uid, in.ID, in.Entry)
-				entries = []PreviewEntry{one}
+				p, err = svc.PreviewOne(ctx, uid, in.ID, in.Entry)
 			} else {
-				entries, err = svc.Preview(ctx, uid, in.ID, from, to, in.Tray)
+				p, err = svc.Preview(ctx, uid, in.ID, from, to, in.Tray)
 			}
 			if err != nil {
 				return nil, fail(err, "")
 			}
-			return &previewOut{Body: PreviewList{Entries: entries}}, nil
+			return &previewOut{Body: p}, nil
 		})
 
 	huma.Register(api, reader(op("list-meal-plan-staples", http.MethodGet, "/api/v1/meal-plans/{id}/staples", "List a plan's staples", http.StatusOK, 404)),

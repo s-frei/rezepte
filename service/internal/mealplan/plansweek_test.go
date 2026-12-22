@@ -221,10 +221,11 @@ func TestPreviewOne(t *testing.T) {
 		day      bool
 		servings int
 	}{{wed, true, 2}, {tray, false, 4}} {
-		got, err := e.svc.PreviewOne(ctx, e.a.ID, id, c.entry)
+		one, err := e.svc.PreviewOne(ctx, e.a.ID, id, c.entry)
 		if err != nil {
 			t.Fatal(err)
 		}
+		got := one.Entries[0]
 		if got.EntryID != c.entry || (got.Day != nil) != c.day || got.Servings != c.servings || len(got.Ingredients) != 2 {
 			t.Fatalf("preview of %s = %+v", c.entry, got)
 		}

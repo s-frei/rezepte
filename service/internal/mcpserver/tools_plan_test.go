@@ -235,6 +235,49 @@ func TestUpdateMealPlanEntryIsAllOrNothing(t *testing.T) {
 	}
 }
 
+func TestPutMealPlanOnListFollowsLinks(t *testing.T) {
+	e := newEnv(t)
+	dough, err := e.svc.Create(t.Context(), e.owner.ID, recipe.Input{
+		Title: "Dough", Servings: 3,
+		IngredientGroups: []recipe.IngredientGroup{{Ingredients: []recipe.Ingredient{{Name: "Flour"}, {Name: "Salt"}}}},
+		Steps:            []recipe.Step{{Text: "Knead."}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := e.planTools(t)
+	from, to := e.plans.Week()
+	var plan mealplan.Plan
+	for _, title := range []string{"Tarte", "Pizza"} {
+		r, err := e.svc.Create(t.Context(), e.owner.ID, recipe.Input{
+			Title: title, Servings: 1,
+			IngredientGroups: []recipe.IngredientGroup{{Ingredients: []recipe.Ingredient{
+				{Name: "Dough", Quantity: new(1.0), LinkedRecipeID: &dough.ID, LinkedAs: recipe.LinkServings}, {Name: "Cheese"}}}},
+			Steps: []recipe.Step{{Text: "Bake."}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan = structured[mealplan.Plan](t, call(t, cs, "add_to_meal_plan", map[string]any{"recipeId": r.ID, "day": from}))
+	}
+	if _, err := e.plans.SetStaple(t.Context(), e.owner.ID, plan.ID, "Salt", true); err != nil {
+		t.Fatal(err)
+	}
+	res := structured[struct{ ListID string }](t, call(t, cs, "put_meal_plan_on_list", map[string]any{"planId": plan.ID, "from": from, "to": to, "newListName": "Week"}))
+	l, err := e.lists.Get(t.Context(), e.owner.ID, res.ListID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(l.Entries) != 3 || l.Entries[1].Linked == nil || l.Entries[1].Linked.Need != 2 {
+		t.Fatalf("entries = %+v, want one dough for both", l.Entries)
+	}
+	for _, it := range l.Items {
+		if it.Name == "Salt" {
+			t.Fatal("the dough's salt is a staple and still on the list")
+		}
+	}
+}
+
 func TestPutMealPlanOnListWithOnlyStaplesFails(t *testing.T) {
 	e := newEnv(t)
 	r := e.seed(t, "Leek soup")

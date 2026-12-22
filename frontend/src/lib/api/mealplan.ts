@@ -1,7 +1,8 @@
 import { getLocalTimeZone, today } from '@internationalized/date';
 import type { ImageFocus } from '#lib/images/focus.js';
 import { api, BASE, send } from './client';
-import type { ListPerson } from './shopping';
+import type { LinkForm } from './recipes';
+import type { LinkedAdd, ListPerson } from './shopping';
 
 /** A shopping list a plan entry is on, as far as the reader can access it. */
 export type LinkedList = {
@@ -135,16 +136,38 @@ export type PreviewEntry = {
 	day: string | null;
 	title: string;
 	servings: number;
+	/** What the recipe is written for: at these servings every quantity is as typed. */
+	baseServings: number;
 	alreadyListed: boolean;
-	ingredients: {
-		group: number;
-		index: number;
-		name: string;
-		quantity?: number;
-		unit?: string;
-		staple: boolean;
-	}[];
+	ingredients: PreviewIngredient[];
 };
+
+export type PreviewIngredient = {
+	group: number;
+	index: number;
+	name: string;
+	quantity?: number;
+	unit?: string;
+	/** What the quantity counts on a line that linked a recipe with nothing to buy behind it. */
+	linkedAs?: LinkForm;
+	staple: boolean;
+	/** The recipe this line links, which then has its own `PreviewLinked`; such a line has no quantity. */
+	linkedRecipeId?: string;
+};
+
+/** A recipe that previewed entries link, once for all of them. */
+export type PreviewLinked = {
+	recipeId: string;
+	title: string;
+	/** Servings one recipe makes. */
+	batch: number;
+	/** What each entry needs of it, in servings, `typed` as for a `Need`; entries on a list already are left out. */
+	for: { entryId: string; need: number; typed?: boolean }[];
+	/** Its own ingredients, their quantities for one `batch`. */
+	ingredients: PreviewIngredient[];
+};
+
+export type ShoppingPreview = { entries: PreviewEntry[]; linked: PreviewLinked[] };
 
 /** The days a plan answer carries entries for; every change answers with the plan for its range. */
 export type PlanRange = { from: string; to: string };
@@ -228,20 +251,20 @@ export const putPlanOnList = (
 		picks: { entryId: string; ingredients: { group: number; index: number }[] }[];
 		/** Skip an entry only when it is on this list already (one entry from its ⋯); left out, one on any list is skipped. */
 		alsoListed?: boolean;
+		/** Per linked recipe, once for all picks; one left out goes on in full, as much as is needed. */
+		linked?: LinkedAdd[];
 	},
 	range: PlanRange
 ) => send<{ plan: MealPlan; listId: string }>(`${base(id)}/shopping${span(range)}`, 'POST', input);
 
 export const getShoppingPreview = (id: string, range: PlanRange, tray: boolean) =>
-	api<{ entries: PreviewEntry[] }>(
+	api<ShoppingPreview>(
 		`${base(id)}/shopping-preview?${new URLSearchParams({ ...range, tray: String(tray) })}`
 	);
 
 /** The preview of one recipe entry, on its day or the tray, for the one-entry dialog. */
 export const getEntryShoppingPreview = (id: string, entryId: string) =>
-	api<{ entries: PreviewEntry[] }>(
-		`${base(id)}/shopping-preview?${new URLSearchParams({ entry: entryId })}`
-	);
+	api<ShoppingPreview>(`${base(id)}/shopping-preview?${new URLSearchParams({ entry: entryId })}`);
 
 export const getStaples = (id: string) => api<{ staples: Staple[] }>(`${base(id)}/staples`);
 

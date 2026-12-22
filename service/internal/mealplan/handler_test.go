@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -425,6 +427,12 @@ func TestToListOverHTTP(t *testing.T) {
 	if out.ListID == "" || len(out.Plan.Entries[0].Lists) != 1 || out.Plan.Entries[0].Lists[0].ID != out.ListID {
 		t.Fatalf("to list %+v", out)
 	}
+	// A plan links more recipes than one recipe can: as many as it takes picks.
+	linked := []map[string]any{}
+	for i := range 200 {
+		linked = append(linked, map[string]any{"recipeId": fmt.Sprint(i), "whole": true})
+	}
+	a.send(t, owner, http.MethodPost, path+"/shopping"+week, map[string]any{"newListName": "x", "picks": pick, "linked": linked}, http.StatusOK, nil)
 	// Ben cannot reach anna's list: it answers as a list that does not exist.
 	a.send(t, member, http.MethodPost, path+"/shopping"+week, map[string]any{"listId": out.ListID, "picks": pick}, http.StatusNotFound, nil)
 	a.send(t, member, http.MethodPost, path+"/shopping"+week, map[string]any{"listId": out.ListID, "newListName": "x", "picks": pick}, http.StatusUnprocessableEntity, nil)
@@ -546,6 +554,10 @@ func TestRefusalsNameTheirField(t *testing.T) {
 	p := a.call(t, c, http.MethodPost, plans, map[string]string{"name": "Familie"}, http.StatusCreated)
 	path := plans + "/" + p.ID
 	entry := a.call(t, c, http.MethodPost, path+"/entries"+week, map[string]any{"day": mon, "recipeId": r.ID}, http.StatusOK).Entries[0]
+	toList := func(linked []map[string]any) map[string]any {
+		return map[string]any{"newListName": "x", "linked": linked,
+			"picks": []map[string]any{{"entryId": entry.ID, "ingredients": []map[string]int{{"group": 0, "index": 0}}}}}
+	}
 	for _, tc := range []struct {
 		name, method, path string
 		body               any
@@ -564,6 +576,8 @@ func TestRefusalsNameTheirField(t *testing.T) {
 		{"range: to too far", "GET", path + "?from=" + mon + "&to=2099-01-01", nil, "query.to"},
 		{"range: from not a day", "GET", path + "?from=montag&to=" + sun, nil, "query.from"},
 		{"range: to not a day", "GET", path + "?from=" + mon + "&to=sonntag", nil, "query.to"},
+		{"to list: too many linked", "POST", path + "/shopping" + week, toList(slices.Repeat([]map[string]any{{"recipeId": "x"}}, 201)), "body.linked"},
+		{"to list: linked twice", "POST", path + "/shopping" + week, toList([]map[string]any{{"recipeId": "x"}, {"recipeId": "x"}}), "body.linked[1].recipeId"},
 	} {
 		rec := a.do(tc.method, tc.path, jsonBody(tc.body), c)
 		got := errorsOf(t, rec)

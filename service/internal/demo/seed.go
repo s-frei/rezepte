@@ -1297,21 +1297,11 @@ func onList(ctx context.Context, plans *mealplan.Service, monday time.Time, who 
 	if err != nil {
 		return fmt.Errorf("preview plan %s: %w", planID, err)
 	}
+	preview.Entries = slices.DeleteFunc(preview.Entries, func(e mealplan.PreviewEntry) bool {
+		return e.Day == nil || !wanted[*e.Day]
+	})
 	t := mealplan.ToList{ListID: &listID, AlsoListed: pl.alsoListed}
-	for _, e := range preview {
-		if e.Day == nil || !wanted[*e.Day] {
-			continue
-		}
-		pick := mealplan.ToListPick{EntryID: e.EntryID}
-		for _, ing := range e.Ingredients {
-			if !ing.Staple {
-				pick.Include = append(pick.Include, shopping.IngredientPick{Group: ing.Group, Index: ing.Index})
-			}
-		}
-		if len(pick.Include) > 0 {
-			t.Picks = append(t.Picks, pick)
-		}
-	}
+	t.Picks, t.Linked = preview.WithoutStaples()
 	if len(t.Picks) == 0 {
 		return nil
 	}

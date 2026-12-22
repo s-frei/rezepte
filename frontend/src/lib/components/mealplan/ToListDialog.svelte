@@ -630,7 +630,8 @@
 														>
 															{amountText({
 																quantity: ing.quantity ?? null,
-																unit: ing.unit ?? null
+																unit: ing.unit ?? null,
+																typed: entry.servings === entry.baseServings
 															})}
 															{ing.name}
 															{#if ing.staple}

@@ -45,7 +45,7 @@ func TestPreviewSkipsDeletedRecipe(t *testing.T) {
 		t.Fatal(err)
 	}
 	gone, servings := "gone", 2
-	if _, ok, err := pv.entry(t.Context(), PlanEntry{ID: "e", RecipeID: &gone, Servings: &servings}); ok || err != nil {
-		t.Fatalf("entry of a deleted recipe: ok %v, err %v", ok, err)
+	if err := pv.add(t.Context(), PlanEntry{ID: "e", RecipeID: &gone, Servings: &servings}, true); err != nil || len(pv.out.Entries) != 0 {
+		t.Fatalf("a deleted recipe previews as %+v, err %v", pv.out.Entries, err)
 	}
 }

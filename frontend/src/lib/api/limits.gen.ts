@@ -707,6 +707,26 @@ export const limits = {
 		}
 	},
 	'plan-to-shopping-list': {
+		linked: {
+			maxItems: 200
+		},
+		'linked[].include': {
+			minItems: 1
+		},
+		'linked[].include[].group': {
+			required: true,
+			integer: true,
+			minimum: 0
+		},
+		'linked[].include[].index': {
+			required: true,
+			integer: true,
+			minimum: 0
+		},
+		'linked[].recipeId': {
+			required: true,
+			minLength: 1
+		},
 		newListName: {
 			maxLength: 80,
 			pattern: '\\S'

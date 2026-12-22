@@ -260,7 +260,7 @@ func addPutMealPlanOnList(s *mcp.Server, c caller) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "put_meal_plan_on_list",
 		InputSchema: c.in["put_meal_plan_on_list"],
-		Description: "Put the recipes planned from..to on a shopping list at their planned servings, all ingredients except the plan's staples (what you always have at home). Later plan changes follow into the list. Recipes already on one of the token owner's lists are skipped. Pass exactly one of listId or newListName. Returns the list's id and the plan.",
+		Description: "Put the recipes planned from..to on a shopping list at their planned servings, all ingredients except the plan's staples (what you always have at home). A recipe they link goes on once, as an entry of its own, as much as they need together. Later plan changes follow into the list. Recipes already on one of the token owner's lists are skipped. Pass exactly one of listId or newListName. Returns the list's id and the plan.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in putOnListIn) (*mcp.CallToolResult, any, error) {
 		if (in.ListID == "") == (in.NewListName == "") {
@@ -276,18 +276,7 @@ func addPutMealPlanOnList(s *mcp.Server, c caller) {
 		} else {
 			t.NewListName = &in.NewListName
 		}
-		for _, e := range prev {
-			pick := mealplan.ToListPick{EntryID: e.EntryID, Include: []shopping.IngredientPick{}}
-			for _, ing := range e.Ingredients {
-				if !ing.Staple {
-					pick.Include = append(pick.Include, shopping.IngredientPick{Group: ing.Group, Index: ing.Index})
-				}
-			}
-			// An empty include is refused, so a recipe of only staples is left out.
-			if len(pick.Include) > 0 {
-				t.Picks = append(t.Picks, pick)
-			}
-		}
+		t.Picks, t.Linked = prev.WithoutStaples()
 		if len(t.Picks) == 0 {
 			return nil, nil, errors.New("nothing to put on a list: no recipes in that range, or all their ingredients are staples")
 		}

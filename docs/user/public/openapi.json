@@ -5812,6 +5812,17 @@
             "description": "Skip an entry only when it is on this list already; left out, an entry on any list the caller can access is skipped",
             "type": "boolean"
           },
+          "linked": {
+            "description": "How single linked recipes go on the list, each once for all picks; one left out goes on with all its ingredients, as much as is needed",
+            "items": {
+              "$ref": "#/components/schemas/LinkedAdd"
+            },
+            "maxItems": 200,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "listId": {
             "description": "A list the caller can access; give this or newListName",
             "type": "string"
@@ -6099,6 +6110,11 @@
           "alreadyListed": {
             "type": "boolean"
           },
+          "baseServings": {
+            "description": "Servings the recipe is written for: at these every quantity is as typed",
+            "format": "int64",
+            "type": "integer"
+          },
           "day": {
             "description": "The planned day (YYYY-MM-DD); null on the tray",
             "type": [
@@ -6128,6 +6144,7 @@
           "day",
           "title",
           "servings",
+          "baseServings",
           "alreadyListed",
           "ingredients"
         ],
@@ -6144,10 +6161,23 @@
             "format": "int64",
             "type": "integer"
           },
+          "linkedAs": {
+            "description": "What the quantity counts on a line whose linked recipe has nothing to buy; without linkedRecipeId it was deleted",
+            "enum": [
+              "recipes",
+              "servings"
+            ],
+            "type": "string"
+          },
+          "linkedRecipeId": {
+            "description": "The recipe this line links; one in linked goes on the list as an entry of its own",
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
           "quantity": {
+            "description": "The amount, unrounded (833.3333333333334), except that one scaled in a unit other than mg, g, kg, ml, cl, dl or l is a whole number from 10 up: round it for display",
             "format": "double",
             "type": "number"
           },
@@ -6230,6 +6260,44 @@
         ],
         "type": "object"
       },
+      "PreviewLinked": {
+        "additionalProperties": false,
+        "properties": {
+          "batch": {
+            "description": "Servings one recipe makes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "for": {
+            "description": "The entries that need it; without those on a list already, unless the preview is for one entry",
+            "items": {
+              "$ref": "#/components/schemas/PreviewNeed"
+            },
+            "type": "array"
+          },
+          "ingredients": {
+            "description": "Its ingredients by its own group and position, their quantities for one batch",
+            "items": {
+              "$ref": "#/components/schemas/PreviewIngredient"
+            },
+            "type": "array"
+          },
+          "recipeId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipeId",
+          "title",
+          "batch",
+          "for",
+          "ingredients"
+        ],
+        "type": "object"
+      },
       "PreviewList": {
         "additionalProperties": false,
         "properties": {
@@ -6247,10 +6315,18 @@
               "$ref": "#/components/schemas/PreviewEntry"
             },
             "type": "array"
+          },
+          "linked": {
+            "description": "The recipes the entries link, each once, in the order of first use",
+            "items": {
+              "$ref": "#/components/schemas/PreviewLinked"
+            },
+            "type": "array"
           }
         },
         "required": [
-          "entries"
+          "entries",
+          "linked"
         ],
         "type": "object"
       },
@@ -6281,6 +6357,28 @@
         "required": [
           "name",
           "items"
+        ],
+        "type": "object"
+      },
+      "PreviewNeed": {
+        "additionalProperties": false,
+        "properties": {
+          "entryId": {
+            "type": "string"
+          },
+          "need": {
+            "description": "Servings of the linked recipe, at the entry's planned servings",
+            "format": "double",
+            "type": "number"
+          },
+          "typed": {
+            "description": "The need is the number the recipe's line has, so it reads as typed (2.6); any other is rounded for display",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entryId",
+          "need"
         ],
         "type": "object"
       },
