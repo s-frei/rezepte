@@ -10,7 +10,8 @@
     "bundle": "single",
     "paper": "a5",
     "photo": false,
-    "footer": false
+    "footer": false,
+    "linked": true
   },
   "instance": {
     "product": "Rezepte",
@@ -34,7 +35,10 @@
     "scaledFrom": "umgerechnet von {n}",
     "scaledFromShort": "von {n}",
     "noMethod": "Ohne Zubereitung",
-    "noIngredients": "Ohne Zutaten"
+    "noIngredients": "Ohne Zutaten",
+    "belongs": "Dazu gehören",
+    "notPrinted": "nicht mitgedruckt",
+    "page": "S. {page}"
   },
   "book": null,
   "recipes": [
@@ -72,12 +76,15 @@
               "unit": null,
               "name": "Wasser",
               "note": null,
-              "display": "Wasser"
+              "display": "Wasser",
+              "hint": null,
+              "nested": false
             }
           ]
         }
       ],
-      "steps": []
+      "steps": [],
+      "linked": []
     }
   ]
 }

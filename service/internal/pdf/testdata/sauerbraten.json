@@ -10,7 +10,8 @@
     "bundle": "single",
     "paper": "a4",
     "photo": true,
-    "footer": true
+    "footer": true,
+    "linked": true
   },
   "instance": {
     "product": "Rezepte",
@@ -34,7 +35,10 @@
     "scaledFrom": "umgerechnet von {n}",
     "scaledFromShort": "von {n}",
     "noMethod": "Ohne Zubereitung",
-    "noIngredients": "Ohne Zutaten"
+    "noIngredients": "Ohne Zutaten",
+    "belongs": "Dazu gehören",
+    "notPrinted": "nicht mitgedruckt",
+    "page": "S. {page}"
   },
   "book": null,
   "recipes": [
@@ -83,7 +87,9 @@
               "unit": "ml",
               "name": "Rotweinessig",
               "note": "kräftig",
-              "display": "500 ml Rotweinessig"
+              "display": "500 ml Rotweinessig",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -93,7 +99,9 @@
               "unit": "ml",
               "name": "Rotwein",
               "note": "trocken, kräftig",
-              "display": "500 ml Rotwein"
+              "display": "500 ml Rotwein",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -103,7 +111,9 @@
               "unit": "ml",
               "name": "Wasser",
               "note": null,
-              "display": "250 ml Wasser"
+              "display": "250 ml Wasser",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -113,7 +123,9 @@
               "unit": "Stück",
               "name": "Zwiebel",
               "note": "geschält",
-              "display": "2 Stück Zwiebel"
+              "display": "2 Stück Zwiebel",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -123,7 +135,9 @@
               "unit": "Stück",
               "name": "Möhre",
               "note": "geschält",
-              "display": "1 Stück Möhre"
+              "display": "1 Stück Möhre",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -133,7 +147,9 @@
               "unit": "g",
               "name": "Knollensellerie",
               "note": "geschält",
-              "display": "100 g Knollensellerie"
+              "display": "100 g Knollensellerie",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -143,7 +159,9 @@
               "unit": "Stück",
               "name": "Lorbeerblätter",
               "note": "getrocknet",
-              "display": "3 Stück Lorbeerblätter"
+              "display": "3 Stück Lorbeerblätter",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -153,7 +171,9 @@
               "unit": "Stück",
               "name": "Wacholderbeeren",
               "note": "angedrückt",
-              "display": "6 Stück Wacholderbeeren"
+              "display": "6 Stück Wacholderbeeren",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -163,7 +183,9 @@
               "unit": "TL",
               "name": "Pfefferkörner",
               "note": "schwarz",
-              "display": "1 TL Pfefferkörner"
+              "display": "1 TL Pfefferkörner",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -173,7 +195,9 @@
               "unit": "Stück",
               "name": "Pimentkörner",
               "note": "ganz",
-              "display": "4 Stück Pimentkörner"
+              "display": "4 Stück Pimentkörner",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -183,7 +207,9 @@
               "unit": "Stück",
               "name": "Gewürznelken",
               "note": "ganz, nicht gemahlen",
-              "display": "3 Stück Gewürznelken"
+              "display": "3 Stück Gewürznelken",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -193,7 +219,9 @@
               "unit": "EL",
               "name": "Zucker",
               "note": null,
-              "display": "1 EL Zucker"
+              "display": "1 EL Zucker",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -203,7 +231,9 @@
               "unit": "TL",
               "name": "Salz",
               "note": null,
-              "display": "1 TL Salz"
+              "display": "1 TL Salz",
+              "hint": null,
+              "nested": false
             }
           ]
         },
@@ -218,7 +248,9 @@
               "unit": "kg",
               "name": "Rinderbraten",
               "note": "aus der Keule",
-              "display": "1 ½ kg Rinderbraten"
+              "display": "1 ½ kg Rinderbraten",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -228,7 +260,9 @@
               "unit": "EL",
               "name": "Butterschmalz",
               "note": null,
-              "display": "2 EL Butterschmalz"
+              "display": "2 EL Butterschmalz",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -238,7 +272,9 @@
               "unit": "EL",
               "name": "Mehl",
               "note": "zum Bestäuben",
-              "display": "1 EL Mehl"
+              "display": "1 EL Mehl",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -248,7 +284,9 @@
               "unit": "EL",
               "name": "Tomatenmark",
               "note": null,
-              "display": "2 EL Tomatenmark"
+              "display": "2 EL Tomatenmark",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -258,7 +296,9 @@
               "unit": "Prise",
               "name": "Salz",
               "note": null,
-              "display": "1 Prise Salz"
+              "display": "1 Prise Salz",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -268,7 +308,9 @@
               "unit": "Prise",
               "name": "Pfeffer",
               "note": null,
-              "display": "1 Prise Pfeffer"
+              "display": "1 Prise Pfeffer",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -278,7 +320,9 @@
               "unit": "Bund",
               "name": "Suppengrün",
               "note": null,
-              "display": "1 Bund Suppengrün"
+              "display": "1 Bund Suppengrün",
+              "hint": null,
+              "nested": false
             }
           ]
         },
@@ -293,7 +337,9 @@
               "unit": "g",
               "name": "Soßenlebkuchen",
               "note": "zerbröselt",
-              "display": "50 g Soßenlebkuchen"
+              "display": "50 g Soßenlebkuchen",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -303,7 +349,9 @@
               "unit": "g",
               "name": "Rosinen",
               "note": null,
-              "display": "50 g Rosinen"
+              "display": "50 g Rosinen",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -313,7 +361,9 @@
               "unit": "EL",
               "name": "Rübenkraut",
               "note": null,
-              "display": "2 EL Rübenkraut"
+              "display": "2 EL Rübenkraut",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -323,7 +373,9 @@
               "unit": "EL",
               "name": "Johannisbeergelee",
               "note": null,
-              "display": "1 EL Johannisbeergelee"
+              "display": "1 EL Johannisbeergelee",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -333,7 +385,9 @@
               "unit": "TL",
               "name": "Speisestärke",
               "note": null,
-              "display": "1 TL Speisestärke"
+              "display": "1 TL Speisestärke",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -343,7 +397,9 @@
               "unit": "g",
               "name": "Sahne",
               "note": null,
-              "display": "100 g Sahne"
+              "display": "100 g Sahne",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -353,7 +409,9 @@
               "unit": "Prise",
               "name": "Salz",
               "note": "zum Abschmecken",
-              "display": "1 Prise Salz"
+              "display": "1 Prise Salz",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -363,7 +421,9 @@
               "unit": "Prise",
               "name": "Pfeffer",
               "note": null,
-              "display": "1 Prise Pfeffer"
+              "display": "1 Prise Pfeffer",
+              "hint": null,
+              "nested": false
             }
           ]
         }
@@ -977,7 +1037,8 @@
       "qr": {
         "url": "https://rezepte.example.com/recipes/sauerbraten",
         "path": "qr-r-sauerbraten.svg"
-      }
+      },
+      "linked": []
     }
   ]
 }

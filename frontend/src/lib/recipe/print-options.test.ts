@@ -9,7 +9,14 @@ vi.mock('#lib/storage.js', () => ({
 
 // `vi.mock` is hoisted above the import. A load is `readPrintOptions`, so no
 // case re-imports the module: a fresh module graph per case timed out under load.
-const defaults = { format: 'a4', photo: true, footer: true, bundle: 'book', servings: null };
+const defaults = {
+	format: 'a4',
+	photo: true,
+	footer: true,
+	linked: true,
+	bundle: 'book',
+	servings: null
+};
 
 beforeEach(() => store.clear());
 
@@ -28,11 +35,13 @@ describe('printOptions', () => {
 	it('persists a change across loads', () => {
 		setPrintOption('format', 'a5');
 		setPrintOption('servings', 6);
+		setPrintOption('linked', false);
 		setPrintOption('bundle', 'zip');
 		expect(printOptions.format).toBe('a5');
 		expect(readPrintOptions()).toEqual({
 			...defaults,
 			format: 'a5',
+			linked: false,
 			servings: 6,
 			bundle: 'zip'
 		});

@@ -48,6 +48,8 @@ type Options struct {
 	Paper  Paper  `json:"paper" enum:"a4,a5"`
 	Photo  bool   `json:"photo" doc:"Whether to show the photo; recipes[].photo is sent either way"`
 	Footer bool   `json:"footer" doc:"The QR code and the credit line; the source prints regardless"`
+	// Linked is a pointer because huma would put the default in for a false.
+	Linked *bool `json:"linked" required:"false" default:"true" nullable:"false" doc:"Append each linked recipe as a sheet of its own; off, its line only says the share"`
 }
 
 // Instance is part of the data.json contract.
@@ -81,6 +83,9 @@ type Labels struct {
 	// a browser tab still open from before it keeps printing.
 	NoMethod      string `json:"noMethod" required:"false" default:"No method" doc:"Stands in the method's column of a recipe without steps"`
 	NoIngredients string `json:"noIngredients" required:"false" default:"No ingredients" doc:"Stands in the ingredients' column of a recipe without any"`
+	Belongs       string `json:"belongs" required:"false" default:"Goes with it" doc:"Heads the linked recipes a recipe needs"`
+	NotPrinted    string `json:"notPrinted" required:"false" default:"not in this print" doc:"Stands there for a linked recipe that is printed nowhere in the document"`
+	Page          string `json:"page" required:"false" default:"p. {page}" doc:"Points from there to its sheet; the template puts the number in"`
 }
 
 // Book is part of the data.json contract. CountDisplay is the recipe count
@@ -95,9 +100,9 @@ type Book struct {
 
 // Servings is part of the data.json contract.
 type Servings struct {
-	Value    int    `json:"value"`
-	Original int    `json:"original"`
-	Display  string `json:"display"`
+	Value    float64 `json:"value" doc:"The servings the amounts are for, a fraction where a recipe that links this one needs a part"`
+	Original int     `json:"original"`
+	Display  string  `json:"display"`
 }
 
 // Duration is part of the data.json contract.
@@ -165,6 +170,8 @@ type PDFIngredient struct { //nolint:revive // the prefix is the API schema name
 	Name     string    `json:"name"`
 	Note     *string   `json:"note" nullable:"true"`
 	Display  string    `json:"display"`
+	Hint     *string   `json:"hint" required:"false" nullable:"true" doc:"A small line under the name: that the recipe it linked was deleted, or is only an ingredient here"`
+	Nested   bool      `json:"nested" required:"false" doc:"In a linked recipe, a line that is a recipe of its own and only an ingredient here"`
 }
 
 // Group is part of the data.json contract.
@@ -189,6 +196,27 @@ type PDFStep struct { //nolint:revive // the prefix is the API schema name, apar
 	Segments []Segment `json:"segments" nullable:"false"`
 }
 
+// LinkedLine is an ingredient line that links a recipe.
+type LinkedLine struct {
+	Group  int    `json:"group" doc:"Index of its group in ingredientGroups"`
+	Index  int    `json:"index" doc:"Index of the line in the group"`
+	Amount string `json:"amount" doc:"What this line alone takes, worded like the amount in all; empty when the line itself says just that"`
+}
+
+// Linked is a linked recipe formatted like a recipe, at the amount the
+// recipe that links it takes. Its own links are plain lines.
+type Linked struct {
+	ID     string       `json:"id" doc:"The linked recipe's id, which the recipe must really link"`
+	Title  string       `json:"title"`
+	Amount string       `json:"amount" doc:"What the recipe takes in all: 1 of 3 servings, 3 servings, 4 servings · 1 ⅓ recipes"`
+	Total  *Duration    `json:"total" doc:"How long making it takes, prep plus cook; null when neither is set"`
+	Tie    string       `json:"tie" doc:"Heads its sheet, before the amount: for <recipe>"`
+	Lines  []LinkedLine `json:"lines" nullable:"false" minItems:"1" doc:"The recipe's lines that link it"`
+	AtStep *string      `json:"atStep" nullable:"true" doc:"The recipe's steps that name it: Step 1, Steps 1 and 3; null when none does"`
+	Groups []Group      `json:"groups" nullable:"false"`
+	Steps  []PDFStep    `json:"steps" nullable:"false"`
+}
+
 // Recipe is part of the data.json contract.
 type Recipe struct {
 	ID               string    `json:"id"`
@@ -207,6 +235,7 @@ type Recipe struct {
 	QR               *QR       `json:"qr"`
 	IngredientGroups []Group   `json:"ingredientGroups" nullable:"false"`
 	Steps            []PDFStep `json:"steps" nullable:"false"`
+	Linked           []Linked  `json:"linked" nullable:"false" doc:"The recipes its ingredients link, in the order they are needed"`
 }
 
 // Data is part of the data.json contract.
@@ -233,6 +262,7 @@ type ClientRecipe struct {
 	Source           *Source   `json:"source"`
 	IngredientGroups []Group   `json:"ingredientGroups" nullable:"false"`
 	Steps            []PDFStep `json:"steps" nullable:"false"`
+	Linked           []Linked  `json:"linked,omitempty" required:"false" nullable:"false" doc:"The recipes its ingredients link, in the order they are needed"`
 }
 
 // ServerRecipe is what only the server knows.
@@ -245,32 +275,38 @@ type ServerRecipe struct {
 	Photo     *Photo
 }
 
+// list keeps a nil slice from becoming null in JSON.
+func list[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}
+
+// content fills in the lists of a recipe's or a linked recipe's content.
+func content(groups []Group, steps []PDFStep) ([]Group, []PDFStep) {
+	for i := range groups {
+		groups[i].Ingredients = list(groups[i].Ingredients)
+	}
+	for i := range steps {
+		steps[i].Segments = list(steps[i].Segments)
+	}
+	return list(groups), list(steps)
+}
+
 // Merge joins both halves; nil slices become empty so JSON never has null lists.
 func Merge(c ClientRecipe, s ServerRecipe) Recipe {
 	r := Recipe{
 		ID: c.ID, Slug: s.Slug, URL: s.URL, Title: c.Title, Description: c.Description,
-		Tags: c.Tags, Servings: c.Servings, Times: c.Times, Source: c.Source,
+		Tags: list(c.Tags), Servings: c.Servings, Times: c.Times, Source: c.Source,
 		Author: s.Author, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
-		Photo: s.Photo, IngredientGroups: c.IngredientGroups, Steps: c.Steps,
+		Photo: s.Photo, Linked: list(c.Linked),
 	}
-	if r.Tags == nil {
-		r.Tags = []string{}
-	}
-	if r.IngredientGroups == nil {
-		r.IngredientGroups = []Group{}
-	}
-	for i := range r.IngredientGroups {
-		if r.IngredientGroups[i].Ingredients == nil {
-			r.IngredientGroups[i].Ingredients = []PDFIngredient{}
-		}
-	}
-	if r.Steps == nil {
-		r.Steps = []PDFStep{}
-	}
-	for i := range r.Steps {
-		if r.Steps[i].Segments == nil {
-			r.Steps[i].Segments = []Segment{}
-		}
+	r.IngredientGroups, r.Steps = content(c.IngredientGroups, c.Steps)
+	for i := range r.Linked {
+		l := &r.Linked[i]
+		l.Lines = list(l.Lines)
+		l.Groups, l.Steps = content(l.Groups, l.Steps)
 	}
 	return r
 }

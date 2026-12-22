@@ -29,7 +29,8 @@ const recipe = {
 			references: [{ word: 'Mehl', groupName: null, ingredientName: 'Mehl' }],
 			times: [{ phrase: '10 Minuten', seconds: 600 }]
 		}
-	]
+	],
+	linkedRecipes: []
 } as unknown as Recipe;
 
 describe('buildClientRecipe', () => {
@@ -138,6 +139,139 @@ describe('glueAmounts', () => {
 		const [ref, rest] = c.steps[0].segments;
 		expect(ref.amount).toBe('4\u00a0Stück');
 		expect(rest.text).toContain('20\u00a0Minuten');
+	});
+});
+
+describe('linked recipes', () => {
+	const line = (name: string, over: object) => ({
+		quantity: null,
+		unit: null,
+		name,
+		note: null,
+		...over
+	});
+	const linked = (id: string, title: string, servings: number, ingredients: object[]) => ({
+		id,
+		slug: id,
+		title,
+		coverImageId: null,
+		servings,
+		totalMinutes: 100,
+		ingredientGroups: [{ name: null, ingredients }],
+		steps: [
+			{
+				text: 'Mehl sieben.',
+				references: [{ word: 'Mehl', groupName: null, ingredientName: 'Mehl' }],
+				times: []
+			}
+		],
+		images: [],
+		links: [{ id: 'spice', slug: 'spice', title: 'Ras el-Hanout', coverImageId: null, servings: 8 }]
+	});
+	const oneServing = { quantity: 1, linkedAs: 'servings' };
+	const flour = line('Mehl', { quantity: 500, unit: 'g' });
+	const tarte = (groups: object[], linkedRecipes: object[]) =>
+		({
+			...recipe,
+			title: 'Tarte levée gratinée – Brokkoli & Jambon',
+			servings: 1,
+			ingredientGroups: groups,
+			steps: [
+				{
+					text: 'Den Teig ausrollen.',
+					references: [{ word: 'Teig', groupName: 'Teig', ingredientName: 'Teig' }],
+					times: []
+				}
+			],
+			linkedRecipes
+		}) as unknown as Recipe;
+	const dough = linked('dough', 'Hefeteig', 3, [
+		flour,
+		line('Gewürz', { ...oneServing, linkedRecipeId: 'spice' }),
+		line('Harissa', { quantity: 2, linkedAs: 'servings' })
+	]);
+	const custard = linked('custard', 'Standardguss', 3, []);
+	const both = tarte(
+		[
+			{ name: 'Guss', ingredients: [line('Guss', { ...oneServing, linkedRecipeId: 'custard' })] },
+			{ name: 'Teig', ingredients: [line('Teig', { ...oneServing, linkedRecipeId: 'dough' })] }
+		],
+		[custard, dough]
+	);
+
+	it('come scaled to what the recipe takes, in the order of need', () => {
+		const c = buildClientRecipe(both, 2);
+		expect(c.linked.map((l) => [l.title, l.atStep])).toEqual([
+			['Hefeteig', 'Step 1'],
+			['Standardguss', null]
+		]);
+		const [l] = c.linked;
+		expect(l.amount).toBe('2\u00a0of 3\u00a0servings');
+		expect(l.total).toEqual({ minutes: 100, display: '1 hr 40 min' });
+		expect(l.tie).toBe('for Tarte levée gratinée – Brokkoli & Jambon');
+		expect(l.lines).toEqual([{ group: 1, index: 0, amount: '2\u00a0of 3\u00a0servings' }]);
+		expect(l.groups[0].ingredients[0].display).toBe('333 g Mehl');
+		expect(l.steps[0].segments[0].amount).toBe('333\u00a0g');
+		// The line itself, under the linked recipe's current title.
+		expect(c.ingredientGroups[1].ingredients[0].display).toBe('2 servings Hefeteig');
+	});
+
+	it('keep a nested link as a plain line and say when one is gone', () => {
+		const [, spice, harissa] = buildClientRecipe(both, 3).linked[0].groups[0].ingredients;
+		expect(spice).toMatchObject({ unit: 'serving', name: 'Ras el-Hanout', note: null });
+		expect(harissa).toMatchObject({ unit: 'servings', name: 'Harissa', hint: 'Recipe deleted' });
+	});
+
+	it('name every step that needs one, in servings for "×" too', () => {
+		const times = { quantity: 1, linkedAs: 'recipes', linkedRecipeId: 'dough' };
+		const c = buildClientRecipe(
+			{
+				...both,
+				ingredientGroups: [{ name: 'Teig', ingredients: [line('Teig', times)] }],
+				steps: [both.steps[0], both.steps[0]]
+			} as unknown as Recipe,
+			1
+		);
+		expect(c.linked[0].atStep).toBe('Steps 1 and 2');
+		expect(c.steps[0].segments.find((s) => s.amount)?.amount).toBe('3\u00a0servings');
+		expect(c.ingredientGroups[0].ingredients[0].display).toBe('1 × Hefeteig');
+	});
+
+	it('leave out a deleted recipe', () => {
+		const c = buildClientRecipe(
+			tarte(
+				[{ name: null, ingredients: [line('Fladenbrot', { quantity: 2, linkedAs: 'servings' })] }],
+				[]
+			),
+			1
+		);
+		expect(c.linked).toEqual([]);
+		expect(c.ingredientGroups[0].ingredients[0].hint).toBe('Recipe deleted');
+	});
+
+	it('add up the lines of one linked twice', () => {
+		const c = buildClientRecipe(
+			tarte(
+				[
+					{
+						name: null,
+						ingredients: [
+							line('Boden', { ...oneServing, linkedRecipeId: 'dough' }),
+							line('Deckel', { ...oneServing, quantity: 0.5, linkedRecipeId: 'dough' })
+						]
+					}
+				],
+				[dough]
+			),
+			1
+		);
+		expect(c.linked).toHaveLength(1);
+		expect(c.linked[0].amount).toBe('1\u00a0½\u00a0of 3\u00a0servings');
+		expect(c.linked[0].lines.map((l) => l.amount)).toEqual([
+			'1\u00a0of 3\u00a0servings',
+			'½\u00a0of 3\u00a0servings'
+		]);
+		expect(c.linked[0].groups[0].ingredients[0].quantity?.display).toBe('250');
 	});
 });
 

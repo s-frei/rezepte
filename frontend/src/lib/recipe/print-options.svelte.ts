@@ -4,6 +4,8 @@ export type PrintOptions = {
 	format: 'a4' | 'a5';
 	photo: boolean;
 	footer: boolean;
+	/** Linked recipes follow on sheets of their own. */
+	linked: boolean;
 	bundle: 'book' | 'zip';
 	servings: number | null;
 };
@@ -23,6 +25,7 @@ export function readPrintOptions(): PrintOptions {
 		format: raw.format === 'a5' ? 'a5' : 'a4',
 		photo: typeof raw.photo === 'boolean' ? raw.photo : true,
 		footer: typeof raw.footer === 'boolean' ? raw.footer : true,
+		linked: typeof raw.linked === 'boolean' ? raw.linked : true,
 		bundle: raw.bundle === 'zip' ? 'zip' : 'book',
 		servings:
 			typeof raw.servings === 'number' && Number.isInteger(raw.servings) && raw.servings > 0

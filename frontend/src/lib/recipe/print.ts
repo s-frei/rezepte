@@ -17,7 +17,7 @@ import type { PrintOptions } from './print-options.svelte';
 export function recipeRequest(
 	recipe: Recipe,
 	servings: number,
-	options: Pick<PrintOptions, 'format' | 'photo' | 'footer'>
+	options: Pick<PrintOptions, 'format' | 'photo' | 'footer' | 'linked'>
 ): PdfRequest {
 	return pdfRequest('single', [buildClientRecipe(recipe, servings)], options, location.origin);
 }

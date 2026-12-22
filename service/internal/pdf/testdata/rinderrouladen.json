@@ -10,7 +10,8 @@
     "bundle": "single",
     "paper": "a4",
     "photo": true,
-    "footer": true
+    "footer": true,
+    "linked": true
   },
   "instance": {
     "product": "Rezepte",
@@ -34,7 +35,10 @@
     "scaledFrom": "umgerechnet von {n}",
     "scaledFromShort": "von {n}",
     "noMethod": "Ohne Zubereitung",
-    "noIngredients": "Ohne Zutaten"
+    "noIngredients": "Ohne Zutaten",
+    "belongs": "Dazu gehören",
+    "notPrinted": "nicht mitgedruckt",
+    "page": "S. {page}"
   },
   "book": null,
   "recipes": [
@@ -103,7 +107,9 @@
               "unit": "Stück",
               "name": "Rinderrouladen",
               "note": null,
-              "display": "4 Stück Rinderrouladen"
+              "display": "4 Stück Rinderrouladen",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -113,7 +119,9 @@
               "unit": "TL",
               "name": "Senf",
               "note": null,
-              "display": "4 TL Senf"
+              "display": "4 TL Senf",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -123,7 +131,9 @@
               "unit": "Stück",
               "name": "Speck",
               "note": null,
-              "display": "4 Stück Speck"
+              "display": "4 Stück Speck",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -133,7 +143,9 @@
               "unit": "Stück",
               "name": "Zwiebel",
               "note": null,
-              "display": "1 Stück Zwiebel"
+              "display": "1 Stück Zwiebel",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -143,7 +155,9 @@
               "unit": "Stück",
               "name": "Gewürzgurken",
               "note": null,
-              "display": "2 Stück Gewürzgurken"
+              "display": "2 Stück Gewürzgurken",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -153,7 +167,9 @@
               "unit": "Prise",
               "name": "Salz",
               "note": null,
-              "display": "1 Prise Salz"
+              "display": "1 Prise Salz",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -163,7 +179,9 @@
               "unit": "Prise",
               "name": "Pfeffer",
               "note": null,
-              "display": "1 Prise Pfeffer"
+              "display": "1 Prise Pfeffer",
+              "hint": null,
+              "nested": false
             }
           ]
         },
@@ -178,7 +196,9 @@
               "unit": "EL",
               "name": "Tomatenmark",
               "note": null,
-              "display": "2 EL Tomatenmark"
+              "display": "2 EL Tomatenmark",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -188,7 +208,9 @@
               "unit": "ml",
               "name": "Rinderbrühe",
               "note": null,
-              "display": "500 ml Rinderbrühe"
+              "display": "500 ml Rinderbrühe",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -198,7 +220,9 @@
               "unit": "Stück",
               "name": "Möhre",
               "note": null,
-              "display": "1 Stück Möhre"
+              "display": "1 Stück Möhre",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -208,7 +232,9 @@
               "unit": "Stück",
               "name": "Zwiebel",
               "note": null,
-              "display": "1 Stück Zwiebel"
+              "display": "1 Stück Zwiebel",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -218,7 +244,9 @@
               "unit": "EL",
               "name": "Mehl",
               "note": "zum Andicken",
-              "display": "2 EL Mehl"
+              "display": "2 EL Mehl",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -228,7 +256,9 @@
               "unit": "Prise",
               "name": "Salz",
               "note": null,
-              "display": "1 Prise Salz"
+              "display": "1 Prise Salz",
+              "hint": null,
+              "nested": false
             }
           ]
         }
@@ -426,7 +456,8 @@
             }
           ]
         }
-      ]
+      ],
+      "linked": []
     }
   ]
 }

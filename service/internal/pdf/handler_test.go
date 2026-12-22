@@ -91,6 +91,19 @@ func (p *pdfHarness) recipe(t *testing.T, title string) recipe.Recipe {
 	return r
 }
 
+// linking creates a recipe whose one line takes a serving of target.
+func (p *pdfHarness) linking(t *testing.T, title string, target recipe.Recipe) recipe.Recipe {
+	t.Helper()
+	r, err := p.recipes.Create(context.Background(), p.sam.ID, recipe.Input{Title: title, Servings: 1,
+		IngredientGroups: []recipe.IngredientGroup{{Ingredients: []recipe.Ingredient{
+			{Name: target.Title, Quantity: new(1.0), LinkedRecipeID: &target.ID, LinkedAs: recipe.LinkServings},
+		}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
 func (p *pdfHarness) post(t *testing.T, username string, body []byte) *httptest.ResponseRecorder {
 	t.Helper()
 	return p.postTo(t, "/api/v1/pdf", username, body)
@@ -402,13 +415,14 @@ func TestAvailabilityFlipsAfterExecFailure(t *testing.T) {
 // builds, key for key, so the two sides cannot drift apart unnoticed.
 func TestBrowserShapeAccepted(t *testing.T) {
 	p := newPDFHarness(t, "")
-	r := p.recipe(t, "Käsespätzle")
+	onions := p.recipe(t, "Röstzwiebeln")
+	r := p.linking(t, "Käsespätzle", onions)
 	body := `{"origin":"http://localhost:8060","locale":"de",
-	"labels":{"servings":"Portionen","prep":"Vorbereitung","cook":"Kochen","total":"Gesamt","ingredients":"Zutaten","steps":"Zubereitung","source":"Quelle","addedBy":"Hinzugefügt von","contents":"Inhalt","recipeFallback":"Rezept","continued":"(Forts.)","nextPage":"Weiter auf der nächsten Seite","openRecipe":"Rezept öffnen","scaledFrom":"umgerechnet von {n}","scaledFromShort":"von {n}","noMethod":"Ohne Zubereitung","noIngredients":"Ohne Zutaten"},
-	"options":{"bundle":"single","paper":"a5","photo":true,"footer":false},
+	"labels":{"servings":"Portionen","prep":"Vorbereitung","cook":"Kochen","total":"Gesamt","ingredients":"Zutaten","steps":"Zubereitung","source":"Quelle","addedBy":"Hinzugefügt von","contents":"Inhalt","recipeFallback":"Rezept","continued":"(Forts.)","nextPage":"Weiter auf der nächsten Seite","openRecipe":"Rezept öffnen","scaledFrom":"umgerechnet von {n}","scaledFromShort":"von {n}","noMethod":"Ohne Zubereitung","noIngredients":"Ohne Zutaten","belongs":"Dazu gehören","page":"S. {page}"},
+	"options":{"bundle":"single","paper":"a5","photo":true,"footer":false,"linked":false},
 	"book":null,
 	"recipes":[{"id":"` + r.ID + `","title":"Käsespätzle","description":"","tags":["Abendessen"],
-		"servings":{"value":6,"original":4,"display":"6"},
+		"servings":{"value":1.5,"original":4,"display":"1 ½"},
 		"times":{"prep":{"minutes":20,"display":"20 Min."},"cook":null,"total":{"minutes":20,"display":"20 Min."}},
 		"source":{"name":"Oma","url":null,"display":"Oma"},
 		"ingredientGroups":[{"name":null,"ingredients":[
@@ -418,11 +432,14 @@ func TestBrowserShapeAccepted(t *testing.T) {
 			{"kind":"ingredient","text":"Butter","amount":"1½ EL","minutes":null},
 			{"kind":"text","text":" ","amount":null,"minutes":null},
 			{"kind":"time","text":"10 Minuten","amount":null,"minutes":10},
-			{"kind":"text","text":" bräunen.","amount":null,"minutes":null}]}]}]}`
+			{"kind":"text","text":" bräunen.","amount":null,"minutes":null}]}],
+		"linked":[{"id":"` + onions.ID + `","title":"Röstzwiebeln","amount":"1 von 4 Portionen","total":null,"tie":"für Käsespätzle",
+			"lines":[{"group":0,"index":0,"amount":"1 von 4 Portionen"}],"atStep":null,
+			"groups":[{"name":null,"ingredients":[]}],"steps":[]}]}]}`
 	if rec := p.post(t, "kim", []byte(body)); rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
-	if d := p.data(t); d.Options.Paper != PaperA5 || d.Recipes[0].Servings.Value != 6 || d.Recipes[0].QR != nil {
+	if d := p.data(t); d.Options.Paper != PaperA5 || d.Recipes[0].Servings.Value != 1.5 || d.Recipes[0].QR != nil {
 		t.Errorf("options %+v, qr %+v", d.Options, d.Recipes[0].QR)
 	}
 }
@@ -436,13 +453,105 @@ func TestRequestWithoutNewLabelsStillRenders(t *testing.T) {
 		t.Fatal(err)
 	}
 	labels := body["labels"].(map[string]any)
-	delete(labels, "noMethod")
-	delete(labels, "noIngredients")
+	for _, l := range []string{"noMethod", "noIngredients", "belongs", "page"} {
+		delete(labels, l)
+	}
 	if rec := p.post(t, "kim", marshal(t, body)); rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
-	if l := p.data(t).Labels; l.NoMethod != "No method" || l.NoIngredients != "No ingredients" {
+	if l := p.data(t).Labels; l.NoMethod != "No method" || l.NoIngredients != "No ingredients" ||
+		l.Belongs != "Goes with it" || l.Page != "p. {page}" {
 		t.Errorf("labels = %+v, want the English defaults", l)
+	}
+}
+
+// linkingClient is a recipe with one line, which the linked ones name.
+func linkingClient(id string, linked ...Linked) ClientRecipe {
+	c := client(id, "Tart")
+	c.IngredientGroups = []Group{{Ingredients: []PDFIngredient{{Name: "Dough", Display: "Dough"}}}}
+	c.Linked = linked
+	return c
+}
+
+func linkedClient(id string) Linked {
+	return Linked{ID: id, Title: "Dough", Amount: "1 of 4 servings", Total: &Duration{Minutes: 20, Display: "20 min"}, Tie: "for Tart",
+		Lines: []LinkedLine{{Amount: "1 of 4 servings"}}, AtStep: new("Step 1"), Groups: []Group{}, Steps: []PDFStep{}}
+}
+
+func TestLinkedRecipesReachDataJSON(t *testing.T) {
+	p := newPDFHarness(t, "")
+	dough := p.recipe(t, "Dough")
+	tart := p.linking(t, "Tart", dough)
+	c := linkingClient(tart.ID, linkedClient(dough.ID))
+	if rec := p.post(t, "kim", marshal(t, pdfRequest(BundleSingle, c))); rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := p.data(t).Recipes[0].Linked; len(got) != 1 || !jsonEqual(got[0], c.Linked[0]) {
+		t.Errorf("linked = %+v", got)
+	}
+
+	// Without any the list is empty, never missing or null.
+	if rec := p.post(t, "kim", marshal(t, pdfRequest(BundleSingle, client(tart.ID, "Tart")))); rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := p.data(t).Recipes[0].Linked; got == nil || len(got) != 0 {
+		t.Errorf("linked = %#v, want an empty list", got)
+	}
+}
+
+// What the template would trip over or print twice never reaches it.
+func TestWrongLinkedRecipeRefused(t *testing.T) {
+	p := newPDFHarness(t, "")
+	dough, soup := p.recipe(t, "Dough"), p.recipe(t, "Soup")
+	tart := p.linking(t, "Tart", dough).ID
+	at := func(group, index int) Linked {
+		l := linkedClient(dough.ID)
+		l.Lines = append(l.Lines, LinkedLine{Group: group, Index: index})
+		return l
+	}
+	for _, tc := range []struct {
+		name, at string
+		linked   []Linked
+	}{
+		{"not linked", "linked[1].id", []Linked{linkedClient(dough.ID), linkedClient(soup.ID)}},
+		{"twice", "linked[1].id", []Linked{linkedClient(dough.ID), linkedClient(dough.ID)}},
+		{"group past the last", "linked[0].lines[1].group", []Linked{at(1, 0)}},
+		{"negative group", "linked[0].lines[1].group", []Linked{at(-1, 0)}},
+		{"index past the last", "linked[0].lines[1].index", []Linked{at(0, 1)}},
+		{"negative index", "linked[0].lines[1].index", []Linked{at(0, -1)}},
+	} {
+		rec := p.post(t, "kim", marshal(t, pdfRequest(BundleSingle, linkingClient(tart, tc.linked...))))
+		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"body.recipes[0].`+tc.at+`"`) {
+			t.Errorf("%s: status %d: %s", tc.name, rec.Code, rec.Body.String())
+		}
+		if twice := strings.Contains(rec.Body.String(), `"code":"not_unique"`); twice != (tc.name == "twice") {
+			t.Errorf("%s: not_unique = %v: %s", tc.name, twice, rec.Body.String())
+		}
+	}
+}
+
+func TestOptionLinkedDefaultsToTrue(t *testing.T) {
+	p := newPDFHarness(t, "")
+	r := p.recipe(t, "Soup")
+	for _, tc := range []struct {
+		send any
+		want bool
+	}{{nil, true}, {true, true}, {false, false}} {
+		var body map[string]any
+		if err := json.Unmarshal(marshal(t, pdfRequest(BundleSingle, client(r.ID, "Soup"))), &body); err != nil {
+			t.Fatal(err)
+		}
+		options := body["options"].(map[string]any)
+		delete(options, "linked")
+		if tc.send != nil {
+			options["linked"] = tc.send
+		}
+		if rec := p.post(t, "kim", marshal(t, body)); rec.Code != http.StatusOK {
+			t.Fatalf("%v: status %d: %s", tc.send, rec.Code, rec.Body.String())
+		}
+		if got := p.data(t).Options.Linked; got == nil || *got != tc.want {
+			t.Errorf("sent %v: linked = %v, want %v", tc.send, got, tc.want)
+		}
 	}
 }
 

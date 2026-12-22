@@ -1,7 +1,21 @@
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
-import type { Recipe } from '../api/recipes';
-import { formatMinutes } from './format';
+import type { IngredientGroup, Recipe, Step } from '../api/recipes';
+import { formatMinutes, formatQuantity } from './format';
+import {
+	amountBeside,
+	amountLabel,
+	linkAmount,
+	linkedOrder,
+	linkedServings,
+	lineUnit,
+	linkOf,
+	linkTitle,
+	needIsTyped,
+	neededServings,
+	stepsText,
+	type Batch
+} from './links';
 import { segmentStep } from './references';
 import type { PrintOptions } from './print-options.svelte';
 import { readFor } from './scale';
@@ -20,16 +34,39 @@ export type ClientRecipe = {
 		total: Minutes | null;
 	};
 	source: { name: string | null; url: string | null; display: string } | null;
-	ingredientGroups: {
-		name: string | null;
-		ingredients: {
-			quantity: { value: number; display: string } | null;
-			unit: string | null;
-			name: string;
-			note: string | null;
-			display: string;
-		}[];
+	ingredientGroups: ClientGroup[];
+	steps: ClientStep[];
+	/** The recipes its ingredients link, in the order they are needed. */
+	linked: ClientLinked[];
+};
+export type ClientGroup = {
+	name: string | null;
+	ingredients: {
+		quantity: { value: number; display: string } | null;
+		unit: string | null;
+		name: string;
+		note: string | null;
+		display: string;
+		/** A small line under the name. */
+		hint: string | null;
+		/** Another recipe, only an ingredient here. */
+		nested: boolean;
 	}[];
+};
+/** Mirror of the Go `Linked`: a linked recipe at the amount the recipe takes. */
+export type ClientLinked = {
+	id: string;
+	title: string;
+	/** "1 of 3 servings": all its lines together. */
+	amount: string;
+	total: Minutes | null;
+	/** Heads its sheet, before the amount: "for Mushroom tart". */
+	tie: string;
+	/** The lines that link it, by index, each with its own amount unless it says that itself. */
+	lines: { group: number; index: number; amount: string }[];
+	/** "Step 1", "Steps 1 and 3". */
+	atStep: string | null;
+	groups: ClientGroup[];
 	steps: ClientStep[];
 };
 export type ClientStep = { number: number; text: string; segments: ClientSegment[] };
@@ -62,6 +99,12 @@ export type Labels = {
 	/** Stand in the column of a recipe without steps or without ingredients. */
 	noMethod: string;
 	noIngredients: string;
+	/** Heads the linked recipes before step 1. */
+	belongs: string;
+	/** Beside a linked recipe that is printed nowhere in the document. */
+	notPrinted: string;
+	/** "p. {page}": the template puts the number in. */
+	page: string;
 };
 
 export type PdfRequest = {
@@ -73,6 +116,7 @@ export type PdfRequest = {
 		paper: 'a4' | 'a5';
 		photo: boolean;
 		footer: boolean;
+		linked: boolean;
 	};
 	book: { title: string; date: string; dateDisplay: string; countDisplay: string } | null;
 	recipes: ClientRecipe[];
@@ -80,12 +124,12 @@ export type PdfRequest = {
 
 /**
  * The body of every PDF request, the PDF tab's and the Export card's: the
- * remembered format, photo and footer, the UI locale and its labels.
+ * remembered format, photo, footer and linked recipes, the UI locale and its labels.
  */
 export function pdfRequest(
 	bundle: PdfRequest['options']['bundle'],
 	recipes: ClientRecipe[],
-	options: Pick<PrintOptions, 'format' | 'photo' | 'footer'>,
+	options: Pick<PrintOptions, 'format' | 'photo' | 'footer' | 'linked'>,
 	origin: string,
 	book: PdfRequest['book'] = null
 ): PdfRequest {
@@ -97,7 +141,8 @@ export function pdfRequest(
 			bundle,
 			paper: options.format,
 			photo: options.photo,
-			footer: options.footer
+			footer: options.footer,
+			linked: options.linked
 		},
 		book,
 		recipes
@@ -116,26 +161,41 @@ export const glueAmounts = (text: string) =>
 	text.replace(/(\p{N}) (?=[\p{L}\p{No}°%])/gu, '$1\u00a0');
 const glued = (text: string | null) => (text === null ? null : glueAmounts(text));
 
-export function buildClientRecipe(recipe: Recipe, servings: number): ClientRecipe {
-	const { prepMinutes: prep, cookMinutes: cook } = recipe;
-	const source = sourceLabel(recipe.sourceName, recipe.sourceUrl);
-	const ingredientGroups: ClientRecipe['ingredientGroups'] = recipe.ingredientGroups.map((g) => ({
-		name: g.name,
-		ingredients: g.ingredients.map((i) => {
-			const reading = readFor(i.quantity, i.unit, recipe.servings, servings);
-			const unit = reading?.unit ?? i.unit;
-			return {
-				quantity: reading && { value: reading.value, display: reading.text },
-				unit,
-				name: i.name,
-				note: glued(i.note),
-				display: [reading?.text, unit, i.name].filter(Boolean).join(' ')
-			};
-		})
-	}));
-	const steps: ClientStep[] = recipe.steps.map((s, n) => {
-		const segments = segmentStep(s, recipe.ingredientGroups, servings, recipe.servings).map(
-			(seg): ClientSegment => {
+/**
+ * Ingredients and steps as they print for `to` servings, written for `from`.
+ * A line that links one of `links` carries its current title; in a linked
+ * recipe (`nested`) it is only an ingredient, and its steps give its amount as
+ * the line does.
+ */
+function content(
+	groups: IngredientGroup[],
+	steps: Step[],
+	from: number,
+	to: number,
+	links: Batch[],
+	nested = false
+): { groups: ClientGroup[]; steps: ClientStep[] } {
+	return {
+		groups: groups.map((g) => ({
+			name: g.name,
+			ingredients: g.ingredients.map((i) => {
+				const reading = readFor(i.quantity, i.unit, from, to);
+				const unit = lineUnit(i, from, to) || null;
+				const link = linkOf(i, links);
+				const name = linkTitle(i, link);
+				return {
+					quantity: reading && { value: reading.value, display: reading.text },
+					unit,
+					name,
+					note: glued(i.note || null),
+					display: [reading?.text, unit, name].filter(Boolean).join(' '),
+					hint: !link ? null : !link.recipe ? m.link_deleted() : nested ? m.cook_own_only() : null,
+					nested: nested && !!link?.recipe
+				};
+			})
+		})),
+		steps: steps.map((s, n) => {
+			const segments = segmentStep(s, groups, to, from, links).map((seg): ClientSegment => {
 				const text = glueAmounts(seg.text);
 				if (seg.quantity !== undefined) {
 					return { kind: 'ingredient', text, amount: glued(seg.quantity || null), minutes: null };
@@ -145,10 +205,63 @@ export function buildClientRecipe(recipe: Recipe, servings: number): ClientRecip
 					return { kind: 'time', text, amount: null, minutes };
 				}
 				return { kind: 'text', text, amount: null, minutes: null };
-			}
+			});
+			return { number: n + 1, text: segments.map((seg) => seg.text).join(''), segments };
+		})
+	};
+}
+
+/**
+ * The recipes `recipe` links, each scaled to what it takes at `servings`. One
+ * linked by several lines comes once, for all of them together.
+ */
+function buildLinked(recipe: Recipe, servings: number): ClientLinked[] {
+	return linkedOrder(recipe).map(({ linked, atSteps }) => {
+		const at = recipe.ingredientGroups.flatMap((g, group) =>
+			g.ingredients.flatMap((line, index) =>
+				line.linkedRecipeId === linked.id ? [{ line, group, index }] : []
+			)
 		);
-		return { number: n + 1, text: segments.map((seg) => seg.text).join(''), segments };
+		const need = neededServings(recipe.ingredientGroups, linked, recipe.servings, servings);
+		return {
+			id: linked.id,
+			title: linked.title,
+			amount: glueAmounts(
+				amountLabel(
+					need,
+					linked.servings,
+					needIsTyped(recipe.ingredientGroups, linked, recipe.servings, servings)
+				)
+			),
+			total: minutes(linked.totalMinutes),
+			tie: m.link_for_one({ a: recipe.title }),
+			lines: at.map(({ line, group, index }) => ({
+				group,
+				index,
+				amount: glueAmounts(
+					amountBeside(
+						linkAmount(line, recipe.servings, servings),
+						linkedServings(line, linked, recipe.servings, servings),
+						linked.servings
+					)
+				)
+			})),
+			atStep: stepsText(atSteps, m.pdf_label_step, m.pdf_label_step_many),
+			...content(linked.ingredientGroups, linked.steps, linked.servings, need, linked.links, true)
+		};
 	});
+}
+
+export function buildClientRecipe(recipe: Recipe, servings: number): ClientRecipe {
+	const { prepMinutes: prep, cookMinutes: cook } = recipe;
+	const source = sourceLabel(recipe.sourceName, recipe.sourceUrl);
+	const { groups, steps } = content(
+		recipe.ingredientGroups,
+		recipe.steps,
+		recipe.servings,
+		servings,
+		recipe.linkedRecipes
+	);
 	return {
 		id: recipe.id,
 		title: recipe.title,
@@ -157,7 +270,7 @@ export function buildClientRecipe(recipe: Recipe, servings: number): ClientRecip
 		servings: {
 			value: servings,
 			original: recipe.servings,
-			display: String(servings)
+			display: formatQuantity(servings, null)
 		},
 		times: {
 			prep: minutes(prep),
@@ -165,8 +278,9 @@ export function buildClientRecipe(recipe: Recipe, servings: number): ClientRecip
 			total: minutes(recipe.totalMinutes)
 		},
 		source: source ? { name: recipe.sourceName, url: recipe.sourceUrl, display: source } : null,
-		ingredientGroups,
-		steps
+		ingredientGroups: groups,
+		steps,
+		linked: buildLinked(recipe, servings)
 	};
 }
 
@@ -189,6 +303,9 @@ export function pdfLabels(): Labels {
 		scaledFrom: m.pdf_label_scaled_from({ n: '{n}' }),
 		scaledFromShort: m.pdf_label_scaled_from_short({ n: '{n}' }),
 		noMethod: m.pdf_label_no_method(),
-		noIngredients: m.pdf_label_no_ingredients()
+		noIngredients: m.pdf_label_no_ingredients(),
+		belongs: m.pdf_label_belongs(),
+		notPrinted: m.pdf_label_not_printed(),
+		page: m.pdf_label_page({ page: '{page}' })
 	};
 }

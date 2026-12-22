@@ -27,6 +27,8 @@ A member can print a recipe or save it as a PDF, one document that the service r
 
 **`POST /api/v1/pdf` (`create-pdf`) takes formatted recipes and adds what only the server knows.** `pdf.Service` in `handler.go` gets `labels`, `locale`, `options`, `book` and `ClientRecipe`s; unknown keys are refused, so a client cannot send `author` or a photo. It loads every recipe with `recipe.Service.ByID` before rendering, then merges in author, URL, timestamps and the cover. huma requires every key of `pdf.Segment` (`TestBrowserShapeAccepted`). A label added later is optional with an English default, so a tab open since before the update still prints (`TestRequestWithoutNewLabelsStillRenders`).
 
+**A `ClientRecipe` carries the recipes it links, already scaled.** `linked` holds each once, in `linkedOrder`, with its total time, its sheet's `tie` ("for Mushroom tart") and the amounts, in all and per line. `buildLinked` scales them and words them with `amountLabel`, as the screen does; `hint` is the small line under a name, for a deleted recipe. The server refuses one the recipe does not link, one sent twice and a line that is not there (`TestWrongLinkedRecipeRefused`). `options.linked` is a pointer in Go because huma would put its default, true, in for a sent `false`.
+
 **`POST /api/v1/pdf/preview` (`preview-pdf`) answers page 1 as a PNG**, bundle `single` only, without `Content-Disposition`, so `/api/v1/pdf` always answers a file.
 
 **Who may ask for what.** `single` (one recipe) is open to every member; `book` and `zip` are admin only (`auth.RequireRole`). `instance.url` is `REZEPTE_PUBLIC_URL` when set, else the body's `origin` field, which the browser fills with `location.origin` (not the HTTP `Origin` header). `instance.product` is always `Rezepte`.

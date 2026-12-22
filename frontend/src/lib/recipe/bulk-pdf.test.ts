@@ -17,13 +17,15 @@ const recipe = (id: string, servings: number) =>
 		ingredientGroups: [
 			{ name: null, ingredients: [{ quantity: 400, unit: 'g', name: 'Flour', note: null }] }
 		],
-		steps: []
+		steps: [],
+		linkedRecipes: []
 	}) as unknown as Recipe;
 
 const options: PrintOptions = {
 	format: 'a4',
 	photo: true,
 	footer: false,
+	linked: true,
 	bundle: 'book',
 	servings: null
 };
@@ -38,7 +40,8 @@ describe('bulkPdfRequest', () => {
 			bundle: 'book',
 			paper: 'a4',
 			photo: true,
-			footer: false
+			footer: false,
+			linked: true
 		});
 		expect(body.origin).toBe('https://x.test');
 		expect(body.recipes.map((r) => r.id)).toEqual(['a', 'b']);
@@ -55,11 +58,17 @@ describe('bulkPdfRequest', () => {
 	it('scales every recipe to the override and sends a zip without a book', () => {
 		const body = bulkPdfRequest(
 			[recipe('a', 4), recipe('b', 2)],
-			{ ...options, format: 'a5', bundle: 'zip', servings: 2 },
+			{ ...options, format: 'a5', bundle: 'zip', servings: 2, linked: false },
 			'https://x.test',
 			now
 		);
-		expect(body.options).toEqual({ bundle: 'zip', paper: 'a5', photo: true, footer: false });
+		expect(body.options).toEqual({
+			bundle: 'zip',
+			paper: 'a5',
+			photo: true,
+			footer: false,
+			linked: false
+		});
 		expect(body.book).toBeNull();
 		expect(body.recipes.map((r) => flour(r))).toEqual([
 			{ value: 200, display: '200' },

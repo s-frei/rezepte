@@ -193,6 +193,11 @@
         "addedBy": {
           "type": "string"
         },
+        "belongs": {
+          "default": "Goes with it",
+          "description": "Heads the linked recipes a recipe needs",
+          "type": "string"
+        },
         "contents": {
           "type": "string"
         },
@@ -218,7 +223,17 @@
           "description": "Stands in the method's column of a recipe without steps",
           "type": "string"
         },
+        "notPrinted": {
+          "default": "not in this print",
+          "description": "Stands there for a linked recipe that is printed nowhere in the document",
+          "type": "string"
+        },
         "openRecipe": {
+          "type": "string"
+        },
+        "page": {
+          "default": "p. {page}",
+          "description": "Points from there to its sheet; the template puts the number in",
           "type": "string"
         },
         "prep": {
@@ -266,6 +281,94 @@
       ],
       "type": "object"
     },
+    "Linked": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "description": "What the recipe takes in all: 1 of 3 servings, 3 servings, 4 servings · 1 ⅓ recipes",
+          "type": "string"
+        },
+        "atStep": {
+          "description": "The recipe's steps that name it: Step 1, Steps 1 and 3; null when none does",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "groups": {
+          "items": {
+            "$ref": "#/$defs/Group"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "The linked recipe's id, which the recipe must really link",
+          "type": "string"
+        },
+        "lines": {
+          "description": "The recipe's lines that link it",
+          "items": {
+            "$ref": "#/$defs/LinkedLine"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/PDFStep"
+          },
+          "type": "array"
+        },
+        "tie": {
+          "description": "Heads its sheet, before the amount: for \u003crecipe\u003e",
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "total": {
+          "$ref": "#/$defs/Duration",
+          "description": "How long making it takes, prep plus cook; null when neither is set"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "amount",
+        "total",
+        "tie",
+        "lines",
+        "atStep",
+        "groups",
+        "steps"
+      ],
+      "type": "object"
+    },
+    "LinkedLine": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "description": "What this line alone takes, worded like the amount in all; empty when the line itself says just that",
+          "type": "string"
+        },
+        "group": {
+          "description": "Index of its group in ingredientGroups",
+          "format": "int64",
+          "type": "integer"
+        },
+        "index": {
+          "description": "Index of the line in the group",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "group",
+        "index",
+        "amount"
+      ],
+      "type": "object"
+    },
     "Options": {
       "additionalProperties": false,
       "properties": {
@@ -279,6 +382,11 @@
         },
         "footer": {
           "description": "The QR code and the credit line; the source prints regardless",
+          "type": "boolean"
+        },
+        "linked": {
+          "default": true,
+          "description": "Append each linked recipe as a sheet of its own; off, its line only says the share",
           "type": "boolean"
         },
         "paper": {
@@ -307,8 +415,19 @@
         "display": {
           "type": "string"
         },
+        "hint": {
+          "description": "A small line under the name: that the recipe it linked was deleted, or is only an ingredient here",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "name": {
           "type": "string"
+        },
+        "nested": {
+          "description": "In a linked recipe, a line that is a recipe of its own and only an ingredient here",
+          "type": "boolean"
         },
         "note": {
           "type": [
@@ -450,6 +569,13 @@
           },
           "type": "array"
         },
+        "linked": {
+          "description": "The recipes its ingredients link, in the order they are needed",
+          "items": {
+            "$ref": "#/$defs/Linked"
+          },
+          "type": "array"
+        },
         "photo": {
           "$ref": "#/$defs/Photo"
         },
@@ -507,7 +633,8 @@
         "photo",
         "qr",
         "ingredientGroups",
-        "steps"
+        "steps",
+        "linked"
       ],
       "type": "object"
     },
@@ -558,8 +685,9 @@
           "type": "integer"
         },
         "value": {
-          "format": "int64",
-          "type": "integer"
+          "description": "The servings the amounts are for, a fraction where a recipe that links this one needs a part",
+          "format": "double",
+          "type": "number"
         }
       },
       "required": [

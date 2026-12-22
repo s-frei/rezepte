@@ -10,7 +10,8 @@
     "bundle": "single",
     "paper": "a4",
     "photo": true,
-    "footer": true
+    "footer": true,
+    "linked": true
   },
   "instance": {
     "product": "Rezepte",
@@ -34,7 +35,10 @@
     "scaledFrom": "umgerechnet von {n}",
     "scaledFromShort": "von {n}",
     "noMethod": "Ohne Zubereitung",
-    "noIngredients": "Ohne Zutaten"
+    "noIngredients": "Ohne Zutaten",
+    "belongs": "Dazu gehören",
+    "notPrinted": "nicht mitgedruckt",
+    "page": "S. {page}"
   },
   "book": null,
   "recipes": [
@@ -90,7 +94,9 @@
               "unit": "Stück",
               "name": "Zwiebel *rot*",
               "note": "in $Ringen$",
-              "display": "1 Stück Zwiebel *rot*, in $Ringen$"
+              "display": "1 Stück Zwiebel *rot*, in $Ringen$",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -100,7 +106,9 @@
               "unit": "EL",
               "name": "Öl #heiß",
               "note": null,
-              "display": "2 EL Öl #heiß"
+              "display": "2 EL Öl #heiß",
+              "hint": null,
+              "nested": false
             }
           ]
         }
@@ -130,7 +138,8 @@
             }
           ]
         }
-      ]
+      ],
+      "linked": []
     }
   ]
 }

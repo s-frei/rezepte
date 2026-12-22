@@ -242,13 +242,40 @@ export const limits = {
 		'recipes[].ingredientGroups[].ingredients[].quantity.value': {
 			required: true
 		},
+		'recipes[].linked[].groups[].ingredients[].quantity.value': {
+			required: true
+		},
+		'recipes[].linked[].lines': {
+			minItems: 1
+		},
+		'recipes[].linked[].lines[].group': {
+			required: true,
+			integer: true
+		},
+		'recipes[].linked[].lines[].index': {
+			required: true,
+			integer: true
+		},
+		'recipes[].linked[].steps[].number': {
+			required: true,
+			integer: true
+		},
+		'recipes[].linked[].steps[].segments[].kind': {
+			enum: ['text', 'ingredient', 'time']
+		},
+		'recipes[].linked[].steps[].segments[].minutes': {
+			integer: true
+		},
+		'recipes[].linked[].total.minutes': {
+			required: true,
+			integer: true
+		},
 		'recipes[].servings.original': {
 			required: true,
 			integer: true
 		},
 		'recipes[].servings.value': {
-			required: true,
-			integer: true
+			required: true
 		},
 		'recipes[].steps[].number': {
 			required: true,
@@ -790,13 +817,40 @@ export const limits = {
 		'recipes[].ingredientGroups[].ingredients[].quantity.value': {
 			required: true
 		},
+		'recipes[].linked[].groups[].ingredients[].quantity.value': {
+			required: true
+		},
+		'recipes[].linked[].lines': {
+			minItems: 1
+		},
+		'recipes[].linked[].lines[].group': {
+			required: true,
+			integer: true
+		},
+		'recipes[].linked[].lines[].index': {
+			required: true,
+			integer: true
+		},
+		'recipes[].linked[].steps[].number': {
+			required: true,
+			integer: true
+		},
+		'recipes[].linked[].steps[].segments[].kind': {
+			enum: ['text', 'ingredient', 'time']
+		},
+		'recipes[].linked[].steps[].segments[].minutes': {
+			integer: true
+		},
+		'recipes[].linked[].total.minutes': {
+			required: true,
+			integer: true
+		},
 		'recipes[].servings.original': {
 			required: true,
 			integer: true
 		},
 		'recipes[].servings.value': {
-			required: true,
-			integer: true
+			required: true
 		},
 		'recipes[].steps[].number': {
 			required: true,

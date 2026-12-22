@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -200,6 +201,10 @@ func (s *Service) create(ctx context.Context, req *PDFRequest, preview bool) (*R
 		if err != nil {
 			return nil, "", err
 		}
+		if err := checkLinked(c, rec); err != nil {
+			err.Location = fmt.Sprintf("body.recipes[%d].%s", i, err.Location)
+			return nil, "", huma.Error422UnprocessableEntity(err.Message, err)
+		}
 		photo, src, err := s.cover(rec, i)
 		if err != nil {
 			return nil, "", err
@@ -236,6 +241,30 @@ func (s *Service) create(ctx context.Context, req *PDFRequest, preview bool) (*R
 	default:
 		return res, FileName(d.Recipes[0].Title, d.Labels.RecipeFallback, map[string]int{}), nil
 	}
+}
+
+// checkLinked refuses a linked recipe rec does not link, one sent twice, which
+// would print two sheets, and a line the template would not find. The
+// location starts at c.
+func checkLinked(c ClientRecipe, rec recipe.Recipe) *problem.ErrorDetail {
+	for j, l := range c.Linked {
+		at := fmt.Sprintf("linked[%d]", j)
+		if !slices.ContainsFunc(rec.LinkedRecipes, func(r recipe.LinkedRecipe) bool { return r.ID == l.ID }) {
+			return problem.At(at+".id", problem.NotAllowed, "the recipe does not link this one")
+		}
+		if slices.ContainsFunc(c.Linked[:j], func(o Linked) bool { return o.ID == l.ID }) {
+			return problem.At(at+".id", problem.NotUnique, "a linked recipe comes once, with all its lines")
+		}
+		for k, line := range l.Lines {
+			if line.Group < 0 || line.Group >= len(c.IngredientGroups) {
+				return problem.At(fmt.Sprintf("%s.lines[%d].group", at, k), problem.NotAllowed, "no such ingredient group")
+			}
+			if line.Index < 0 || line.Index >= len(c.IngredientGroups[line.Group].Ingredients) {
+				return problem.At(fmt.Sprintf("%s.lines[%d].index", at, k), problem.NotAllowed, "no such ingredient in the group")
+			}
+		}
+	}
+	return nil
 }
 
 // cover returns the recipe's cover (detail variant) as photos/<i>.jpg with

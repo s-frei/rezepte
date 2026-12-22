@@ -65,6 +65,8 @@ In an export with one PDF per recipe, each file gets its own `data.json` with `o
 
 `labels.noMethod` and `labels.noIngredients` are what the built-in design prints in the empty column of a recipe without steps or without ingredients.
 
+`recipes[].linked` holds the recipes a recipe's ingredients link, in the order they are needed and with the amounts that recipe takes. `options.linked` says whether to append them, and `labels.notPrinted` is the note for one that is not in the print. A template that ignores both prints the recipe alone.
+
 `source.display` is how the source prints in the built-in design: its name, else the host of its address.
 
 Text fields keep a number and its unit together with a no-break space (U+00A0), so `1 ½ TL` or `180 °C` never breaks across lines.

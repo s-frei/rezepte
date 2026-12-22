@@ -53,16 +53,18 @@ describe('recipeRequest', () => {
 			sourceName: null,
 			tags: [],
 			ingredientGroups: [],
-			steps: []
+			steps: [],
+			linkedRecipes: []
 		} as unknown as Recipe;
 		vi.stubGlobal('location', { origin: 'https://rezepte.example' });
-		const options = { format: 'a5', photo: false, footer: true } as const;
+		const options = { format: 'a5', photo: false, footer: true, linked: false } as const;
 		const body = recipeRequest(recipe, 2, options);
 		expect(body.options).toEqual({
 			bundle: 'single',
 			paper: 'a5',
 			photo: false,
-			footer: true
+			footer: true,
+			linked: false
 		});
 		expect(body.recipes[0].servings.value).toBe(2);
 		expect(body.origin).toBe('https://rezepte.example');

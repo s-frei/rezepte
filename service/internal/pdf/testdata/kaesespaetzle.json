@@ -10,7 +10,8 @@
     "bundle": "single",
     "paper": "a4",
     "photo": true,
-    "footer": true
+    "footer": true,
+    "linked": true
   },
   "instance": {
     "product": "Rezepte",
@@ -34,7 +35,10 @@
     "scaledFrom": "umgerechnet von {n}",
     "scaledFromShort": "von {n}",
     "noMethod": "Ohne Zubereitung",
-    "noIngredients": "Ohne Zutaten"
+    "noIngredients": "Ohne Zutaten",
+    "belongs": "Dazu gehören",
+    "notPrinted": "nicht mitgedruckt",
+    "page": "S. {page}"
   },
   "book": null,
   "recipes": [
@@ -102,7 +106,9 @@
               "unit": "g",
               "name": "Mehl",
               "note": null,
-              "display": "200 g Mehl"
+              "display": "200 g Mehl",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -112,7 +118,9 @@
               "unit": "Stück",
               "name": "Ei",
               "note": null,
-              "display": "2 Stück Ei"
+              "display": "2 Stück Ei",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -122,7 +130,9 @@
               "unit": "ml",
               "name": "Wasser",
               "note": null,
-              "display": "100 ml Wasser"
+              "display": "100 ml Wasser",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -132,7 +142,9 @@
               "unit": "TL",
               "name": "Salz",
               "note": null,
-              "display": "0,5 TL Salz"
+              "display": "0,5 TL Salz",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -142,7 +154,9 @@
               "unit": "g",
               "name": "Bergkäse",
               "note": "gerieben",
-              "display": "100 g Bergkäse, gerieben"
+              "display": "100 g Bergkäse, gerieben",
+              "hint": null,
+              "nested": false
             }
           ]
         },
@@ -157,7 +171,9 @@
               "unit": "Stück",
               "name": "Zwiebeln",
               "note": null,
-              "display": "1 Stück Zwiebeln"
+              "display": "1 Stück Zwiebeln",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -167,7 +183,9 @@
               "unit": "EL",
               "name": "Butter",
               "note": null,
-              "display": "1 EL Butter"
+              "display": "1 EL Butter",
+              "hint": null,
+              "nested": false
             },
             {
               "quantity": {
@@ -177,7 +195,9 @@
               "unit": "Prise",
               "name": "Salz",
               "note": null,
-              "display": "0,5 Prise Salz"
+              "display": "0,5 Prise Salz",
+              "hint": null,
+              "nested": false
             }
           ]
         }
@@ -297,7 +317,8 @@
             }
           ]
         }
-      ]
+      ],
+      "linked": []
     }
   ]
 }
