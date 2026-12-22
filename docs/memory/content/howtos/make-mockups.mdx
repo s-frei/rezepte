@@ -35,8 +35,8 @@ The folder is `docs/superpowers/mockups/<issue>/` in the main checkout. A helper
   "issue": 12,
   "title": "Link a recipe from an ingredient line",
   "rounds": [
-    { "date": "Dec 14", "changes": ["First round"] },
-    { "date": "Dec 16", "changes": ["1B dropped", "1C added"] }
+    { "changes": ["First round"] },
+    { "changes": ["1B dropped", "1C added"] }
   ],
   "mockups": [
     {
@@ -79,7 +79,7 @@ The artifact holds pictures only. Until a task renders an HTML mockup to its fou
 - **Letters are stable and count per mockup.** A reworked variant keeps its letter, a new idea takes the next one, and a dropped letter is never given out again, so "2B" in an old comment stays unambiguous.
 - **A dropped variant stays**: `"state": "dropped"` with a one-sentence `reason` keeps its tab behind the live ones, struck through, with the reason above its screens.
 - **`"state": "chosen"`** marks the variant, opens the mockup on it and counts it as settled in the navigation's progress; the page opens on the first mockup without one, and on the overview once every mockup has one. Give it a `reason` too: one sentence on what is good about it, shown above its screens and on the overview.
-- **Every changed set shown to the owner is a round**, uploaded or not: first add an entry to `rounds` with the date and what changed; the overview lists them, newest first.
+- **Every changed set shown to the owner is a round**, uploaded or not: first add an entry to `rounds` with what changed; the overview lists them by number, newest first. A round has no date.
 - **`"round": 3`** on a variant names the entry of `rounds` that added or reworked it. Those of the latest round are marked "New".
 
 ## How an agent works

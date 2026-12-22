@@ -9,7 +9,8 @@ export type Themed = { light?: string; dark?: string };
 export type Screen = { title?: string; phone?: Themed; desktop?: Themed; html?: string };
 export type Variant = { letter: string; name: string; state?: 'open' | 'chosen' | 'dropped'; reason?: string; round?: number; screens: Screen[] };
 export type Mockup = { title: string; text?: string; decide?: string[]; variants: Variant[] };
-export type Round = { date: string; changes: string[] };
+// A round goes by its number; an older file's "date" is ignored.
+export type Round = { changes: string[] };
 export type Manifest = { issue: number; title: string; url?: string; rounds?: Round[]; mockups: Mockup[] };
 
 export function mockupsDir(cwd: string, issue: string): string {
@@ -43,8 +44,7 @@ export function problems(m: unknown): string[] {
 		if (!Array.isArray(m.rounds)) out.push('rounds: must be a list');
 		else
 			m.rounds.forEach((r, i) => {
-				if (!isObject(r)) return void out.push(`rounds[${i}]: must be { "date": "...", "changes": ["..."] }`);
-				text(r.date, `rounds[${i}].date`, true);
+				if (!isObject(r)) return void out.push(`rounds[${i}]: must be { "changes": ["..."] }`);
 				if (!isTexts(r.changes)) out.push(`rounds[${i}].changes: a list of sentences`);
 			});
 	}

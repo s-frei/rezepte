@@ -70,7 +70,7 @@ function overview(o: Options, m: Manifest, fresh: (v: Variant) => boolean): stri
 	const loops = rounds.length
 		? `<section class="loops"><h3>Rounds</h3><ol reversed>${[...rounds]
 				.reverse()
-				.map((r, i) => `<li${i === 0 ? ' class="now"' : ''}><p class="eyebrow">Round ${rounds.length - i} · ${esc(r.date)}</p><ul>${r.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul></li>`)
+				.map((r, i) => `<li${i === 0 ? ' class="now"' : ''}><p class="eyebrow">Round ${rounds.length - i}</p><ul>${r.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul></li>`)
 				.join('')}</ol></section>`
 		: '';
 	return `<article class="panel" id="p0">

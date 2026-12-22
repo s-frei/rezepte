@@ -26,7 +26,7 @@ const manifest: Manifest = {
 	issue: Number(issue),
 	title: seen.title ?? `Issue ${issue}`,
 	url: seen.url,
-	rounds: [{ date: new Date().toISOString().slice(0, 10), changes: ['First round'] }],
+	rounds: [{ changes: ['First round'] }],
 	mockups: [
 		{
 			title: 'Name of the first mockup',

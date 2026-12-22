@@ -7,8 +7,8 @@ const manifest: Manifest = {
 	issue: 12,
 	title: 'Link a recipe <from> a line',
 	rounds: [
-		{ date: '2026-12-16', changes: ['First round'] },
-		{ date: '2026-12-20', changes: ['1C added'] }
+		{ changes: ['First round'] },
+		{ changes: ['1C added'] }
 	],
 	mockups: [
 		{
@@ -41,7 +41,7 @@ test('a sound manifest has no problems; a broken one names each', () => {
 test('wrong types are named instead of crashing the shell', () => {
 	expect(problems(null)).toEqual(['the file must hold one object']);
 	const odd: any = structuredClone(manifest);
-	odd.rounds = [{ date: '2026-12-16' }, { date: '2026-12-20', changes: ['x'] }];
+	odd.rounds = [{}, { changes: ['x'] }];
 	odd.mockups[0].decide = 'one thing';
 	odd.mockups[0].variants[0].screens = [{ phone: 'a.png' }, null];
 	odd.mockups[1].variants[0].state = 'dropped';
@@ -58,7 +58,7 @@ test('wrong types are named instead of crashing the shell', () => {
 test('the shell shows every variant as a tab, dropped ones marked, and carries no script', () => {
 	const html = render(manifest, {
 		look: '',
-		built: 'develop abc · 2026-12-16',
+		built: 'develop abc',
 		resolve: (s, device, theme) => (s.phone?.[theme] && device === 'phone' ? { kind: 'image', src: 'data:x', taken: '2026-12-01' } : { kind: 'missing' })
 	});
 	expect(html).not.toContain('<script');

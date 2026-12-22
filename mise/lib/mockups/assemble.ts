@@ -28,7 +28,7 @@ export async function assemble(root: string, dir: string, mode: Mode): Promise<{
 		if (!oldest || taken < oldest) oldest = taken;
 		return { kind: 'image', src: mode.picture(file, name!), taken };
 	};
-	const built = `${git(['rev-parse', '--abbrev-ref', 'HEAD'], root)} ${git(['rev-parse', '--short', 'HEAD'], root)} · ${new Date().toISOString().slice(0, 10)}`;
+	const built = `${git(['rev-parse', '--abbrev-ref', 'HEAD'], root)} ${git(['rev-parse', '--short', 'HEAD'], root)}`;
 	const options: Options = { look: await look(root, DARK), resolve, built, head: mode.head };
 	return { html: render(manifest, options), manifest, owed, oldest };
 }
