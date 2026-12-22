@@ -25,7 +25,7 @@ A member can print a recipe or save it as a PDF, one document that the service r
 
 ### The PDF endpoint
 
-**`POST /api/v1/pdf` (`create-pdf`) takes formatted recipes and adds what only the server knows.** `pdf.Service` in `handler.go` gets `labels`, `locale`, `options`, `book` and `ClientRecipe`s; unknown keys are refused, so a client cannot send `author` or a photo. It loads every recipe with `recipe.Service.ByID` before rendering, then merges in author, URL, timestamps and the cover. huma requires every key of `pdf.Segment` (`TestBrowserShapeAccepted`). A label added later is optional with an English default, so a tab open since before the update still prints (`TestRequestWithoutNewLabelsStillRenders`).
+**`POST /api/v1/pdf` (`create-pdf`) takes formatted recipes and adds what only the server knows.** `pdf.Service` in `handler.go` gets `labels`, `locale`, `options`, `book` and `ClientRecipe`s; unknown keys are refused, so a client cannot send `author` or a photo. It loads every recipe with `recipe.Service.ByID` before rendering, then merges in author, URL, timestamps and the cover, and for each linked recipe its author, URL and source. huma requires every key of `pdf.Segment` (`TestBrowserShapeAccepted`). A label added later is optional with an English default, so a tab open since before the update still prints (`TestRequestWithoutNewLabelsStillRenders`).
 
 **A `ClientRecipe` carries the recipes it links, already scaled.** `linked` holds each once, in `linkedOrder`, with its total time, its sheet's `tie` ("for Mushroom tart") and the amounts, in all and per line. `buildLinked` scales them and words them with `amountLabel`, as the screen does; `hint` is the small line under a name, for a deleted recipe. The server refuses one the recipe does not link, one sent twice and a line that is not there (`TestWrongLinkedRecipeRefused`). `options.linked` is a pointer in Go because huma would put its default, true, in for a sent `false`.
 
@@ -47,13 +47,13 @@ A member can print a recipe or save it as a PDF, one document that the service r
 
 **`REZEPTE_PDF_TEMPLATE_DIR` is the whole tree for every template it holds.** A `recipe.typ` there makes the directory, with its own `lib.typ`, `fonts/` and `packages/`, the tree for single and zip PDFs; a `book.typ` does so for the cookbook. A template it lacks stays built-in.
 
-**Each custom template is probed before use** with the embedded Käsespätzle fixture through the normal `Render`, the book with and without photos, since only the photo-less title page draws `mascot.png`. A failure logs `custom PDF template failed, using the built-in one` with Typst's error. A change needs a restart. System fonts stay ignored, so a tree ships its own `fonts/`.
+**Each custom template is probed before use** with the embedded `tarte.json` through the normal `Render`, once with photos and linked recipes and once without either. Only a photo-less title page draws `mascot.png`. A failure logs `custom PDF template failed, using the built-in one` with Typst's error. A change needs a restart. System fonts stay ignored, so a tree ships its own `fonts/`.
 
 ### The renderer
 
 **`pdf.Renderer.Render(ctx, data, photos)` returns a `Result` the handler serves and `Close`s**; `Preview` renders page 1 to `out.png` through the same path, slots (`maxParallel`) and timeout.
 
-**`prepare` fills the typst root.** It copies one whole template tree and writes `data.json`, which templates read with `json("data.json")`, never `--input`. It copies each cover from the `photos` map to its `photo.path` and fails on one missing there. With the footer on it writes `qr/<i>.svg`. Debug a template error by running `typst compile` on a `prepare`d temp dir.
+**`prepare` fills the typst root.** It copies one whole template tree and writes `data.json`, which templates read with `json("data.json")`, never `--input`. It copies each cover from the `photos` map to its `photo.path` and fails on one missing there. With the footer on it writes `qr/<i>.svg`, and `qr/<i>-<j>.svg` for each linked recipe. Debug a template error by running `typst compile` on a `prepare`d temp dir.
 
 **Typst runs sandboxed**, with `--ignore-system-fonts`, `--root`, package path and cache inside the work dir, and only `HOME=<dir>` and a dead proxy (`127.0.0.1:9`) in its environment. A template reads nothing outside its tree; a `@preview` import fails at once.
 

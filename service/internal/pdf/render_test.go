@@ -193,6 +193,16 @@ func TestNoLeftoversAfterTypstError(t *testing.T) {
 	assertNoLeftovers(t, r)
 }
 
+// Typst only warns when a layout never settles; the file it writes then has
+// wrong page numbers, so nobody gets it.
+func TestUnsettledLayoutIsAnError(t *testing.T) {
+	r := newTestRenderer(t, tree(`#context for _ in range(query(<a>).len() + 1) [#metadata(0)<a>]`))
+	if _, err := r.Render(t.Context(), fixture(t), fixturePhotos(t)); err == nil || !strings.Contains(err.Error(), "did not converge") {
+		t.Errorf("err = %v, want typst's warning as an error", err)
+	}
+	assertNoLeftovers(t, r)
+}
+
 func TestNoLeftoversAfterCancel(t *testing.T) {
 	r := newTestRenderer(t, tree(slow))
 	ctx, cancel := context.WithCancel(t.Context())

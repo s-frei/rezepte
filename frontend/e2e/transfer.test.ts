@@ -1599,7 +1599,7 @@ test('As PDF sends the ticked recipes in the list order, scaled to the chosen se
 	expect((await downloading).suggestedFilename()).toBe('rezepte-2026-11-25.pdf');
 
 	const book = bodies[0];
-	expect(book.options).toMatchObject({ bundle: 'book', paper: 'a4' });
+	expect(book.options).toMatchObject({ bundle: 'book', paper: 'a4', linked: true });
 	expect(book.recipes.map((r) => r.servings.value)).toEqual([2, 2, 2]);
 	expect(book.recipes.map((r) => r.title)).toEqual([apple, banana, cherry]);
 	expect(book.recipes[0].ingredientGroups[0].ingredients[0].quantity?.display).toBe('200');
@@ -1612,9 +1612,10 @@ test('As PDF sends the ticked recipes in the list order, scaled to the chosen se
 	await page.getByRole('button', { name: 'As PDF' }).click();
 	await dialog.getByRole('radio', { name: 'One per recipe (.zip)' }).click();
 	await dialog.getByRole('radio', { name: 'As in recipe' }).click();
+	await dialog.getByRole('switch', { name: 'Linked recipes' }).click();
 	await dialog.getByRole('button', { name: 'Create PDF' }).click();
 	await expect.poll(() => bodies.length).toBe(2);
-	expect(bodies[1].options).toMatchObject({ bundle: 'zip' });
+	expect(bodies[1].options).toMatchObject({ bundle: 'zip', linked: false });
 	expect(bodies[1].recipes.map((r) => r.servings.value)).toEqual([4, 4, 4]);
 	expect(bodies[1].book).toBeNull();
 	expect(bodies[1].recipes.map((r) => r.title)).toEqual([apple, cherry, banana]);

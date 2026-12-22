@@ -1,0 +1,38 @@
+---
+title: Linked recipes in print
+description: The sheets a linked recipe prints on, where a pointer leads, the list before step 1 and the row in the ingredients
+---
+
+A printed tart brings its dough along: every recipe it links follows on a sheet of its own, at the amounts the tart takes. The rules live in `service/internal/pdf/templates/lib.typ` ([PDF templates](/features/pdf-templates)), the data in `buildLinked` of `frontend/src/lib/recipe/pdf-document.ts`; the link itself is on [Linked recipes](/features/linked-recipes).
+
+## How it works
+
+### The sheets
+
+**`with-sheets` turns `data.recipes` into every sheet the document prints.** A sheet is an entry of `recipes` with a `tie`, laid out as any recipe, its own footer included: who added it, its source and the code to its page, since it may be somebody else's. The server fills these in (`ServerLinked`). The contents list it indented under its recipe, and the cover counts only picked recipes. A recipe with sheets carries the book's folio from page 1 on: loose sheets get mixed up. A single recipe's PDF has no bookmarks (`outlined: false` in `recipe.typ`); a book's are its contents.
+
+**`linked-target` decides where a linked recipe is.** A cookbook that holds the recipe points to its own copy, also with the option off; else it is the appended sheet, or nowhere, and `belongs` says "not in this print". `belongs` lists them before step 1 in the order of need, so a book's pointers may run backwards; each hangs in the ring of the screen's [link thread](/features/linked-recipes), a line joining them. `page-text` reads the page from `<recipe-page>`. The details always stand below the name, so switching the sheets off moves nothing.
+
+**No line's height or breaks depend on a page number.** `belongs` and the ingredient rows keep room for its digits (`page-width`), and the contents find a recipe by its place, never by page; else Typst's five passes end before a long book settles (`TestLinkingBooksSettle`).
+
+### The ingredient row
+
+**The amount keeps its own column; the unit runs into the name's cell only where it is wider than the units' column** (`run-in`), so no other line's columns move. The page stands at the row's right edge either way. A name breaks between words and at its own hyphens, and inside a word only where that word is wider than the column (`wide`). A step breaks its words the same way, measured only when it has one of more than 20 letters.
+
+**What a sheet links itself stays a line with a closed book** (`nested`), and its steps give the amount in servings, as every step does.
+
+### The card
+
+**A recipe with linked ones starts its method on page 1.** Any other method that fits a page moves whole (`TestCardMethodMovesWhole`); `belongs` before it would leave page 1 half empty (`TestCardMethodStartsWithItsLinkedRecipes`).
+
+## Why it is this way
+
+**A sheet of its own rather than steps folded into the dish's.** The dough is often made at another time, and a sheet already on paper can be left out.
+
+## Rejected
+
+- **Details beside a name where both fit on a line.** Switching the sheets off then moved every line below.
+
+## Limits
+
+- A custom template from before linked recipes prints none of them until its owner adopts `with-sheets`.

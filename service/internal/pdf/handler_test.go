@@ -36,7 +36,8 @@ type pdfHarness struct {
 	recipes *recipe.Service
 	images  *image.Service
 	sam     user.User // admin
-	capture string    // the last data.json the fake typst saw
+	kim     user.User
+	capture string // the last data.json the fake typst saw
 	dataDir string
 }
 
@@ -51,7 +52,8 @@ func newPDFHarness(t *testing.T, publicURL string) *pdfHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := users.Create(ctx, user.CreateParams{Username: "kim", Password: "pw", Role: user.RoleUser}); err != nil {
+	kim, err := users.Create(ctx, user.CreateParams{Username: "kim", Password: "pw", Role: user.RoleUser})
+	if err != nil {
 		t.Fatal(err)
 	}
 	cfg, _ := config.LoadFrom(map[string]string{})
@@ -79,7 +81,7 @@ func newPDFHarness(t *testing.T, publicURL string) *pdfHarness {
 	r.recipe, r.book, r.bin = tree("x"), tree("x"), bin
 	svc := NewService(r, recipes, images, settings.NewService(conn), publicURL, "1.2.3", true, slog.New(slog.DiscardHandler))
 	Register(srv.API(), svc)
-	return &pdfHarness{h: srv.Handler(), svc: svc, recipes: recipes, images: images, sam: sam, capture: capture, dataDir: dataDir}
+	return &pdfHarness{h: srv.Handler(), svc: svc, recipes: recipes, images: images, sam: sam, kim: kim, capture: capture, dataDir: dataDir}
 }
 
 func (p *pdfHarness) recipe(t *testing.T, title string) recipe.Recipe {
@@ -466,28 +468,49 @@ func TestRequestWithoutNewLabelsStillRenders(t *testing.T) {
 }
 
 // linkingClient is a recipe with one line, which the linked ones name.
-func linkingClient(id string, linked ...Linked) ClientRecipe {
+func linkingClient(id string, linked ...ClientLinked) ClientRecipe {
 	c := client(id, "Tart")
 	c.IngredientGroups = []Group{{Ingredients: []PDFIngredient{{Name: "Dough", Display: "Dough"}}}}
 	c.Linked = linked
 	return c
 }
 
-func linkedClient(id string) Linked {
-	return Linked{ID: id, Title: "Dough", Amount: "1 of 4 servings", Total: &Duration{Minutes: 20, Display: "20 min"}, Tie: "for Tart",
+func linkedClient(id string) ClientLinked {
+	return ClientLinked{ID: id, Title: "Dough", Amount: "1 of 4 servings", Total: &Duration{Minutes: 20, Display: "20 min"}, Tie: "for Tart",
 		Lines: []LinkedLine{{Amount: "1 of 4 servings"}}, AtStep: new("Step 1"), Groups: []Group{}, Steps: []PDFStep{}}
 }
 
 func TestLinkedRecipesReachDataJSON(t *testing.T) {
 	p := newPDFHarness(t, "")
-	dough := p.recipe(t, "Dough")
+	dough, err := p.recipes.Create(context.Background(), p.kim.ID, recipe.Input{Title: "Dough", Servings: 4, SourceURL: new("https://www.Example.com/dough")})
+	if err != nil {
+		t.Fatal(err)
+	}
 	tart := p.linking(t, "Tart", dough)
 	c := linkingClient(tart.ID, linkedClient(dough.ID))
 	if rec := p.post(t, "kim", marshal(t, pdfRequest(BundleSingle, c))); rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
-	if got := p.data(t).Recipes[0].Linked; len(got) != 1 || !jsonEqual(got[0], c.Linked[0]) {
+	// The dough is kim's: its sheet credits them and leads to its own page.
+	var want Linked
+	want.ClientLinked = c.Linked[0]
+	want.ServerLinked = ServerLinked{
+		URL: "http://localhost:8060/recipes/dough", Author: Author{DisplayName: "kim"},
+		Source: &Source{URL: dough.SourceURL, Display: "example.com"},
+		QR:     &QR{URL: "http://localhost:8060/recipes/dough", Path: "qr/0-0.svg"},
+	}
+	if got := p.data(t).Recipes[0].Linked; len(got) != 1 || !jsonEqual(got[0], want) {
 		t.Errorf("linked = %+v", got)
+	}
+
+	// Left out of the print, it is not looked up: there is no footer to fill.
+	req := pdfRequest(BundleSingle, c)
+	req.Options.Linked = new(false)
+	if rec := p.post(t, "kim", marshal(t, req)); rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := p.data(t).Recipes[0].Linked; len(got) != 1 || got[0].Title != "Dough" || got[0].URL != "" || got[0].QR != nil {
+		t.Errorf("linked while left out = %+v", got)
 	}
 
 	// Without any the list is empty, never missing or null.
@@ -504,21 +527,21 @@ func TestWrongLinkedRecipeRefused(t *testing.T) {
 	p := newPDFHarness(t, "")
 	dough, soup := p.recipe(t, "Dough"), p.recipe(t, "Soup")
 	tart := p.linking(t, "Tart", dough).ID
-	at := func(group, index int) Linked {
+	at := func(group, index int) ClientLinked {
 		l := linkedClient(dough.ID)
 		l.Lines = append(l.Lines, LinkedLine{Group: group, Index: index})
 		return l
 	}
 	for _, tc := range []struct {
 		name, at string
-		linked   []Linked
+		linked   []ClientLinked
 	}{
-		{"not linked", "linked[1].id", []Linked{linkedClient(dough.ID), linkedClient(soup.ID)}},
-		{"twice", "linked[1].id", []Linked{linkedClient(dough.ID), linkedClient(dough.ID)}},
-		{"group past the last", "linked[0].lines[1].group", []Linked{at(1, 0)}},
-		{"negative group", "linked[0].lines[1].group", []Linked{at(-1, 0)}},
-		{"index past the last", "linked[0].lines[1].index", []Linked{at(0, 1)}},
-		{"negative index", "linked[0].lines[1].index", []Linked{at(0, -1)}},
+		{"not linked", "linked[1].id", []ClientLinked{linkedClient(dough.ID), linkedClient(soup.ID)}},
+		{"twice", "linked[1].id", []ClientLinked{linkedClient(dough.ID), linkedClient(dough.ID)}},
+		{"group past the last", "linked[0].lines[1].group", []ClientLinked{at(1, 0)}},
+		{"negative group", "linked[0].lines[1].group", []ClientLinked{at(-1, 0)}},
+		{"index past the last", "linked[0].lines[1].index", []ClientLinked{at(0, 1)}},
+		{"negative index", "linked[0].lines[1].index", []ClientLinked{at(0, -1)}},
 	} {
 		rec := p.post(t, "kim", marshal(t, pdfRequest(BundleSingle, linkingClient(tart, tc.linked...))))
 		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"body.recipes[0].`+tc.at+`"`) {

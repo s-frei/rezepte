@@ -15,6 +15,7 @@ import {
 	isPhone,
 	noShareSheet
 } from './helpers';
+import { createDough, createTart } from './linked-helpers';
 
 // The pass-on sheet's PDF tab: page 1 of the PDF as a preview, the options,
 // and Download / Print / Share.
@@ -157,6 +158,37 @@ test(
 
 // The default headless shell has none, as Android Chrome (`printRoute`);
 // WebKit has a PDF viewer, so the iPhone project never runs this.
+test('the PDF tab leaves linked recipes out on request and remembers it', async ({
+	page
+}, testInfo) => {
+	const requests = countPdfRequests(page);
+	await login(page);
+	const token = uniqueToken();
+	const tart = await createTart(page, token, await createDough(page, token));
+	await page.goto(`/recipes/${tart.slug}`);
+	const sheet = await openPdfTab(page, testInfo);
+	const option = sheet.getByRole('switch', { name: 'Linked recipes' });
+	await expect(option).toBeChecked();
+	await expect(preview(sheet)).toHaveAttribute('src', /^blob:/);
+	expect(requests.previews[0]).toMatchObject({
+		options: { linked: true },
+		recipes: [{ linked: [{ amount: '1\u00a0of 3\u00a0servings', atStep: 'Step 2' }] }]
+	});
+
+	await option.click();
+	await expect.poll(() => requests.previews.at(-1)?.options.linked).toBe(false);
+	await page.reload();
+	const again = await openSheet(page, testInfo);
+	await expect(again.getByRole('switch', { name: 'Linked recipes' })).not.toBeChecked();
+});
+
+test('the PDF tab offers no linked recipes where there are none', async ({ page }, testInfo) => {
+	await openRecipe(page);
+	const sheet = await openPdfTab(page, testInfo);
+	await expect(sheet.getByRole('switch', { name: 'Footer' })).toBeVisible();
+	await expect(sheet.getByRole('switch', { name: 'Linked recipes' })).toHaveCount(0);
+});
+
 test('Print downloads the PDF where the browser has no PDF viewer', async ({ page }) => {
 	await observePrints(page);
 	const created = await openRecipe(page);

@@ -59,13 +59,13 @@ Have only `recipe.typ`, and the cookbook stays built-in; the same holds the othe
 
 ## What the template receives
 
-A template reads `data.json`, described by the [schema](https://github.com/s-frei/rezepte/blob/main/service/internal/pdf/schema/data.v1.schema.json) (again, use your version's tag; [`kaesespaetzle.json`](https://github.com/s-frei/rezepte/blob/main/service/internal/pdf/testdata/kaesespaetzle.json) is a full example): the recipes, the chosen options, labels in the reader's language, and the instance's address. `instance.product` is the product name for the credit line, which the built-in design prints only when `instance.attribution` is on.
+A template reads `data.json`, described by the [schema](https://github.com/s-frei/rezepte/blob/main/service/internal/pdf/schema/data.v1.schema.json) (again, use your version's tag; [`tarte.json`](https://github.com/s-frei/rezepte/blob/main/service/internal/pdf/testdata/tarte.json) is a full example): the recipes, the chosen options, labels in the reader's language, and the instance's address. `instance.product` is the product name for the credit line, which the built-in design prints only when `instance.attribution` is on.
 
 In an export with one PDF per recipe, each file gets its own `data.json` with `options.bundle` `single` and one recipe.
 
 `labels.noMethod` and `labels.noIngredients` are what the built-in design prints in the empty column of a recipe without steps or without ingredients.
 
-`recipes[].linked` holds the recipes a recipe's ingredients link, in the order they are needed and with the amounts that recipe takes. `options.linked` says whether to append them, and `labels.notPrinted` is the note for one that is not in the print. A template that ignores both prints the recipe alone.
+`recipes[].linked` holds the recipes a recipe's ingredients link, in the order they are needed and with the amounts that recipe takes. Each has its own `author`, `source`, `url` and `qr`, which the built-in design prints at the foot of its sheet. `options.linked` says whether to append them; when it is off, those four are empty, and `labels.notPrinted` is the note for one that is not in the print. A template that ignores both prints the recipe alone.
 
 `source.display` is how the source prints in the built-in design: its name, else the host of its address.
 
@@ -74,3 +74,5 @@ Text fields keep a number and its unit together with a no-break space (U+00A0), 
 ## When it fails
 
 Rezepte test-renders every custom template at start, with photos and without. If one fails, it logs `custom PDF template failed, using the built-in one` with the file name and Typst's error, and serves the built-in design. Fix the template and restart.
+
+A PDF whose page numbers never settle (Typst's `document did not converge`) fails too, instead of coming out with wrong ones.

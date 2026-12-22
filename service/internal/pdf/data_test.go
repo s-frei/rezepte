@@ -109,8 +109,8 @@ func TestNullsNotMissing(t *testing.T) {
 
 func TestFixturesMatchSchema(t *testing.T) {
 	files, _ := filepath.Glob("testdata/*.json")
-	if len(files) != 5 {
-		t.Fatalf("want 5 fixtures, got %v", files)
+	if len(files) != 6 {
+		t.Fatalf("want 6 fixtures, got %v", files)
 	}
 	for _, f := range files {
 		raw, err := os.ReadFile(f)

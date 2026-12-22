@@ -902,6 +902,69 @@
         ],
         "type": "object"
       },
+      "ClientLinked": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "description": "What the recipe takes in all: 1 of 3 servings, 3 servings, 4 servings · 1 ⅓ recipes",
+            "type": "string"
+          },
+          "atStep": {
+            "description": "The recipe's steps that name it: Step 1, Steps 1 and 3; null when none does",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/Group"
+            },
+            "type": "array"
+          },
+          "id": {
+            "description": "The linked recipe's id, which the recipe must really link",
+            "type": "string"
+          },
+          "lines": {
+            "description": "The recipe's lines that link it",
+            "items": {
+              "$ref": "#/components/schemas/LinkedLine"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/PDFStep"
+            },
+            "type": "array"
+          },
+          "tie": {
+            "description": "Heads its sheet, before the amount: for <recipe>",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Duration",
+            "description": "How long making it takes, prep plus cook; null when neither is set"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "amount",
+          "total",
+          "tie",
+          "lines",
+          "atStep",
+          "groups",
+          "steps"
+        ],
+        "type": "object"
+      },
       "ClientRecipe": {
         "additionalProperties": false,
         "properties": {
@@ -920,7 +983,7 @@
           "linked": {
             "description": "The recipes its ingredients link, in the order they are needed",
             "items": {
-              "$ref": "#/components/schemas/Linked"
+              "$ref": "#/components/schemas/ClientLinked"
             },
             "type": "array"
           },
@@ -4187,69 +4250,6 @@
           "slug",
           "title",
           "coverImageId"
-        ],
-        "type": "object"
-      },
-      "Linked": {
-        "additionalProperties": false,
-        "properties": {
-          "amount": {
-            "description": "What the recipe takes in all: 1 of 3 servings, 3 servings, 4 servings · 1 ⅓ recipes",
-            "type": "string"
-          },
-          "atStep": {
-            "description": "The recipe's steps that name it: Step 1, Steps 1 and 3; null when none does",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "groups": {
-            "items": {
-              "$ref": "#/components/schemas/Group"
-            },
-            "type": "array"
-          },
-          "id": {
-            "description": "The linked recipe's id, which the recipe must really link",
-            "type": "string"
-          },
-          "lines": {
-            "description": "The recipe's lines that link it",
-            "items": {
-              "$ref": "#/components/schemas/LinkedLine"
-            },
-            "minItems": 1,
-            "type": "array"
-          },
-          "steps": {
-            "items": {
-              "$ref": "#/components/schemas/PDFStep"
-            },
-            "type": "array"
-          },
-          "tie": {
-            "description": "Heads its sheet, before the amount: for <recipe>",
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "total": {
-            "$ref": "#/components/schemas/Duration",
-            "description": "How long making it takes, prep plus cook; null when neither is set"
-          }
-        },
-        "required": [
-          "id",
-          "title",
-          "amount",
-          "total",
-          "tie",
-          "lines",
-          "atStep",
-          "groups",
-          "steps"
         ],
         "type": "object"
       },

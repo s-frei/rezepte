@@ -11,9 +11,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
-//go:embed testdata/kaesespaetzle.json
+//go:embed testdata/tarte.json
 var probeData []byte
 
 //go:embed testdata/photos/1.jpg
@@ -56,8 +57,8 @@ func LoadTemplates(ctx context.Context, r *Renderer, customDir string, log *slog
 }
 
 // probe renders the fixture with tpl in its own pdf-* dir, removed afterwards,
-// with photos and without, so an asset that only one branch uses (the
-// built-in book's mascot) is checked at start.
+// with photos and linked recipes and without either, so an asset that only one
+// branch uses (the built-in book's mascot) is checked at start.
 func probe(ctx context.Context, r *Renderer, tpl TemplateSet, book bool) error {
 	var d Data
 	if err := json.Unmarshal(probeData, &d); err != nil {
@@ -81,6 +82,8 @@ func probe(ctx context.Context, r *Renderer, tpl TemplateSet, book bool) error {
 	r.recipe, r.book = tpl, tpl
 	off := d
 	off.Options.Photo = false
+	off.Recipes = slices.Clone(d.Recipes)
+	off.Recipes[0].Linked = []Linked{}
 	for _, run := range []Data{d, off} {
 		res, err := r.Render(ctx, run, map[string]string{"photos/1.jpg": photo})
 		if err == nil {
@@ -90,7 +93,7 @@ func probe(ctx context.Context, r *Renderer, tpl TemplateSet, book bool) error {
 			return err
 		}
 		if err != nil {
-			return fmt.Errorf("without photos: %w", err)
+			return fmt.Errorf("without photos and linked recipes: %w", err)
 		}
 	}
 	return nil

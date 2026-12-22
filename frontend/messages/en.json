@@ -2794,6 +2794,7 @@
 	"pdf_label_step": "Step {number}",
 	"pdf_label_step_many": "Steps {numbers}",
 	"pdf_label_page": "p. {page}",
+	"pdf_option_linked": "Linked recipes",
 	"validation_too_long_why": "{count}\u00a0characters too long",
 	"validation_too_long_max_why": "At most {max}\u00a0characters",
 	"validation_too_long_how": "This field holds at most {max}\u00a0characters. Shorten the marked part.",

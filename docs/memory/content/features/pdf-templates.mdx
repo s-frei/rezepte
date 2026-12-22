@@ -21,15 +21,19 @@ The PDF's whole design is the Typst template tree in `service/internal/pdf/templ
 
 ### The rules live in the comments
 
-**`lib.typ`'s comments are the layout spec; read them before changing a template.** They state the binder geometry (`geometry()`, `cue`), the print-only colors `rule` and `text-ink`, the rule weights and the CSS-style line boxes (`lh`). They also state the shared quantity and unit columns (`ingredient-columns`), hyphenation and `fit`, group splitting at 12 rows, `balance`, the footer band and A4's `list-first` switch. `book.typ` comments its title page and contents; `qr.go` comments the code's geometry. A rule change rewrites its comment, and the test that holds it lives in `templates_test.go` (`TestIngredientsFirst`, `TestStepNumbersHang`, `TestPrintColors`).
+**`lib.typ`'s comments are the layout spec; read them before changing a template.** They state the binder geometry (`geometry()`, `cue`), the print-only colors `rule` and `text-ink`, the rule weights and the CSS-style line boxes (`lh`). They also state the shared quantity and unit columns (`ingredient-columns`), hyphenation and `fit`, group splitting at 12 rows, `balance`, the footer band and A4's `list-first` switch. `book.typ` and `qr.go` comment theirs. A rule change rewrites its comment, and the test that holds it lives in `templates_test.go` (`TestIngredientsFirst`, `TestStepNumbersHang`, `TestPrintColors`).
 
 **Check a design change by rendering the fixtures as PNGs**, `typst compile --format png` on a directory filled by `prepare`, and look at A4 and A5, with and without photo and footer.
 
-**An empty column stays and says so.** `empty-column` puts one muted line, `labels.noMethod` or `labels.noIngredients`, where the first row would stand, so a recipe without steps or without ingredients prints in the layout of every other one. The wording is neutral, since a spice mix has no method on purpose. In Typst a `return` with a value drops what the function placed before it, so the heading above that line needs an `if`, not an early return.
+**An empty column stays and says so.** `empty-column` puts one muted line, `labels.noMethod` or `labels.noIngredients`, where the first row would stand, so a sparse recipe keeps the layout. The wording is neutral: a spice mix needs no method. A Typst `return` with a value drops what the function placed before it, so branch with an `if`.
+
+### Linked recipes
+
+**A linked recipe prints as a sheet of its own** behind the recipe that links it ([Linked recipes in print](/features/linked-recipes-print)).
 
 ### Fonts
 
-**Typst reads only the static TTFs in `service/internal/pdf/fonts/` (Literata and Karla).** It cannot read the frontend's woff2 files, and it picks weights reliably only from static faces, never from a variable font. System fonts are ignored, so a new weight is a new TTF there.
+**Typst reads only the static TTFs in `service/internal/pdf/fonts/`.** woff2 fails and variable fonts pick weights unreliably, so a new weight is a new TTF.
 
 ### Pagination by markers
 
@@ -41,15 +45,15 @@ The PDF's whole design is the Typst template tree in `service/internal/pdf/templ
 
 ### Test labels
 
-**Tests read a render through `metadata` labels, not its pixels.** Typst's SVG output draws glyphs as paths and holds no text, so `templates_test.go` runs `typst eval 'query(<label>)…' --in` on a prepared dir. A query that prints any warning fails, which is how a layout that does not converge shows, since Typst only warns. `<step>` labels carry each step's page, position and long flag.
+**Tests read a render through `metadata` labels, not its pixels.** Typst's SVG output draws glyphs as paths and holds no text, so `templates_test.go` runs `typst eval 'query(<label>)…' --in` on a prepared dir. Typst only warns of a layout that does not converge, so a query that prints any warning fails, and `compile` refuses the PDF (`TestUnsettledLayoutIsAnError`). `<step>` labels carry a step's page, position and long flag.
 
-**`checkPagination` asserts what every recipe keeps**: the last two steps share the footer's page, the method's first page holds two steps, and on A4 the method starts on the recipe's first page. Page-count tests hold real recipes from `testdata/` (Rinderrouladen, Sauerbraten) to their page counts.
+**`checkPagination` asserts what every recipe keeps**: the last two steps share the footer's page, the method's first page holds two steps, and on A4 the method starts on the recipe's first page. Page-count tests hold real recipes from `testdata/`.
 
 **A label is glued to what it marks.** `#metadata(v) <label>` with a space leaves a space in the text, so step text gets double spaces. A tag inside a paragraph reports the paragraph's origin, so `#n#metadata(v)<label>` never tells where `n` ends; a test that reads where inline content sits puts the tag in a `box` with it (`<step-number>`, `TestStepNumbersHang`).
 
 ### Typst behavior
 
-**A heading keeps its default size under `show heading: it => it.body`.** The title is sized by `show heading: set text(...)`; styling the body instead hands its size to the contents list.
+**A heading keeps its default size under `show heading: it => it.body`.** The title is sized by `show heading: set text(...)`; styling the body instead hands its size to the contents list. `hyphenate` is set in a `context` inside a show rule, since a `layout` there changes the heading's spacing.
 
 **A block's `inset` repeats on every page it breaks across.** The space between the card's list and its method is a weak `v`, or every continuation page starts low (`TestContinuationStartsAtTop`).
 
@@ -61,7 +65,7 @@ The PDF's whole design is the Typst template tree in `service/internal/pdf/templ
 
 **The server draws the QR code** in `qr.go` with `rsc.io/qr` at level H: round tangent dots, rounded finder eyes, pure black ink, and a white hole holding `templates/mascot.png`. The mascot is a byte-equal copy of `assets/brand/lockups/rezepte-favicon-192.png` (`TestQRMascotCopy`); `TestQRStyle` checks the dots against the encoder's modules. Typst reads the mascot from the SVG's data URI and ignores CSS `clip-path`, so the PNG is round already.
 
-**The code is bare, and the page gives its quiet zone.** The view box is the modules alone, and the band's gaps and the page margin around it are the quiet zone. A custom template placing it near other ink must leave four modules of white.
+**The code is bare, and the page gives its quiet zone**: the band's gaps and the page margin. A custom template must leave four modules of white around it.
 
 **jsQR misreads gapped dots at high dpi; tangent dots decode from 300 to 600 dpi.** A failed decode at 200 dpi of a small code is the module size against the raster. Check with a phone or a blurred render before calling a code broken.
 
@@ -70,8 +74,6 @@ The PDF's whole design is the Typst template tree in `service/internal/pdf/templ
 Columns of groups are balanced by `balance` at their set height, because Typst's `columns()` fills the first column instead of balancing, and counting rows misjudges groups whose notes wrap.
 
 `rsc.io/qr` is a small pure-Go encoder; a hand-rolled one is real work for no gain, and a Typst QR package would need a bundled package tree in every template.
-
-The design lives in the template's comments because they sit beside the code they explain and change in the same diff.
 
 ## Rejected
 

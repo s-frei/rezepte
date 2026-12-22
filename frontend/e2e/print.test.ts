@@ -76,7 +76,10 @@ test('the menu prints the PDF with the remembered options at the page servings',
 }, testInfo) => {
 	await observePrints(page);
 	await page.addInitScript(() =>
-		localStorage.setItem('rezepte-print', JSON.stringify({ format: 'a5', photo: false }))
+		localStorage.setItem(
+			'rezepte-print',
+			JSON.stringify({ format: 'a5', photo: false, linked: false })
+		)
 	);
 	const bodies = pdfRequests(page);
 	await openRecipe(page);
@@ -97,7 +100,8 @@ test('the menu prints the PDF with the remembered options at the page servings',
 		bundle: 'single',
 		paper: 'a5',
 		photo: false,
-		footer: true
+		footer: true,
+		linked: false
 	});
 	expect(JSON.stringify(bodies[0].recipes)).toContain('"display":"200"');
 });

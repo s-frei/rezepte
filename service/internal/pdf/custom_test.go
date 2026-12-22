@@ -95,6 +95,17 @@ func TestLoadTemplatesRecipeProbedWithoutPhotos(t *testing.T) {
 	assertNoLeftovers(t, r)
 }
 
+// A copy of the built-in recipe that fails on linked recipes is caught at
+// start, one that knows nothing of them stays
+// (TestLoadTemplatesValidRecipeOnly).
+func TestLoadTemplatesProbedWithLinkedRecipes(t *testing.T) {
+	recipe, _, r, logs := loadCustom(t, map[string]string{"recipe.typ": "#let d = json(\"data.json\")\n#for l in d.recipes.at(0).linked { l.missing }"})
+	if recipe.Custom || !strings.Contains(logs, "recipe.typ") {
+		t.Errorf("recipe custom=%v logs=%s, want the built-in recipe and a warning", recipe.Custom, logs)
+	}
+	assertNoLeftovers(t, r)
+}
+
 func TestCustomFontsPassedAsFontPath(t *testing.T) {
 	args := filepath.Join(t.TempDir(), "args")
 	bin := filepath.Join(t.TempDir(), "typst")

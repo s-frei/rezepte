@@ -2,8 +2,8 @@ import { expect, type Page } from '@playwright/test';
 import type { Ingredient, Recipe, RecipeInput } from '../src/lib/api/recipes';
 import { createRecipe, tinyPng, uploadImage } from './helpers';
 
-// Recipes that link each other, made through the API, for the specs of
-// linked recipes and of what a public link shows of them.
+// Recipes that link each other, made through the API, for every spec that
+// needs them.
 
 /** An ingredient line: a name, an amount and what else it says. */
 export const line = (

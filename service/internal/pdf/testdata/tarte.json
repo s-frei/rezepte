@@ -1,0 +1,493 @@
+{
+  "schemaVersion": 1,
+  "generator": {
+    "name": "rezepte",
+    "version": "0.0.0-test"
+  },
+  "generatedAt": "2026-11-25T12:00:00Z",
+  "locale": "de",
+  "options": {
+    "bundle": "single",
+    "paper": "a4",
+    "photo": true,
+    "footer": true,
+    "linked": true
+  },
+  "instance": {
+    "product": "Rezepte",
+    "url": "https://rezepte.example.com",
+    "attribution": true
+  },
+  "labels": {
+    "servings": "Portionen",
+    "prep": "Vorbereitung",
+    "cook": "Kochen",
+    "total": "Gesamt",
+    "ingredients": "Zutaten",
+    "steps": "Zubereitung",
+    "source": "Quelle",
+    "addedBy": "Hinzugefügt von",
+    "contents": "Inhalt",
+    "recipeFallback": "Rezept",
+    "continued": "Forts.",
+    "nextPage": "Weiter auf der nächsten Seite",
+    "openRecipe": "Rezept öffnen",
+    "scaledFrom": "umgerechnet von {n}",
+    "scaledFromShort": "von {n}",
+    "noMethod": "Ohne Zubereitung",
+    "noIngredients": "Ohne Zutaten",
+    "belongs": "Dazu gehören",
+    "notPrinted": "nicht mitgedruckt",
+    "page": "S. {page}"
+  },
+  "book": null,
+  "recipes": [
+    {
+      "id": "r-tarte",
+      "slug": "tarte-levee-gratinee",
+      "url": "https://rezepte.example.com/recipes/tarte-levee-gratinee",
+      "title": "Tarte levée gratinée – Brokkoli & Jambon",
+      "description": "Hefeteig, Gemüse, Schinken und ein Käseguss, im heißen Ofen gratiniert.",
+      "tags": [
+        "Backen",
+        "Tarte"
+      ],
+      "servings": {
+        "value": 1,
+        "original": 1,
+        "display": "1 Portion"
+      },
+      "times": {
+        "prep": {
+          "minutes": 20,
+          "display": "20 Min."
+        },
+        "cook": {
+          "minutes": 20,
+          "display": "20 Min."
+        },
+        "total": {
+          "minutes": 40,
+          "display": "40 Min."
+        }
+      },
+      "source": {
+        "name": null,
+        "url": "https://www.example.com/kaesespaetzle",
+        "display": "example.com"
+      },
+      "author": {
+        "displayName": "Samuel"
+      },
+      "createdAt": "2026-11-25T12:00:00Z",
+      "updatedAt": "2026-11-25T12:00:00Z",
+      "photo": {
+        "path": "photos/1.jpg",
+        "width": 600,
+        "height": 448,
+        "focus": {
+          "x": 0.5,
+          "y": 0.5
+        }
+      },
+      "qr": {
+        "url": "https://rezepte.example.com/recipes/tarte-levee-gratinee",
+        "path": "qr-r-tarte.svg"
+      },
+      "ingredientGroups": [
+        {
+          "name": "Guss",
+          "ingredients": [
+            {
+              "quantity": {
+                "value": 1,
+                "display": "1"
+              },
+              "unit": "Portion",
+              "name": "Standardguss",
+              "note": null,
+              "display": "1 Portion Standardguss",
+              "hint": null,
+              "nested": false
+            }
+          ]
+        },
+        {
+          "name": "Teig",
+          "ingredients": [
+            {
+              "quantity": {
+                "value": 1,
+                "display": "1"
+              },
+              "unit": "Portion",
+              "name": "Hefeteig",
+              "note": null,
+              "display": "1 Portion Hefeteig",
+              "hint": null,
+              "nested": false
+            }
+          ]
+        },
+        {
+          "name": "Füllung",
+          "ingredients": [
+            {
+              "quantity": {
+                "value": 2,
+                "display": "2"
+              },
+              "unit": null,
+              "name": "Karotten",
+              "note": null,
+              "display": "2 Karotten",
+              "hint": null,
+              "nested": false
+            },
+            {
+              "quantity": null,
+              "unit": null,
+              "name": "Brokkoli",
+              "note": null,
+              "display": "Brokkoli",
+              "hint": null,
+              "nested": false
+            },
+            {
+              "quantity": null,
+              "unit": null,
+              "name": "Schinken",
+              "note": "gekocht",
+              "display": "Schinken",
+              "hint": null,
+              "nested": false
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "number": 1,
+          "text": "Den Hefeteig ausrollen und die Form auslegen.",
+          "segments": [
+            {
+              "kind": "text",
+              "text": "Den ",
+              "amount": null,
+              "minutes": null
+            },
+            {
+              "kind": "ingredient",
+              "text": "Hefeteig",
+              "amount": "1 Portion",
+              "minutes": null
+            },
+            {
+              "kind": "text",
+              "text": " ausrollen und die Form auslegen.",
+              "amount": null,
+              "minutes": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "Brokkoli in Röschen teilen, Karotten in Scheiben schneiden und mit dem Schinken auf dem Teig verteilen.",
+          "segments": [
+            {
+              "kind": "text",
+              "text": "Brokkoli in Röschen teilen, ",
+              "amount": null,
+              "minutes": null
+            },
+            {
+              "kind": "ingredient",
+              "text": "Karotten",
+              "amount": "2",
+              "minutes": null
+            },
+            {
+              "kind": "text",
+              "text": " in Scheiben schneiden und mit dem Schinken auf dem Teig verteilen.",
+              "amount": null,
+              "minutes": null
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "text": "Den Guss darübergießen und 30 Minuten backen.",
+          "segments": [
+            {
+              "kind": "text",
+              "text": "Den ",
+              "amount": null,
+              "minutes": null
+            },
+            {
+              "kind": "ingredient",
+              "text": "Guss",
+              "amount": "1 Portion",
+              "minutes": null
+            },
+            {
+              "kind": "text",
+              "text": " darübergießen und 30 Minuten backen.",
+              "amount": null,
+              "minutes": null
+            }
+          ]
+        }
+      ],
+      "linked": [
+        {
+          "id": "r-teig",
+          "url": "https://rezepte.example.com/recipes/hefeteig",
+          "author": {
+            "displayName": "Mila"
+          },
+          "source": null,
+          "qr": {
+            "url": "https://rezepte.example.com/recipes/hefeteig",
+            "path": "qr-r-teig.svg"
+          },
+          "title": "Hefeteig",
+          "amount": "1 von 3 Portionen",
+          "total": {
+            "minutes": 100,
+            "display": "1 Std 40 Min"
+          },
+          "tie": "für Tarte levée gratinée – Brokkoli & Jambon",
+          "lines": [
+            {
+              "group": 1,
+              "index": 0,
+              "amount": "1 von 3 Portionen"
+            }
+          ],
+          "atStep": "Schritt 1",
+          "groups": [
+            {
+              "name": null,
+              "ingredients": [
+                {
+                  "quantity": {
+                    "value": 167,
+                    "display": "167"
+                  },
+                  "unit": "g",
+                  "name": "Mehl",
+                  "note": null,
+                  "display": "167 g Mehl",
+                  "hint": null,
+                  "nested": false
+                },
+                {
+                  "quantity": {
+                    "value": 10,
+                    "display": "10"
+                  },
+                  "unit": "g",
+                  "name": "Hefe",
+                  "note": "frisch",
+                  "display": "10 g Hefe",
+                  "hint": null,
+                  "nested": false
+                },
+                {
+                  "quantity": {
+                    "value": 83,
+                    "display": "83"
+                  },
+                  "unit": "ml",
+                  "name": "Milch",
+                  "note": "lauwarm",
+                  "display": "83 ml Milch",
+                  "hint": null,
+                  "nested": false
+                }
+              ]
+            }
+          ],
+          "steps": [
+            {
+              "number": 1,
+              "text": "Die Hefe in der Milch auflösen.",
+              "segments": [
+                {
+                  "kind": "text",
+                  "text": "Die ",
+                  "amount": null,
+                  "minutes": null
+                },
+                {
+                  "kind": "ingredient",
+                  "text": "Hefe",
+                  "amount": "10 g",
+                  "minutes": null
+                },
+                {
+                  "kind": "text",
+                  "text": " in der ",
+                  "amount": null,
+                  "minutes": null
+                },
+                {
+                  "kind": "ingredient",
+                  "text": "Milch",
+                  "amount": "83 ml",
+                  "minutes": null
+                },
+                {
+                  "kind": "text",
+                  "text": " auflösen.",
+                  "amount": null,
+                  "minutes": null
+                }
+              ]
+            },
+            {
+              "number": 2,
+              "text": "Mit dem Mehl zu einem glatten Teig kneten und 45 Minuten gehen lassen.",
+              "segments": [
+                {
+                  "kind": "text",
+                  "text": "Mit dem ",
+                  "amount": null,
+                  "minutes": null
+                },
+                {
+                  "kind": "ingredient",
+                  "text": "Mehl",
+                  "amount": "167 g",
+                  "minutes": null
+                },
+                {
+                  "kind": "text",
+                  "text": " zu einem glatten Teig kneten und 45 Minuten gehen lassen.",
+                  "amount": null,
+                  "minutes": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "r-guss",
+          "url": "https://rezepte.example.com/recipes/standardguss",
+          "author": {
+            "displayName": "Samuel"
+          },
+          "source": {
+            "name": "Omas Kochbuch",
+            "url": null,
+            "display": "Omas Kochbuch"
+          },
+          "qr": {
+            "url": "https://rezepte.example.com/recipes/standardguss",
+            "path": "qr-r-guss.svg"
+          },
+          "title": "Standardguss",
+          "amount": "1 von 3 Portionen",
+          "total": null,
+          "tie": "für Tarte levée gratinée – Brokkoli & Jambon",
+          "lines": [
+            {
+              "group": 0,
+              "index": 0,
+              "amount": "1 von 3 Portionen"
+            }
+          ],
+          "atStep": "Schritt 3",
+          "groups": [
+            {
+              "name": null,
+              "ingredients": [
+                {
+                  "quantity": {
+                    "value": 1,
+                    "display": "1"
+                  },
+                  "unit": null,
+                  "name": "Ei",
+                  "note": null,
+                  "display": "1 Ei",
+                  "hint": null,
+                  "nested": false
+                },
+                {
+                  "quantity": {
+                    "value": 67,
+                    "display": "67"
+                  },
+                  "unit": "ml",
+                  "name": "Milch",
+                  "note": null,
+                  "display": "67 ml Milch",
+                  "hint": null,
+                  "nested": false
+                },
+                {
+                  "quantity": {
+                    "value": 133,
+                    "display": "133"
+                  },
+                  "unit": "g",
+                  "name": "Käse",
+                  "note": "gerieben",
+                  "display": "133 g Käse",
+                  "hint": null,
+                  "nested": false
+                }
+              ]
+            }
+          ],
+          "steps": [
+            {
+              "number": 1,
+              "text": "Ei und Milch verquirlen, den Käse unterheben.",
+              "segments": [
+                {
+                  "kind": "ingredient",
+                  "text": "Ei",
+                  "amount": "1",
+                  "minutes": null
+                },
+                {
+                  "kind": "text",
+                  "text": " und ",
+                  "amount": null,
+                  "minutes": null
+                },
+                {
+                  "kind": "ingredient",
+                  "text": "Milch",
+                  "amount": "67 ml",
+                  "minutes": null
+                },
+                {
+                  "kind": "text",
+                  "text": " verquirlen, den ",
+                  "amount": null,
+                  "minutes": null
+                },
+                {
+                  "kind": "ingredient",
+                  "text": "Käse",
+                  "amount": "133 g",
+                  "minutes": null
+                },
+                {
+                  "kind": "text",
+                  "text": " unterheben.",
+                  "amount": null,
+                  "minutes": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

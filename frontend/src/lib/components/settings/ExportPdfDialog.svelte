@@ -119,6 +119,14 @@
 			</div>
 		{/if}
 		<div class={row}>
+			<span>{m.pdf_option_linked()}</span>
+			<Switch
+				label={m.pdf_option_linked()}
+				checked={printOptions.linked}
+				onchange={(on) => setPrintOption('linked', on)}
+			/>
+		</div>
+		<div class={row}>
 			<span>{m.settings_transfer_pdf_photo()}</span>
 			<Switch
 				label={m.settings_transfer_pdf_photo()}

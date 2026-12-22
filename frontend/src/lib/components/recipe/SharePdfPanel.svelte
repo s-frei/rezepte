@@ -45,6 +45,13 @@
 
 	const shareable = canShareFiles('application/pdf');
 
+	// A recipe without links has nothing to append.
+	const switches = $derived([
+		...(recipe.linkedRecipes.length > 0 ? [['linked', m.pdf_option_linked()] as const] : []),
+		['photo', m.share_pdf_photo()] as const,
+		['footer', m.share_pdf_footer()] as const
+	]);
+
 	// The request out, by the button that sent it.
 	let pending = $state<'download' | 'share' | 'print' | null>(null);
 	// A share sheet is up: a second tap would only be refused.
@@ -57,7 +64,10 @@
 
 	// A held PDF shows the old options, so a change drops it: Share now
 	// never shares what the preview no longer shows.
-	function pick<K extends 'format' | 'photo' | 'footer'>(key: K, value: PrintOptions[K]) {
+	function pick<K extends 'format' | 'photo' | 'footer' | 'linked'>(
+		key: K,
+		value: PrintOptions[K]
+	) {
 		setPrintOption(key, value);
 		changes++;
 		held = null;
@@ -205,7 +215,7 @@
 				/>
 			</div>
 		</div>
-		{#each [['photo', m.share_pdf_photo()], ['footer', m.share_pdf_footer()]] as const as [key, name] (key)}
+		{#each switches as [key, name] (key)}
 			<div class="flex min-h-12 items-center justify-between gap-3 px-3.5">
 				<span class="text-body-sm">{name}</span>
 				<Switch checked={printOptions[key]} label={name} onchange={(on) => pick(key, on)} />

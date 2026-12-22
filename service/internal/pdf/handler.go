@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"slices"
@@ -193,6 +194,8 @@ func (s *Service) create(ctx context.Context, req *PDFRequest, preview bool) (*R
 		Recipes:       make([]Recipe, 0, len(req.Recipes)),
 	}
 	photos := map[string]string{}
+	// Several recipes of a book link the same dough: one read for all.
+	own := map[string]ServerLinked{}
 	for i, c := range req.Recipes {
 		rec, err := s.recipes.ByID(ctx, c.ID)
 		if errors.Is(err, recipe.ErrNotFound) {
@@ -212,10 +215,30 @@ func (s *Service) create(ctx context.Context, req *PDFRequest, preview bool) (*R
 		if photo != nil {
 			photos[photo.Path] = src
 		}
+		linked := make([]ServerLinked, len(c.Linked))
+		for j, l := range c.Linked {
+			// Left out, it has no footer to fill.
+			if req.Options.Linked != nil && !*req.Options.Linked {
+				break
+			}
+			if _, ok := own[l.ID]; !ok {
+				rec, err := s.recipes.ByID(ctx, l.ID)
+				if errors.Is(err, recipe.ErrNotFound) {
+					return nil, "", huma.Error404NotFound("recipe " + l.ID + " not found")
+				}
+				if err != nil {
+					return nil, "", err
+				}
+				own[l.ID] = ServerLinked{
+					URL: base + "/recipes/" + rec.Slug, Author: Author{DisplayName: rec.CreatedBy.DisplayName}, Source: source(rec),
+				}
+			}
+			linked[j] = own[l.ID]
+		}
 		d.Recipes = append(d.Recipes, Merge(c, ServerRecipe{
 			Slug: rec.Slug, URL: base + "/recipes/" + rec.Slug,
 			Author:    Author{DisplayName: rec.CreatedBy.DisplayName},
-			CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt, Photo: photo,
+			CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt, Photo: photo, Linked: linked,
 		}))
 	}
 	render := s.r.Render
@@ -243,6 +266,24 @@ func (s *Service) create(ctx context.Context, req *PDFRequest, preview bool) (*R
 	}
 }
 
+// source is a linked recipe's as its footer prints it, by the rule the
+// browser applies to the recipe's own (sourceLabel in recipe/source.ts).
+func source(rec recipe.Recipe) *Source {
+	src := &Source{Name: rec.SourceName, URL: rec.SourceURL}
+	if rec.SourceName != nil {
+		src.Display = strings.TrimSpace(*rec.SourceName)
+	}
+	if src.Display == "" && rec.SourceURL != nil {
+		if u, err := url.Parse(*rec.SourceURL); err == nil {
+			src.Display = strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+		}
+	}
+	if src.Display == "" {
+		return nil
+	}
+	return src
+}
+
 // checkLinked refuses a linked recipe rec does not link, one sent twice, which
 // would print two sheets, and a line the template would not find. The
 // location starts at c.
@@ -252,7 +293,7 @@ func checkLinked(c ClientRecipe, rec recipe.Recipe) *problem.ErrorDetail {
 		if !slices.ContainsFunc(rec.LinkedRecipes, func(r recipe.LinkedRecipe) bool { return r.ID == l.ID }) {
 			return problem.At(at+".id", problem.NotAllowed, "the recipe does not link this one")
 		}
-		if slices.ContainsFunc(c.Linked[:j], func(o Linked) bool { return o.ID == l.ID }) {
+		if slices.ContainsFunc(c.Linked[:j], func(o ClientLinked) bool { return o.ID == l.ID }) {
 			return problem.At(at+".id", problem.NotUnique, "a linked recipe comes once, with all its lines")
 		}
 		for k, line := range l.Lines {

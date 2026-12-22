@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"os/exec"
@@ -255,6 +256,427 @@ func TestMarkupIsLiteral(t *testing.T) {
 		if len(vals) == 0 || json.Unmarshal(vals[0], &placed) != nil || placed.Func != "text" || placed.Text != want {
 			t.Errorf("%s = %s, want the text %q", label, vals, want)
 		}
+	}
+}
+
+func TestLinkedMarkupIsLiteral(t *testing.T) {
+	d := loadFixture(t, "tarte")
+	title, tie := `#set text(red) $x$ *a* _b_ <c> @d \ ]`, `für #x *b* \ ]`
+	d.Recipes[0].Linked[0].Title, d.Recipes[0].Linked[0].Tie = title, tie
+	var placed struct{ Func, Text string }
+	if v := queryTemplate(t, d, builtin(), "linked-title"); json.Unmarshal(v[0], &placed) != nil || placed.Func != "text" || placed.Text != title {
+		t.Errorf("linked-title = %s, want the text %q", v, title)
+	}
+	if got := strs(t, queryTemplate(t, d, builtin(), "recipe-title")); got[1] != title {
+		t.Errorf("the sheet's title = %q", got)
+	}
+	if v := queryTemplate(t, d, builtin(), "tie"); json.Unmarshal(v[0], &placed) != nil || placed.Func != "text" || placed.Text != tie {
+		t.Errorf("tie = %s, want the text %q", v, tie)
+	}
+}
+
+// pointers returns what "Goes with it" prints as pages, in its order.
+func pointers(t *testing.T, d Data) []string {
+	t.Helper()
+	return strs(t, queryTemplate(t, d, builtin(), "linked-page"))
+}
+
+// Each linked recipe starts a page of its own, in the order of need, and the
+// pointer names that page.
+func TestLinkedRecipeIsItsOwnSheet(t *testing.T) {
+	for _, paper := range []Paper{PaperA4, PaperA5} {
+		d := loadFixture(t, "tarte")
+		d.Options.Paper = paper
+		if got, want := pages(t, d, "recipe-page"), map[int]int{0: 1, 1: 2, 2: 3}; !maps.Equal(got, want) {
+			t.Errorf("%s: sheets start on %v, want %v", paper, got, want)
+		}
+		if got := strs(t, queryTemplate(t, d, builtin(), "recipe-title")); !slices.Equal(got[1:], []string{"Hefeteig", "Standardguss"}) {
+			t.Errorf("%s: sheets = %q", paper, got)
+		}
+		if got := pointers(t, d); !slices.Equal(got, []string{"S. 2", "S. 3"}) {
+			t.Errorf("%s: pointers = %q", paper, got)
+		}
+		// Every sheet's title stands at the head of its page.
+		y := floats(t, d, "query(heading).map(h => h.location().position().y.mm())")
+		if len(y) != 3 || y[1] != y[2] || y[1] > 40 {
+			t.Errorf("%s: titles at %v mm", paper, y)
+		}
+	}
+
+	// A recipe of several pages moves the sheets and their pointers along.
+	d := withSteps(loadFixture(t, "tarte"), 60)
+	at := pages(t, d, "recipe-page")
+	if got, want := pointers(t, d), []string{fmt.Sprintf("S. %d", at[1]), fmt.Sprintf("S. %d", at[2])}; at[1] < 3 || !slices.Equal(got, want) {
+		t.Errorf("after a long recipe: pointers = %q, want %q", got, want)
+	}
+}
+
+func TestLinkedSheetCarriesTheTie(t *testing.T) {
+	d := loadFixture(t, "tarte")
+	got := queryTemplate(t, d, builtin(), "tie")
+	if len(got) != 2 {
+		t.Fatalf("tie = %s", got)
+	}
+	var tie struct{ Text string }
+	if err := json.Unmarshal(got[0], &tie); err != nil || tie.Text != d.Recipes[0].Linked[0].Tie {
+		t.Errorf("tie = %q, want %q", tie.Text, d.Recipes[0].Linked[0].Tie)
+	}
+}
+
+// A linked recipe may be somebody else's: its sheet ends on a footer of its
+// own, and its source prints with the footer off too.
+func TestLinkedSheetHasItsOwnFooter(t *testing.T) {
+	for _, paper := range []Paper{PaperA4, PaperA5} {
+		d := loadFixture(t, "tarte")
+		d.Options.Paper = paper
+		if got, want := pages(t, d, "footer"), map[int]int{0: 1, 1: 2, 2: 3}; !maps.Equal(got, want) {
+			t.Errorf("%s: footers on %v, want %v", paper, got, want)
+		}
+		if got := strs(t, queryTemplate(t, d, builtin(), "source")); !slices.Equal(got, []string{"example.com", "Omas Kochbuch"}) {
+			t.Errorf("%s: sources = %q", paper, got)
+		}
+		d.Options.Footer = false
+		if got, want := pages(t, d, "footer"), map[int]int{0: 1, 2: 3}; !maps.Equal(got, want) {
+			t.Errorf("%s, footer off: footers on %v, want only those with a source, %v", paper, got, want)
+		}
+	}
+	// In a book a recipe has the one footer wherever it prints.
+	if got := queryTemplate(t, tarteBook(t, "r-teig"), builtin(), "footer"); len(got) != 3 {
+		t.Errorf("book: footers = %s, want one per recipe and sheet", got)
+	}
+}
+
+// With sheets behind it a recipe numbers every page, so a loose sheet says
+// where it belongs; alone it needs no numbers.
+func TestSheetsNumberThePages(t *testing.T) {
+	d := loadFixture(t, "tarte")
+	folios := func() (out []string) {
+		for _, v := range queryTemplate(t, d, builtin(), "folio") {
+			var f struct{ Text string }
+			if err := json.Unmarshal(v, &f); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, f.Text)
+		}
+		return out
+	}
+	if got := folios(); !slices.Equal(got, []string{"1 / 3", "2 / 3", "3 / 3"}) {
+		t.Errorf("folios = %q", got)
+	}
+	d.Options.Linked = new(false)
+	if got := folios(); len(got) != 0 {
+		t.Errorf("without sheets: folios = %q, want none", got)
+	}
+}
+
+// Details that do not fit on one line below a name break between two, and
+// no line starts or ends on a dot, an amount's own included.
+func TestDetailsBelowALongName(t *testing.T) {
+	d := loadFixture(t, "tarte")
+	d.Options.Paper = PaperA5
+	dotted := func() (out [][]string) {
+		for _, v := range queryTemplate(t, d, builtin(), "dotted") {
+			var rows []string
+			if err := json.Unmarshal(v, &rows); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, rows)
+		}
+		return out
+	}
+	l := &d.Recipes[0].Linked[0]
+	l.Title = strings.Repeat("Hefeteig für alles, was der Kühlschrank hergibt ", 2)
+	l.Tie = "für " + l.Title + l.Title
+	l.Amount = "4 Portionen · 1 ⅓ Rezepte"
+	l.Total.Display = strings.Repeat("sehr lange ", 4)
+	want := [][]string{{"4 Portionen · 1 ⅓ Rezepte", l.Total.Display + " · Schritt 1"}, {d.Recipes[0].Linked[1].Amount + " · Schritt 3"}, {l.Amount}}
+	if got := dotted(); !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("long names: details in %q, want %q", got, want)
+	}
+}
+
+// The card's method starts under its ingredients when linked recipes stand
+// before it, else "Goes with it" and every step leave the page half empty.
+func TestCardMethodStartsWithItsLinkedRecipes(t *testing.T) {
+	d := withSteps(loadFixture(t, "tarte"), 12)
+	d.Options.Paper = PaperA5
+	if p := stepPages(t, d)[0]; p[0] != 1 || p[len(p)-1] != 2 {
+		t.Errorf("steps on pages %v, want them from page 1 on to page 2", p)
+	}
+	d.Recipes[0].Linked = []Linked{}
+	if p := stepPages(t, d)[0]; p[0] != 2 {
+		t.Errorf("nothing linked: steps on pages %v, want all on page 2", p)
+	}
+}
+
+func TestOptionOffAppendsNothing(t *testing.T) {
+	d := loadFixture(t, "tarte")
+	d.Options.Linked = new(false)
+	if n := pageCount(t, d, builtin()); n != 1 {
+		t.Errorf("pages = %d, want the recipe's alone", n)
+	}
+	if got := queryTemplate(t, d, builtin(), "linked-title"); len(got) != 2 {
+		t.Errorf("linked-title = %s, want both still named", got)
+	}
+	if got := pointers(t, d); len(got) != 0 {
+		t.Errorf("pointers = %q, want none", got)
+	}
+	// Beside each it says so, since the name alone promises a page.
+	for _, v := range queryTemplate(t, d, builtin(), "linked-details") {
+		if !strings.Contains(string(v), d.Labels.NotPrinted) {
+			t.Errorf("linked-details = %s, want %q in it", v, d.Labels.NotPrinted)
+		}
+	}
+	// The line that links it says how much of it instead: its own amount,
+	// not all lines' together. The custard's line comes first.
+	const own = "½ von 3 Portionen"
+	d.Recipes[0].Linked[0].Lines[0].Amount = own
+	if got := strs(t, queryTemplate(t, d, builtin(), "linked-amount")); !slices.Equal(got, []string{d.Recipes[0].Linked[1].Lines[0].Amount, own}) {
+		t.Errorf("linked-amount = %q", got)
+	}
+	// Empty, the line itself says it.
+	d.Recipes[0].Linked[0].Lines[0].Amount = ""
+	if got := queryTemplate(t, d, builtin(), "linked-amount"); len(got) != 1 {
+		t.Errorf("linked-amount = %s, want the custard's alone", got)
+	}
+}
+
+// A deleted recipe is told under the name, not in the run of its note.
+func TestHintUnderTheName(t *testing.T) {
+	d := loadFixture(t, "kaesespaetzle")
+	in := &d.Recipes[0].IngredientGroups[0].Ingredients[0]
+	in.Name = "Salz"
+	plain := nameSizes(t, d)[0].Height
+	hint := "Rezept gelöscht"
+	in.Hint = &hint
+	if got := strs(t, queryTemplate(t, d, builtin(), "ingredient-hint")); !slices.Equal(got, []string{hint}) {
+		t.Fatalf("ingredient-hint = %q", got)
+	}
+	if got := nameSizes(t, d)[0].Height; got <= plain {
+		t.Errorf("height = %.2f mm, want more than the %.2f mm of the name alone", got, plain)
+	}
+}
+
+// A line that names a recipe counts in servings, a long word that must not
+// push the names of the other lines away from their units.
+func TestServingsLeaveTheUnitsAlone(t *testing.T) {
+	for _, paper := range []Paper{PaperA4, PaperA5} {
+		d := loadFixture(t, "tarte")
+		d.Options.Paper = paper
+		column := func() float64 { sizes := nameSizes(t, d); return sizes[len(sizes)-1].Column }
+		servings, unit := column(), "Stk"
+		for _, l := range d.Recipes[0].Linked {
+			for _, at := range l.Lines {
+				d.Recipes[0].IngredientGroups[at.Group].Ingredients[at.Index].Unit = &unit
+			}
+		}
+		if got := column(); got != servings {
+			t.Errorf("%s: names %.2f mm wide beside linked servings, %.2f beside a short unit", paper, servings, got)
+		}
+	}
+}
+
+// tarteBook is a book of the tarte after copies of it named ids, which link
+// nothing.
+func tarteBook(t *testing.T, ids ...string) Data {
+	t.Helper()
+	d := loadFixture(t, "tarte")
+	d.Options.Bundle = BundleBook
+	d.Book = &Book{Title: "Rezepte", Date: "2026-11-25", DateDisplay: "November 2026", CountDisplay: "3 Rezepte"}
+	tarte := d.Recipes[0]
+	d.Recipes = nil
+	for _, id := range ids {
+		rec := tarte
+		rec.ID, rec.Title, rec.Linked = id, id, []Linked{}
+		d.Recipes = append(d.Recipes, rec)
+	}
+	d.Recipes = append(d.Recipes, tarte)
+	return d
+}
+
+func TestBookPointsAtTheRecipeInTheBook(t *testing.T) {
+	d := tarteBook(t, "r-guss", "r-teig")
+	if n := pageCount(t, d, builtin()); n != 5 {
+		t.Errorf("pages = %d, want title, contents and three recipes", n)
+	}
+	// In the order of need, so the dough's later page comes first.
+	if got := pointers(t, d); !slices.Equal(got, []string{"S. 4", "S. 3"}) {
+		t.Errorf("pointers = %q", got)
+	}
+}
+
+func TestBookAppendsALinkedRecipeNotInTheBook(t *testing.T) {
+	d := tarteBook(t, "r-teig")
+	if got := pointers(t, d); !slices.Equal(got, []string{"S. 3", "S. 5"}) {
+		t.Errorf("pointers = %q", got)
+	}
+	if got := queryTemplate(t, d, builtin(), "toc-entry"); len(got) != 3 {
+		t.Errorf("toc-entry = %s, want the book's recipes and the sheet", got)
+	}
+}
+
+// linkingBook is a book of n tartes; shape gives each its number of steps
+// and whether it links the two recipes, which are not in the book.
+func linkingBook(t *testing.T, n int, paper Paper, shape func(int) (steps int, links bool)) Data {
+	t.Helper()
+	d := tarteBook(t)
+	d.Options.Paper = paper
+	tarte := d.Recipes[0]
+	d.Recipes = nil
+	for i := range n {
+		steps, links := shape(i)
+		one := withSteps(Data{Recipes: []Recipe{tarte}}, steps).Recipes[0]
+		one.ID = fmt.Sprintf("r-%d", i)
+		one.Title = fmt.Sprintf("Tarte %d", i)
+		if !links {
+			one.Linked = []Linked{}
+		}
+		d.Recipes = append(d.Recipes, one)
+	}
+	return d
+}
+
+// checkBook fails when d's contents or pointers name another page than the
+// one a recipe or its sheet starts on, or its layout does not converge
+// (evalTemplate).
+func checkBook(t *testing.T, d Data) {
+	t.Helper()
+	vals := evalTemplate(t, d, builtin(), "(query(<recipe-page>).map(m => m.value.page), query(<toc-entry>).map(m => m.value), query(<linked-page>).map(m => m.value))")
+	var starts, toc []int
+	var points []string
+	for i, into := range []any{&starts, &toc, &points} {
+		if err := json.Unmarshal(vals[i], into); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wantPoints []string
+	at := 0
+	for _, r := range d.Recipes {
+		for i := range r.Linked {
+			wantPoints = append(wantPoints, fmt.Sprintf("S. %d", starts[at+1+i]))
+		}
+		at += 1 + len(r.Linked)
+	}
+	if at != len(starts) || !slices.Equal(toc, starts) || !slices.Equal(points, wantPoints) {
+		t.Errorf("sheets start on %v\ncontents %v\npointers %q, want %q", starts, toc, points, wantPoints)
+	}
+}
+
+// Many recipes that link others, over many pages: contents and pointers name
+// the pages things really start on.
+func TestLinkingBooksSettle(t *testing.T) {
+	for _, paper := range []Paper{PaperA5, PaperA4} {
+		for _, n := range []int{14, 30} {
+			t.Run(fmt.Sprintf("%s, %d recipes", paper, n), func(t *testing.T) {
+				t.Parallel()
+				d := linkingBook(t, n, paper, func(i int) (int, bool) { return 1 + i*7%17, i%4 != 3 })
+				// Names that wrap or not by a letter, so a page number's width
+				// would move lines.
+				for i := range d.Recipes {
+					d.Recipes[i].Linked = slices.Clone(d.Recipes[i].Linked)
+					for j := range d.Recipes[i].Linked {
+						d.Recipes[i].Linked[j].Title += strings.Repeat(" und Ei", i%8) + "abcdefg"[:i%7]
+					}
+				}
+				checkBook(t, d)
+			})
+		}
+	}
+}
+
+// Two recipes that link the same one outside the book each have a sheet of
+// it, at their own amounts, and point at that.
+func TestBookSheetsBelongToTheirRecipe(t *testing.T) {
+	d := linkingBook(t, 2, PaperA4, func(int) (int, bool) { return 3, true })
+	d.Recipes[1].Linked = slices.Clone(d.Recipes[1].Linked)
+	d.Recipes[1].Linked[0].Amount = "2 von 3 Portionen"
+	checkBook(t, d)
+	var details [][]string
+	for _, v := range queryTemplate(t, d, builtin(), "linked-details") {
+		var parts []string
+		if err := json.Unmarshal(v, &parts); err != nil {
+			t.Fatal(err)
+		}
+		details = append(details, parts)
+	}
+	third := d.Recipes[0].Linked[0].Amount
+	custard := []string{third, "Schritt 3"}
+	want := [][]string{{third, "1 Std 40 Min", "Schritt 1"}, custard, {"2 von 3 Portionen", "1 Std 40 Min", "Schritt 1"}, custard}
+	if !slices.EqualFunc(details, want, slices.Equal) {
+		t.Errorf("details = %q, want %q", details, want)
+	}
+	if got := strs(t, queryTemplate(t, d, builtin(), "takes")); !slices.Equal(got, []string{third, third, "2 von 3 Portionen", third}) {
+		t.Errorf("sheets take %q", got)
+	}
+}
+
+// A linked recipe's name breaks anywhere before it runs over its page number,
+// and more of them than a page holds go on to the next.
+func TestBelongsStaysOnThePage(t *testing.T) {
+	const firstStep = "query(<step>).map(m => m.value.y)"
+	d := loadFixture(t, "tarte")
+	d.Options.Paper = PaperA5
+	one := floats(t, d, firstStep)[0]
+	d.Recipes[0].Linked[0].Title = strings.Repeat("x", 90)
+	// Two lines of name instead of one.
+	if got := floats(t, d, firstStep)[0]; got < one+4 {
+		t.Errorf("under a word of 90 letters step 1 stands at %v mm, else at %v", got, one)
+	}
+
+	for paper, bottom := range map[Paper]float64{PaperA5: 199, PaperA4: 285} {
+		d := loadFixture(t, "tarte")
+		d.Options.Paper = paper
+		dough := d.Recipes[0].Linked[0]
+		d.Recipes[0].Linked = nil
+		for i := range 20 {
+			l := dough
+			l.ID, l.Title = fmt.Sprint(i), strings.Repeat("Hefeteig mit allem ", 5)
+			d.Recipes[0].Linked = append(d.Recipes[0].Linked, l)
+		}
+		rows := floats(t, d, "query(<linked-title>).map(m => { let p = m.location().position(); p.page * 1000 + p.y.mm() })")
+		if len(rows) != 20 || rows[0] > 2000 || rows[19] < 2000 {
+			t.Fatalf("%s: rows at %v, want them from page 1 on over several", paper, rows)
+		}
+		// The line stops at the last ring of each page.
+		var lines []float64
+		for i, y := range rows {
+			if math.Mod(y, 1000) > bottom || i > 0 && y < rows[i-1]+8 {
+				t.Errorf("%s: row %d at %v, after one at %v", paper, i, y, rows[max(0, i-1)])
+			}
+			if i > 0 && math.Floor(y/1000) == math.Floor(rows[i-1]/1000) {
+				lines = append(lines, float64(i-1))
+			}
+		}
+		if got := floats(t, d, "query(<linked-line>).map(m => m.value)"); !slices.Equal(got, lines) {
+			t.Errorf("%s: lines run on from rows %v, want %v", paper, got, lines)
+		}
+	}
+}
+
+// A title breaks between words; one word wider than the page hyphenates
+// instead of running off it.
+func TestLongTitleWordStaysOnThePage(t *testing.T) {
+	d := fixture(t)
+	d.Recipes[0].Description = "Kurz."
+	const height = "query(<description>).map(m => m.location().position().y.mm())"
+	one := floats(t, d, height)
+	d.Recipes[0].Title = "Donaudampfschifffahrtsgesellschaftskapitänsfrühstückssauce"
+	if got := floats(t, d, height); got[0] < one[0]+8 {
+		t.Errorf("the line under the title stands at %v mm, after one line at %v", got, one)
+	}
+	// Three lines: no hyphenation fits this one.
+	d.Recipes[0].Title = strings.Repeat("x", 90)
+	if got := floats(t, d, height); got[0] < one[0]+16 {
+		t.Errorf("under a word of 90 letters it stands at %v mm, after one line at %v", got, one)
+	}
+	// Nor does it run over its page number in a book's contents.
+	const contents = "query(<toc-meta>).map(m => m.location().position().y.mm())"
+	b := bookFixture(t)
+	b.Options.Paper = PaperA5
+	short := floats(t, b, contents)
+	b.Recipes[0].Title = d.Recipes[0].Title
+	if got := floats(t, b, contents); got[0]-short[0] < 2 {
+		t.Errorf("in the contents the line under it stands at %v mm, else at %v", got, short)
 	}
 }
 
@@ -1094,6 +1516,55 @@ func TestIngredientNameHyphenates(t *testing.T) {
 	if a := n[6]; a.Broken || a.Width >= a.Column || math.Abs(a.Height-2*line) > 0.01 {
 		t.Errorf("Artischockenherzen, geviertelt: %+v, one line %.2f mm", a, line)
 	}
+}
+
+// A word wider than the steps' column takes a second line, as text and as the
+// name of a linked recipe, and the steps with short words stay as they are.
+func TestLongWordInAStepWraps(t *testing.T) {
+	const word = "Donaudampfschifffahrtsgesellschaftskapitänsmützenschokoladenguss"
+	for _, paper := range []Paper{PaperA4, PaperA5} {
+		for _, kind := range []string{"text", "ingredient"} {
+			short := stepHeight(t, paper, Segment{Kind: kind, Text: "Guss"})
+			if long := stepHeight(t, paper, Segment{Kind: kind, Text: word}); long < short+3 {
+				t.Errorf("%s, %s: the next step %.2f mm below, %.2f mm below a short word", paper, kind, long, short)
+			}
+		}
+	}
+}
+
+// Beside a name that fills its line the amount has no room, so it goes to the
+// next one instead of over the column's edge.
+func TestAmountWrapsAfterALongName(t *testing.T) {
+	const name = "Schwarzwälderkirschtortenbodenteigmischungsgrundrez"
+	amount := "3 Portionen"
+	alone := stepHeight(t, PaperA4, Segment{Kind: "ingredient", Text: name})
+	if with := stepHeight(t, PaperA4, Segment{Kind: "ingredient", Text: name, Amount: &amount}); with < alone+3 {
+		t.Errorf("the next step %.2f mm below, %.2f mm below the name without its amount", with, alone)
+	}
+}
+
+// Next to a word too wide for the line the others still wrap whole:
+// hyphenated they would take fewer lines than without it.
+func TestLongWordLeavesTheOthersWhole(t *testing.T) {
+	const word = "Donaudampfschifffahrtsgesellschaftskapitänsmützenschokoladenguss"
+	others := strings.TrimSpace(strings.Repeat("Schokoladenguss ", 60))
+	without := stepHeight(t, PaperA5, Segment{Kind: "text", Text: others})
+	if with := stepHeight(t, PaperA5, Segment{Kind: "text", Text: others + " " + word}); with < without {
+		t.Errorf("%.2f mm with the long word, %.2f mm without", with, without)
+	}
+}
+
+// stepHeight is how far below a step of this one segment the next one starts, in mm.
+func stepHeight(t *testing.T, paper Paper, seg Segment) float64 {
+	t.Helper()
+	d := loadFixture(t, "kaesespaetzle")
+	d.Options.Paper = paper
+	d.Recipes[0].Steps = []PDFStep{
+		{Number: 1, Segments: []Segment{seg}},
+		{Number: 2, Segments: []Segment{{Kind: "text", Text: "Backen."}}},
+	}
+	ys := floats(t, d, "query(<step>).map(m => m.value.y)")
+	return ys[1] - ys[0]
 }
 
 // A short contents stands a third down its page, not in the top quarter,

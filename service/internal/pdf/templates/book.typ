@@ -1,7 +1,8 @@
 // The cookbook: a title page, the contents, then each recipe on a new page,
-// with the folio "x / y" at the head from the contents on. Design in lib.typ.
-#import "lib.typ": caps, cover, display, facts, geometry, hairline, is-card, lh, measure-alone, meta-line, muted, recipe, recipe-at, rule, setup, structure
-#let data = json("data.json")
+// with the folio "x / y" at the head from the contents on. A linked recipe the
+// book does not hold follows the one that links it, in the contents too. Design in lib.typ.
+#import "lib.typ": caps, cover, display, facts, geometry, hairline, is-card, lh, measure-alone, meta-line, muted, recipe, rule, setup, structure, whole, with-sheets
+#let data = with-sheets(json("data.json"))
 #let labels = data.labels
 #let book-title = data.book.title
 #set document(title: book-title)
@@ -79,18 +80,31 @@
   let at = it.element.location()
   let page = counter(page).at(at).first()
   [#metadata(page)<toc-entry>]
-  let started = recipe-at(at.page())
-  let meta = if started != none { facts(data.recipes.at(started.recipe), labels).at(1) } else { () }
-  link(at, block(inset: (y: if card { 2.5mm } else { 3mm }), {
+  // By its place among the entries: a page is still another recipe's while
+  // the layout settles.
+  let n = query(heading.where(outlined: true)).position(h => h.location() == at)
+  let r = if n != none { data.recipes.at(n, default: none) }
+  // Indented under the recipe that needs it, as its name alone.
+  let sheet = r != none and r.tie != none
+  let next = if n != none { data.recipes.at(n + 1, default: none) }
+  let foot = if card { 2.5mm } else { 3mm }
+  let meta = if r != none and not sheet { facts(r, labels).at(1) } else { () }
+  link(at, block(inset: if sheet { (left: 6mm, bottom: if next != none and next.tie != none { foot - 1mm } else { foot }) } else { (y: foot) }, {
     layout(size => [#metadata(size.width.mm())<toc-width>])
     // Title, leaders and folio share the title's baseline.
     set text(bottom-edge: "baseline")
-    grid(
-      columns: (auto, 1fr, auto), column-gutter: 6pt, align: bottom,
-      text(font: display, size: if card { 12pt } else { 13pt }, top-edge: lh(1.2, f: display).top-edge, it.element.body),
-      box(width: 100%, line(length: 100%, stroke: (paint: rule, thickness: 0.8pt, dash: "dotted"))),
-      text(weight: 600, size: 10pt, str(page)),
-    )
+    layout(size => {
+      let folio(n) = text(weight: 600, size: 10pt, n)
+      // What two gutters and a folio of three digits leave.
+      let room = size.width - 12pt - measure(folio("000")).width
+      grid(
+        columns: (auto, 1fr, auto), column-gutter: 6pt, align: bottom,
+        text(font: display, size: if sheet { if card { 10pt } else { 11pt } } else if card { 12pt } else { 13pt }, top-edge: lh(1.2, f: display).top-edge,
+          if r != none { whole(r.title, room) }),
+        box(width: 100%, line(length: 100%, stroke: (paint: rule, thickness: 0.8pt, dash: "dotted"))),
+        folio(str(page)),
+      )
+    })
     if meta.len() > 0 {
       [#metadata(meta.map(f => f.value))<toc-meta>]
       block(above: 4pt, meta-line(meta, size: 8.75pt))
@@ -102,5 +116,5 @@
 
 #for (i, r) in data.recipes.enumerate() {
   pagebreak()
-  recipe(data, i, r, outlined: true)
+  recipe(data, i, r)
 }

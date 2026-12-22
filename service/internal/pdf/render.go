@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -261,19 +262,29 @@ func (r *Renderer) prepare(dir string, d Data, photos map[string]string, tpl Tem
 	// A copy, so the caller's recipes keep their QR and photo fields.
 	recipes := make([]Recipe, len(d.Recipes))
 	copy(recipes, d.Recipes)
+	qr := func(url, name string) (*QR, error) {
+		if !d.Options.Footer || url == "" {
+			return nil, nil
+		}
+		svg, err := qrSVG(url)
+		if err != nil {
+			return nil, err
+		}
+		p := path.Join("qr", name+".svg")
+		return &QR{URL: url, Path: p}, writeFile(filepath.Join(dir, p), svg)
+	}
 	for i := range recipes {
 		rec := &recipes[i]
-		rec.QR = nil
-		if d.Options.Footer {
-			svg, err := qrSVG(rec.URL)
-			if err != nil {
+		var err error
+		if rec.QR, err = qr(rec.URL, strconv.Itoa(i)); err != nil {
+			return "", err
+		}
+		rec.Linked = slices.Clone(rec.Linked)
+		for j := range rec.Linked {
+			l := &rec.Linked[j]
+			if l.QR, err = qr(l.URL, fmt.Sprintf("%d-%d", i, j)); err != nil {
 				return "", err
 			}
-			p := path.Join("qr", strconv.Itoa(i)+".svg")
-			if err := writeFile(filepath.Join(dir, p), svg); err != nil {
-				return "", err
-			}
-			rec.QR = &QR{URL: rec.URL, Path: p}
 		}
 		if rec.Photo != nil {
 			src, ok := photos[rec.Photo.Path]
@@ -329,6 +340,10 @@ func (r *Renderer) compile(ctx context.Context, bin string, fontPaths []string, 
 			return fmt.Errorf("typst: %w", ctx.Err())
 		}
 		return fmt.Errorf("typst: %w: %s", err, bytes.TrimSpace(stderr.Bytes()))
+	}
+	// Typst only warns about it, and writes a file with wrong page numbers.
+	if bytes.Contains(stderr.Bytes(), []byte("did not converge")) {
+		return fmt.Errorf("typst: %s", bytes.TrimSpace(stderr.Bytes()))
 	}
 	return nil
 }

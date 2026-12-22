@@ -80,18 +80,97 @@
 #let rail = 64mm
 #let rail-gap = 9mm
 #let list-first = 33mm
+
+// Where linked recipe `l` prints: the index in `recipes` of the book's own
+// recipe when the book holds it, else of the sheet appended after recipe
+// `of`; none when linked recipes are left out.
+#let linked-target(recipes, of, l) = {
+  let own = recipes.position(r => r.tie == none and r.id == l.id)
+  if own != none { own } else { recipes.position(r => r.tie != none and r.of == of and r.id == l.id) }
+}
+
+// The document's data with every sheet it prints as an entry of `recipes`,
+// in print order: a linked recipe the book does not hold follows the recipe
+// that links it, in the order of need, as a recipe with a `tie` ("for
+// <recipe>") and the `takes` after it ("1 of 3 servings") instead of tags
+// and facts, and its own footer. Every linked line then carries its `link`: the target
+// above and the line's amount. What a sheet links itself stays a plain line.
+#let with-sheets(data) = {
+  let held = data.recipes.map(r => r.id)
+  data.recipes = data.recipes.map(r => {
+    let own = r + (tie: none)
+    let sheets = if data.options.linked { r.linked.filter(l => l.id not in held) } else { () }
+    (own,) + sheets.map(l => (
+      id: l.id, of: r.id, tie: l.tie, takes: l.amount, title: l.title, tags: (), description: "", photo: none,
+      source: l.source, author: l.author, qr: l.qr,
+      ingredientGroups: l.groups, steps: l.steps, linked: (),
+    ))
+  }).flatten()
+  data.recipes = data.recipes.map(r => {
+    // Digits kept free for a page number: a book may pass 100 pages.
+    r.digits = if data.options.bundle == "book" { 3 } else { 2 }
+    r.linked = r.linked.map(l => l + (target: linked-target(data.recipes, r.id, l)))
+    for l in r.linked {
+      for line in l.lines {
+        r.ingredientGroups.at(line.group).ingredients.at(line.index).insert("link", (target: l.target, amount: line.amount))
+      }
+    }
+    r
+  })
+  data
+}
+
+// "p. 2", the page recipe `target` starts on, as the folio counts it. Needs
+// context.
+#let page-text(target, labels) = {
+  let at = query(<recipe-page>).find(m => m.value.recipe == target)
+  if at != none { labels.page.replace("{page}", str(counter(page).at(at.location()).first())) }
+}
+// The empty letter keeps the line's height while no page is known yet.
+#let page-of(target, labels) = box[#sym.zws#page-text(target, labels)]
+// What a page's column takes, `digits` wide whatever the number turns out to
+// be, so no line depends on it and the layout settles. Needs context.
+#let page-width(labels, digits) = measure(labels.page.replace("{page}", "0" * digits)).width
+
+// The open book that marks a linked recipe on screen (Lucide's book-open),
+// `size` wide and standing on the baseline like a letter. Its line is 0.6 pt
+// at any size, which an office laser prints solid. `closed`, a book-marked: a
+// recipe of its own that is only an ingredient here.
+#let book-mark(size, closed: false) = box(baseline: 12%, image(width: size, format: "svg", bytes(
+  "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='" + muted.to-hex()
+    + "' stroke-width='" + str(0.6pt / size * 24) + "' stroke-linecap='round' stroke-linejoin='round'>"
+    + if closed {
+      "<path d='M10 2v8l3-3 3 3V2'/><path d='M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20'/>"
+    } else {
+      "<path d='M12 7v14'/><path d='M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z'/>"
+    } + "</svg>",
+)))
+
+// The ring a linked recipe hangs in on screen, beside a line of `size`, its
+// middle on the middle of that line (`lh(1.4)`), as wide as the numbers' column.
+#let book-ring(size, d) = box(width: d, height: 1.4 * size, place(center + horizon,
+  circle(radius: d / 2, stroke: 1pt + rule, align(center + horizon, box(height: 0.95 * size, book-mark(0.95 * size))))))
+
+#let quantity(i) = if i.quantity != none { text(weight: 700, i.quantity.display) }
+
+// Whether a line names a recipe: one that prints or could, one a sheet
+// links in turn, or one that was deleted. Its unit is the word "servings".
+#let names-recipe(i) = "link" in i or i.at("hint", default: none) != none
+
 // The ingredient rows' quantity and unit columns: one pair per recipe, each
 // as wide as its widest cell across every group, set as it prints (bold
 // quantities, regular units), plus the space after it, so every group shares
-// one vertical for the units and one for the names. Needs context.
+// one vertical for the units and one for the names. A line that names a
+// recipe has no say in the units' width, so the others stand as in a recipe
+// without links. Needs context.
 #let qty-gap = 3pt
 #let unit-gap = 4pt
 #let ingredient-columns(r, g) = {
   let all = r.ingredientGroups.map(gr => gr.ingredients).flatten()
-  let widest(weight, f) = calc.max(0pt, ..all.map(i => measure(text(size: g.list, weight: weight, f(i))).width))
+  let widest(f) = calc.max(0pt, ..all.map(i => measure(text(size: g.list, f(i))).width))
   (
-    qw: widest(700, i => if i.quantity == none { "" } else { i.quantity.display }) + qty-gap,
-    uw: widest(400, i => if i.unit == none { "" } else { i.unit }) + unit-gap,
+    qw: widest(quantity) + qty-gap,
+    uw: widest(i => if not names-recipe(i) { i.unit }) + unit-gap,
   )
 }
 // The column gap of a list set in columns.
@@ -129,11 +208,14 @@
 
 // Page setup for a recipe or a book: paper, margins, fonts, the running
 // title on a recipe's second page on, the hint at the foot of every page a
-// recipe goes on from, and the folio "x / y" in a book from page 2.
+// recipe goes on from, and the folio "x / y" in a book from page 2 and
+// on every page of a recipe with sheets after it.
 #let setup(data, body) = {
   let card = is-card(data)
   let g = geometry(card)
-  let book = data.options.bundle == "book"
+  // The first page with a folio: a book's title page has none, and a recipe
+  // alone needs none.
+  let numbered = if data.options.bundle == "book" { 2 } else if data.recipes.any(r => r.tie != none) { 1 }
   let labels = data.labels
   set page(
     paper: if card { "a5" } else { "a4" },
@@ -149,7 +231,7 @@
         [#metadata(t)<running-header>]
         fill-line(v => text(weight: 500, fill: muted, v), t)
       }
-      let folio = if book and p > 1 {
+      let folio = if numbered != none and p >= numbered {
         let f = str(counter(page).get().first()) + " / " + str(counter(page).final().first())
         [#metadata((page: p, text: f))<folio>]
         text(weight: 600, f)
@@ -168,7 +250,8 @@
     },
   )
   // Ragged right with no hyphens and greedy line breaks: Typst splits even
-  // short words ("gele-sen"), so only ingredient names hyphenate, and
+  // short words ("gele-sen"), so only ingredient names hyphenate, and a word
+  // too wide for its line (`whole`), and
   // greedy breaks keep the right edge calm instead of pulling a word back.
   set text(
     font: sans, size: g.text, lang: data.locale, hyphenate: false,
@@ -190,7 +273,27 @@
   box(width: w, height: h, clip: true, radius: 2pt, place(top + left, dx: dx, dy: dy, image(p.path, width: iw, height: ih)))
 }
 
-#let title(r, card, outlined) = {
+// Text whose words wrap whole or hyphenate, but a word that hyphenation
+// cannot fit in the column breaks between any two letters, so nothing runs
+// out of its cell. `measure` clamps an overflowing line to the width it is
+// given. Needs context.
+#let fit(s, width) = s.split(" ").map(w => {
+  if measure(w, width: width).width < width { w } else { w.clusters().join(sym.zws) }
+}).join(" ")
+
+// Whether a word of `s`, or a part of it between its own hyphens, is wider
+// than `width`, so that it has to hyphenate. Needs context.
+#let wide(s, width) = s.replace("-", "- ").split(" ").any(w => measure(w).width > width)
+
+// A name that breaks between words; only a word wider than `width`
+// hyphenates, or breaks anywhere where that does not help (`fit`). It
+// measures in the style around it, so set weight and size outside.
+#let whole(s, width) = context s.split(" ").map(w => {
+  if wide(w, width) { text(hyphenate: true, context fit(w, width)) } else { w }
+}).join(" ")
+
+// A sheet stands one level below the recipe it belongs to.
+#let title(r, card) = {
   let t = text(r.title)
   [#metadata(r.title)<recipe-title>#metadata(t)<title-text>]
   // Styled by a show-set, so the contents list gets the bare title and the
@@ -199,7 +302,8 @@
     font: display, size: if card { 20pt } else { 30pt }, weight: if card { 600 } else { 500 },
     tracking: if card { -0.01em } else { -0.015em }, ..lh(if card { 1.1 } else { 1.05 }, f: display),
   )
-  heading(level: 1, outlined: outlined, t)
+  show heading: _ => context whole(r.title, (page.width - page.margin.left - page.margin.right).length)
+  heading(level: if r.tie == none { 1 } else { 2 }, t)
 }
 
 #let section-heading(v) = block(below: 5pt, sticky: true,
@@ -229,17 +333,32 @@
     font: display, size: g.number, weight: 600, fill: primary,
     top-edge: baseline(g.lh, g.text), bottom-edge: "descender", str(s.number),
   )
-  let body = for seg in s.segments {
+  // A word that might not fit its line, such as a long linked name, breaks as
+  // a name does; the measuring is only for steps that have one.
+  let tight = s.segments.any(seg => {
+    let words = seg.text.split(" ").map(w => w.clusters().len())
+    words.any(n => n > 20) or seg.amount != none and words.last() + seg.amount.clusters().len() > 30
+  })
+  // An amount stays with its word, unless a line has no room for the two and
+  // what follows them without a space.
+  let glue(i, amount, width) = context {
+    let next = s.segments.at(i + 1, default: (text: "")).text.split(" ").first()
+    let name = text(weight: 600, s.segments.at(i).text.split(" ").last())
+    if width != none and measure([#name~#amount#next]).width > width [ ] else [~]
+  }
+  let body(words, width) = for (i, seg) in s.segments.enumerate() {
     if seg.kind == "ingredient" {
       // SemiBold flags the ingredient and the brown alone the amount, so a
       // step dense with references still reads as a sentence.
       [#metadata(seg.text)<ingredient-ref>]
-      text(weight: 600, seg.text)
+      text(weight: 600, words(seg.text))
       if seg.amount != none {
-        [~#box(text(size: g.list, fill: amount, "(" + seg.amount + ")"))]
+        let amount = box(text(size: g.list, fill: amount, "(" + seg.amount + ")"))
+        [#glue(i, amount, width)#amount]
       }
-    } else { text(seg.text) }
+    } else { words(seg.text) }
   }
+  let content(words, width: none) = par(text(fill: text-ink, [#metadata(s.number)<step-text>#body(words, width)]))
   let long = is-long(s, g)
   context {
     let at = here().position()
@@ -249,23 +368,83 @@
     // The numbers hang right-aligned in their column, so "9" and "12"
     // share a right edge and the text never moves.
     grid(columns: (g.num-w, 1fr), column-gutter: g.num-gap, align(right, box(context [#metadata(measure(n).width.mm())<step-number>#n])),
-      par(text(fill: text-ink, [#metadata(s.number)<step-text>#body])))
+      if tight { layout(size => content(v => whole(v, size.width), width: size.width)) } else { content(text) })
     if last { column-end(ri) }
     if reserve != none { v(reserve) }
   })
 }
 
+// Parts with a dot between those that share a line and none at a line's end.
+// An amount brings a dot of its own ("4 servings · 1 ⅓ recipes"). Needs
+// context.
+#let dotted(parts, width) = {
+  let rows = ()
+  for p in parts.filter(p => p != none).map(p => p.split(" · ")).flatten() {
+    if rows.len() > 0 and measure((..rows.last(), p).join([~· ])).width <= width { rows.last().push(p) } else { rows.push((p,)) }
+  }
+  [#metadata(rows.map(row => row.join(" · ")))<dotted>#rows.map(row => row.join([~· ])).join(linebreak())]
+}
+
+// Before step 1, the linked recipes in the order they are needed: name,
+// and page, below it amount, time and the step that needs it, the book in
+// its ring in the numbers' column. It keeps with the first step; more than
+// five may break between two, the heading with the first. Those never stick:
+// beside A4's list a sticky block longer than the page prints its rows on
+// top of each other. A recipe that prints nowhere here says so in its details.
+#let belongs(r, labels, g, card) = block(breakable: r.linked.len() > 5, sticky: r.linked.len() <= 5, below: g.step-gap + 1.5mm, {
+  set text(size: g.list, fill: muted, ..lh(1.4))
+  if not card { v(1mm) }
+  block(below: 2.4mm, sticky: true, inset: (left: g.num-w + g.num-gap), caps(labels.belongs, size: 7pt))
+  layout(size => {
+    let printed = r.linked.any(l => l.target != none)
+    let pages = if printed { page-width(labels, g.digits) } else { 0pt }
+    let gap = if printed { 3mm } else { 0mm }
+    let width = size.width - (g.num-w + g.num-gap + gap).to-absolute() - pages
+    let entries = r.linked.map(l => {
+      let details = (l.amount, if l.total != none { l.total.display }, l.atStep, if l.target == none { labels.notPrinted }).filter(p => p != none)
+      let name = text(weight: 600, fill: text-ink, whole(l.title, width))
+      (l, details, block(breakable: false, [#name#linebreak()#dotted(details, width)]))
+    })
+    let ring = 1.45 * g.list
+    let gutter = 1.5mm
+    grid(
+      columns: (g.num-w, 1fr, pages), column-gutter: (g.num-gap, gap), row-gutter: gutter,
+      align: (left, left, right),
+      ..entries.enumerate().map(((k, (l, details, body))) => (
+        align(right, {
+          // The line runs from ring to ring, as on screen, and ends in the
+          // last one of a page. Placed, so no height depends on the query.
+          if k + 1 < entries.len() {
+            context {
+              let next = query(selector(<linked-title>).after(here())).at(1, default: none)
+              if next != none and next.location().page() == here().page() {
+                [#metadata(k)<linked-line>]
+                place(top + right, dx: -ring / 2, dy: 0.7 * g.list + ring / 2, line(angle: 90deg, length: measure(body, width: width).height + gutter - ring, stroke: 1pt + rule))
+              }
+            }
+          }
+          book-ring(g.list, ring)
+        }),
+        [#metadata(text(l.title))<linked-title>#metadata(details)<linked-details>#body],
+        if l.target != none { context [#metadata(page-text(l.target, labels))<linked-page>#page-of(l.target, labels)] },
+      )).flatten(),
+    )
+  })
+  block(above: 2.6mm, line(length: 100%, stroke: hairline))
+})
+
 #let steps(r, ri, labels, g, card, reserve: none) = {
   if not card { section-heading(labels.steps) }
+  if r.linked.len() > 0 { belongs(r, labels, g, card) }
   if r.steps.len() == 0 { empty-column(labels.noMethod, g) }
   // The heading (sticky) and the first step stick to the second, so a page
-  // never ends on a method's start; the second-to-last step sticks to the
-  // last, which holds the footer's room, so the footer's page holds at
+  // never ends on a method's start; after linked recipes one step is enough.
+  // The second-to-last step sticks to the last, which holds the footer's room, so the footer's page holds at
   // least two steps.
   let n = r.steps.len()
   for (k, s) in r.steps.enumerate() {
     let last = k == n - 1
-    step(s, ri, g, last: last, sticky: not last and (k == 0 or k == n - 2), reserve: if last { reserve })
+    step(s, ri, g, last: last, sticky: not last and (k == 0 and r.linked.len() == 0 or k == n - 2), reserve: if last { reserve })
   }
 }
 
@@ -274,41 +453,64 @@
   block(below: 2.5pt, caps(v, weight: 700, tracking: 0.1em, h: 1.45))
 }
 
-// Text whose words wrap whole or hyphenate, but a word that hyphenation
-// cannot fit in the column breaks between any two letters, so nothing runs
-// out of its cell. `measure` clamps an overflowing line to the width it is
-// given. Needs context.
-#let fit(s, width) = s.split(" ").map(w => {
-  if measure(w, width: width).width < width { w } else { w.clusters().join(sym.zws) }
-}).join(" ")
-
 // One ingredient group: quantity right-aligned, unit, name, in the recipe's
-// columns (`g.qw`, `g.uw`, see `ingredient-columns`). Up to 12 rows it never
-// splits; a longer one breaks and repeats its name with "(cont.)".
+// columns (`g.qw`, `g.uw`, see `ingredient-columns`). Where the unit of a line
+// that names a recipe is wider than its column, the name follows it as in a
+// sentence. Up to 12 rows a group never splits; a longer one breaks and repeats its name with "(cont.)".
 #let group(gr, id, labels, g) = {
-  let rows = gr.ingredients.enumerate().map(((n, i)) => (
-    {
-      // The marker rides in the first row, so it lands where the group
-      // starts, even when the group moves on to the next page.
-      if n == 0 { context [#metadata((id: id, x: here().position().x.mm()))<group-start>] }
-      [#metadata(i.display)<quantity>]
-      if i.quantity != none { text(weight: 700, i.quantity.display) }
-    },
-    if i.unit != none { text(fill: muted, i.unit) },
-    {
-      // Names hyphenate to fit the narrow cell; their notes do not.
+  let rows = gr.ingredients.enumerate().map(((n, i)) => {
+    let unit = if i.unit != none { text(fill: muted, i.unit) }
+    let run-in = names-recipe(i) and unit != none and measure(text(size: g.list, unit)).width + unit-gap > g.uw
+    let mark = if "link" in i { book-mark(0.95 * g.list) } else if i.at("nested", default: false) { book-mark(0.95 * g.list, closed: true) }
+    let lead = {
+      if run-in [#unit ]
+      // The empty letter keeps the book on the line of the name's first one.
+      if mark != none [#mark#h(1mm)#sym.wj]
+    }
+    let name = {
+      // Names hyphenate to fit the narrow cell; their notes do not. A linked
+      // recipe's breaks between words, as a title.
       set text(hyphenate: true)
       layout(size => {
         [#metadata(text(i.name))<ingredient-name>]
+        // The page of a linked recipe stands at the row's right edge.
+        let target = if "link" in i { i.link.target }
+        let pages = if target != none { page-width(labels, g.digits) } else { 0pt }
+        let size = (width: size.width - if target != none { pages + 2mm } else { 0pt })
         let name = fit(i.name + if i.note != none { "," }, size.width)
-        let body = if i.note == none { name } else { [#name #text(fill: muted, hyphenate: false, fit(i.note, size.width))] }
-        let (width, height) = measure(body, width: size.width)
         let broken = name.contains(str(sym.zws))
+        if names-recipe(i) { name = text(hyphenate: wide(i.name, size.width), name) }
+        let body = lead + if i.note == none { name } else { [#name #text(fill: muted, hyphenate: false, fit(i.note, size.width))] }
+        // Under the line of a linked recipe left out, how much of it the line
+        // takes, unless its own amount says so; else its hint.
+        let under = if "link" in i {
+          if target == none and i.link.amount != "" {
+            [#metadata(i.link.amount)<linked-amount>#dotted((i.link.amount,), size.width)]
+          }
+        } else if i.hint != none { [#metadata(i.hint)<ingredient-hint>#i.hint] }
+        if under != none {
+          body += linebreak()
+          body += text(size: g.list - 1pt, fill: muted, hyphenate: false, under)
+        }
+        let (width, height) = measure(body, width: size.width)
         [#metadata((width: width.mm(), height: height.mm(), column: size.width.mm(), broken: broken))<name-size>]
-        body
+        if target == none { body } else {
+          grid(columns: (size.width, pages), column-gutter: 2mm, align: (left, right), body,
+            text(fill: muted, context page-of(target, labels)))
+        }
       })
-    },
-  )).flatten()
+    }
+    (
+      {
+        // The marker rides in the first row, so it lands where the group
+        // starts, even when the group moves on to the next page.
+        if n == 0 { context [#metadata((id: id, x: here().position().x.mm()))<group-start>] }
+        [#metadata(i.display)<quantity>]
+        quantity(i)
+      },
+      ..if run-in { (grid.cell(colspan: 2, inset: (y: g.row, right: 0pt), name),) } else { (unit, name) },
+    )
+  }).flatten()
   set text(size: g.list, fill: text-ink, ..lh(1.3))
   let cells(header) = grid(
     columns: (g.qw, g.uw, 1fr), align: (right, left, left),
@@ -540,7 +742,25 @@
 
 // The head: the tags, the title and, on A4, the description and the facts
 // row. The card sets tags and meta on one baseline over a full-width title.
-#let head(r, labels, card, outlined) = {
+// An appended sheet has its tie line under the title instead.
+#let head(r, labels, card) = {
+  if r.tie != none {
+    let tie = {
+      set text(size: if card { 8.5pt } else { 9.5pt }, fill: muted, ..lh(1.4))
+      [#metadata(text(r.tie))<tie>#metadata(r.takes)<takes>]
+      grid(columns: (auto, 1fr), column-gutter: 1.2mm,
+        [#book-mark(8.5pt)#sym.zws], layout(size => {
+          let name = fit(r.tie, size.width)
+          let line = [#name~· #r.takes]
+          if measure(line).width <= size.width { line } else { [#name#linebreak()#dotted((r.takes,), size.width)] }
+        }))
+    }
+    block(width: 100%, below: if card { 0pt } else { 6mm }, stroke: (bottom: if card { structure } else { hairline }), inset: (bottom: 2.5mm), {
+      block(below: if card { 4pt } else { 3mm }, title(r, card))
+      tie
+    })
+    return
+  }
   let (all-facts, card-facts) = facts(r, labels)
   let tags = if r.tags.len() > 0 {
     let t = text(r.tags.join(" · "))
@@ -555,12 +775,12 @@
         block(below: 2pt, grid(columns: (1fr, auto), column-gutter: 6mm, align: (left + bottom, right + bottom),
           text(bottom-edge: "baseline", tags), text(bottom-edge: "baseline", meta)))
       }
-      title(r, card, outlined)
+      title(r, card)
     })
     return
   }
   if tags != none { block(below: 2.5pt, tags) }
-  block(below: 3mm, title(r, card, outlined))
+  block(below: 3mm, title(r, card))
   if r.description != "" {
     let desc = text(r.description)
     [#metadata(desc)<description>]
@@ -586,7 +806,8 @@
 }
 
 // The list above the steps: the card, and A4's list that goes first. On
-// the card a method that fits a page is never split: what does not fit
+// the card a method that fits a page is never split, unless linked recipes
+// stand before it: what does not fit
 // below the list starts on the next page whole, footer room and all, and a
 // longer one flows on. On A4 the method flows on from below the list, so it
 // starts on the recipe's first page. The marker before the method makes the
@@ -602,6 +823,7 @@
     v(3.5mm, weak: true)
     column-end(ri, label: <method-start>)
     context {
+      if r.linked.len() > 0 { return method }
       let at = query(<method-start>).find(m => m.value == ri).location().position()
       let h = measure(method, width: g.width).height
       if h <= g.margin.top + g.height - at.y or h > g.height { method } else { block(breakable: false, method) }
@@ -639,7 +861,7 @@
 }
 
 // One recipe, from its photo to its footer.
-#let recipe(data, ri, r, outlined: false) = {
+#let recipe(data, ri, r) = {
   let card = is-card(data)
   let g = geometry(card)
   let labels = data.labels
@@ -647,13 +869,13 @@
   if data.options.photo and r.photo != none {
     block(below: if card { 4mm } else { 6mm }, cover(r.photo, g.width, g.photo))
   }
-  head(r, labels, card, outlined)
+  head(r, labels, card)
   let band = foot-band(data, ri, r, g)
   // The footer keeps with the last step: that step's unbreakable block holds
   // room for the band, so when the band does not fit after it, the step
   // moves to the next page with it, and no page holds the band alone.
   context {
-    let g = g + ingredient-columns(r, g)
+    let g = g + ingredient-columns(r, g) + (digits: r.digits)
     let reserve = if band != none and r.steps.len() > 0 { g.gap + measure(band, width: g.width).height }
     let kept = reserve != none
     let below = if card { 0pt } else { overhang(r, ri, labels, g) }

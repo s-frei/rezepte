@@ -295,6 +295,9 @@
             "null"
           ]
         },
+        "author": {
+          "$ref": "#/$defs/Author"
+        },
         "groups": {
           "items": {
             "$ref": "#/$defs/Group"
@@ -313,6 +316,12 @@
           "minItems": 1,
           "type": "array"
         },
+        "qr": {
+          "$ref": "#/$defs/QR"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
         "steps": {
           "items": {
             "$ref": "#/$defs/PDFStep"
@@ -329,6 +338,9 @@
         "total": {
           "$ref": "#/$defs/Duration",
           "description": "How long making it takes, prep plus cook; null when neither is set"
+        },
+        "url": {
+          "type": "string"
         }
       },
       "required": [
@@ -340,7 +352,11 @@
         "lines",
         "atStep",
         "groups",
-        "steps"
+        "steps",
+        "url",
+        "author",
+        "source",
+        "qr"
       ],
       "type": "object"
     },

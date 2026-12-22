@@ -2794,6 +2794,7 @@
 	"pdf_label_step": "Schritt {number}",
 	"pdf_label_step_many": "Schritt {numbers}",
 	"pdf_label_page": "S. {page}",
+	"pdf_option_linked": "Verlinkte Rezepte",
 	"validation_too_long_why": "{count}\u00a0Zeichen zu lang",
 	"validation_too_long_max_why": "Höchstens {max}\u00a0Zeichen",
 	"validation_too_long_how": "Hier passen höchstens {max}\u00a0Zeichen. Kürze den markierten Teil.",

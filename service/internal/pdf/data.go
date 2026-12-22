@@ -203,9 +203,9 @@ type LinkedLine struct {
 	Amount string `json:"amount" doc:"What this line alone takes, worded like the amount in all; empty when the line itself says just that"`
 }
 
-// Linked is a linked recipe formatted like a recipe, at the amount the
+// ClientLinked is a linked recipe formatted like a recipe, at the amount the
 // recipe that links it takes. Its own links are plain lines.
-type Linked struct {
+type ClientLinked struct {
 	ID     string       `json:"id" doc:"The linked recipe's id, which the recipe must really link"`
 	Title  string       `json:"title"`
 	Amount string       `json:"amount" doc:"What the recipe takes in all: 1 of 3 servings, 3 servings, 4 servings · 1 ⅓ recipes"`
@@ -215,6 +215,21 @@ type Linked struct {
 	AtStep *string      `json:"atStep" nullable:"true" doc:"The recipe's steps that name it: Step 1, Steps 1 and 3; null when none does"`
 	Groups []Group      `json:"groups" nullable:"false"`
 	Steps  []PDFStep    `json:"steps" nullable:"false"`
+}
+
+// ServerLinked is what a linked recipe's own footer needs and only the
+// server knows; the author may be another than the recipe's that links it.
+type ServerLinked struct {
+	URL    string  `json:"url"`
+	Author Author  `json:"author"`
+	Source *Source `json:"source"`
+	QR     *QR     `json:"qr"`
+}
+
+// Linked is part of the data.json contract.
+type Linked struct {
+	ClientLinked
+	ServerLinked
 }
 
 // Recipe is part of the data.json contract.
@@ -253,16 +268,16 @@ type Data struct {
 
 // ClientRecipe is what the browser formats and sends.
 type ClientRecipe struct {
-	ID               string    `json:"id"`
-	Title            string    `json:"title"`
-	Description      string    `json:"description"`
-	Tags             []string  `json:"tags" nullable:"false"`
-	Servings         Servings  `json:"servings"`
-	Times            Times     `json:"times"`
-	Source           *Source   `json:"source"`
-	IngredientGroups []Group   `json:"ingredientGroups" nullable:"false"`
-	Steps            []PDFStep `json:"steps" nullable:"false"`
-	Linked           []Linked  `json:"linked,omitempty" required:"false" nullable:"false" doc:"The recipes its ingredients link, in the order they are needed"`
+	ID               string         `json:"id"`
+	Title            string         `json:"title"`
+	Description      string         `json:"description"`
+	Tags             []string       `json:"tags" nullable:"false"`
+	Servings         Servings       `json:"servings"`
+	Times            Times          `json:"times"`
+	Source           *Source        `json:"source"`
+	IngredientGroups []Group        `json:"ingredientGroups" nullable:"false"`
+	Steps            []PDFStep      `json:"steps" nullable:"false"`
+	Linked           []ClientLinked `json:"linked,omitempty" required:"false" nullable:"false" doc:"The recipes its ingredients link, in the order they are needed"`
 }
 
 // ServerRecipe is what only the server knows.
@@ -273,6 +288,8 @@ type ServerRecipe struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	Photo     *Photo
+	// Linked has an entry per linked recipe of the client's half.
+	Linked []ServerLinked
 }
 
 // list keeps a nil slice from becoming null in JSON.
@@ -300,10 +317,11 @@ func Merge(c ClientRecipe, s ServerRecipe) Recipe {
 		ID: c.ID, Slug: s.Slug, URL: s.URL, Title: c.Title, Description: c.Description,
 		Tags: list(c.Tags), Servings: c.Servings, Times: c.Times, Source: c.Source,
 		Author: s.Author, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
-		Photo: s.Photo, Linked: list(c.Linked),
+		Photo: s.Photo, Linked: make([]Linked, len(c.Linked)),
 	}
 	r.IngredientGroups, r.Steps = content(c.IngredientGroups, c.Steps)
 	for i := range r.Linked {
+		r.Linked[i] = Linked{ClientLinked: c.Linked[i], ServerLinked: s.Linked[i]}
 		l := &r.Linked[i]
 		l.Lines = list(l.Lines)
 		l.Groups, l.Steps = content(l.Groups, l.Steps)
