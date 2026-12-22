@@ -1,9 +1,8 @@
 <script lang="ts" generics="T extends string">
 	import { RadioGroup } from 'bits-ui';
 	import { tick, type Component } from 'svelte';
-	import { prefersReducedMotion } from 'svelte/motion';
 	import type { LucideProps } from '@lucide/svelte';
-	import { glideTiming } from '#lib/ui/ease.js';
+	import { glidePill, placeIn } from '#lib/ui/pill.js';
 
 	type IconComponent = Component<LucideProps>;
 
@@ -77,33 +76,17 @@
 	// the overview's plate a measure per resize laid the whole overview out
 	// once more. Only a pick reads the two places, for the glide between them,
 	// from where the pill is now: a pick back in mid-glide turns it around.
-	const place = () => {
-		if (!pillEl || !trackEl) return null;
-		const [pill, box] = [pillEl, trackEl].map((el) => el.getBoundingClientRect());
-		return { x: pill.x - box.x, y: pill.y - box.y, w: pill.width, h: pill.height };
-	};
+	const place = () => placeIn(trackEl, pillEl);
 
 	// Bits UI's radio group does the roving tabindex and the arrow keys;
 	// `readonly` keeps a disabled group focusable and drops every pick.
 	async function select(next: T) {
-		const from = prefersReducedMotion.current ? null : place();
+		const from = place();
 		value = next;
 		onchange?.(next);
 		if (!from) return;
 		await tick();
-		const to = place();
-		if (!to || !pillEl) return;
-		pillEl.animate(
-			[
-				{
-					translate: `${from.x - to.x}px ${from.y - to.y}px`,
-					width: `${from.w}px`,
-					height: `${from.h}px`
-				},
-				{ translate: '0px 0px', width: `${to.w}px`, height: `${to.h}px` }
-			],
-			glideTiming(pillEl)
-		);
+		glidePill(trackEl, pillEl, from);
 	}
 
 	// A disabled group keeps focus where it is, too.

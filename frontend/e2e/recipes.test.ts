@@ -2115,11 +2115,11 @@ test(
 		// recipe has no unnamed group, with nothing stored.
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(page).toHaveURL(`/recipes/${recipe.slug}`);
-		await expect(page.getByRole('main')).toContainText('Saft(400 ml) aufkochen.');
+		await expect(page.getByRole('main')).toContainText('Saft (400 ml) aufkochen.');
 
 		// And the link is in the database, not just on the screen it was made on.
 		await page.reload();
-		await expect(page.getByRole('main')).toContainText('Saft(400 ml) aufkochen.');
+		await expect(page.getByRole('main')).toContainText('Saft (400 ml) aufkochen.');
 		await page.goto(`/recipes/${recipe.slug}/edit`);
 		await expect(page.locator('[data-ref-word="Saft"]')).toHaveClass('ref-confirmed');
 		await showLinks(page);
@@ -2179,7 +2179,7 @@ test(
 		// in the markup between the two - the gap is a CSS margin - so this is the
 		// rendered text exactly as the DOM holds it.
 		await expect(page.getByRole('main')).toContainText(
-			'Langsam aufkochen: die Flüssigkeit(400 ml).'
+			'Langsam aufkochen: die Flüssigkeit (400 ml).'
 		);
 	}
 );
@@ -2252,8 +2252,8 @@ test('keeps both step editors and their links after a drag', async ({ page }) =>
 
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(page).toHaveURL(`/recipes/${recipe.slug}`);
-	await expect(page.getByRole('main')).toContainText('Zucker(50 g) einrühren. Fertig.');
-	await expect(page.getByRole('main')).toContainText('Saft(400 ml) aufkochen.');
+	await expect(page.getByRole('main')).toContainText('Zucker (50 g) einrühren. Fertig.');
+	await expect(page.getByRole('main')).toContainText('Saft (400 ml) aufkochen.');
 });
 
 // Every zone in the editor is its own kind of list. Without a zone type

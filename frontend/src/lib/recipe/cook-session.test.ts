@@ -15,6 +15,22 @@ beforeEach(() => vi.stubGlobal('sessionStorage', storage()));
 afterEach(() => vi.unstubAllGlobals());
 
 describe('CookSession', () => {
+	it('writes nothing for a value it already holds, or a key it does not', () => {
+		const session = new CookSession();
+		const setItem = vi.spyOn(Object.getPrototypeOf(sessionStorage), 'setItem');
+		const removeItem = vi.spyOn(Object.getPrototypeOf(sessionStorage), 'removeItem');
+		session.restart('dough', 'tart');
+		session.dropLapsed('dough', 'tart', 1);
+		session.setFinished('tart', false);
+		expect(removeItem).not.toHaveBeenCalled();
+		session.setStep('dough', 2);
+		session.setStep('dough', 2);
+		expect(setItem).toHaveBeenCalledTimes(1);
+		session.setStep('dough', 3);
+		expect(setItem).toHaveBeenCalledTimes(2);
+		expect(new CookSession().step('dough')).toBe(3);
+	});
+
 	it('keeps each value over a reload, under the cook prefix', () => {
 		const before = new CookSession();
 		expect(before.step('dough')).toBeNull();
@@ -38,6 +54,38 @@ describe('CookSession', () => {
 		session.setAmount('dough', 'tart', null, 1);
 		expect(session.amount('dough', 'tart', 1)).toBeNull();
 		expect(Object.keys(sessionStorage)).toEqual([]);
+	});
+
+	it('starts over in one holder, and puts back what went', () => {
+		const session = new CookSession();
+		session.setStep('dough', 1, 'tart');
+		session.setDone('dough', 'tart');
+		session.setAmount('custard', 'tart', 2, 1);
+		session.setStep('dough', 3, 'pizza');
+		const undo = session.startOver(['dough', 'custard'], 'tart');
+		expect([
+			session.step('dough', 'tart'),
+			session.done('dough', 'tart'),
+			session.amount('custard', 'tart', 1),
+			session.step('dough', 'pizza')
+		]).toEqual([null, false, null, 3]);
+		undo();
+		expect([
+			session.step('dough', 'tart'),
+			session.done('dough', 'tart'),
+			session.amount('custard', 'tart', 1),
+			session.done('custard', 'tart')
+		]).toEqual([1, true, 2, false]);
+	});
+
+	it('keeps progress made since the start over', () => {
+		const session = new CookSession();
+		session.setStep('dough', 1, 'tart');
+		session.setDone('dough', 'tart');
+		const undo = session.startOver(['dough'], 'tart');
+		session.setStep('dough', 2, 'tart');
+		undo();
+		expect([session.step('dough', 'tart'), session.done('dough', 'tart')]).toEqual([2, true]);
 	});
 
 	it('forgets one recipe and no other', () => {

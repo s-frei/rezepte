@@ -27,11 +27,11 @@ A cook taps a stored time in cook mode and a timer runs. Several can run at once
 
 ### The dock and the banner
 
-**`TimerDock` lists every non-ringing timer of every recipe by `byEnding`**, least time left first, paused or not. A row of another recipe adds that recipe's title on its own line.
+**`TimerDock` lists every non-ringing timer of every recipe by `byEnding`**, least time left first, paused or not. Another recipe's timer leads with that recipe and the step, "Yeast dough · Step 4" (`TimerName.svelte`), so its step is never read as the open recipe's. In the panel and the portrait dock the title wraps and is never cut; only "Step 4" stays together. The closed capsule and the banner of a low screen have one line for it, cut with an ellipsis, so that the step keeps its room; on an upright phone the banner cuts it after two.
 
-**Each part of a row does one thing.** The ring pauses and resumes the timer. The text opens the timer's step: `go` through `clampStep` in this recipe, `goto(cookPath(t))` for another. The ✕ stops the timer.
+**Each part of a row does one thing.** The ring pauses and resumes the timer. The text opens the timer's step, in this recipe or another's cook mode. So does the text of another recipe's banner, which also turns it off. The ✕ stops the timer.
 
-**Below `md` the dock collapses into one `TimerSummary` capsule** and expands into a panel. When the pressed button disappears with the change, focus moves to its counterpart.
+**Below `md` the dock collapses into one `TimerSummary` capsule** and expands into an opaque panel that grows out of it. On a screen under 480 px high it does so at any width (`slim`), in the footer's row between Back and "Next". Its panel lies over the whole page, the header too, until Escape, a tap beside it or a timer that starts to ring closes it. So does opening a timer's step, which leaves the focus to the page. In every layout the panel goes with its last timer. The banner is one row in the header: a line for either leaves the step none. When the pressed button disappears with the change, focus moves to its counterpart.
 
 **While focus is inside the dock, the cook page's key handler stands down**, so the arrows do not page a step ([Keyboard, pointer and motion](/features/cooking#keyboard-pointer-and-motion)).
 
@@ -45,7 +45,7 @@ A cook taps a stored time in cook mode and a timer runs. Several can run at once
 
 ### Deep links into a step
 
-**`cookPath(t)` builds `/recipes/<slug>/cook?step=<n>`** for rows, dock and alarm alike; cook mode reads it as its step ([Cooking](/features/cooking#the-step-in-the-url)), so a step removed since the start lands on the last one. Jumping between two recipes' cook modes reuses the page component, so `afterNavigate` reads the parameter again.
+**`cookPath(t)` builds `/recipes/<slug>/cook?step=<n>`** for rows, dock and alarm alike, with [the way back](/features/linked-recipes-cooking#the-address) for a timer of a linked recipe. Cook mode reads it as its step ([Cooking](/features/cooking#the-step-in-the-url)), so a step removed since the start lands on the last one. Jumping between two recipes' cook modes reuses the page component, so `afterNavigate` reads the parameter again.
 
 ### The alarm
 
@@ -53,7 +53,7 @@ A cook taps a stored time in cook mode and a timer runs. Several can run at once
 
 ### Sign-out
 
-**Sign-out cancels the alarms, then clears every timer, both while the session still exists.** `signOut` in `frontend/src/lib/sign-out.ts` awaits `disablePush()` (cancel each alarm, drop the subscription, each failure swallowed) and then calls `timers.clear()`, before the logout request. `disablePush` drops the `alarmId`s first, so the `stop` events of `clear()` send nothing after the session is gone. The storage key carries no user id, so a shared kitchen tablet starts clean for the next person.
+**Sign-out cancels the alarms, then clears every timer and [the visit](/features/linked-recipes-cooking#this-visit), all while the session still exists.** `signOut` in `frontend/src/lib/sign-out.ts` awaits `disablePush()` (cancel each alarm, drop the subscription, each failure swallowed) and then calls `timers.clear()`, before the logout request. `disablePush` drops the `alarmId`s first, so the `stop` events of `clear()` send nothing after the session is gone. The storage key carries no user id, so a shared kitchen tablet starts clean for the next person.
 
 ### Tests
 

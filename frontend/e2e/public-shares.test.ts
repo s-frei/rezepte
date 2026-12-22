@@ -1533,6 +1533,55 @@ test('a public link says how many servings a whole linked recipe makes', async (
 	}
 });
 
+test('a public link keeps a typed amount and a long name in its box', async ({ page, browser }) => {
+	await signIn(page);
+	const word = `Donaudampfschifffahrtsgesellschaftskapitänsmützenguss${uniqueToken()}`;
+	const glaze = await create(page, {
+		title: word,
+		servings: 3,
+		steps: [{ text: 'Stir.', references: [], times: [] }]
+	});
+	const cake = await create(page, {
+		title: `Cake ${uniqueToken()}`,
+		ingredientGroups: [
+			{
+				name: null,
+				ingredients: [line(word, 3.05, { linkedRecipeId: glaze.id, linkedAs: 'servings' })]
+			}
+		],
+		steps: [
+			{
+				text: `Pour the ${word} over it.`,
+				references: [{ word, groupName: null, ingredientName: word }],
+				times: []
+			}
+		]
+	});
+	const stranger = await browser.newContext({ viewport: { width: 320, height: 800 } });
+	try {
+		await setPublicShares(page, true);
+		const share = await createPublicShare(page, cake.id);
+		const reader = await stranger.newPage();
+		await reader.goto(share.path);
+		await lineOf(reader, word).click();
+		// Beside the ring stands the line's own amount, not another way to write it.
+		await expect(reader.locator('[data-thread-ring] ~ * [data-thread-through]').first()).toHaveText(
+			/^\s*3\.05\sservings/
+		);
+		const past = () =>
+			reader.locator('[data-recipe-chip]').evaluate((chip) => {
+				const text = document.createRange();
+				text.selectNodeContents(chip);
+				const right = Math.max(...[...text.getClientRects()].map((r) => r.right));
+				return right - chip.getBoundingClientRect().right;
+			});
+		await expect.poll(past).toBeLessThanOrEqual(0);
+	} finally {
+		await stranger.close();
+		await setPublicShares(page, false);
+	}
+});
+
 test('the share dialog, the editor and the dough say what a public link shows', async ({
 	page
 }) => {

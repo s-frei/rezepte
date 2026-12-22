@@ -19,3 +19,25 @@ export async function loadRecipeBySlug(slug: string): Promise<Recipe> {
 		throw err;
 	}
 }
+
+const kept = new Map<string, Promise<Recipe>>();
+
+/** `loadRecipeBySlug`, but for a recipe `keepRecipes` holds without the way to the service. */
+export const loadKept = (slug: string): Promise<Recipe> => kept.get(slug) ?? loadRecipeBySlug(slug);
+
+/**
+ * Reads the recipes ahead that cook mode switches between, so a switch shows
+ * the next one at once. They stay as they are until `dropKept`, when the cook
+ * leaves cook mode.
+ */
+export function keepRecipes(slugs: string[], here: Recipe[]): void {
+	for (const recipe of here) kept.set(recipe.slug, Promise.resolve(recipe));
+	for (const slug of slugs) {
+		if (kept.has(slug)) continue;
+		const read = loadRecipeBySlug(slug);
+		kept.set(slug, read);
+		read.catch(() => kept.delete(slug));
+	}
+}
+
+export const dropKept = (): void => kept.clear();

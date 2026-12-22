@@ -34,20 +34,21 @@ let leaving: Promise<void> | null = null;
 /**
  * Leaves a page that is done (saved, canceled, deleted, gone) for `href`
  * without leaving its entry behind: a step back when the previous entry is
- * `href`, else `href` replaces it.
+ * `href`, else `href` replaces it. `entry` is what that entry has to match
+ * when its query may say something else than `href`'s, as a cook step does.
  */
-export function leaveTo(href: string): Promise<void> {
-	leaving ??= leave(href).finally(() => (leaving = null));
+export function leaveTo(href: string, entry = href): Promise<void> {
+	leaving ??= leave(href, entry).finally(() => (leaving = null));
 	return leaving;
 }
 
-async function leave(href: string): Promise<void> {
+async function leave(href: string, entry: string): Promise<void> {
 	// A link pressed earlier preloaded its page, and SvelteKit serves that
 	// preload to the next navigation to it, popstate or `goto`, however old:
 	// after a delete it still held the deleted list. An invalidation that
 	// matches nothing reruns no load and drops the preload.
 	await invalidate(() => false, true);
-	if (cameFrom(href)) {
+	if (cameFrom(entry)) {
 		const landed = new Promise((done) => addEventListener('popstate', done, { once: true }));
 		back();
 		await landed;

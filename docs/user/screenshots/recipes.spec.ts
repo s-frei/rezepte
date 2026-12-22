@@ -2,7 +2,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { isMobile, prepare, shot } from './helpers';
 
 const DETAIL = '/recipes/shepherd-s-pie';
-/** Room above the comments tabs in its shot: the 64px sticky header plus air. */
+/** Room above what a shot scrolls to: the 64px sticky header plus air. */
 const TAB_GAP = 110;
 
 test('recipe-detail', async ({ page }, testInfo) => {
@@ -10,6 +10,29 @@ test('recipe-detail', async ({ page }, testInfo) => {
 	await page.goto(DETAIL);
 	await expect(page.getByRole('heading', { level: 1, name: "Shepherd's Pie" })).toBeVisible();
 	await shot(page, 'recipe-detail');
+});
+
+test('linked-recipe', async ({ page }, testInfo) => {
+	await prepare(page, testInfo, { login: true });
+	await page.goto(DETAIL);
+	const mash = page.getByRole('button', { name: /Mashed Potatoes/ });
+	// Under its line in the ingredients and under the step that needs it.
+	const folds = page.locator('[aria-expanded="false"]').and(mash);
+	await expect(folds).toHaveCount(2);
+	await folds.last().click();
+	await folds.first().click();
+	await expect(folds).toHaveCount(0);
+	await page.mouse.move(0, 0);
+	// A phone has no room for the lines before it.
+	const heading = page.getByRole('heading', {
+		name: isMobile(testInfo) ? 'Mash topping' : 'Ingredients',
+		exact: true
+	});
+	await heading.evaluate(
+		(el, gap) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - gap),
+		TAB_GAP
+	);
+	await shot(page, 'linked-recipe');
 });
 
 test('comments', async ({ page }, testInfo) => {

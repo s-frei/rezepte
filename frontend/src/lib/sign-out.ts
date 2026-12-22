@@ -1,3 +1,4 @@
+import { toast } from 'svelte-sonner';
 import { goto } from '$app/navigation';
 import type { Path } from '$app/types';
 import { resolvePath } from '#lib/paths.js';
@@ -6,8 +7,11 @@ import { session } from '#lib/auth.svelte.js';
 import { signedOutTarget } from '#lib/device-accounts.js';
 import { disablePush } from '#lib/push.svelte.js';
 import { announceSession } from '#lib/session-broadcast.js';
+import { clearAll as clearTicks } from '#lib/recipe/checked.svelte.js';
+import { cookSession } from '#lib/recipe/cook-session.svelte.js';
 import { timers } from '#lib/recipe/timers.svelte.js';
 import { scanJobs } from '#lib/scan/jobs.svelte.js';
+import { sendHeld } from '#lib/ui/undo.js';
 
 /**
  * The one sign-out action (user menu and settings nav). The server call is
@@ -16,11 +20,18 @@ import { scanJobs } from '#lib/scan/jobs.svelte.js';
  * add another.
  */
 export async function signOut(): Promise<void> {
+	// An Undo left standing would put things back for the next person.
+	toast.dismiss();
+	// The deletes that waited behind one go out while the session still exists.
+	await sendHeld();
 	// Timers belong to whoever is signed in on this device; the next person
 	// starts clean, and this device gets no push for them. Both first, while
 	// the session still exists.
 	await disablePush();
 	timers.clear();
+	// What this tab remembers of the cooking goes with them.
+	cookSession.clearAll();
+	clearTicks();
 	try {
 		await logout();
 	} catch {

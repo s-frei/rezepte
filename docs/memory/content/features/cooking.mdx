@@ -3,7 +3,7 @@ title: Cooking
 description: The detail page's phone sheet and the full-screen cook mode - step in the URL, keys that stand down, wake lock, the inert ingredient sheet
 ---
 
-A cook reads a recipe on its detail page and cooks from `/recipes/[slug]/cook`, a full-screen step-by-step mode for a phone propped up on the counter. The cook's position in the steps lives only in the browser's URL; the service never hears of it. The detail page is `frontend/src/lib/components/recipe/RecipeView.svelte`, the cook page `frontend/src/routes/recipes/[slug]/cook/+page.svelte`. [Scaling servings](/features/servings-scaling) owns the stepper, rounding and copying; [Cook timers](/features/cook-timers) owns the timers.
+A cook reads a recipe on its detail page and cooks from `/recipes/[slug]/cook`, a full-screen step-by-step mode for a phone propped up on the counter. The cook's position in the steps lives only in the browser's URL; the service never hears of it. The detail page is `frontend/src/lib/components/recipe/RecipeView.svelte`, the cook page `frontend/src/routes/recipes/[slug]/cook/+page.svelte`. [Scaling servings](/features/servings-scaling) owns the stepper, rounding and copying; [Cook timers](/features/cook-timers) owns the timers, and [Linked recipes in cook mode](/features/linked-recipes-cooking) what a recipe that links others adds.
 
 <Callout type="warn" title="Traps">
 
@@ -35,15 +35,19 @@ A cook reads a recipe on its detail page and cooks from `/recipes/[slug]/cook`, 
 
 ### The step in the URL
 
-**The step on screen is `?step=N` (1-based).** The page opens there through `stepFromParam` (`frontend/src/lib/recipe/timers.ts`), which clamps it; a missing or invalid value means the first step. Every step change rewrites it with `replaceState` and no history entry, so a reload, a shared link and a timer's push all land on that step. Read it from `page.shallow?.url ?? page.url`: `replaceState` leaves `page.url` at the address the page loaded with ([Navigation](/conventions/svelte#navigation)). `back and forward return to the step the cook was on` holds it.
+**The step on screen is `?step=N` (1-based).** The page opens there through `stepFromParam` (`frontend/src/lib/recipe/timers.ts`), which clamps it; a missing or invalid value means the first screen. Every step change rewrites it with `replaceState` and no history entry, so a reload, a shared link and a timer's push all land on that step. Read it from `page.shallow?.url ?? page.url`, as the route's `address` does: `replaceState` leaves `page.url` at the address the page loaded with ([Navigation](/conventions/svelte#navigation)). `back and forward return to the step the cook was on` holds it.
 
-**Leaving goes back, not forward.** "Back to the recipe" and "Done" call `leaveTo` ([Interaction rules](/architecture/design-app-shell#leaving-a-finished-page)), so the browser's Back never drops the cook into cook mode again.
+**Leaving goes back, not forward.** "Back to the recipe" and "Done" call `leaveTo` ([Interaction rules](/architecture/design-app-shell#leaving-a-finished-page)), so the browser's Back never drops the cook into cook mode again. A linked recipe leaves [to the one that links it](/features/linked-recipes-cooking#the-address).
 
 ### Type size and long steps
 
 **The step is set in one of five sizes, for this visit only.** `TYPE_SIZES` and `TYPE_SIZE_CLASSES` in `frontend/src/lib/recipe/type-size.ts` own them, with `DEFAULT_TYPE_SIZE` in the middle. The choice is a plain `$state` with no storage key and no URL state. The control is `frontend/src/lib/components/cook/TypeSpecimen.svelte`; the step paragraph's hyphenation and width rules are commented in the cook route.
 
-**A step taller than its room hides the recipe title, then offers "Whole step".** Its `measure` attachment on the section sets `scrolls`, `atTop` and `atEnd`. `longFor` remembers the step and type size that overflowed, so the title does not return the moment hiding it makes the step fit. "Whole step" (`cook_whole_step`) opens the `reading` view: only text, type size and timer dock stay, arrows and swipes page nothing, and `Escape` or Back closes it with focus on the button.
+**A step taller than its room hides the recipe title, then offers "Whole step".** Its `measure` attachment on the section sets `scrolls`, `atTop` and `atEnd`. `longFor` remembers the step and type size that overflowed, so the title does not return the moment hiding it makes the step fit. The room kept free under the text for the button does not count, or it would never leave again.
+
+**The view ends on a whole line.** `lineBoxes` measures the lines, a chip with its whole box, and the mask cuts between two of them: the last line in view is dimmed but readable, one that would show in part does not show at all. The nested note cuts the same way.
+
+"Whole step" (`cook_whole_step`) opens the `reading` view: only text, type size and timer dock stay, arrows and swipes page nothing, and `Escape` or Back closes it with focus on the button.
 
 ### Keyboard, pointer and motion
 
@@ -55,7 +59,7 @@ A cook reads a recipe on its detail page and cooks from `/recipes/[slug]/cook`, 
 
 **`ScreenWakeLock` in `frontend/src/lib/recipe/wake-lock.svelte.ts` keeps the screen on while it can.** Cook mode and shopping mode call `onMount(() => wakeLock.hold())`; `hold` re-acquires the lock on `visibilitychange` to visible, since the browser drops it for a hidden tab. A generation counter bumped by every acquire and release makes a request that resolves after the page left release its sentinel. `active` is true only while a sentinel is held, so the "screen stays on" caption appears only when the lock is real.
 
-**The ingredient sheet is a plain fixed panel made modal with `inert`.** It carries `role="dialog"` and `aria-modal="true"` and takes focus when it opens, returning it to the toggle. It owns `Escape` with `preventDefault` so the page handler does not leave cook mode. The rest of the page is `inert` through a `display: contents` wrapper ([Accessibility](/conventions/svelte#accessibility)). It reuses `ServingsStepper` and `IngredientList`, so servings and ticks are the detail page's state. Without ingredients its toggle is hidden, and without steps the cook route redirects to the detail page (`+page.ts`, `307`).
+**The ingredient sheet is a plain fixed panel made modal with `inert`.** It carries `role="dialog"` and `aria-modal="true"` and takes focus when it opens, returning it to the toggle. It owns `Escape` with `preventDefault` so the page handler does not leave cook mode. The rest of the page is `inert` through a `display: contents` wrapper ([Accessibility](/conventions/svelte#accessibility)). It reuses `ServingsStepper` and `IngredientList`, so servings and ticks are the detail page's state. Without ingredients its toggle is hidden. Where [`hasSteps`](/features/linked-recipes-cooking#the-address) fails, the cook route redirects to the detail page (`+page.ts`, `307`).
 
 ## Why it is this way
 

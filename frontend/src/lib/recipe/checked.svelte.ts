@@ -33,6 +33,10 @@ export function toggleAll(all: string[]): void {
 	saveCheckedKeys(keys);
 }
 
+/** The keys ticked in a recipe, those of the recipes its lines link included. */
+export const ticksOf = (recipeId: string): string[] =>
+	[...keys].filter((key) => belongsToRecipe(key, recipeId));
+
 /** Drops every tick (on sign-out). */
 export function clearAll(): void {
 	keys.clear();
@@ -41,10 +45,6 @@ export function clearAll(): void {
 
 /** Drops every checked key belonging to `recipeId` (e.g. once it's deleted). */
 export function clear(recipeId: string): void {
-	for (const key of [...keys]) {
-		if (belongsToRecipe(key, recipeId)) {
-			keys.delete(key);
-		}
-	}
+	for (const key of ticksOf(recipeId)) keys.delete(key);
 	saveCheckedKeys(keys);
 }

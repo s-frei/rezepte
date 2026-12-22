@@ -1,0 +1,77 @@
+---
+title: Linked recipes in cook mode
+description: Cooking a recipe together with those it links - the way in and back out, the amount handed over, the switch control, and what one level deeper may do
+---
+
+A cook who makes a tart also makes its dough. Cook mode of the tart, the **holder**, opens each recipe it links, and leads back to the step that was left. The page is the same `frontend/src/routes/recipes/[slug]/cook/+page.svelte` as for any recipe ([Cooking](/features/cooking)); [Linked recipes](/features/linked-recipes) owns the link itself.
+
+<Callout type="warn" title="Traps">
+
+- The way back is in the address, never in `page.state` or a bare `history.back()` ([The address](#the-address)).
+- Moving between two recipes keeps the page mounted, so anything opened over a step is closed in `afterNavigate` ([The address](#the-address)).
+- A step that fits without links must fit with them; `a linked recipe costs a step no room` compares the two at 320×640.
+
+</Callout>
+
+## How it works
+
+### The address
+
+**A linked recipe opens at `?step=&from=&fromStep=&amount=`, and `cookPath` in `timers.ts` is the one builder.** `from` is the holder's slug, `fromStep` the step left there (0 is the screen before step 1), `amount` the servings needed. A timer stores the same fields, so the dock, the banner and a push open the dough inside its tart.
+
+**`+page.ts` loads the holder and drops a `from` that does not hold.** The holder must be readable, link this recipe and pass `hasSteps`; otherwise the recipe cooks on its own and leaves to its own page. `hasSteps` (`fill.ts`: steps of its own or of a recipe it links) also shows the recipe page's button. A linked recipe without own steps sends the cook back to the holder.
+
+**The arrow, `Escape` and "Keep cooking" all call `leave`, which is `leaveTo` on the holder's address.** Entering pushes one history entry and switching between linked recipes replaces it, so one Back is enough. The entry below is the holder's at any step (`leaveTo`'s second argument), so arrow and Back land on the same one; `fromStep` serves where there is none.
+
+**Back closes the open ingredient sheet or recipe list first, and never enters a finished cooking.** Either is an entry of its own (`backEntry`, `page.state.over`), so Back closes it also on a page loaded by its address, Forward opens it again, and `cookSession.over` brings it back after a reload. "Done" marks the visit `finished`; a Back that still lands on one of its entries, left there by a reload, goes on to the recipe page.
+
+**When the holder is not below, as on a pasted address, `seedBack` writes it there once.** SvelteKit loads that entry only when it is reached, and `afterNavigate` finishes the way. The linked recipe goes on top with `goto`, never `pushState`: a Forward onto a shallow entry loads nothing and showed the holder under the dough's address.
+
+### This visit
+
+**`cookSession` holds what belongs to one visit**: each linked recipe's step, which linked ones are done, and a changed amount. A linked recipe has its own entries in each holder, so a dough done for the tart starts fresh in the pizza. It lives in `sessionStorage` under `rezepte:cook-`; deleting a recipe clears its entries, signing out all of them and the ticks. "Done" on the holder starts its linked recipes over in that holder: their steps and checks go, a changed amount stays.
+
+**"Start over" under the cards takes back all that was begun, for a dish left without "Done".** It shows once a linked recipe was opened, done or changed, or an ingredient of any of them ticked (`begun`). It drops steps, checks, amounts and ticks; the dish keeps its servings. Undo puts back only what nothing newer stands for. Timers run on. A linked recipe's own ticks are kept per recipe, not per holder, so they are gone in its other holders too.
+
+**The amount is the need of the holder, until the cook changes it.** `amountOf` is the one answer for steps, sheet and control: the cook's change, dropped once the need is another one, else the address's amount, which a timer keeps from its start, else the need. `neededServings` adds up every line that links the recipe at the holder's servings, since a dough for base and lid is made once. The stepper in the ingredient sheet then reads "1 of 3 servings" and offers a reset. The recipe's own remembered servings are never read or written.
+
+### The screen before step 1
+
+**"Goes with it" is step -1 of a recipe with links, `?step=0`.** One card per linked recipe stands in the order of `linkedOrder`, with the name, and under it a `DotLine`, which breaks between facts. That begins with its time, or once started "Step 2 of 4", a timer or the check, and the amount; every step that needs it (`atSteps`) has a line of its own. A phone on its side has two columns that scroll. A card without steps opens the ingredient sheet at that recipe.
+
+**A holder with no steps of its own has only this screen.** Its header keeps the bar's room, so the switch stays in place on the way into a recipe. Its main button opens the next recipe not done (`upNext`), and is "Done" once all are.
+
+### The switch control
+
+**`RecipeRail` shows the recipes side by side from 768 px while every name fits; `RecipeSwitch` is a bar that unfolds everywhere else.** The rail stays mounted but invisible when it does not fit, because only then can it see that it fits again. Both list only recipes with steps, and both move the focus with the arrow keys, never the recipe.
+
+**The open list lies over the bar and the step, so nothing under it moves.** The open recipe's book, name and chevron move out of the bar into its row (`row-part`). A pick, a tap beside it, a new step, the focus leaving it, Back and `Escape` fold it. The step behind dims and takes no tap. A pick shows at once: `picked` holds it until the recipe's page is there, and picking the recipe on screen drops the one still loading. `keepRecipes` reads the linked recipes ahead and holds them until the cook leaves cook mode, so a switch waits for nothing.
+
+**`StateMark` is the one sign of what goes on in a recipe**: a ringing bell before a running ring before the check of a done one. `RecipeRow` is the one row, in the open list and on the cards. The folded bar shows only timers: a check there reads as the open recipe's. It names a ringing recipe only where that name shows whole.
+
+**The control pays for its height.** It takes the recipe title's place and tightens the space around a long step. The header's spacing follows only the screen (`snug`), so nothing in it moves from step to step. Below 480 px it moves into the header, where a folded name is cut after two lines; the open list has it whole. Below 700 px a ringing banner, which names its recipe, replaces the bar, in the header too. Over the open ingredient sheet the banner stands on top, in reach of one tap.
+
+### The name in a step
+
+**The linked recipe's name is a chip like the timer's, both on `chipClass` in `StepText.svelte`.** Each is one box that goes to the next line whole. Only a name wider than the line wraps, inside its box, with the icon on its first line. A name inside a photo phrase stays plain: the phrase is a button already.
+
+### One level deeper
+
+**A recipe the linked one links in turn is named and opens nothing.** Its chip is an outline with a closed book, and a tap shows a note over the bottom of the step that names the recipe to open instead, cut past 70 characters. `covered` on the cook page keeps the note's height free under the text, so the step moves only when the note would lie on it. In the sheet it is a row that ticks, with a caption. `passiveLinks` on `IngredientList` keeps every link out of the sheet, so nothing there leaves cook mode.
+
+## Why it is this way
+
+**The way back is an address because history is not reliable.** After a reload, from a notification or on a pasted address, the entry below is anything.
+
+## Rejected
+
+- **A chip that wraps like words, a piece per line.** An outline open at the line's end and open again on the next looks broken, and closed pieces read as two recipes.
+- **A row per linked recipe under each step.** It repeats what the sentence says and takes the room of the step.
+- **A strip of names that scrolls sideways on a phone.** It cuts names and hides that there are more.
+- **An underlined name.** It reads as a way out of cook mode.
+- **The recipe's remembered servings as the amount.** Cooking a third of the dough for one tart would change what its own page shows next week.
+
+## Limits
+
+- Without the Navigation API nothing is written below a pasted address, and Back is the browser's own; the arrow is right everywhere.
+- The visit ends with "Done" or "Start over" on the holder, or with the tab, which a browser or an installed app may keep for weeks: a tart left before its last step still has its dough done then. The tart itself always opens on its first screen.

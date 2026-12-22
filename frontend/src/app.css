@@ -975,6 +975,17 @@
 }
 
 /*
+ * A part of the open recipe's row that comes out of the bar the list unfolds
+ * from (`RecipeSwitch`), which sets where it starts. With `--unfold` at 1, or
+ * unset, it is in its place.
+ */
+@utility row-part {
+	--back: calc(1 - var(--unfold, 1));
+	translate: calc(var(--back) * var(--from-x, 0px)) calc(var(--back) * var(--from-y, 0px));
+	scale: calc(1 - var(--back) * (1 - var(--from-scale, 1)));
+}
+
+/*
  * A text area's fades: its text runs out under a fade rather than being cut
  * by the box, and only where more is out of sight (`scrollFades` in
  * `#lib/ui/scroll-fades.ts` sets `data-above` / `data-below`). On the box

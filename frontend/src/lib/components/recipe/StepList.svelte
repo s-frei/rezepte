@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import type { IngredientGroup, LinkedContent, Step, StepPhoto } from '#lib/api/recipes.js';
 	import {
 		linkedPlaces,
@@ -10,8 +10,11 @@
 	} from '#lib/recipe/links.js';
 	import LinkedSteps from './LinkedSteps.svelte';
 	import StepText from './StepText.svelte';
+	import { foldOpen, keepFold } from '#lib/recipe/folds.js';
+	import { unfold } from '#lib/ui/unfold.svelte.js';
 	import Button from '#lib/components/ui/Button.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { revealAndFlash } from '#lib/ui/reveal.js';
 
 	let {
 		steps,
@@ -90,19 +93,50 @@
 	const before = $derived(asides.filter((aside) => aside.at === null));
 
 	const uid = $props.id();
+	/** The folds that are open, by `key`. */
+	const open = $state<Record<string, boolean>>(
+		Object.fromEntries(untrack(() => asides).map(({ key }) => [key, foldOpen(key)]))
+	);
+	function setOpen(key: string, on: boolean) {
+		open[key] = on;
+		keepFold(key, on);
+	}
+	/** The fold a name in step `at` stands for: its own, else where the recipe is made. */
+	const foldOf = (id: string, at: number) => {
+		const all = asides.filter((one) => one.recipe.id === id);
+		return all.find((one) => one.at === at) ?? all.at(0);
+	};
+	let list = $state<HTMLElement>();
+
+	async function openFold(id: string, at: number) {
+		const one = foldOf(id, at);
+		if (!one) return;
+		if (one.at === at) {
+			setOpen(one.key, !open[one.key]);
+			return;
+		}
+		setOpen(one.key, true);
+		if (one.at === null) whole = true;
+		await tick();
+		const fold = list?.parentElement?.querySelector<HTMLElement>(
+			`[data-fold="${CSS.escape(one.key)}"]`
+		);
+		// The head, not the fold's middle: open, it is taller than a phone.
+		const head = fold?.querySelector('button');
+		if (head) revealAndFlash(head, head, fold!);
+	}
+
 	/** Past this many before step 1, the rest is a count that unfolds them. */
 	const LIMIT = 3;
-	let whole = $state(false);
+	let whole = $state(untrack(() => before.slice(LIMIT).some(({ key }) => open[key])));
 	let beforeBox = $state<HTMLElement>();
 	// Never folds a single one away: its row is as tall as the count.
-	const hidden = $derived(
-		!whole && !still && before.length > LIMIT + 1 ? before.length - LIMIT : 0
-	);
+	const rest = $derived(!still && before.length > LIMIT + 1 ? before.slice(LIMIT) : []);
 
 	const line =
 		"before:pointer-events-none before:absolute before:border-l-2 before:border-(--thread-ink) before:content-['']";
 
-	async function unfold() {
+	async function showRest() {
 		whole = true;
 		await tick();
 		// The count held the focus and is gone.
@@ -113,6 +147,7 @@
 {#snippet aside({ key, recipe, servings, need, typed, note, noteOpen }: Aside)}
 	<LinkedSteps
 		id="{uid}-{key}"
+		bind:open={() => !!open[key], (on) => setOpen(key, on)}
 		{recipe}
 		{servings}
 		{need}
@@ -124,20 +159,27 @@
 	/>
 {/snippet}
 
+{#snippet folds(all: Aside[])}
+	{#each all as one (one.key)}
+		<div data-fold={one.key} class="rounded-md">{@render aside(one)}</div>
+	{/each}
+{/snippet}
+
 {#if before.length > 0}
 	<div bind:this={beforeBox} class="mb-[22px] flex max-w-[calc(68ch+52px)] flex-col gap-1">
-		{#each before.slice(0, before.length - hidden) as one (one.key)}
-			{@render aside(one)}
-		{/each}
-		{#if hidden}
-			<Button variant="text-quiet" onclick={unfold} class="ml-[52px] min-h-11 self-start"
-				>{m.names_more({ count: hidden })}</Button
+		{@render folds(before.slice(0, before.length - rest.length))}
+		{#if rest.length && whole}
+			<!-- Grows out of the count's row. -->
+			<div transition:unfold={{ from: 44 }} class="flex flex-col gap-1">{@render folds(rest)}</div>
+		{:else if rest.length}
+			<Button variant="text-quiet" onclick={showRest} class="ml-[52px] min-h-11 self-start"
+				>{m.names_more({ count: rest.length })}</Button
 			>
 		{/if}
 	</div>
 {/if}
 
-<ol class="flex flex-col gap-[22px]">
+<ol bind:this={list} class="flex flex-col gap-[22px] [--chip-ground:var(--color-background)]">
 	{#each steps as step, index (index)}
 		{@const here = asides.filter((one) => one.at === index)}
 		<li class="flex gap-4 {here.length ? 'threaded' : ''}">
@@ -166,12 +208,22 @@
 						{groups}
 						{servings}
 						{baseServings}
+						{linked}
 						onphoto={onphoto && ((photo, trigger) => onphoto(photo, trigger, index + 1))}
+						onlink={still ? undefined : ({ id }) => openFold(id, index)}
+						foldOf={(id) => {
+							const fold = foldOf(id, index);
+							if (!fold) return;
+							return fold.at === index
+								? { open: !!open[fold.key], id: `${uid}-${fold.key}` }
+								: 'elsewhere';
+						}}
 					/>
 				</p>
 				{#each here as one, i (one.key)}
 					<div
-						class="{line} relative -ml-[52px] pt-1.5 before:top-0 before:left-[17px] {i ===
+						data-fold={one.key}
+						class="{line} relative -ml-[52px] rounded-md pt-1.5 before:top-0 before:left-[17px] {i ===
 						here.length - 1
 							? 'before:h-2.5'
 							: 'before:bottom-0'}"

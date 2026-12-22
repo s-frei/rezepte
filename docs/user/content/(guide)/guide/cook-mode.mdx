@@ -14,15 +14,28 @@ Cook mode shows one step at a time in large type, with timers and the ingredient
 
 ## Start cooking
 
-Cook mode needs at least one step. On a recipe's page, click **Cook mode** in the top bar. On a phone, tap **Start cook mode** above the ingredients.
+Cook mode needs at least one step, the recipe's own or one of a recipe it links. On a recipe's page, click **Cook mode** in the top bar. On a phone, tap **Start cook mode** above the ingredients.
 
 Press `Esc`, or tap **Back to the recipe** in the header, to leave cook mode.
 
 ## Move through the steps
 
-Swipe, tap **Next** and **Back**, or press `←` and `→`. **Done** on the last step takes you back to the recipe.
+Swipe, tap **Next** and **Back**, or press `←` and `→`. **Done** on the last step takes you back to the recipe. In a recipe without steps of its own, the button opens the next linked recipe you have not cooked, such as **Cook yeast dough**. After the last it reads **Done**.
 
 An ingredient linked in a step shows its quantity in parentheses, "onion **(1)**", scaled to your servings.
+
+## Cook a recipe with the recipes it links
+
+A recipe that [links others](/guide/linked-recipes) opens on **Goes with it**: each linked recipe with the amount you need, the steps that need it and how long it takes.
+
+1. Tap a card, or the recipe's name in a step, to cook that recipe. Its amounts are the ones your dish needs.
+2. Tap **Keep cooking** on its last step, or the arrow in the header, to return to the step you left.
+
+- **Switch recipes.** The bar under the progress line names the open recipe. Tap it to see the others; a tap beside the list or your browser's Back closes it. On a wide screen they stand side by side.
+- **Make more or less of it.** Open **Ingredients** in the linked recipe and tap `−`/`+`. **Reset** returns to the amount your dish needs.
+- **Pick up where you left off.** Each card on **Goes with it** says how far you are, such as **Step 2 of 4**, or has a check once the recipe is done.
+- **Cook it again.** **Done** on your dish sets the linked recipes back to their first step. If you left before that, tap **Start over** on **Goes with it**: it also clears every tick, your dish's too, and the amounts you changed in the linked recipes. Timers keep running.
+- **A closed book** marks a recipe the linked one links in turn. To cook that one too, open the linked recipe on its own.
 
 ## Run timers<NewIn release="v1.3.0" />
 
@@ -30,7 +43,7 @@ Tap a time in a step, such as "20 minutes", to start its timer. For a range like
 
 - **See your timers.** They sit above **Next**. On a phone they fold into one capsule; tap it to see them all.
 - **Pause, resume or stop.** Tap a timer's ring to pause or resume it, ✕ to stop it, or its name to go to its step.
-- **When one ends.** A **Done** banner appears and a chime sounds for up to two minutes. The banner stays until you tap **Off**.
+- **When one ends.** A **Done** banner appears and a chime sounds for up to two minutes. The banner stays until you tap **Off**. Tap another recipe's banner to go to its step.
 - **Leave cook mode.** Timers keep running, even after a reload. The next one to end shows at the bottom of the screen. A timer that ended during a reload plays its sound only after your first tap.
 
 Allow notifications when the browser asks. A timer that ends while your phone is locked then sends a notification that opens its step.
@@ -57,7 +70,7 @@ A step taller than the screen scrolls. **Whole step** at its end shows only the 
 
 ## Check ingredients
 
-Tap the **Ingredients** bar at the bottom to open the list. It uses the servings you chose on the recipe, and its `−`/`+` changes them. Items you check off here are checked on the recipe too.
+Tap the **Ingredients** bar at the bottom to open the list. It uses the servings you chose on the recipe, and its `−`/`+` changes them. Items you check off here are checked on the recipe too. Your browser's Back closes the list first.
 
 <Screenshot name="cook-mode-sheet" mobile caption="The ingredient list open in cook mode" />
 

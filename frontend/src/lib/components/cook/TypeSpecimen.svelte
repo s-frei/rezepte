@@ -40,7 +40,7 @@
 	     per browser's reading of the font's metrics. -->
 	<Popover.Trigger
 		aria-label={m.cook_type_size()}
-		class="inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-border bg-background hover-tint font-display text-text transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary active:scale-[.98] max-md:size-11"
+		class="relative inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-border bg-background hover-tint font-display text-text transition before:absolute before:-inset-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary active:scale-[.98] max-md:size-11"
 	>
 		<span class="inline-flex items-baseline" aria-hidden="true">
 			<span class="text-body-lg font-medium [text-box:trim-both_cap_alphabetic]">A</span><span
@@ -55,7 +55,7 @@
 					<div {...wrapperProps} class="z-50">
 						<div
 							{...props}
-							class="w-[min(22rem,calc(100vw-2.5rem))] rounded-2xl bg-surface-elevated px-5 pt-3 pb-4 shadow-dialog outline-none"
+							class="z-50 w-[min(22rem,calc(100vw-2.5rem))] rounded-2xl bg-surface-elevated px-5 pt-3 pb-4 shadow-dialog outline-none"
 							transition:fly={{ y: -8, duration }}
 						>
 							<!-- A type specimen: every size sits on one shared baseline,

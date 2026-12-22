@@ -1,7 +1,7 @@
 <script lang="ts">
 	import '../app.css';
 	import { onMount, type Snippet } from 'svelte';
-	import { Toaster } from 'svelte-sonner';
+	import { toast, Toaster } from 'svelte-sonner';
 	import { afterNavigate, goto, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import AppShell from '#lib/components/shell/AppShell.svelte';
@@ -10,6 +10,7 @@
 	import ListImportDialog from '#lib/components/shopping/ListImportDialog.svelte';
 	import { listHref } from '#lib/shopping/href.js';
 	import { listImport } from '#lib/shopping/new-list.svelte.js';
+	import { headedTop } from '#lib/components/ui/BottomSheet.svelte';
 	import IosInstallSheet from '#lib/components/install/IosInstallSheet.svelte';
 	import { authPages, session } from '#lib/auth.svelte.js';
 	// Imported here, before any page mounts, so the install state takes over
@@ -33,9 +34,51 @@
 
 	let { children }: { children: Snippet } = $props();
 
-	const toastsUp = $derived(openDialogs.any || (narrow.current && openDialogs.menu));
-	/** Where the toasts go up there: below the notch. */
-	const overDialog = { top: 'calc(16px + env(safe-area-inset-top))' };
+	// At the bottom of cook mode is its big button, of a dialog its actions, of
+	// a phone's menu its entries.
+	const cooks = $derived(page.route.id === '/recipes/[slug]/cook');
+	const wantsUp = $derived(cooks || openDialogs.any || (narrow.current && openDialogs.menu));
+	const toastsCentered = $derived(cooks || narrow.current);
+	// A toast stays at the edge it came in at until its exit has run; another
+	// page starts anew. svelte-sonner names a toast active until its exit begins
+	// and removes it 200ms later (its TIME_BEFORE_UNMOUNT, not exported).
+	const TOAST_EXIT = 200;
+	const toasting = $derived(toast.getActiveToasts().length > 0);
+	let toastShows = $state(false);
+	$effect.pre(() => {
+		if (toasting) {
+			toastShows = true;
+			return;
+		}
+		const gone = setTimeout(() => (toastShows = false), TOAST_EXIT + 50);
+		return () => clearTimeout(gone);
+	});
+	let toastsUp = $state(false);
+	let toastsOn: string | null = null;
+	$effect.pre(() => {
+		if (!toastShows || page.route.id !== toastsOn) toastsUp = wantsUp;
+		toastsOn = page.route.id;
+	});
+	// Up there it stands below the page's bar or head row, whatever their
+	// height; beside a dialog, whose dim covers them, just below the edge.
+	let covered = $state(0);
+	$effect(() => {
+		void page.route.id;
+		if (!toastsUp || !toasting) return;
+		const measure = () => (covered = headedTop());
+		const bars = new ResizeObserver(measure);
+		for (const bar of document.querySelectorAll('[data-covers-top]')) bars.observe(bar);
+		// The head row comes and goes with the page.
+		addEventListener('scroll', measure, { passive: true });
+		measure();
+		return () => {
+			bars.disconnect();
+			removeEventListener('scroll', measure);
+		};
+	});
+	const toastsTop = $derived(
+		`max(calc(16px + env(safe-area-inset-top)), ${toastsCentered ? covered + 8 : 0}px)`
+	);
 
 	// /login, /welcome (a setup or reset link's landing page), /forgot-password
 	// and /confirm-email are reachable with no session at all (see
@@ -202,22 +245,23 @@
      undo toast lay over the nav for its whole life. The action's hit area
      grows into the toast's padding to a finger's 44px: 11px each way from
      the padding box, which the 24px button's border leaves 22px tall. While
-     a dialog or sheet is open, or a menu on a phone, they show at the top: at
-     the bottom they would cover its actions, and a tap meant for "Fertig" would land on one. From
-     `md` at the right, over a dialog's empty corner and not its title.
+     a dialog or sheet is open, or a menu on a phone, and in cook mode, they
+     show at the top: at the bottom they would cover its actions or the big
+     button, and a tap meant for "Fertig" would land on one. From `md` a
+     dialog has them at the right, over its empty corner and not its title.
      The action goes under a text that does not fit on one line beside it. -->
 <Toaster
 	class="font-sans!"
-	position={toastsUp ? (narrow.current ? 'top-center' : 'top-right') : undefined}
+	position={toastsUp ? (toastsCentered ? 'top-center' : 'top-right') : undefined}
 	offset={toastsUp
-		? overDialog
+		? { top: toastsTop }
 		: players
 			? { bottom: `${(dock ? 140 : 84) + stacked}px`, right: '24px' }
 			: dock
 				? { bottom: dockClear }
 				: undefined}
 	mobileOffset={toastsUp
-		? overDialog
+		? { top: toastsTop }
 		: players
 			? { bottom: `${(dock ? 140 : 68) + stacked}px` }
 			: dock

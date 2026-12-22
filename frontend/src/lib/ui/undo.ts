@@ -12,6 +12,12 @@ export const undoable = (undo: () => void) => ({
 	action: { label: m.common_undo(), onClick: undo }
 });
 
+/** What `sendHeld` calls: the deletes each mounted caller holds. */
+const holders = new Set<() => unknown[]>();
+
+/** Sends every held delete now; resolves once they are answered. For the sign-out, after which they would be refused. */
+export const sendHeld = () => Promise.allSettled([...holders].flatMap((flush) => flush()));
+
 type Held<T> = { commit: (unloading: boolean) => T; toastId: string | number };
 
 /**
@@ -37,14 +43,18 @@ export function heldDeletes<T = void>() {
 	}
 
 	function flushAll(unloading = false) {
-		for (const key of [...held.keys()]) flush(key, unloading);
+		return [...held.keys()].map((key) => flush(key, unloading));
 	}
+	holders.add(flushAll);
 
 	// Any navigation commits what is held (a page that stays mounted across
 	// routes would otherwise commit against the next route's state); a PWA
 	// sent to the background or killed within the toast's seconds commits too.
-	beforeNavigate(({ willUnload }) => flushAll(willUnload));
-	onDestroy(() => flushAll());
+	beforeNavigate(({ willUnload }) => void flushAll(willUnload));
+	onDestroy(() => {
+		flushAll();
+		holders.delete(flushAll);
+	});
 	onMount(() => {
 		const hide = () => flushAll(true);
 		const hidden = () => document.visibilityState === 'hidden' && hide();

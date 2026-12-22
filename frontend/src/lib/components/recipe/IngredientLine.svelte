@@ -6,6 +6,7 @@
 	import type { Ingredient, RecipeRef } from '#lib/api/recipes.js';
 	import { lineUnit, linkTitle, type Link } from '#lib/recipe/links.js';
 	import { readFor } from '#lib/recipe/scale.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import LinkMark from './LinkMark.svelte';
 
 	// An ingredient's amount and its words, the two cells right of the tick in
@@ -20,6 +21,7 @@
 		to,
 		struck,
 		href,
+		own = false,
 		hung = false,
 		class: klass = '',
 		children,
@@ -35,6 +37,8 @@
 		struck: boolean;
 		/** The way to the recipe the line names. */
 		href?: ResolvedPathname;
+		/** The line names a recipe that opens nowhere from here: a closed book, and a line that says so. */
+		own?: boolean;
 		/** As `LinkMark`'s. */
 		hung?: boolean;
 		class?: string;
@@ -71,14 +75,21 @@
 	<!-- German compounds ("Rinderhackfleischbällchen") outrun a 320px row, so
 	     they hyphenate; the limit keeps "Muskatnuss" whole on the next line. -->
 	<span class="min-w-0 flex-1 break-words hyphens-auto [hyphenate-limit-chars:12_6_6]">
-		{#if link?.recipe}
+		{#if link?.recipe || own}
 			<span class={struck ? 'text-text-muted' : 'text-text'}>
 				<!-- Struck like any line, but not the "×" nor the book. -->
 				{#if unit}<span
 						class="font-semibold {ink} {ingredient.linkedAs === 'servings' ? 'strike' : ''}"
 						data-struck={strike}>{unit}</span
 					>{/if}
-				<LinkMark after={!!unit} caption={linkTitle(ingredient, link)} {href} {struck} {hung} />
+				<LinkMark
+					after={!!unit}
+					caption={linkTitle(ingredient, link)}
+					{href}
+					closed={own}
+					{struck}
+					{hung}
+				/>
 			</span>
 		{:else}
 			<!-- One struck run, so the space between unit and name is struck too. -->
@@ -91,6 +102,9 @@
 		{/if}
 		{#if ingredient.note}
 			<span class="text-caption text-text-muted">({ingredient.note})</span>
+		{/if}
+		{#if own}
+			<span class="block text-caption text-pretty text-text-muted">{m.cook_own_only()}</span>
 		{/if}
 		{@render children?.()}
 	</span>

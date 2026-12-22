@@ -35,7 +35,7 @@ A recipe needs only a title, so `RecipeView.svelte` (`frontend/src/lib/component
 
 ### Cook buttons need steps
 
-**Cook mode is offered only when `recipe.steps` is not empty.** The page's `cookable` hides the bar link and the phone's start button, and the cook route redirects without steps ([Cooking](/features/cooking#wake-lock-and-the-ingredient-sheet)). The share sheet leaves out a count that is zero.
+**Cook mode is offered only when `hasSteps` holds: the recipe has steps of its own, or one it links does** ([the address](/features/linked-recipes-cooking#the-address)). Else the page's `cookable` hides the bar link and the phone's start button, and the cook route redirects ([Cooking](/features/cooking#wake-lock-and-the-ingredient-sheet)). The share sheet leaves out a count that is zero.
 
 ### The head
 

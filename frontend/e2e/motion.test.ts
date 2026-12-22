@@ -19,7 +19,7 @@ import {
 	uniqueToken,
 	uploadImage
 } from './helpers';
-import { create, createDough, createTart, holdBack, line } from './linked-helpers';
+import { create, createDough, createTart, holdBack, line, lineOf } from './linked-helpers';
 
 // Motion on (the `motion` project): the paths most people run, and the
 // motion the product promises. A test here asserts the animation the page
@@ -3248,36 +3248,72 @@ async function expectSizeGlide(
 // it. The browser is told so as an animation of `height`, by Svelte's
 // `unfold` and by `glideHeight` alike.
 test.describe('what unfolds moves its neighbors along', () => {
-	type Step = { el: Element; from: number; to: number; faint: boolean };
-	/** Waits, after `act`, for an animated height of an element `selector` matches or that holds one; `faint` tells one that fades. */
+	type Step = { from: number; to: number; faint: boolean };
+	type Watched = { selector: string; heights: Step[] };
+	/**
+	 * Waits, after `act`, for an animated height of an element `selector`
+	 * matches or that holds one; `faint` tells one that fades on its way, past
+	 * the last bit where it turns into what it lies on.
+	 */
 	async function watchHeights(page: Page) {
 		await page.addInitScript(() => {
-			const w = window as unknown as { heights: Step[] };
+			const w = window as unknown as Watched;
 			w.heights = [];
 			const animate = Element.prototype.animate;
 			Element.prototype.animate = function (frames, options) {
 				const all = Array.isArray(frames) ? frames : [];
 				const [from, to] = [all[0]?.height, all.at(-1)?.height].map((h) => parseFloat(String(h)));
-				if (from !== to && !Number.isNaN(from + to)) {
-					const faint = all.some(({ opacity }) => Number(opacity ?? 1) < 1);
-					w.heights.push({ el: this, from, to, faint });
+				// Matched here and now: what folds away is gone from the page soon after.
+				const { selector, heights } = w;
+				const watched = selector && (this.matches(selector) || this.querySelector(selector));
+				if (watched && from !== to && !Number.isNaN(from + to)) {
+					const faint = all.some(
+						({ opacity, height }) =>
+							Number(opacity ?? 1) < 1 &&
+							parseFloat(String(height)) - Math.min(from, to) > Math.abs(to - from) / 20
+					);
+					// Whole pixels: a measured height comes with a float's noise.
+					heights.push({ from: Math.round(from), to: Math.round(to), faint });
 				}
 				return animate.call(this, frames, options);
 			};
 		});
 		return async (selector: string, act: () => Promise<unknown>) => {
-			await page.evaluate(() => ((window as unknown as { heights: unknown[] }).heights = []));
+			await page.evaluate((selector) => Object.assign(window, { selector, heights: [] }), selector);
 			await act();
-			const read = () =>
-				page.evaluate((selector) => {
-					const { heights } = window as unknown as { heights: Step[] };
-					const step = heights.find(({ el }) => el.matches(selector) || el.querySelector(selector));
-					return step && { from: step.from, to: step.to, faint: step.faint };
-				}, selector);
+			const read = () => page.evaluate(() => (window as unknown as Watched).heights[0]);
 			await expect.poll(read).toBeTruthy();
-			return (await read())!;
+			return await read();
 		};
 	}
+
+	test('the linked recipes before step 1, past the third', async ({ page }) => {
+		const glides = await watchHeights(page);
+		await login(page);
+		const token = uniqueToken();
+		const parts = await Promise.all(
+			[1, 2, 3, 4, 5].map((n) =>
+				create(page, {
+					title: `Part ${n} ${token}`,
+					steps: [{ text: 'Stir.', references: [], times: [] }]
+				})
+			)
+		);
+		const whole = await create(page, {
+			title: `Whole ${token}`,
+			ingredientGroups: [
+				{
+					name: null,
+					ingredients: parts.map((p) =>
+						line(p.title, 1, { linkedRecipeId: p.id, linkedAs: 'recipes' })
+					)
+				}
+			],
+			steps: [{ text: 'Serve.', references: [], times: [] }]
+		});
+		await page.goto(`/recipes/${whole.slug}`);
+		await glides('[data-fold]', () => page.getByRole('button', { name: /2 more/ }).click());
+	});
 
 	test('the group of a linked recipe once the list has enough of it', async ({ page }) => {
 		const glides = await watchHeights(page);
@@ -3318,6 +3354,28 @@ test.describe('what unfolds moves its neighbors along', () => {
 		// Read again, so the group starts anew inside its frame.
 		await glides('*', () => dialog.getByRole('button', { name: 'Pick a list' }).click());
 		await expect(enough).toBeVisible();
+	});
+
+	test('a timer in cook mode, from its start to its end', async ({ page }) => {
+		const glides = await watchHeights(page);
+		await page.clock.install({ time: new Date('2026-11-20T10:00:00') });
+		await login(page);
+		const recipe = await create(page, {
+			title: `Eggs ${uniqueToken()}`,
+			steps: [
+				{
+					text: 'Boil for 2 minutes.',
+					references: [],
+					times: [{ phrase: '2 minutes', seconds: 120 }]
+				}
+			]
+		});
+		await page.goto(`/recipes/${recipe.slug}/cook?step=1`);
+		const start = page.getByRole('button', { name: 'Start timer: 2 minutes' });
+		await glides('[data-timer-dock]', () => start.click());
+		await glides('[role="alert"]', () => page.clock.fastForward(120_000));
+		await glides('*', () => page.getByRole('button', { name: 'Off', exact: true }).click());
+		await expect(page.getByRole('alert')).toHaveCount(0);
 	});
 
 	test('the own page’s line about the list, once that is known', async ({ page }) => {
@@ -3433,5 +3491,167 @@ test.describe('what unfolds moves its neighbors along', () => {
 			page.getByRole('option', { name: 'Empty' }).click()
 		);
 		expect(frame.to).toBeGreaterThan(frame.from);
+	});
+
+	test.describe('on a phone', () => {
+		test.use(phone);
+
+		test('a toast leaves at the edge it came in at', async ({ page }) => {
+			await login(page);
+			const token = uniqueToken();
+			const tart = await createTart(page, token, await createDough(page, token));
+			await page.goto(`/recipes/${tart.slug}/edit`);
+			await page.getByRole('button', { name: /^Linked recipe: / }).click();
+			await page.evaluate(() => {
+				const w = window as unknown as { edges: Set<string | undefined> };
+				w.edges = new Set();
+				const look = () => {
+					for (const t of document.querySelectorAll<HTMLElement>('[data-sonner-toast]'))
+						w.edges.add(t.dataset.yPosition);
+					requestAnimationFrame(look);
+				};
+				look();
+			});
+			await page.getByRole('menuitem', { name: 'Unlink' }).click();
+			await page.getByRole('button', { name: 'Undo' }).click();
+			await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+			const edges = await page.evaluate(() => [
+				...(window as unknown as { edges: Set<string> }).edges
+			]);
+			expect(edges).toEqual(['top']);
+		});
+
+		test('the timers of cook mode, shown and hidden', async ({ page }) => {
+			const glides = await watchHeights(page);
+			await login(page);
+			const recipe = await create(page, {
+				title: `Eggs ${uniqueToken()}`,
+				steps: [
+					{
+						text: 'Boil for 2 minutes.',
+						references: [],
+						times: [{ phrase: '2 minutes', seconds: 120 }]
+					}
+				]
+			});
+			await page.goto(`/recipes/${recipe.slug}/cook?step=1`);
+			await glides('[data-timer-dock]', () =>
+				page.getByRole('button', { name: 'Start timer: 2 minutes' }).click()
+			);
+			// The panel grows out of the capsule and goes back into it, never see-through.
+			const capsule = page.getByRole('button', { name: 'Show all timers' });
+			const height = Math.round((await capsule.boundingBox())!.height);
+			const panel = '[aria-label="Hide timers"]';
+			const up = await glides(panel, () => capsule.click());
+			expect(up).toMatchObject({ from: height, faint: false });
+			expect(up.to).toBeGreaterThan(height);
+			const down = await glides(panel, () =>
+				page.getByRole('button', { name: 'Hide timers' }).click()
+			);
+			expect(down).toMatchObject({ to: height, faint: false });
+		});
+
+		test('the recipes of cook mode, never see-through, and "Start over"', async ({ page }) => {
+			const glides = await watchHeights(page);
+			await login(page);
+			const token = uniqueToken();
+			const tart = await createTart(page, token, await createDough(page, token));
+			await page.goto(`/recipes/${tart.slug}/cook?step=1`);
+			const open = await glides('[data-rows]', () => page.locator('[data-bar]').click());
+			expect(open.faint).toBe(false);
+			const closed = await glides('[data-rows]', () =>
+				page.locator('[data-rows] [aria-current]').click()
+			);
+			expect(closed.faint).toBe(false);
+			await page.goto(`/recipes/${tart.slug}/cook?step=0`);
+			await page.locator('[data-cook-card]').click();
+			await page.getByRole('button', { name: 'Next', exact: true }).click();
+			await page.keyboard.press('Escape');
+			await glides('button', () => page.getByRole('button', { name: 'Start over' }).click());
+		});
+
+		// The open list's row fades over the bar, whose name may break elsewhere.
+		test('a long name in the recipes of cook mode never shows twice', async ({ page }) => {
+			await login(page);
+			const token = uniqueToken();
+			const tart = await createTart(
+				page,
+				`with roasted tomatoes, garlic, lemon and the herbs of the garden ${token}`,
+				await createDough(page, token)
+			);
+			await page.goto(`/recipes/${tart.slug}/cook?step=1`);
+			await page.locator('[data-bar]').click();
+			const row = page.locator('[data-rows] [aria-current]');
+			await expect(row).toBeVisible();
+			await expect
+				.poll(() => row.evaluate((el) => el.closest('nav > div')!.getAnimations().length))
+				.toBe(0);
+			const seen = await row.evaluate(async (button: HTMLElement) => {
+				const list = button.closest('nav > div')!;
+				const name = button.querySelector('[data-name]')!;
+				// Paused in the frame it starts in, then read all the way.
+				button.click();
+				let glide: Animation | undefined;
+				while (!(glide = list.getAnimations()[0])) await new Promise(requestAnimationFrame);
+				glide.pause();
+				const end = Number(glide.effect!.getComputedTiming().endTime);
+				return Array.from({ length: 100 }, (_, i) => {
+					glide.currentTime = (end * i) / 100;
+					const over = Number(getComputedStyle(list).opacity);
+					const inRow = over * Number(getComputedStyle(name).opacity);
+					return Math.min(inRow, 1 - over);
+				});
+			});
+			expect(Math.max(...seen)).toBeLessThan(0.05);
+		});
+	});
+});
+
+// Counted in what the page does, never in time, which measures the machine.
+test.describe('what a motion costs', () => {
+	// WebKit lays out every row on the list's subgrid again for each frame of
+	// a fold: the rows hold the measured columns meanwhile, and an inherited
+	// `--unfold` would restyle all that is in the fold on each frame.
+	test('a linked line folds on rows that hold their columns, and frees them', async ({ page }) => {
+		await login(page);
+		const token = uniqueToken();
+		const dough = await createDough(page, token);
+		const tart = await createTart(page, token, dough);
+		await page.goto(`/recipes/${tart.slug}`);
+		const fold = lineOf(page, dough.title);
+		await expect(fold).toBeVisible();
+		await page.evaluate(() => {
+			const w = window as unknown as { held: string[]; animated: string[] };
+			w.held = [];
+			w.animated = [];
+			new MutationObserver((all) => {
+				for (const { target } of all)
+					if (target instanceof HTMLLIElement) w.held.push(target.style.gridTemplateColumns);
+			}).observe(document.querySelector('main')!, { attributeFilter: ['style'], subtree: true });
+			const animate = Element.prototype.animate;
+			Element.prototype.animate = function (keyframes, options) {
+				if (this.matches('[data-thread-panel]') && Array.isArray(keyframes))
+					w.animated.push(...keyframes.flatMap((frame) => Object.keys(frame)));
+				return animate.call(this, keyframes, options);
+			};
+		});
+		const rows = await fold.evaluate(
+			(el) => el.closest('ul')!.parentElement!.querySelectorAll(':scope > ul > li').length
+		);
+		await fold.click();
+		await expect(fold).toHaveAttribute('aria-expanded', 'true');
+		const seen = () =>
+			page.evaluate(() => {
+				const w = window as unknown as { held: string[]; animated: string[] };
+				return { held: w.held, animated: [...new Set(w.animated)] };
+			});
+		await expect.poll(async () => (await seen()).held.length).toBe(2 * rows);
+		const { held, animated } = await seen();
+		// Every row the same measured columns, then every row its subgrid again.
+		expect(new Set(held.slice(0, rows)).size).toBe(1);
+		expect(held[0]).toMatch(/^22px [\d.]+px minmax\(0(px)?, 1fr\)$/);
+		expect(held.slice(rows)).toEqual(Array(rows).fill(''));
+		expect(animated).toContain('height');
+		expect(animated).not.toContain('--unfold');
 	});
 });

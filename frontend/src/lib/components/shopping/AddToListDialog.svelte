@@ -379,6 +379,7 @@
 			<ServingsStepper
 				value={asked}
 				min={least}
+				ground="dialog"
 				{waiting}
 				unknown={waiting && !listed.list}
 				onchange={(next) => touched.set(target, clampServings(next))}

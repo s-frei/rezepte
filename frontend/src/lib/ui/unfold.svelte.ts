@@ -4,19 +4,20 @@ import { glidePace, glideTiming } from './ease.js';
 import { scrollBox } from './reveal.js';
 
 /**
- * The transition of what unfolds in place: it grows from nothing and
- * shrinks back.
+ * The transition of what unfolds in place: it grows from `from`, the height
+ * of what it lies on and hides at once (cook mode's timers and recipe list), or
+ * out of nothing, and shrinks back.
  * `clip`, not `hidden`, which the focus or a jump into it would scroll.
  * At the glide's pace, as is what moves with it (`Thread`'s ring, a name's
- * book). What is inside follows by `--unfold`, 0 to 1. A margin on it would
- * collapse through this box, so the box is a `flow-root`.
+ * book). A margin on it would collapse through this box, so the box is a
+ * `flow-root`.
  */
-export function unfold(node: HTMLElement) {
+export function unfold(node: HTMLElement, { from = 0 } = {}) {
 	const full = node.getBoundingClientRect().height;
 	return {
 		...glidePace(node),
 		css: (t: number) =>
-			`--unfold: ${t}; overflow: clip; height: ${full * t}px; opacity: ${Math.min(1, t * 2.5)}`
+			`overflow: clip; height: ${from + (full - from) * t}px; opacity: ${from ? 1 : Math.min(1, t * 2.5)}`
 	};
 }
 

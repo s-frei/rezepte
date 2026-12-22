@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import type { LinkedContent } from '#lib/api/recipes.js';
 	import { amountBeside } from '#lib/recipe/links.js';
+	import { needText } from '#lib/recipe/servings.js';
 	import Button from '#lib/components/ui/Button.svelte';
 	import { HIT44 } from './TastyButton.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -60,7 +61,7 @@
 			<Button
 				variant="text-quiet"
 				size="sm"
-				href={`${resolve('/recipes/[slug]', { slug })}?need=${Math.round(need * 1000) / 1000}`}
+				href={`${resolve('/recipes/[slug]', { slug })}?need=${needText(need)}`}
 				class="{HIT44} z-1"
 			>
 				{m.link_open()}

@@ -1,12 +1,11 @@
 import type {
 	IngredientGroup,
 	IngredientRef,
-	LinkedRecipe,
 	Step,
 	StepPhoto,
 	StepTime
 } from '#lib/api/recipes.js';
-import { linkAmount, linkOf } from './links';
+import { linkOf, stepAmount, type Batch } from './links';
 
 /**
  * One piece of a step's text. `quantity` is present on a resolved reference, `time` on a stored step time,
@@ -18,7 +17,7 @@ export type Segment = {
 	quantity?: string;
 	time?: StepTime;
 	photo?: StepPhoto;
-	link?: LinkedRecipe;
+	link?: Batch;
 };
 
 /**
@@ -124,7 +123,7 @@ function lookup(groups: IngredientGroup[], group: string | null, ingredient: str
 
 /**
  * Splits a step's text into plain pieces and referenced words. Every quantity
- * runs through `linkAmount` and so `formatQuantityFor`, as the ingredient list's
+ * runs through `stepAmount` and so `readFor`, as the ingredient list's
  * do, so a reference and the list can never disagree.
  *
  * Only the FIRST occurrence of a referenced word is annotated - deliberately,
@@ -140,14 +139,14 @@ function lookup(groups: IngredientGroup[], group: string | null, ingredient: str
  * for a given word wins; every later one naming the same word is dropped
  * outright, so which ingredient (if any) it pointed at never matters.
  *
- * `linked` are the recipes the lines link, for a reader who can open them.
+ * `linked` are the recipes the lines link; without one its line reads as written.
  */
 export function segmentStep(
 	step: Step,
 	groups: IngredientGroup[],
 	servings: number,
 	baseServings: number,
-	linked: LinkedRecipe[] = []
+	linked: Batch[] = []
 ): Segment[] {
 	type Hit = Omit<Segment, 'text' | 'photo'> & { start: number; end: number };
 	const hits: Hit[] = [];
@@ -161,9 +160,9 @@ export function segmentStep(
 		if (!match) continue;
 		// No number, no annotation: a unit with nothing to count (`(Prise)`)
 		// is more confusing than the plain word alone.
-		const quantity = linkAmount(found, baseServings, servings);
+		const link = linkOf(found, linked)?.recipe ?? null;
+		const quantity = stepAmount(found, link, baseServings, servings);
 		if (!quantity) continue;
-		const link = linkOf(found, linked)?.recipe;
 		const end = match.index + match[0].length;
 		hits.push({ start: match.index, end, quantity, ...(link ? { link } : {}) });
 	}

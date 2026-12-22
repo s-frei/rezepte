@@ -1,6 +1,7 @@
 <script lang="ts">
 	import X from '@lucide/svelte/icons/x';
 	import { resolve } from '$app/paths';
+	import TimerName from './TimerName.svelte';
 	import TimerRing from './TimerRing.svelte';
 	import { timerStatus } from './status';
 	import { m } from '#lib/paraglide/messages.js';
@@ -42,12 +43,14 @@
 		>
 		<span class="text-caption font-medium text-text-muted">{timerStatus(timer, now)}</span>
 	</span>
-	<span data-timer-name class="block truncate text-caption font-medium text-text-muted">{name}</span
-	>
-	<!-- Another recipe's title on a line of its own, so it never cuts the name. -->
 	{#if showRecipe}
+		<TimerName {timer} class="block text-caption font-medium text-text-muted" />
 		<span class="block truncate text-micro font-medium text-text-muted opacity-80"
-			>{timer.recipeTitle}</span
+			>{timer.phrase}</span
+		>
+	{:else}
+		<span data-timer-name class="block truncate text-caption font-medium text-text-muted"
+			>{name}</span
 		>
 	{/if}
 {/snippet}

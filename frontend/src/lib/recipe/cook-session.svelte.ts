@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { sameNeed } from './links';
 import { needParam, needText } from './servings';
@@ -26,6 +27,9 @@ export class CookSession {
 	private values = new SvelteMap(stored());
 
 	private put(key: string, value: string | null): void {
+		// Nothing to write: effects call this with what is already there. Not
+		// tracked, or such an effect would run again for its own write.
+		if (untrack(() => this.values.get(key) ?? null) === value) return;
 		if (value === null) this.values.delete(key);
 		else this.values.set(key, value);
 		try {
@@ -57,6 +61,22 @@ export class CookSession {
 	restart(recipeId: string, holderId: string): void {
 		this.put(`step:${recipeId}:${holderId}`, null);
 		this.put(`done:${recipeId}:${holderId}`, null);
+	}
+
+	/**
+	 * The linked recipes start over in this holder, at the amount it needs.
+	 * Answers what puts back all that went, but nothing over newer progress.
+	 */
+	startOver(recipeIds: string[], holderId: string): () => void {
+		const keys = recipeIds.flatMap((id) =>
+			['step', 'done', 'amount'].map((kind) => `${kind}:${id}:${holderId}`)
+		);
+		const had = keys.map((key) => [key, this.values.get(key) ?? null] as const);
+		for (const key of keys) this.put(key, null);
+		return () => {
+			for (const [key, value] of had)
+				if (value !== null && !this.values.has(key)) this.put(key, value);
+		};
 	}
 
 	/** Whether the meal was cooked to its end since cook mode was last opened. */

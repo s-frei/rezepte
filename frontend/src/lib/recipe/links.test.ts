@@ -16,6 +16,8 @@ import {
 	needParts,
 	readServings,
 	sameNeed,
+	stepAmount,
+	stepsText,
 	wholeLabel
 } from './links';
 import { readFor } from './scale';
@@ -313,11 +315,41 @@ describe('forRecipes', () => {
 		expect(forRecipes([long])).toBe(`for ${long}`);
 		expect(forRecipes([long, long])).toBe(`for ${long}`);
 	});
+});
 
-	it('speaks German', () => {
+describe('stepsText', () => {
+	const text = (steps: number[]) =>
+		stepsText(
+			steps,
+			({ number }) => `step ${number}`,
+			({ numbers }) => `steps ${numbers}`
+		);
+
+	it('names one step, two and more, in both languages', () => {
+		expect([[], [0], [0, 2], [0, 1, 3], [0, 1, 3, 11]].map(text)).toEqual([
+			null,
+			'step 1',
+			'steps 1 and 3',
+			'steps 1, 2, and 4',
+			'steps 1, 2, 4, and 12'
+		]);
 		locale = 'de';
-		expect(forRecipes([long, 'Pilztarte'])).toBe(`für ${long} und Pilztarte`);
-		expect(forRecipes(['a', 'b', 'c'])).toBe('für 3\u00a0Rezepte');
+		expect(text([0, 1, 3])).toBe('steps 1, 2 und 4');
+	});
+});
+
+describe('stepAmount', () => {
+	const times = line({ linkedRecipeId: 'dough', linkedAs: 'recipes', quantity: 0.5 });
+
+	it('counts "×" in servings and leaves everything else as the line has it', () => {
+		expect(stepAmount(times, dough, 1, 1)).toBe('1\u00a0½ servings');
+		expect(stepAmount(times, dough, 1, 4)).toBe('6 servings');
+		expect(stepAmount(oneServing, dough, 1, 2)).toBe('2 servings');
+		expect(stepAmount(line({ quantity: 200, unit: 'g' }), null, 1, 2)).toBe('400 g');
+	});
+
+	it('keeps the amount of a deleted recipe as written', () => {
+		expect(stepAmount({ ...times, linkedRecipeId: null }, null, 1, 1)).toBe('½ ×');
 	});
 });
 

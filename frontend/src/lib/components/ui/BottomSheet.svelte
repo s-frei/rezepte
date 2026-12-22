@@ -28,6 +28,16 @@
 		return edge;
 	}
 
+	/**
+	 * Where a toast at the top starts to be clear of the page's buttons: below
+	 * the pinned bars and, while it is in view, below the row that heads the
+	 * page and scrolls away with it (`data-heads-page`).
+	 */
+	export function headedTop(): number {
+		const rows = [...document.querySelectorAll('[data-heads-page]')];
+		return Math.max(coveredTop(), ...rows.map((row) => row.getBoundingClientRect().bottom));
+	}
+
 	/** What `revealAbove` padded at its bottom, cleared again when the sheet closes. */
 	let padded: HTMLElement | null = null;
 

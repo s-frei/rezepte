@@ -25,6 +25,7 @@
 		lineKey,
 		strangers = false,
 		open = foldOpen(lineKey),
+		passiveLinks = false,
 		onfold,
 		class: klass = ''
 	}: {
@@ -41,6 +42,8 @@
 		/** As `IngredientList`'s. */
 		strangers?: boolean;
 		open?: boolean;
+		/** As `IngredientList`'s. */
+		passiveLinks?: boolean;
 		/** The line is about to fold or unfold. */
 		onfold?: () => void;
 		/** The row's height and divider, as `IngredientList` hands them out. */
@@ -57,11 +60,13 @@
 	function toggle() {
 		onfold?.();
 		open = !open;
-		keepFold(lineKey, open);
+		// Where no way leads out of the list, none leads back to it either.
+		if (!passiveLinks) keepFold(lineKey, open);
 	}
 </script>
 
 <li
+	data-linked={link.recipe.id}
 	class="col-span-full grid grid-cols-subgrid gap-x-2 border-dashed border-border text-body [--thread-axis:10px] [--thread-branch:22.25px] [--thread-ground:var(--color-surface)] [--thread-indent:30px] [--thread-reach:15px] [--thread-ring:19px] [--thread-row:2] [--thread-start:calc((1lh_-_20px)/2_+_20px)] md:[--thread-branch:20.25px] {klass}"
 >
 	<Thread icon={BookOpen} {open} small folds>
@@ -101,6 +106,7 @@
 				servings={used}
 				{need}
 				line={linkAmount(ingredient, from, to)}
+				passive={passiveLinks}
 				beside
 			/>
 			{#if hasIngredients(link.recipe.ingredientGroups)}
@@ -113,6 +119,7 @@
 						baseServings={link.recipe.servings}
 						nested={link.recipe.links ?? []}
 						{strangers}
+						{passiveLinks}
 					/>
 				</div>
 			{/if}

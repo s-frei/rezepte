@@ -1,10 +1,13 @@
 <script lang="ts">
 	import type { IngredientGroup, Step, StepPhoto, StepTime } from '#lib/api/recipes.js';
+	import BookMarked from '@lucide/svelte/icons/book-marked';
+	import BookOpen from '@lucide/svelte/icons/book-open';
 	import ImageIcon from '@lucide/svelte/icons/image';
 	import Timer from '@lucide/svelte/icons/timer';
 	import TimerRing from '#lib/components/timer/TimerRing.svelte';
 	import IconLead, { tailOf } from './IconLead.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { Batch } from '#lib/recipe/links.js';
 	import { segmentStep, type Segment } from '#lib/recipe/references.js';
 	import { fraction, type Timer as CookTimer } from '#lib/recipe/timers.js';
 	import { timers } from '#lib/recipe/timers.svelte.js';
@@ -16,7 +19,11 @@
 		baseServings,
 		onstarttime,
 		activeTimer,
-		onphoto
+		onphoto,
+		linked,
+		onlink,
+		foldOf,
+		nested = false
 	}: {
 		step: Step;
 		groups: IngredientGroup[];
@@ -30,11 +37,19 @@
 		activeTimer?: (time: StepTime) => CookTimer | undefined;
 		/** A photo phrase becomes a trigger that hands over its photo and itself; without it the phrase is plain text (share card, print). */
 		onphoto?: (photo: StepPhoto, trigger: HTMLElement) => void;
+		/** The recipes the lines of `groups` link. */
+		linked?: Batch[];
+		/** The name of a linked recipe becomes a chip that hands it over. */
+		onlink?: (recipe: Batch, trigger: HTMLElement) => void;
+		/** Where the recipe unfolds in the page: here, so the chip is its toggle, or elsewhere, so the chip leads there; undefined for one that has no fold, which stays a plain name. */
+		foldOf?: (id: string) => { open: boolean; id: string } | 'elsewhere' | undefined;
+		/** The chips only say that a recipe is one of its own: an outline and a closed book. */
+		nested?: boolean;
 	} = $props();
 
 	const uid = $props.id();
 
-	const segments = $derived(segmentStep(step, groups, servings, baseServings));
+	const segments = $derived(segmentStep(step, groups, servings, baseServings, linked));
 
 	/**
 	 * The segments with each photo phrase gathered: consecutive segments that
@@ -48,6 +63,36 @@
 			return acc;
 		}, [])
 	);
+
+	// What every chip one can press in the running text shares, so the timer's and
+	// the recipe's cannot drift: shape, press target (taller without moving a
+	// letter, never wider).
+	const chipClass =
+		"relative cursor-pointer rounded-time after:absolute after:inset-x-0 after:-inset-y-2 after:content-['']";
+
+	// A recipe's name is one box, as the timer's is: it goes to the next line
+	// whole, and only a name wider than the whole line wraps, inside the box,
+	// so its outline is always closed. Trimmed to cap height and baseline as
+	// the timer's text is, the two are as tall. The hyphen counts among the
+	// characters after a break, so 5 keeps four letters. The margin parts a
+	// box of two lines from the text above; one of one line has that room.
+	const recipeChip = $derived(
+		`${onlink ? chipClass : 'rounded-time'} mt-[0.15em] inline-block max-w-full wrap-break-word hyphens-auto text-text focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary [hyphenate-limit-chars:9_4_5] [text-box:trim-both_cap_alphabetic] ${
+			nested
+				? 'border border-handle px-[calc(0.2em-1px)] pt-[calc(0.2em-1px)] pb-[calc(0.26em-1px)]'
+				: 'bg-[color-mix(in_srgb,var(--color-text)_8%,var(--chip-ground,var(--color-surface)))] hover-tint px-[0.28em] pt-[0.2em] pb-[0.26em] font-semibold'
+		}`
+	);
+	const Book = $derived(nested ? BookMarked : BookOpen);
+	/** Says what a tap does; the words on screen lead where the recipe is called something else (WCAG 2.5.3). */
+	function recipeLabel({ title, steps }: Batch, text: string) {
+		const label = nested
+			? m.cook_own_label({ title })
+			: steps?.length
+				? m.cook_open_recipe({ title })
+				: m.cook_show_ingredients({ title });
+		return label.includes(text) ? label : `${text}: ${label}`;
+	}
 
 	const timeClass = 'max-w-full font-semibold hyphens-none text-time-foreground';
 
@@ -90,18 +135,25 @@
 {#snippet clock(time: StepTime, iconClass: string)}{@const active =
 		activeTimer?.(time)}{#if active}<TimerRing
 			fraction={fraction(active, timers.now)}
-			class="mr-[0.15em] size-[0.82em] {iconClass}"
+			class="mr-[0.24em] size-[0.82em] {iconClass}"
 		/>{:else}<Timer
 			class="mr-[0.15em] size-[0.82em] -translate-y-[0.035em] {iconClass}"
 			aria-hidden="true"
 		/>{/if}{/snippet}
+
+{#snippet name(text: string)}<IconLead {text}
+		>{#snippet icon()}<Book
+				class="mr-[0.22em] inline size-[0.8em] align-[-0.06em] text-text-muted"
+				aria-hidden="true"
+			/>{/snippet}</IconLead
+	>{tailOf(text)}{/snippet}
 
 {#snippet piece(segment: Segment)}{#if segment.time && onstarttime}<button
 			type="button"
 			data-time
 			aria-label={m.timer_start({ phrase: segment.time.phrase })}
 			onclick={() => onstarttime(segment.time!)}
-			class="{timeClass} relative inline-flex cursor-pointer flex-wrap items-center justify-center rounded-time bg-time hover-tint px-[0.28em] py-[0.12em] after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+			class="{timeClass} {chipClass} inline-flex flex-wrap items-center justify-center bg-time hover-tint px-[0.28em] py-[0.12em] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary"
 			>{@render clock(segment.time, 'shrink-0')}<span
 				class="self-baseline py-[0.08em] [text-box:trim-both_cap_alphabetic]"
 				>{tieNumbers(segment.text)}</span
@@ -119,10 +171,35 @@
 			data-time
 			class="{timeClass} inline-block underline decoration-dotted decoration-[0.08em] underline-offset-[0.22em]"
 			>{@render clock(segment.time, 'inline align-[-0.08em]')}{tieNumbers(segment.text)}</span
-		>{:else}{segment.text}{#if segment.quantity}<span
-				class="ml-[0.2em] font-semibold whitespace-nowrap text-accent-foreground dark:text-primary"
-				>({segment.quantity})</span
-			>{/if}{/if}{/snippet}
+		>{:else if segment.link && nested && !onlink}<span
+			data-recipe-chip={segment.link.id}
+			class={recipeChip}>{@render name(segment.text)}</span
+		>
+		<span class="font-semibold whitespace-nowrap text-accent-foreground dark:text-primary"
+			>({segment.quantity})</span
+		>{:else if segment.link && onlink && (!foldOf || foldOf(segment.link.id))}{@const recipe =
+			segment.link}{@const fold = foldOf?.(recipe.id)}{@const here =
+			fold === 'elsewhere' ? undefined : fold}<span
+			role="button"
+			tabindex="0"
+			data-recipe-chip={recipe.id}
+			aria-label={foldOf ? undefined : recipeLabel(recipe, segment.text)}
+			aria-expanded={here?.open}
+			aria-controls={here?.id}
+			onclick={(event) => onlink(recipe, event.currentTarget)}
+			onkeydown={(event) => {
+				if (event.key !== 'Enter' && event.key !== ' ') return;
+				event.preventDefault();
+				onlink(recipe, event.currentTarget);
+			}}
+			class={recipeChip}>{@render name(segment.text)}</span
+		>
+		<span class="font-semibold whitespace-nowrap text-accent-foreground dark:text-primary"
+			>({segment.quantity})</span
+		>{:else if segment.quantity}{segment.text}
+		<span class="font-semibold whitespace-nowrap text-accent-foreground dark:text-primary"
+			>({segment.quantity})</span
+		>{:else}{segment.text}{/if}{/snippet}
 
 {#each runs as run, index (index)}{#if run.photo && onphoto}{@const photo =
 			run.photo}{@const first = run.segments[0]}<span hidden id="{uid}-{index}-label"

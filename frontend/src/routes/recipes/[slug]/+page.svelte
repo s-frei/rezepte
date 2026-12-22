@@ -50,8 +50,9 @@
 	import ShareSheet from '#lib/components/recipe/ShareSheet.svelte';
 	import UsedIn from '#lib/components/recipe/UsedIn.svelte';
 	import { session } from '#lib/auth.svelte.js';
-	import { cookSession } from '#lib/recipe/cook-session.svelte.js';
 	import { clear as clearChecked } from '#lib/recipe/checked.svelte.js';
+	import { hasSteps } from '#lib/recipe/fill.js';
+	import { cookSession } from '#lib/recipe/cook-session.svelte.js';
 	import { printOptions } from '#lib/recipe/print-options.svelte.js';
 	import { printRecipe, recipeRequest } from '#lib/recipe/print.js';
 	import { clearServings, createServings } from '#lib/recipe/servings.svelte.js';
@@ -78,9 +79,10 @@
 	const recipeId = $derived(recipe?.id);
 	const editHref = $derived(recipe && resolve('/recipes/[slug]/edit', { slug: recipe.slug }));
 	const cookHref = $derived(recipe && resolve('/recipes/[slug]/cook', { slug: recipe.slug }));
-	// Cook mode walks the steps: without any, no way into it. Ingredients
-	// alone do not count; steps without them still cook.
-	const cookable = $derived((recipe?.steps.length ?? 0) > 0);
+	// Cook mode walks the steps, its own or those of a recipe it links:
+	// without any, no way into it. Ingredients alone do not count; steps
+	// without them still cook.
+	const cookable = $derived(!!recipe && hasSteps(recipe));
 	const settings = $derived(data.settings);
 	// The print shortcut as the platform spells it, beside "Print" in the menu.
 	const apple = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -388,6 +390,7 @@
 			await deleteRecipe(recipe.id);
 			clearChecked(recipe.id);
 			clearServings(recipe.id);
+			cookSession.clear(recipe.id);
 			toast.success(m.detail_deleted());
 			await leaveTo(resolve('/'));
 		} catch {

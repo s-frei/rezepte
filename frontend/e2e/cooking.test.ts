@@ -445,9 +445,9 @@ test(
 	'keeps a linked word and a long time inside a narrow phone at the largest size',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		// A word with its quantity attached ("Bratenfond(500 ml)") is one block
+		// A long word and an amount that never breaks ("(500 ml)") are blocks
 		// Chromium measures without hyphenation. The step must still take the
-		// column's width, not that block's, or it is clipped on both sides.
+		// column's width, not theirs, or it is clipped on both sides.
 		await page.setViewportSize({ width: 360, height: 740 });
 		const recipe = await createRecipe(page, {
 			...scalingRecipe(`Narrow ${uniqueToken()}`),

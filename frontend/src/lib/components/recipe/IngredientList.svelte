@@ -48,7 +48,9 @@
 		linked = [],
 		unfold = true,
 		nested,
-		strangers = false
+		strangers = false,
+		unfolded,
+		passiveLinks = false
 	}: {
 		recipeId: string;
 		groups: IngredientGroup[];
@@ -70,8 +72,14 @@
 		onplanned?: () => void;
 		/** The recipes its lines link; such a line unfolds. */
 		linked?: LinkedContent[];
-		/** Off, a linked line stays one plain row; its tick still stands for its recipe's ingredients. */
+		/** Off, a linked line stays one row; its tick still stands for its recipe's ingredients. Cook
+		 * mode's list of a linked recipe, whose amount the stepper above it says. */
 		unfold?: boolean;
+		/** The id of a linked recipe whose line starts unfolded. */
+		unfolded?: string;
+		/** No link leads out of the list, as in cook mode: a recipe that does not unfold shows as
+		 * a closed book. */
+		passiveLinks?: boolean;
 		/** Set, the list is a linked recipe unfolded in another one: bare rows, one
 		 * type step down. A recipe one of its lines links in turn, named here, is
 		 * a way to that recipe and does not unfold. */
@@ -173,7 +181,7 @@
 </script>
 
 <div class={nested ? '' : 'rounded-2xl bg-surface px-6 pt-[22px] pb-2.5'}>
-	{#if scaled && !nested}
+	{#if scaled && !nested && unfold}
 		<!-- A group heading starts its column without a top margin, so the hint keeps the gap. -->
 		<p
 			class="text-caption font-medium text-text-muted {groups[0]?.name ? 'mb-5' : 'mb-3'}"
@@ -210,11 +218,18 @@
 					{@const rowKeys = keysAt(groupIndex, ingredientIndex)}
 					{@const ticked = rowKeys.filter(isChecked).length}
 					{@const rowChecked = ticked === rowKeys.length}
-					{@const host = linkOf(ingredient, unfold ? linked : [])}
+					{@const host = linkOf(ingredient, linked)}
 					{@const link = nested ? linkOf(ingredient, nested) : host}
-					{#if host?.recipe}
+					<!-- A stranger gets one level and is not told whether the next one was
+					     deleted or is too deep: either way it is only an ingredient here. -->
+					{@const own = link?.recipe
+						? passiveLinks
+						: !!nested && strangers && !!ingredient.linkedAs}
+					{#if host?.recipe && unfold}
 						<LinkedIngredient
 							{ingredient}
+							{passiveLinks}
+							open={host.recipe.id === unfolded || undefined}
 							link={{ ...host, recipe: host.recipe }}
 							from={baseServings}
 							to={servings}
@@ -250,9 +265,10 @@
 									from={baseServings}
 									to={servings}
 									struck={rowChecked}
-									href={link?.recipe?.slug
-										? resolve('/recipes/[slug]', { slug: link.recipe.slug })
-										: undefined}
+									{own}
+									href={own || !link?.recipe?.slug
+										? undefined
+										: resolve('/recipes/[slug]', { slug: link.recipe.slug })}
 									class={nameSize}
 								>
 									{#if link && !link.recipe && !strangers}

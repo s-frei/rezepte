@@ -135,6 +135,8 @@
 									groups={recipe.ingredientGroups}
 									{servings}
 									baseServings={recipe.servings}
+									linked={recipe.links}
+									nested={!still}
 									onphoto={onphoto && ((photo, trigger) => onphoto(photo, trigger, index + 1))}
 								/>
 							</p>

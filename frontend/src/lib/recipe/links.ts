@@ -8,6 +8,7 @@ import type {
 	Step
 } from '#lib/api/recipes.js';
 import { m } from '#lib/paraglide/messages.js';
+import { joinNames } from '../user/holders';
 import {
 	formatQuantity,
 	formatServings,
@@ -91,6 +92,20 @@ export function linkAmount(ing: Ingredient, from: number, to: number): string {
 	return amount ? `${amount}${gap}${lineUnit(ing, from, to)}`.trim() : '';
 }
 
+/** As much of a linked recipe as a step's words need. */
+export type Batch = Pick<LinkedRecipe, 'id' | 'title' | 'servings'> & { steps?: Step[] };
+
+/**
+ * The amount a step shows behind a line's name: the line's own, but servings
+ * for "×", which means nothing in a sentence. A deleted recipe has no batch
+ * to count in and keeps "×".
+ */
+export function stepAmount(ing: Ingredient, recipe: Batch | null, from: number, to: number) {
+	return recipe && ing.linkedAs === 'recipes'
+		? servingsLabel(linkedServings(ing, recipe, from, to))
+		: linkAmount(ing, from, to);
+}
+
 /** `linkAmount`, or the bare unit of a line without a number: "pinch". */
 export const lineAmount = (ing: Ingredient, from: number, to: number): string =>
 	linkAmount(ing, from, to) || (ing.unit ?? '');
@@ -159,6 +174,18 @@ export function linkedPlaces(recipe: Linking<LinkedContent>) {
 		else places.push({ recipe: linked, at, lines: [line] });
 	}
 	return places;
+}
+
+/** Steps by number, "Step 2" or "Steps 1 and 3", in the caller's words; null for none. */
+export function stepsText(
+	steps: number[],
+	one: (at: { number: number }) => string,
+	many: (at: { numbers: string }) => string
+): string | null {
+	if (steps.length === 0) return null;
+	return steps.length === 1
+		? one({ number: steps[0] + 1 })
+		: many({ numbers: joinNames(steps.map((step) => String(step + 1))) });
 }
 
 /**

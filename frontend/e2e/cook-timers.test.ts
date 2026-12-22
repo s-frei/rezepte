@@ -293,7 +293,7 @@ test('the player opens every timer and jumps to its step', async ({ page }) => {
 	await toggle.click();
 	// A client-side link navigation stalls on the paused page clock.
 	await page.clock.resume();
-	await panel.getByRole('link', { name: /Schritt 3 · 15 Minuten/ }).click();
+	await panel.getByRole('link', { name: /Schritt 3.*15 Minuten/ }).click();
 	await expect(page.getByText('Schritt 3 von 6')).toBeVisible();
 	// The step stays in the URL while paging, so a reload keeps it.
 	await expect(page).toHaveURL(`/recipes/${recipe.slug}/cook?step=3`);
@@ -335,7 +335,9 @@ test('shows the timer with the least time left, paused or not', async ({ page })
 	// Ten paused minutes left beat fifteen running ones.
 	const capsule = page.getByRole('button', { name: 'Alle Timer zeigen' });
 	await expect(capsule).toContainText('10:00');
-	await expect(capsule).toContainText('Schritt 5 · 90 Minuten');
+	await expect(capsule).toContainText(rouladen.title);
+	await expect(capsule).toContainText('· Schritt 5');
+	await expect(capsule).toContainText('90 Minuten');
 	await expect(capsule).toContainText('pausiert');
 });
 
@@ -345,7 +347,7 @@ test("another recipe's timer opens its cook mode at the step", async ({ page }) 
 	await cookAt(page, other, 1);
 	await page.clock.resume();
 	await dock(page)
-		.getByRole('button', { name: /Schritt 3 · 15 Minuten/ })
+		.getByRole('button', { name: /Schritt 3/ })
 		.filter({ hasText: klopse.title })
 		.click();
 	await expect(page).toHaveURL(`/recipes/${klopse.slug}/cook?step=3`);
@@ -407,7 +409,7 @@ test('the player covers nothing', async ({ page }) => {
 });
 
 /** The element shows its whole text: nothing cut off by an ellipsis. */
-async function expectWhole(locator: Locator, text: string) {
+async function expectWhole(locator: Locator, text: string | RegExp) {
 	await expect(locator).toHaveText(text);
 	const [scroll, client] = await locator.evaluate((el) => [el.scrollWidth, el.clientWidth]);
 	expect(scroll).toBeLessThanOrEqual(client);
@@ -473,8 +475,12 @@ test("another recipe's banner keeps the timer's name whole", async ({ page }) =>
 	await page.clock.fastForward(15 * 60_000 - 1_000);
 	await page.clock.runFor(1_000);
 	const banner = page.getByRole('alert').filter({ hasText: 'Fertig' });
-	await expect(banner).toContainText('Königsberger Klopse');
-	await expectWhole(banner.locator('[data-timer-name]'), 'Schritt 3 · 15 Minuten');
+	// Measured on the block around the name, an inline text has no width to overflow.
+	await expectWhole(
+		banner.locator('[data-timer-name]').locator('..'),
+		/Königsberger Klopse \S+\s·\sSchritt\s3/
+	);
+	await expectWhole(banner.getByText('15 Minuten'), '15 Minuten');
 });
 
 // Push needs the app's worker registered (`navigator.serviceWorker.ready`);

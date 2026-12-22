@@ -636,12 +636,12 @@ test.describe('the recipe page', () => {
 		// The steps fold on their own, under step 2, with their own numbers.
 		await expect(page.getByText('Knead the')).toHaveCount(0);
 		const second = page.getByRole('listitem').filter({ hasText: 'Roll out the Dough' });
-		await expect(second).toContainText('Dough(1 serving)');
+		await expect(second).toContainText('Dough (1 serving)');
 		const steps = stepsOf(page, dough.title);
 		await expect(steps).toHaveText(/Separate recipe · 2 steps/);
 		await steps.click();
 		await expect((await panel(steps)).getByRole('listitem')).toHaveText([
-			/1\s*Knead the Flour\(167 g\)/,
+			/1\s*Knead the Flour \(167 g\)/,
 			/2\s*Let it rise/
 		]);
 	});
@@ -696,6 +696,17 @@ test.describe('the recipe page', () => {
 			.toBeLessThan(2);
 	});
 
+	test('Back from the linked recipe finds what was unfolded', async ({ page }) => {
+		const { dough, line } = await openTart(page);
+		await line.click();
+		await stepsOf(page, dough.title).click();
+		await page.getByRole('link', { name: 'Open recipe' }).first().click();
+		await expect(page.getByRole('heading', { level: 1, name: dough.title })).toBeVisible();
+		await page.goBack();
+		await expect(line).toHaveAttribute('aria-expanded', 'true');
+		await expect(stepsOf(page, dough.title)).toHaveAttribute('aria-expanded', 'true');
+	});
+
 	test('amounts read as typed until the servings change', async ({ page }) => {
 		await signIn(page);
 		const token = uniqueToken();
@@ -724,6 +735,78 @@ test.describe('the recipe page', () => {
 		await page.getByRole('button', { name: 'More servings' }).first().click();
 		await expect(row('Eggs')).toContainText(/4\s+Eggs/);
 		await expect(row('Cream')).toContainText(/1\s⅔\s+cup/);
+	});
+
+	test('the name in the step folds the dough, here or where it is made', async ({ page }) => {
+		const { dough, tart } = await openTart(page);
+		const chip = page.getByRole('listitem').getByRole('button', { name: 'Dough', exact: true });
+		await expect(chip).toHaveAttribute('aria-expanded', 'false');
+		await chip.click();
+		await expect(page.getByText('Knead the')).toBeVisible();
+		await chip.press('Enter');
+		await expect(page.getByText('Knead the')).toHaveCount(0);
+
+		// Named again by a later step, it leads up to the fold.
+		const again = await create(page, {
+			title: `Twice ${tart.title}`,
+			ingredientGroups: [
+				{
+					name: null,
+					ingredients: [line('Dough', 1, { linkedRecipeId: dough.id, linkedAs: 'servings' })]
+				}
+			],
+			steps: ['Roll out the Dough.', 'Fold the Dough.'].map((text) => ({
+				text,
+				references: [{ word: 'Dough', groupName: null, ingredientName: 'Dough' }],
+				times: []
+			}))
+		});
+		await page.goto(`/recipes/${again.slug}`);
+		const chips = page.getByRole('button', { name: 'Dough', exact: true });
+		const fold = stepsOf(page, dough.title);
+		// It leads there and toggles nothing, so it is no disclosure.
+		await expect(chips.first()).toHaveAttribute('aria-controls', /./);
+		await expect(chips.nth(1)).not.toHaveAttribute('aria-expanded');
+		await expect(chips.nth(1)).not.toHaveAttribute('aria-controls');
+		await chips.nth(1).click();
+		await expect(page.getByText('Knead the')).toBeVisible();
+		await expect(fold).toBeFocused();
+		// Open already, it stays open, and the way still ends at its head.
+		await chips.nth(1).press('Enter');
+		await expect(fold).toHaveAttribute('aria-expanded', 'true');
+		await expect(fold).toBeFocused();
+		await expect(fold).toBeInViewport({ ratio: 1 });
+	});
+
+	test('the way to an open fold taller than the screen ends at its head', async ({ page }) => {
+		await signIn(page);
+		const token = uniqueToken();
+		const text = 'Knead it well and let it rest under a cloth. '.repeat(6);
+		const dough = await create(page, {
+			title: `Long dough ${token}`,
+			steps: Array.from({ length: 12 }, () => ({ text, references: [], times: [] }))
+		});
+		const pie = await create(page, {
+			title: `Pie ${token}`,
+			ingredientGroups: [
+				{
+					name: null,
+					ingredients: [line('Dough', 1, { linkedRecipeId: dough.id, linkedAs: 'servings' })]
+				}
+			],
+			steps: ['Roll out the Dough.', 'Fold the Dough.'].map((text) => ({
+				text,
+				references: [{ word: 'Dough', groupName: null, ingredientName: 'Dough' }],
+				times: []
+			}))
+		});
+		await page.goto(`/recipes/${pie.slug}`);
+		const fold = stepsOf(page, dough.title);
+		await fold.click();
+		await expect(fold).toHaveAttribute('aria-expanded', 'true');
+		await page.getByRole('button', { name: 'Dough', exact: true }).nth(1).click();
+		await expect(fold).toBeFocused();
+		await expect(fold).toBeInViewport({ ratio: 1 });
 	});
 
 	test('puts a linked recipe no step names before step 1', async ({ page }) => {
@@ -823,6 +906,38 @@ test.describe('the recipe page', () => {
 		await page.goto(`/recipes/${dough.slug}?need=1`);
 		await page.getByRole('button', { name: 'Back to 3 servings' }).click();
 		await expect(page.getByText('3 servings', { exact: true })).toBeVisible();
+		await expect(page).not.toHaveURL(/need=/);
+	});
+
+	test('servings picked in cook mode or after a photo end the amount needed', async ({ page }) => {
+		const { dough } = await openTart(page);
+		await photographDough(page, dough);
+		const servings = (count: string) => page.getByText(count, { exact: true }).first();
+		await page.goto(`/recipes/${dough.slug}?need=1`);
+		await expect(servings('1 serving')).toBeVisible();
+		await page
+			.getByRole('link', { name: /^(Start cook|Cook) mode$/ })
+			.filter({ visible: true })
+			.click();
+		await page.getByRole('button', { name: /^Ingredients · / }).click();
+		const sheet = page.getByRole('dialog', { name: /Ingredients/ });
+		await sheet.getByRole('button', { name: 'More servings' }).click();
+		await expect(sheet.getByText('2 servings', { exact: true })).toBeVisible();
+		await page.goBack();
+		await expect(sheet).toBeHidden();
+		await page.goBack();
+		await expect(page).toHaveURL(`/recipes/${dough.slug}`);
+		await expect(servings('2 servings')).toBeVisible();
+
+		// A fresh link applies its amount again.
+		await page.goto(`/recipes/${dough.slug}?need=1`);
+		await expect(servings('1 serving')).toBeVisible();
+		await page.getByRole('button', { name: /^Show photo: Knead/ }).click();
+		await expect(page.getByRole('dialog')).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('dialog')).toBeHidden();
+		await page.getByRole('button', { name: 'More servings' }).click();
+		await expect(servings('2 servings')).toBeVisible();
 		await expect(page).not.toHaveURL(/need=/);
 	});
 
@@ -984,7 +1099,7 @@ test.describe('the recipe page', () => {
 
 		await page.goto(`/recipes/${tart.slug}/cook`);
 		await page.getByRole('button', { name: /^Ingredients · / }).click();
-		const inSheet = page.getByRole('dialog').getByRole('checkbox', { name: 'Dough' });
+		const inSheet = page.getByRole('dialog').getByRole('checkbox', { name: /Yeast dough/ });
 		await expect(inSheet).toBeChecked();
 		await inSheet.click();
 		await expect(inSheet).not.toBeChecked();

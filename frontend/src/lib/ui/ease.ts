@@ -1,4 +1,5 @@
 import { prefersReducedMotion } from 'svelte/motion';
+import type { TransitionConfig } from 'svelte/transition';
 
 /**
  * A CSS `cubic-bezier(x1, y1, x2, y2)` as an easing function of time, for
@@ -45,6 +46,26 @@ export function glidePace(el: Element): { duration: number; easing: (t: number) 
 	return {
 		duration: prefersReducedMotion.current ? 0 : cssMs(style.getPropertyValue('--duration-glide')),
 		easing: cssEase(style.getPropertyValue('--ease-glide'))
+	};
+}
+
+/**
+ * One thing turns into another in the same place, both at once, at the
+ * glide's pace; they lie in one cell of an `isolate` grid. `plus-lighter`
+ * adds the two up to a true dissolve: faded one after the other, or plainly
+ * over each other, the page's ground shone through half way and the whole
+ * place blinked. Most of it happens in the glide's fast middle: drawn out,
+ * one's text lay in the other's. Bare text, whose ground stays, takes
+ * `apart`: the one is gone as the other comes, so neither is read through
+ * the other. What was dimmed leaves from there.
+ */
+export function dissolve(el: Element, { apart = false } = {}): TransitionConfig {
+	const full = Number(getComputedStyle(el).opacity);
+	const [rise, start] = apart ? [2, 1] : [2.5, 0.75];
+	return {
+		...glidePace(el),
+		css: (t) =>
+			`opacity: ${full * Math.min(1, Math.max(0, rise * t - start))}; mix-blend-mode: plus-lighter`
 	};
 }
 

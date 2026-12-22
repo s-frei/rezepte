@@ -12,3 +12,8 @@ export function timerStatus(t: Timer, now: number): string {
 	);
 	return m.timer_ends_at({ time });
 }
+
+/** Another recipe's timer where its name is cut; `TimerName` has it whole. The dot never ends a line. */
+export function timerLine(t: Timer): string {
+	return `${t.recipeTitle}\u00a0·\u00a0${m.timer_step({ number: t.step + 1 })}`;
+}

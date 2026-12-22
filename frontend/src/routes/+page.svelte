@@ -68,7 +68,7 @@
 	import { missingAfterTicks } from '#lib/recipe/finds.js';
 	import { TypingRoom } from '#lib/recipe/typing-room.svelte.js';
 	import { coverMotifs, listedMotifs } from '#lib/recipe/motif.js';
-	import { glidePace, glideTiming } from '#lib/ui/ease.js';
+	import { dissolve, glidePace, glideTiming } from '#lib/ui/ease.js';
 	import { appendPage, isLastPage } from '#lib/recipe/paging.js';
 	import { formatDay } from '#lib/recipe/format.js';
 	import { overviewViewState } from '#lib/recipe/overview-state.js';
@@ -941,14 +941,10 @@
 
 	/** Whether the layers change places at once: Back to another place. */
 	let atOnce = false;
-	/** One scope's list turns into the other's in the plate's own glide, both
-	 * at once. `plus-lighter` adds the two up to a true dissolve: faded one
-	 * after the other, or plainly over each other, the page's ground shone
-	 * through half way and the whole list blinked. Most of it happens in
-	 * the glide's fast middle: drawn out, one list's text lay in the other's. */
-	function dissolve(node: HTMLElement): TransitionConfig {
-		const glide = glidePace(node);
-		const duration = atOnce ? 0 : glide.duration;
+	/** One scope's list dissolves into the other's in the plate's own glide. */
+	function turn(node: HTMLElement): TransitionConfig {
+		const change = dissolve(node);
+		const duration = atOnce ? 0 : change.duration;
 		// A layer is painted whole, off the screen as well: Safari spent a
 		// quarter of a second on the shadows of two long lists while the plate
 		// stood still. Cards out of sight, also once the plate has folded, wait
@@ -976,12 +972,7 @@
 			node.addEventListener('outroend', show, { signal });
 			addEventListener('scroll', show, { signal });
 		});
-		return {
-			...glide,
-			duration,
-			css: (t) =>
-				`opacity: ${Math.min(1, Math.max(0, 2.5 * t - 0.75))}; mix-blend-mode: plus-lighter`
-		};
+		return { ...change, duration };
 	}
 	/** The held card's row fades where it is stuck, out of the flow by its
 	 * `inert:` classes. Under the plate its pills are back in the slot at once. */
@@ -2260,7 +2251,7 @@
 		     other, the leaving one inert and as it was. -->
 		<div class="isolate grid">
 			{#key layer}
-				<div data-layer transition:dissolve class="col-start-1 row-start-1 min-w-0">
+				<div data-layer transition:turn class="col-start-1 row-start-1 min-w-0">
 					{#if bandPerson && listScope === 'recipes'}
 						<AuthorBand
 							person={bandPerson}

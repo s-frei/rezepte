@@ -511,7 +511,7 @@
 		>
 			{title}
 		</h1>
-		<div class="col-start-2 row-start-1 flex items-center gap-2 lg:mb-1">
+		<div data-heads-page class="col-start-2 row-start-1 flex items-center gap-2 lg:mb-1">
 			{#if !plan.personal}
 				{#if people.length > 1}
 					<button

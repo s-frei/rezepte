@@ -69,7 +69,9 @@ This page owns how the UI moves: the reduced-motion rule, document and element v
 
 **A picked tag travels to the front alone** (`TagFilter`). Every other chip the change moves fades out where it stood (`leavePicture`) and in where it ends. The answer to the pick changes the row again halfway, and what already stands right goes on. Active filter chips have no `out:`, because `keepFocus` hands focus on once the removed button is out of the document, and a tag chip in the editor does not flip, since the field after it reflows at once.
 
-**What unfolds in place shares `unfold`** (`#lib/ui/unfold.svelte.ts`), a linked recipe's fold: it moves at the glide's pace (`glidePace`), and what moves along takes its tokens or the property `--unfold`. A block holding such a fold takes `glideHeight`, no farther than a dialog shows, never `glides`, which would multiply it.
+**What unfolds in place shares `unfold`** (`#lib/ui/unfold.svelte.ts`): a linked recipe's fold and cook mode's timers and recipe list move at the glide's pace (`glidePace`), and what moves along takes its tokens. Only cook mode's recipe list writes `--unfold` for its rows (`RecipeSwitch`): inherited, it restyles everything in a fold on every frame. What grows `from` a bar hides it at once; the list fades over the last twentieth, and a name that breaks elsewhere in the bar is gone before. A block holding such a fold takes `glideHeight`, no farther than a dialog shows, never `glides`, which would multiply it.
+
+**What turns into something else in place takes `dissolve`** (`#lib/ui/ease.ts`), both in one `isolate` grid cell: the overview's lists and, `apart`, cook mode's bare steps. Dim such a part itself, not with a layer over it, or it lights up as it leaves.
 
 **Settings lists slide only the viewer's own add or remove** (`rowMotion()` in `#lib/settings/row-motion.svelte.ts`). Rows are spaced by margins, not `gap`, which jumps at the end of a slide, and carry no `animate:flip`, which takes a leaving row out of the flow.
 

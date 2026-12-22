@@ -410,6 +410,7 @@
 			>
 		</div>
 		<div
+			data-heads-page
 			class="col-start-2 row-start-1 flex items-center gap-2 max-[359px]:gap-1.5 lg:mb-1 {arrive}"
 		>
 			<Button href={shopHref(list.id)} class="shrink-0 max-md:hidden">

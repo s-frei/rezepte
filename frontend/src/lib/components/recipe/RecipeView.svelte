@@ -425,17 +425,19 @@
 					href={editHref && `${editHref}#editor-section-steps`}
 				/>
 			{:else}
-				<StepList
-					steps={recipe.steps}
-					groups={recipe.ingredientGroups}
-					servings={servings.value}
-					baseServings={servings.base}
-					linked={recipe.linkedRecipes}
-					onphoto={(next, anchor, step, of) => {
-						photo = { photo: next, anchor, step, of };
-						photoOpen = true;
-					}}
-				/>
+				{#key recipe.id}
+					<StepList
+						steps={recipe.steps}
+						groups={recipe.ingredientGroups}
+						servings={servings.value}
+						baseServings={servings.base}
+						linked={recipe.linkedRecipes}
+						onphoto={(next, anchor, step, of) => {
+							photo = { photo: next, anchor, step, of };
+							photoOpen = true;
+						}}
+					/>
+				{/key}
 			{/if}
 		{/snippet}
 		{#if diary}
