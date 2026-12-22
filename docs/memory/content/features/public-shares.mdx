@@ -54,7 +54,7 @@ A member shares a recipe with people outside the instance through a link that op
 
 ### Who sees that a recipe is public
 
-**Every signed-in member learns that a recipe is public, and only the link's creator and admins learn whose link it is.** `Recipe.public` says that some link serves the recipe right now; the address, the expiry and the sharer stay on the management routes. `recipe.Service` asks through `SetPublicLookup`, which `main.go` points at `Service.Serving`, so a paused, limited or expired link does not count. Without a lookup nothing is public, as in the demo seed.
+**Every signed-in member learns that a recipe is public, and only the link's creator and admins learn whose link it is.** `Recipe.public` says that some link serves the recipe right now; the address, the expiry and the sharer stay on the management routes. `recipe.Service` asks through `SetPublicLookup`, which `main.go` points at `Service.Serving`, so a paused, limited or expired link does not count. Without a lookup nothing is public, as in the demo seed. `publicThrough` names the recipes that show this one on their own public page. It holds direct users only, and `public` stays about the recipe's own links.
 
 ### The public API
 

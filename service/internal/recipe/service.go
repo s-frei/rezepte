@@ -64,16 +64,27 @@ type PublicLookup func(ctx context.Context, recipeIDs []string) (map[string]bool
 // default) none is.
 func (s *Service) SetPublicLookup(f PublicLookup) { s.public = f }
 
-// publicOf is the lookup's answer for ids; empty without one.
-func (s *Service) publicOf(ctx context.Context, ids ...string) (map[string]bool, error) {
+// publicOf reports whether a public link serves the recipe id, and which of
+// its direct users, usedIn, one serves: a public page unfolds one level.
+func (s *Service) publicOf(ctx context.Context, id string, usedIn []Ref) (public bool, through []Ref, err error) {
+	through = []Ref{}
 	if s.public == nil {
-		return nil, nil
+		return false, through, nil
 	}
-	public, err := s.public(ctx, ids)
+	ids := make([]string, len(usedIn), len(usedIn)+1)
+	for i, r := range usedIn {
+		ids[i] = r.ID
+	}
+	serving, err := s.public(ctx, append(ids, id))
 	if err != nil {
-		return nil, fmt.Errorf("look up public recipes: %w", err)
+		return false, nil, fmt.Errorf("look up public recipes: %w", err)
 	}
-	return public, nil
+	for _, r := range usedIn {
+		if serving[r.ID] {
+			through = append(through, r)
+		}
+	}
+	return serving[id], through, nil
 }
 
 // SetClock overrides the time source. Intended for tests and the demo seed.
@@ -581,7 +592,7 @@ func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 	if err != nil {
 		return Recipe{}, err
 	}
-	public, err := s.publicOf(ctx, row.ID)
+	public, publicThrough, err := s.publicOf(ctx, row.ID, usedIn)
 	if err != nil {
 		return Recipe{}, err
 	}
@@ -655,7 +666,8 @@ func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 		LinkedRecipes: linked,
 		UsedIn:        usedIn,
 		CannotLink:    cannotLink,
-		Public:        public[row.ID],
+		Public:        public,
+		PublicThrough: publicThrough,
 	}, nil
 }
 

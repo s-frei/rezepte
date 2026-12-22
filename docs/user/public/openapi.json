@@ -6706,6 +6706,13 @@
             "description": "Whether a public link serves this recipe right now. Says nothing about who shared it.",
             "type": "boolean"
           },
+          "publicThrough": {
+            "description": "Recipes that link this one and are served by a public link right now, so this recipe is readable through them. Says nothing about who shared them.",
+            "items": {
+              "$ref": "#/components/schemas/Ref"
+            },
+            "type": "array"
+          },
           "servings": {
             "format": "int64",
             "maximum": 99,
@@ -6812,6 +6819,7 @@
           "usedIn",
           "cannotLink",
           "public",
+          "publicThrough",
           "title",
           "description",
           "servings",

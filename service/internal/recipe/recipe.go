@@ -199,6 +199,8 @@ type Recipe struct {
 	// Public is the same for every caller, so that everyone learns what a
 	// stranger may read; it never says who shared it.
 	Public bool `json:"public" doc:"Whether a public link serves this recipe right now. Says nothing about who shared it."`
+	// PublicThrough is the same for every caller too.
+	PublicThrough []Ref `json:"publicThrough" nullable:"false" doc:"Recipes that link this one and are served by a public link right now, so this recipe is readable through them. Says nothing about who shared them."`
 }
 
 // Ref names another recipe: enough to show it and link to it. Not RecipeRef:

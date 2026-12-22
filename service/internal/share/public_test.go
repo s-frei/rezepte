@@ -18,6 +18,7 @@ import (
 	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/settings"
 	"github.com/s-frei/rezepte/service/internal/share"
+	"github.com/s-frei/rezepte/service/internal/user"
 )
 
 // publicHeaders are what every public route sends, success or not.
@@ -774,4 +775,72 @@ func TestPublicRecipeSurvivesDeletedLink(t *testing.T) {
 		t.Errorf("linked recipes = %+v, want none", got.LinkedRecipes)
 	}
 	l.wantPhoto(t, "the deleted dough's", tokenOf(l.share), l.doughPhoto, http.StatusNotFound)
+}
+
+// through is what u reads of the recipe id: whether it is public itself, and
+// the titles it is public through.
+func (l *linkedStack) through(t *testing.T, u user.User, id string) (public bool, titles []string) {
+	t.Helper()
+	rec := l.do(http.MethodGet, "/api/v1/recipes/"+id, "", l.login(t, u))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%s: %d %s", u.Username, rec.Code, rec.Body.String())
+	}
+	got := decode[recipe.Recipe](t, rec)
+	if got.PublicThrough == nil {
+		t.Errorf("%s: publicThrough is null", u.Username)
+	}
+	for _, r := range got.PublicThrough {
+		titles = append(titles, r.Title)
+	}
+	return got.Public, titles
+}
+
+// TestPublicThroughNamesSharedUsers: the dough says that it is readable
+// through the shared tarte, to every reader and only while it is.
+func TestPublicThroughNamesSharedUsers(t *testing.T) {
+	l := newLinkedStack(t)
+	ctx := context.Background()
+	// A second user of the dough that nobody shared is not named.
+	r := l.newRecipe(t, "Pizza")
+	in := r.Input
+	in.IngredientGroups, in.Steps = l.tarte.IngredientGroups, nil
+	if _, err := l.recipes.Update(ctx, r.ID, l.member, in); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []user.User{l.member, l.admin, l.owner} {
+		public, titles := l.through(t, u, l.dough.ID)
+		if public || !slices.Equal(titles, []string{"Tarte"}) {
+			t.Errorf("%s: public %v through %v, want only through the tarte", u.Username, public, titles)
+		}
+	}
+	if public, titles := l.through(t, l.member, l.tarte.ID); !public || len(titles) != 0 {
+		t.Errorf("the tarte: public %v through %v, want public itself", public, titles)
+	}
+
+	none := func(what string) {
+		t.Helper()
+		if _, titles := l.through(t, l.member, l.dough.ID); len(titles) != 0 {
+			t.Errorf("%s: public through %v, want nothing", what, titles)
+		}
+	}
+	if err := l.settings.SetPublicShares(ctx, l.owner, false); err != nil {
+		t.Fatal(err)
+	}
+	none("sharing off")
+	if err := l.settings.SetPublicShares(ctx, l.owner, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.shares.Revoke(ctx, l.member, l.share.ID); err != nil {
+		t.Fatal(err)
+	}
+	none("revoked")
+}
+
+// TestPublicThroughIsOneLevel: the tarte's page shows nothing of what the
+// dough links, so the spice mix is not public through it.
+func TestPublicThroughIsOneLevel(t *testing.T) {
+	l := newLinkedStack(t)
+	if public, titles := l.through(t, l.member, l.spice.ID); public || len(titles) != 0 {
+		t.Errorf("the spice mix: public %v through %v, want neither", public, titles)
+	}
 }

@@ -221,6 +221,8 @@ export type Recipe = RecipeInput & {
 	cannotLink: string[];
 	/** Whether a public link serves this recipe right now, whoever made it. */
 	public: boolean;
+	/** Recipes that link this one and are public, so that it can be read through them. */
+	publicThrough: RecipeRef[];
 };
 
 /** A collection a recipe sits in, as the recipe page lists it. */

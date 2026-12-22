@@ -406,7 +406,7 @@ func TestToolDescriptionsNameTheLink(t *testing.T) {
 	seen := 0
 	for _, tool := range res.Tools {
 		if tool.Name == "get_recipe" {
-			for _, want := range []string{"linkedRecipes", "usedIn", "cannotLink", "public"} {
+			for _, want := range []string{"linkedRecipes", "usedIn", "cannotLink", "public", "publicThrough"} {
 				if !strings.Contains(tool.Description, want) {
 					t.Errorf("get_recipe: the description does not say %q", want)
 				}

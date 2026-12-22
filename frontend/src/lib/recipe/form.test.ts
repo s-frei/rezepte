@@ -291,6 +291,7 @@ describe('fromRecipe', () => {
 			usedIn: [],
 			cannotLink: [],
 			public: false,
+			publicThrough: [],
 			tastyBy: [],
 			tasty: false,
 			locked: false,
