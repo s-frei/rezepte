@@ -178,7 +178,7 @@ describe('ListState live', () => {
 				{ id: 'i2', entryId: 'e1', checked: true },
 				{ id: 'f1', checked: false }
 			],
-			entries: [{ id: 'e1' }]
+			entries: [{ id: 'e1', links: [] }]
 		} as unknown as ShoppingList;
 		const state = new ListState(list, vi.fn());
 		state.hidden = ['i1', 'i2'];

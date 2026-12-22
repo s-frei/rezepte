@@ -17,7 +17,7 @@ A recipe that another one links goes on a shopping list as a block of its own: t
 
 ### One block per linked recipe
 
-**A linked recipe is one entry per list, `shopping_list_entries.linked`, whoever needs it.** A unique index holds that. Each entry that needs it has a row in `shopping_list_entry_needs` with the servings it needs at its own base servings, the `batch` they are counted in, and the `recipe_id`, which outlives the block. The line that links becomes no item. The same recipe put on the list by itself is an ordinary entry beside the block.
+**A linked recipe is one entry per list, `shopping_list_entries.linked`, whoever needs it.** A unique index holds that. Each entry that needs it has a row in `shopping_list_entry_needs` with the servings it needs at its own base servings, the `batch` they are counted in, and the `recipe_id`, which outlives the block. The line that links becomes no item. The same recipe put on the list by itself is an ordinary entry beside the block, once the recipes that miss it have [their share](#off-the-list-and-back).
 
 **`LinkedNeeds` says what a list takes of a recipe.** Lines that link the same recipe add up. A nested link is an item with its title and no amount, because links are followed one level deep. A link whose recipe is deleted or has no ingredients stays an ordinary item with its amount.
 
@@ -50,6 +50,10 @@ A recipe that another one links goes on a shopping list as a block of its own: t
 ### When a block leaves
 
 **`dropEmptyEntries` ends blocks.** A linked block goes once it has no items or no entry needs it. An ordinary entry without items stays while it still needs a block, or bought broccoli would take the unbought dough off the list (`TestEntryStaysWhileItNeedsABlock`). A block a person removes leaves the needs of its users behind.
+
+### Off the list, and back
+
+**While an undo toast holds a removed entry, the page shows what the service will answer.** `withoutHidden` in `frontend/src/lib/shopping/need.ts` lowers, moves or drops the blocks that entry shared, and `bought` there is the one copy of the service's rule; both suites read `testdata/need.json`. `leaving` compares the entries before and after, so the toast names what went, a recipe left with nothing of its own included, and what shrank. The amounts scale from the list's rounded ones and can be a step off until the answer comes.
 
 ### Hidden blocks
 

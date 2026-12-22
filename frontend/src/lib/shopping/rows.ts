@@ -8,13 +8,17 @@ import type {
 } from '#lib/api/shopping.js';
 import { getLocalTimeZone, today } from '@internationalized/date';
 import { dayNames, mondayOf } from '#lib/mealplan/week.js';
+import { m } from '#lib/paraglide/messages.js';
+import type { LinkForm } from '#lib/api/recipes.js';
 import { getLocale, type Locale } from '#lib/paraglide/runtime.js';
 import { exactQuantity, formatNumber, readAs, tidy, typedQuantity } from '#lib/recipe/format.js';
+import { lineUnit } from '#lib/recipe/links.js';
 import { dimensionOf, fromBase, toBase } from '#lib/recipe/measures.js';
 import { readScaled, toTheGram } from '#lib/recipe/scale.js';
 import { rules } from '#lib/validation/fields.js';
-import { holderNames } from '#lib/user/holders.js';
+import { foldNames, holderNames } from '#lib/user/holders.js';
 import { DEPARTMENTS } from './departments';
+import type { Leaving } from './need';
 import type { ListView } from './view.svelte';
 
 export type Source = {
@@ -81,15 +85,27 @@ export function entryTitle(entry: ShoppingEntry, at: Now = now()): string {
 	return day ? `${day} · ${entry.title}` : entry.title;
 }
 
-/** An amount and what it counts; `typed` when it is the number somebody wrote, not one scaled from it. */
+/** The undo toast of an entry taken off: what leaves the list with it and whose amounts change, by name. */
+export function removedText(name: string, { gone, changed }: Leaving): string {
+	const names = foldNames([name, ...gone]);
+	return changed.length === 0
+		? m.list_removed({ name: names })
+		: m.list_removed_linked({ removed: names, changed: foldNames(changed) });
+}
+
+/**
+ * An amount and what it counts; `linkedAs` as on a recipe's line, `typed`
+ * when it is the number somebody wrote, not one scaled from it.
+ */
 export type Amount = {
 	quantity: number | null;
 	unit: string | null;
+	linkedAs?: LinkForm;
 	typed?: boolean;
 };
 
 /** "2 Stück", "667 g", "2"; as written for a `typed` one; '' without an amount or unit. */
-export function amountText({ quantity, unit, typed }: Amount): string {
+export function amountText({ quantity, unit, typed }: Omit<Amount, 'linkedAs'>): string {
 	const { text, unit: reads } =
 		quantity === null || typed
 			? { text: typedQuantity(quantity, unit), unit }
@@ -134,7 +150,7 @@ export const amountsText = (items: Amount[], text: (sum: Amount) => string = amo
 /** The items of a list as amounts: `typed` where they stand for the servings they were written for. */
 export function withTyped(list: ShoppingList, items: ShoppingItem[]) {
 	const scaled = new Set(
-		list.entries.filter((e) => e.servings !== e.baseServings).map((e) => e.id)
+		list.entries.filter((e) => (e.linked?.bought ?? e.servings) !== e.baseServings).map((e) => e.id)
 	);
 	return items.map((i) => ({ ...i, typed: !i.entryId || !scaled.has(i.entryId) }));
 }
@@ -159,11 +175,12 @@ export const itemLine = (item: {
 /**
  * The key amounts add up under: a weight with a weight and a volume with a
  * volume whatever their unit, pieces with pieces (a bare number counts
- * pieces), anything else when spelled alike, case ignored. An item without
- * an amount never joins one with ("Eier" + "2 Eier" stay apart).
+ * pieces), anything else when spelled alike, case ignored. Servings and
+ * whole recipes of a linked one each keep to themselves. An item without an
+ * amount never joins one with ("Eier" + "2 Eier" stay apart).
  */
 function unitKey(item: Amount) {
-	const key = dimensionOf(item.unit) ?? (item.unit ?? '').trim().toLowerCase();
+	const key = item.linkedAs ?? dimensionOf(item.unit) ?? (item.unit ?? '').trim().toLowerCase();
 	return `${item.quantity === null ? '?' : ''}${key}`;
 }
 
@@ -181,15 +198,16 @@ export function sumByUnit(parts: Amount[]): (Amount & { unit: string })[] {
 		const sum = sums.get(unitKey(p));
 		if (!sum) {
 			const alone = p.typed && p.quantity !== null ? p.quantity : undefined;
-			sums.set(unitKey(p), { quantity: base, unit, alone });
+			sums.set(unitKey(p), { quantity: base, unit, linkedAs: p.linkedAs, alone });
 		} else {
 			delete sum.alone;
 			if (base !== null) sum.quantity = (sum.quantity ?? 0) + base;
 			sum.unit ||= unit;
 		}
 	}
-	return [...sums.values()].map(({ quantity, unit, alone }) => {
+	return [...sums.values()].map(({ quantity, unit, linkedAs, alone }) => {
 		const typed = alone !== undefined;
+		if (linkedAs) return { quantity, unit: lineUnit({ quantity, unit, linkedAs }, 1, 1), typed };
 		const dimension = dimensionOf(unit);
 		if (quantity === null || !dimension) return { quantity, unit, typed };
 		if (dimension === 'count') return { quantity: Math.ceil(readAs(quantity)), unit };

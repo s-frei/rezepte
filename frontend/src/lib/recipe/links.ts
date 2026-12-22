@@ -245,35 +245,42 @@ export function wholeServings(need: number, batch: number): number {
 	return (recipes <= near * SLACK ? near : Math.ceil(recipes)) * batch;
 }
 
+/** Whether `need` is whole recipes, less than one part in a hundred aside. */
+export const isWholeNeed = (need: number, batch: number): boolean =>
+	need * SLACK >= wholeServings(need, batch);
+
+/** Whether the needs come to the number of one recipe's line, which then reads as typed. */
+export const typedNeed = (needs: { typed?: boolean }[]): boolean =>
+	needs.length === 1 && !!needs[0].typed;
+
 /**
  * What is bought of a recipe for `need` servings: the part needed, or with
- * `whole` all of it and how much of that is used. In parts, so that a narrow
- * line breaks between them.
+ * `whole` all of it and how much of that is used. In parts for `DotLine`,
+ * which breaks a narrow line between them. A `typed` need keeps its number.
  */
-export function needParts(need: number, batch: number, whole: boolean): string[] {
+export function needParts(need: number, batch: number, whole: boolean, typed = false): string[] {
 	const bought = wholeServings(need, batch);
-	// All of it, less than one part in a hundred aside.
-	if (need * SLACK >= bought) return [formatServings(bought)];
+	if (isWholeNeed(need, batch)) return [formatServings(bought)];
 	return whole
-		? [formatServings(bought), m.link_need_used({ need: shown(need) })]
-		: [amountLabel(need, bought)];
+		? [
+				formatServings(bought),
+				m.link_need_used({ need: typed ? typedQuantity(need, null) : shown(need) })
+			]
+		: amountLabel(need, batch, typed).split(' · ');
 }
 
-/** How long a title may be beside another one before it is cut. */
-const SHORT_TITLE = 24;
+/** What the switch to whole recipes says: one, or several for a larger need. */
+export const wholeLabel = (need: number, batch: number): string =>
+	wholeServings(need, batch) > batch ? m.link_whole_many() : m.link_whole_one();
 
-/** A title cut at a word, without the dash or comma the cut would leave. */
-function shortTitle(title: string): string {
-	if (title.length <= SHORT_TITLE) return title;
-	const cut = title.slice(0, SHORT_TITLE + 1);
-	const at = cut.lastIndexOf(' ');
-	const kept = at > 0 ? cut.slice(0, at) : cut.slice(0, SHORT_TITLE);
-	return `${kept.replace(/[\s\p{P}]+$/u, '')}…`;
-}
-
-/** Which recipes something is for: "for Mushroom tart", "for A and B", "for 3 recipes". */
-export function forRecipes(titles: string[]): string {
-	const [a = '', b = ''] = titles.map(shortTitle);
+/**
+ * Which recipes something is for: "for Mushroom tart", "for A and B", "for 3
+ * recipes". One planned twice is named once, and no title is cut.
+ */
+export function forRecipes(all: string[]): string {
+	const titles = [...new Set(all)];
 	if (titles.length > 2) return m.link_for_many({ count: titles.length });
-	return titles.length === 2 ? m.link_for_two({ a, b }) : m.link_for_one({ a });
+	if (titles.length < 2) return m.link_for_one({ a: titles[0] ?? '' });
+	const [a, b] = titles;
+	return m.link_for_two({ a, b });
 }

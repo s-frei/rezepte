@@ -8,6 +8,7 @@ import {
 	groupByRecipe,
 	itemLine,
 	listText,
+	removedText,
 	stapleOrigins,
 	tickedItemRows
 } from './rows';
@@ -310,6 +311,20 @@ describe('listText', () => {
 	// Plain data: the Go round-trip test of the list import copies these strings.
 	it.each(LIST_TEXT_CASES)('$name', ({ items, text }) => {
 		expect(listText(list(items.map((over, i) => item({ id: `i${i}`, ...over }))))).toBe(text);
+	});
+});
+
+describe('removedText', () => {
+	it.each([
+		[[], [], 'Tarte removed from the list'],
+		[['Sauce'], [], 'Tarte and Sauce removed from the list'],
+		[['Sauce', 'Jam'], [], 'Tarte, Sauce, and Jam removed from the list'],
+		[['Sauce', 'Jam', 'Pie'], [], 'Tarte, Sauce, and 2 more removed from the list'],
+		[[], ['Dough'], 'Tarte removed from the list, Dough adjusted'],
+		[[], ['Dough', 'Sauce'], 'Tarte removed from the list, Dough and Sauce adjusted'],
+		[['Sauce'], ['Dough'], 'Tarte and Sauce removed from the list, Dough adjusted']
+	])('with %j gone and %j changed', (gone, changed, text) => {
+		expect(removedText('Tarte', { gone, changed })).toBe(text);
 	});
 });
 

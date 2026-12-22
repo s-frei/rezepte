@@ -12,7 +12,7 @@ import {
 	linkTitle,
 	needParts,
 	stepNaming,
-	wholeServings
+	wholeLabel
 } from './links';
 import { readFor } from './scale';
 
@@ -268,26 +268,11 @@ describe('amountLabel', () => {
 	});
 });
 
-describe('wholeServings', () => {
-	it('rounds up to whole recipes, past floating-point noise', () => {
-		expect(wholeServings(1, 3)).toBe(3);
-		expect(wholeServings(4, 3)).toBe(6);
-		expect(wholeServings(3.0000000001, 3)).toBe(3);
-		expect(wholeServings(0.1, 3)).toBe(3);
-	});
-
-	it('forgives the three decimals the editor stores, at any scale', () => {
-		// 2 of 3 servings as "×" is 0.667, three times that 2.001 recipes.
-		expect(wholeServings(0.667 * 3 * 3, 3)).toBe(6);
-		// 1 of 7 is 0.143.
-		expect(wholeServings(0.143 * 7 * 7, 7)).toBe(7);
-		expect(wholeServings(0.143 * 98 * 7, 7)).toBe(98);
-		expect(wholeServings(0.333 * 3 * 3, 3)).toBe(3);
-	});
-
-	it('never swallows a serving', () => {
-		expect(wholeServings(100, 99)).toBe(198);
-		expect(wholeServings(21, 20)).toBe(40);
+describe('wholeLabel', () => {
+	it('speaks of several only past the first', () => {
+		expect(wholeLabel(1, 3)).toBe('Buy the whole recipe');
+		expect(wholeLabel(3, 3)).toBe('Buy the whole recipe');
+		expect(wholeLabel(4, 3)).toBe('Buy whole recipes');
 	});
 });
 
@@ -295,13 +280,19 @@ describe('needParts', () => {
 	it('says what is needed, and what is bought when that is more', () => {
 		expect(needParts(1, 3, false)).toEqual(['1 of 3 servings']);
 		expect(needParts(0.5, 3, false)).toEqual(['½ of 3 servings']);
-		expect(needParts(4, 3, false)).toEqual(['4 of 6 servings']);
+		expect(needParts(4, 3, false)).toEqual(['4 servings', '1\u00a0⅓\u00a0recipes']);
 		expect(needParts(1, 3, true)).toEqual(['3 servings', '1 of them needed']);
 		expect(needParts(4, 3, true)).toEqual(['6 servings', '4 of them needed']);
 		expect(needParts(3, 3, true)).toEqual(['3 servings']);
 		expect(needParts(6, 3, false)).toEqual(['6 servings']);
 		expect(needParts(6.003, 3, true)).toEqual(['6 servings']);
 		expect(needParts(2.997, 3, true)).toEqual(['3 servings']);
+	});
+
+	it('keeps the number of a typed amount', () => {
+		expect(needParts(2.6, 6, false, true)).toEqual(['2.6 of 6\u00a0servings']);
+		expect(needParts(2.6, 6, true, true)).toEqual(['6\u00a0servings', '2.6 of them needed']);
+		expect(needParts(2.6, 6, false)).toEqual(['2\u00a0⅔ of 6\u00a0servings']);
 	});
 });
 
@@ -310,13 +301,18 @@ describe('forRecipes', () => {
 
 	it('names one or two recipes and counts more', () => {
 		expect(forRecipes(['Mushroom tart'])).toBe('for Mushroom tart');
-		expect(forRecipes([long, 'Mushroom tart'])).toBe('for Tarte levée gratinée… and Mushroom tart');
+		expect(forRecipes([long, 'Mushroom tart'])).toBe(`for ${long} and Mushroom tart`);
 		expect(forRecipes(['a', 'b', 'c'])).toBe('for 3\u00a0recipes');
+	});
+
+	it('names one recipe in full, and one that stands twice once', () => {
+		expect(forRecipes([long])).toBe(`for ${long}`);
+		expect(forRecipes([long, long])).toBe(`for ${long}`);
 	});
 
 	it('speaks German', () => {
 		locale = 'de';
-		expect(forRecipes([long, 'Pilztarte'])).toBe('für Tarte levée gratinée… und Pilztarte');
+		expect(forRecipes([long, 'Pilztarte'])).toBe(`für ${long} und Pilztarte`);
 		expect(forRecipes(['a', 'b', 'c'])).toBe('für 3\u00a0Rezepte');
 	});
 });

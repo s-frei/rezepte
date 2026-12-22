@@ -5,6 +5,7 @@ import {
 	type ShoppingList
 } from '#lib/api/shopping.js';
 import { LiveState } from '#lib/live-state.svelte.js';
+import { withoutHidden } from './need';
 import type { Row } from './rows';
 
 /** How long a row another device ticked stays in its place, ticked and lit, before it moves to Done. */
@@ -45,18 +46,13 @@ export class ListState extends LiveState<ShoppingList> {
 	 */
 	get shown(): ShoppingList {
 		const ids = this.lingering;
-		const hidden = this.hidden;
-		if (ids.length === 0 && hidden.length === 0) return this.list;
-		const items = this.list.items
-			.filter((i) => !hidden.includes(i.id) && !(i.entryId && hidden.includes(i.entryId)))
-			.map((i) => (ids.includes(i.id) ? { ...i, checked: false, lingering: true } : i));
+		const list = this.hidden.length === 0 ? this.list : withoutHidden(this.list, this.hidden);
+		if (ids.length === 0) return list;
 		return {
-			...this.list,
-			// The server sends only entries with items; one whose items are all held goes too.
-			entries: this.list.entries.filter(
-				(e) => !hidden.includes(e.id) && items.some((i) => i.entryId === e.id)
-			),
-			items
+			...list,
+			items: list.items.map((i) =>
+				ids.includes(i.id) ? { ...i, checked: false, lingering: true } : i
+			)
 		};
 	}
 

@@ -35,6 +35,12 @@ export function holderNames(holders: Pick<PersonEntry, 'displayName'>[]): string
 export const joinNames = (names: string[]) =>
 	new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(names);
 
+/** The same for a line with little room: three names, or two and how many more. */
+export const foldNames = (names: string[]) =>
+	joinNames(
+		names.length <= 3 ? names : [...names.slice(0, 2), m.names_more({ count: names.length - 2 })]
+	);
+
 /** The visible sentence after the color's name: up to three names, then a count. */
 export function holdersText(holders: PersonEntry[]): string {
 	const names = holderNames(holders);
