@@ -1,8 +1,12 @@
 package recipe
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 
+	"github.com/s-frei/rezepte/service/internal/db/sqlc"
 	"github.com/s-frei/rezepte/service/internal/problem"
 )
 
@@ -70,4 +74,68 @@ func ValidateLinks(groups []IngredientGroup) error {
 		}
 	}
 	return nil
+}
+
+// checkLinks refuses a line that links a recipe which does not exist or
+// already leads back to selfID ("" on create, which nothing can lead to).
+// It runs inside the save's transaction: that holds the write lock from its
+// BEGIN, so two saves cannot close a circle between them. The refusal is a
+// *LinkError.
+func checkLinks(ctx context.Context, q *sqlc.Queries, selfID string, groups []IngredientGroup) error {
+	// The recipes known not to lead to selfID, shared by all lines.
+	safe := map[string]bool{}
+	for g, group := range groups {
+		for i, ing := range group.Ingredients {
+			if ing.LinkedRecipeID == nil || safe[*ing.LinkedRecipeID] {
+				continue
+			}
+			refuse := func(code problem.Code, msg string) error {
+				return &LinkError{Group: g, Ingredient: i, Field: "linkedRecipeId", Code: code, Msg: msg}
+			}
+			target, err := q.GetRecipe(ctx, *ing.LinkedRecipeID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return refuse(problem.NotFound, ErrNotFound.Error())
+			}
+			if err != nil {
+				return fmt.Errorf("get linked recipe %s: %w", *ing.LinkedRecipeID, err)
+			}
+			if target.ID == selfID {
+				return refuse(problem.CircularLink, "a recipe cannot link itself")
+			}
+			if selfID == "" {
+				safe[target.ID] = true
+				continue
+			}
+			circular, err := leadsTo(ctx, q, target.ID, selfID, safe)
+			if err != nil {
+				return err
+			}
+			if circular {
+				return refuse(problem.CircularLink, fmt.Sprintf("%q already leads back to this recipe", target.Title))
+			}
+		}
+	}
+	return nil
+}
+
+// leadsTo reports whether from is goal or links it, directly or through
+// others, walking breadth first past the recipes in visited, which it adds to.
+func leadsTo(ctx context.Context, q *sqlc.Queries, from, goal string, visited map[string]bool) (bool, error) {
+	visited[from] = true
+	for queue := []string{from}; len(queue) > 0; queue = queue[1:] {
+		if queue[0] == goal {
+			return true, nil
+		}
+		links, err := q.ListRecipeLinks(ctx, queue[0])
+		if err != nil {
+			return false, fmt.Errorf("list links of recipe %s: %w", queue[0], err)
+		}
+		for _, id := range links {
+			if !visited[*id] {
+				visited[*id] = true
+				queue = append(queue, *id)
+			}
+		}
+	}
+	return false, nil
 }

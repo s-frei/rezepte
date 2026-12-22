@@ -94,6 +94,9 @@ func (s *Service) create(ctx context.Context, createdBy string, in Input, announ
 		if base == "" {
 			base = "recipe"
 		}
+		if err := checkLinks(ctx, q, "", in.IngredientGroups); err != nil {
+			return err
+		}
 		slug, err := UniqueSlug(base, func(slug string) (bool, error) { return slugTaken(ctx, q, slug) })
 		if err != nil {
 			return err
@@ -170,6 +173,9 @@ func (s *Service) Update(ctx context.Context, id string, actor user.User, in Inp
 			return err
 		}
 		if err := ValidatePhotos(in.Steps, imageIDs); err != nil {
+			return err
+		}
+		if err := checkLinks(ctx, q, id, in.IngredientGroups); err != nil {
 			return err
 		}
 		policy := PolicyFromDB(row.EditPolicy)

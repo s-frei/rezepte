@@ -19,6 +19,7 @@ import (
 	"github.com/s-frei/rezepte/service/internal/config"
 	"github.com/s-frei/rezepte/service/internal/db/dbtest"
 	"github.com/s-frei/rezepte/service/internal/httpserver"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
@@ -1134,6 +1135,63 @@ func TestListRecipesCollectionParams(t *testing.T) {
 		var page recipe.Page
 		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || rec.Code != http.StatusOK || !slices.Equal(recipeIDs(page.Items), tc.want) {
 			t.Errorf("%.40s: %d %v, want %v", tc.query, rec.Code, recipeIDs(page.Items), tc.want)
+		}
+	}
+}
+
+func TestCircularLinkIs422(t *testing.T) {
+	h := newRecipeHandler(t)
+	cookie := loginCookie(t, h)
+	send := func(method, path string, in recipe.Input) *httptest.ResponseRecorder {
+		return doReq(h, method, path, mustMarshal(t, in), cookie)
+	}
+	create := func(in recipe.Input) recipe.Recipe {
+		rec := send(http.MethodPost, "/api/v1/recipes", in)
+		var r recipe.Recipe
+		if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil || r.ID == "" {
+			t.Fatalf("create %q: status %d, %v: %s", in.Title, rec.Code, err, rec.Body)
+		}
+		return r
+	}
+	dough := create(doc("Yeast dough", 3, recipe.Ingredient{Name: "Flour"}))
+	tarte := create(doc("Tarte", 1, linked("Yeast dough", dough.ID, 1, recipe.LinkServings)))
+
+	rec := send(http.MethodPut, "/api/v1/recipes/"+dough.ID,
+		doc("Yeast dough", 3, recipe.Ingredient{Name: "Flour"}, linked("Tarte", tarte.ID, 1, recipe.LinkRecipes)))
+	var body problem.ErrorModel
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusUnprocessableEntity || len(body.Errors) == 0 ||
+		body.Errors[0].Location != "body.ingredientGroups[0].ingredients[1].linkedRecipeId" || body.Errors[0].Code != problem.CircularLink {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+}
+
+// The bound a line broke travels to the client, which words it from there.
+func TestLinkLimitsReachThe422(t *testing.T) {
+	h := newRecipeHandler(t)
+	cookie := loginCookie(t, h)
+	many := make([]recipe.Ingredient, recipe.MaxLinks+1)
+	for i := range many {
+		many[i] = linked("Dough", "some-recipe", 1, recipe.LinkRecipes)
+	}
+	for _, c := range []struct {
+		lines []recipe.Ingredient
+		code  problem.Code
+		limit float64
+	}{
+		{many, problem.TooMany, recipe.MaxLinks},
+		{[]recipe.Ingredient{linked("Dough", "some-recipe", 0, recipe.LinkRecipes)}, problem.NotAboveMin, 0},
+	} {
+		rec := doReq(h, http.MethodPost, "/api/v1/recipes", mustMarshal(t, doc("Tarte", 1, c.lines...)), cookie)
+		var body problem.ErrorModel
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusUnprocessableEntity || len(body.Errors) != 1 || body.Errors[0].Code != c.code ||
+			body.Errors[0].Limit == nil || *body.Errors[0].Limit != c.limit {
+			t.Errorf("%s: status %d, want its limit %v: %s", c.code, rec.Code, c.limit, rec.Body)
 		}
 	}
 }

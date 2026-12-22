@@ -1,9 +1,11 @@
 package recipe_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -30,6 +32,15 @@ func mustCreate(t *testing.T, svc *recipe.Service, uid string, in recipe.Input) 
 	r, err := svc.Create(context.Background(), uid, in)
 	if err != nil {
 		t.Fatalf("create %q: %v", in.Title, err)
+	}
+	return r
+}
+
+func mustUpdate(t *testing.T, svc *recipe.Service, uid, id string, in recipe.Input) recipe.Recipe {
+	t.Helper()
+	r, err := svc.Update(context.Background(), id, adminActor(uid), in)
+	if err != nil {
+		t.Fatalf("update %q: %v", in.Title, err)
 	}
 	return r
 }
@@ -133,5 +144,120 @@ func TestLinkRoundTrips(t *testing.T) {
 	}
 	if strings.Contains(string(raw), "linked") {
 		t.Fatalf("a plain line names the link: %s", raw)
+	}
+}
+
+func TestLinkToUnknownRecipeRefused(t *testing.T) {
+	ctx := context.Background()
+	svc, uid := setup(t)
+	in := doc("Tarte", 1, recipe.Ingredient{Name: "Ham"}, linked("Yeast dough", "no-such-recipe", 1, recipe.LinkServings))
+
+	_, err := svc.Create(ctx, uid, in)
+	if le := wantLinkError(t, err, "linkedRecipeId", problem.NotFound); le.Ingredient != 1 {
+		t.Fatalf("refused line %d, want 1", le.Ingredient)
+	}
+	if n, err := svc.Count(ctx); err != nil || n != 0 {
+		t.Fatalf("a refused create left %d recipes, %v", n, err)
+	}
+
+	tarte := mustCreate(t, svc, uid, doc("Tarte", 1, recipe.Ingredient{Name: "Ham"}))
+	_, err = svc.Update(ctx, tarte.ID, adminActor(uid), in)
+	_ = wantLinkError(t, err, "linkedRecipeId", problem.NotFound)
+}
+
+func TestSelfLinkRefused(t *testing.T) {
+	svc, uid := setup(t)
+	a := mustCreate(t, svc, uid, doc("A", 1, recipe.Ingredient{Name: "Salt"}))
+	_, err := svc.Update(context.Background(), a.ID, adminActor(uid), doc("A", 1, linked("A", a.ID, 1, recipe.LinkRecipes)))
+	if le := wantLinkError(t, err, "linkedRecipeId", problem.CircularLink); le.Msg != "a recipe cannot link itself" {
+		t.Fatalf("msg = %q", le.Msg)
+	}
+}
+
+// A links B, B links C: C may not link A, and a refused save changes nothing.
+func TestCircleThroughChainRefused(t *testing.T) {
+	svc, uid := setup(t)
+	c := mustCreate(t, svc, uid, doc("C", 1, recipe.Ingredient{Name: "Salt"}))
+	b := mustCreate(t, svc, uid, doc("B", 1, linked("C", c.ID, 1, recipe.LinkRecipes)))
+	a := mustCreate(t, svc, uid, doc("A", 1, linked("B", b.ID, 1, recipe.LinkRecipes)))
+	other := mustCreate(t, svc, uid, doc("Other", 1, recipe.Ingredient{Name: "Pepper"}))
+	before := mustRead(t, svc, c.ID)
+
+	in := doc("C changed", 1, recipe.Ingredient{Name: "Salt"})
+	in.IngredientGroups = append(in.IngredientGroups, recipe.IngredientGroup{
+		Name: new("More"),
+		Ingredients: []recipe.Ingredient{
+			linked("Other", other.ID, 1, recipe.LinkRecipes),
+			linked("A", a.ID, 1, recipe.LinkRecipes),
+		},
+	})
+	_, err := svc.Update(context.Background(), c.ID, adminActor(uid), in)
+	if le := wantLinkError(t, err, "linkedRecipeId", problem.CircularLink); le.Group != 1 || le.Ingredient != 1 {
+		t.Fatalf("refused %s, want group 1, ingredient 1", le.Location())
+	}
+	if after := mustRead(t, svc, c.ID); !reflect.DeepEqual(after, before) {
+		t.Fatalf("the refused save changed the recipe:\n%+v\n%+v", before, after)
+	}
+}
+
+// Two saves that would close a circle between them run at once: the write
+// lock lets the second see the first's link, so exactly one is refused.
+func TestCircleAcrossConcurrentSavesRefused(t *testing.T) {
+	svc, uid := setup(t)
+	for round := range 30 {
+		a := mustCreate(t, svc, uid, doc("A", 1, recipe.Ingredient{Name: "Salt"}))
+		b := mustCreate(t, svc, uid, doc("B", 1, recipe.Ingredient{Name: "Salt"}))
+		start, errs := make(chan struct{}), make(chan error, 2)
+		save := func(from, to recipe.Recipe) {
+			<-start
+			_, err := svc.Update(context.Background(), from.ID, adminActor(uid), doc(from.Title, 1, linked(to.Title, to.ID, 1, recipe.LinkRecipes)))
+			errs <- err
+		}
+		go save(a, b)
+		go save(b, a)
+		close(start)
+		first, second := <-errs, <-errs
+		if (first == nil) == (second == nil) {
+			t.Fatalf("round %d: errors %v and %v, want exactly one", round, first, second)
+		}
+		_ = wantLinkError(t, cmp.Or(first, second), "linkedRecipeId", problem.CircularLink)
+	}
+}
+
+func TestDiamondIsNoCircle(t *testing.T) {
+	svc, uid := setup(t)
+	d := mustCreate(t, svc, uid, doc("D", 1, recipe.Ingredient{Name: "Salt"}))
+	b := mustCreate(t, svc, uid, doc("B", 1, linked("D", d.ID, 1, recipe.LinkRecipes)))
+	c := mustCreate(t, svc, uid, doc("C", 1, linked("D", d.ID, 1, recipe.LinkRecipes)))
+	in := doc("A", 1, linked("B", b.ID, 1, recipe.LinkRecipes), linked("C", c.ID, 1, recipe.LinkRecipes))
+	a := mustCreate(t, svc, uid, in)
+	mustUpdate(t, svc, uid, a.ID, in)
+}
+
+// A client that does not know the link fields sends the line back without
+// them: it becomes a plain line, never a refusal or half a link.
+func TestPutWithoutLinkFieldsUnlinks(t *testing.T) {
+	svc, uid := setup(t)
+	dough := mustCreate(t, svc, uid, doc("Yeast dough", 3, recipe.Ingredient{Name: "Flour"}))
+	tarte := mustCreate(t, svc, uid, doc("Tarte", 1, linked("Yeast dough", dough.ID, 2, recipe.LinkServings)))
+
+	in := tarte.Input
+	line := &in.IngredientGroups[0].Ingredients[0]
+	line.LinkedRecipeID, line.LinkedAs = nil, ""
+	got := mustUpdate(t, svc, uid, tarte.ID, in).IngredientGroups[0].Ingredients[0]
+	if got.LinkedRecipeID != nil || got.LinkedAs != "" || got.Name != "Yeast dough" || got.Quantity == nil || *got.Quantity != 2 {
+		t.Fatalf("line = %+v, want a plain one with its name and quantity", got)
+	}
+}
+
+func TestLockedRecipeCanBeLinked(t *testing.T) {
+	e := newAccessEnv(t, recipe.PolicyLocked) // by the author
+	in := doc("Tarte", 1, linked(e.rec.Title, e.rec.ID, 1, recipe.LinkRecipes))
+	if _, err := e.svc.Create(context.Background(), e.other.ID, in); err != nil {
+		t.Fatalf("link a locked recipe on create: %v", err)
+	}
+	mine := mustCreate(t, e.svc, e.other.ID, doc("Mine", 1, recipe.Ingredient{Name: "Ham"}))
+	if _, err := e.svc.Update(context.Background(), mine.ID, e.other, in); err != nil {
+		t.Fatalf("link a locked recipe on update: %v", err)
 	}
 }
