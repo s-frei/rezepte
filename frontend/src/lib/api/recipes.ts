@@ -107,11 +107,18 @@ export type Image = GalleryImage & {
 
 export type ImageVariant = 'thumb' | 'detail' | 'original';
 
+/** How a linked line's amount was written: whole recipes ("1 ×") or servings. */
+export type LinkForm = 'recipes' | 'servings';
+
 export type Ingredient = {
 	quantity: number | null;
 	unit: string | null;
 	name: string;
 	note: string | null;
+	/** The recipe the line links; absent on a plain line and once that recipe is deleted. */
+	linkedRecipeId?: string | null;
+	/** Set on every linked line, also when its recipe is gone. */
+	linkedAs?: LinkForm;
 };
 
 export type IngredientGroup = {

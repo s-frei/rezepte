@@ -152,6 +152,8 @@ export const readings: Record<ErrorCode, Reading> = {
 		why: () => m.editor_validation_step_links(),
 		how: () => m.editor_validation_step_links_how()
 	},
+	// The editor links no recipe yet, so only API and MCP clients meet it.
+	circular_link: generic,
 	unknown_photo: {
 		why: () => m.validation_unknown_photo_why(),
 		how: () => m.validation_unknown_photo_how()

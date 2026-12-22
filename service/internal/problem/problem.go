@@ -135,6 +135,8 @@ var (
 	RangeTooLong = code("range_too_long")
 	// StaleLink is a step's link, time or photo that does not fit its text.
 	StaleLink = code("stale_link")
+	// CircularLink is a linked recipe that already leads back to this one.
+	CircularLink = code("circular_link")
 	// UnknownPhoto is a photo id that is not one the caller may attach.
 	UnknownPhoto = code("unknown_photo")
 	// OrderMismatch is an order that does not list every item exactly once.

@@ -31,7 +31,10 @@ func IngredientGroups(ctx context.Context, q *sqlc.Queries, recipeID string) ([]
 		if !ok {
 			continue
 		}
-		out[i].Ingredients = append(out[i].Ingredients, Ingredient{Quantity: ing.Quantity, Unit: ing.Unit, Name: ing.Name, Note: ing.Note})
+		out[i].Ingredients = append(out[i].Ingredients, Ingredient{
+			Quantity: ing.Quantity, Unit: ing.Unit, Name: ing.Name, Note: ing.Note,
+			LinkedRecipeID: ing.LinkedRecipeID, LinkedAs: LinkForm(ing.LinkedAs),
+		})
 	}
 	return out, nil
 }

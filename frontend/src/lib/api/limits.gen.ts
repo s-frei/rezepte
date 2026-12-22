@@ -300,6 +300,9 @@ export const limits = {
 		'ingredientGroups[].ingredients': {
 			maxItems: 100
 		},
+		'ingredientGroups[].ingredients[].linkedAs': {
+			enum: ['recipes', 'servings']
+		},
 		'ingredientGroups[].ingredients[].name': {
 			required: true,
 			minLength: 1,
@@ -848,6 +851,9 @@ export const limits = {
 		'recipe.ingredientGroups[].ingredients': {
 			maxItems: 100
 		},
+		'recipe.ingredientGroups[].ingredients[].linkedAs': {
+			enum: ['recipes', 'servings']
+		},
 		'recipe.ingredientGroups[].ingredients[].name': {
 			required: true,
 			minLength: 1,
@@ -1281,6 +1287,9 @@ export const limits = {
 		'ingredientGroups[].ingredients': {
 			maxItems: 100
 		},
+		'ingredientGroups[].ingredients[].linkedAs': {
+			enum: ['recipes', 'servings']
+		},
 		'ingredientGroups[].ingredients[].name': {
 			required: true,
 			minLength: 1,
@@ -1483,6 +1492,7 @@ export const errorCodes = [
 	'range_reversed',
 	'range_too_long',
 	'stale_link',
+	'circular_link',
 	'unknown_photo',
 	'order_mismatch',
 	'bad_crop',

@@ -2420,6 +2420,7 @@
               "range_reversed",
               "range_too_long",
               "stale_link",
+              "circular_link",
               "unknown_photo",
               "order_mismatch",
               "bad_crop",
@@ -3099,6 +3100,7 @@
               "range_reversed",
               "range_too_long",
               "stale_link",
+              "circular_link",
               "unknown_photo",
               "order_mismatch",
               "bad_crop",
@@ -3241,6 +3243,21 @@
       "Ingredient": {
         "additionalProperties": false,
         "properties": {
+          "linkedAs": {
+            "description": "How the amount of a linked line was written: recipes (1 × the whole recipe) or servings.",
+            "enum": [
+              "recipes",
+              "servings"
+            ],
+            "type": "string"
+          },
+          "linkedRecipeId": {
+            "description": "The recipe this line links, by id. The line's quantity then counts that recipe (see linkedAs) and its unit must be null. A save rewrites the line: leaving this out unlinks it, so send back what GET returned. Absent or null with linkedAs set, the linked recipe was deleted. A 422 refuses a quantity that is not above 0, more than 20 linked lines, a recipe that does not exist and one that leads back to this recipe; what the linked recipe links in turn is not followed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "maxLength": 120,
             "minLength": 1,

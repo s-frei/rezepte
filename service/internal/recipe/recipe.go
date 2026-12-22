@@ -26,6 +26,10 @@ type Ingredient struct {
 	Unit     *string  `json:"unit" maxLength:"30" nullable:"true"`
 	Name     string   `json:"name" minLength:"1" maxLength:"120" pattern:"\\S"`
 	Note     *string  `json:"note" maxLength:"200" nullable:"true"`
+	// The link is left out of a plain line, so a recipe without links reads
+	// as it did before there were any.
+	LinkedRecipeID *string  `json:"linkedRecipeId,omitempty" required:"false" nullable:"true" doc:"The recipe this line links, by id. The line's quantity then counts that recipe (see linkedAs) and its unit must be null. A save rewrites the line: leaving this out unlinks it, so send back what GET returned. Absent or null with linkedAs set, the linked recipe was deleted. A 422 refuses a quantity that is not above 0, more than 20 linked lines, a recipe that does not exist and one that leads back to this recipe; what the linked recipe links in turn is not followed."`
+	LinkedAs       LinkForm `json:"linkedAs,omitempty" required:"false" enum:"recipes,servings" doc:"How the amount of a linked line was written: recipes (1 × the whole recipe) or servings."`
 }
 
 // IngredientGroup is a named (or unnamed) group of ingredients, used to

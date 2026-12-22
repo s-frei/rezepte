@@ -82,6 +82,9 @@ func (s *Service) create(ctx context.Context, createdBy string, in Input, announ
 	if err != nil {
 		return Recipe{}, err
 	}
+	if err := ValidateLinks(in.IngredientGroups); err != nil {
+		return Recipe{}, err
+	}
 	if err := ValidatePhotos(in.Steps, nil); err != nil {
 		return Recipe{}, err
 	}
@@ -145,6 +148,9 @@ func (s *Service) Update(ctx context.Context, id string, actor user.User, in Inp
 	tags := NormalizeTags(in.Tags)
 	targets, err := resolveRefs(in.IngredientGroups, in.Steps)
 	if err != nil {
+		return Recipe{}, err
+	}
+	if err := ValidateLinks(in.IngredientGroups); err != nil {
 		return Recipe{}, err
 	}
 	err = db.Tx(ctx, s.conn, func(q *sqlc.Queries) error {
@@ -734,6 +740,9 @@ func writeChildren(ctx context.Context, q *sqlc.Queries, recipeID string, in Inp
 				Name:     ing.Name,
 				Note:     nonEmpty(ing.Note),
 				Position: int64(ii),
+
+				LinkedRecipeID: ing.LinkedRecipeID,
+				LinkedAs:       string(ing.LinkedAs),
 			}); err != nil {
 				return fmt.Errorf("insert ingredient: %w", err)
 			}

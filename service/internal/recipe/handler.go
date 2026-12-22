@@ -461,11 +461,16 @@ func accessError(err error) error {
 	return nil
 }
 
-// inputError turns a RefError or BlankError into the 422 that names the
+// inputError turns a RefError, LinkError or BlankError into the 422 that names the
 // exact JSON path; any other error gives nil.
 func inputError(err error) error {
 	if refErr, ok := errors.AsType[*RefError](err); ok {
 		return huma.Error422UnprocessableEntity("validation failed", problem.At(refErr.Location(), problem.StaleLink, refErr.Msg))
+	}
+	if link, ok := errors.AsType[*LinkError](err); ok {
+		return huma.Error422UnprocessableEntity("validation failed", &problem.ErrorDetail{
+			Code: link.Code, Limit: link.Limit, Message: link.Msg, Location: link.Location(),
+		})
 	}
 	if blank, ok := errors.AsType[*BlankError](err); ok {
 		return huma.Error422UnprocessableEntity("validation failed", problem.At(blank.Where, problem.Blank, blank.Error()))
