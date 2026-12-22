@@ -1,14 +1,21 @@
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { m } from '#lib/paraglide/messages.js';
+import { isWeighed } from './measures';
 
-/** Unicode glyphs for the fractional quantities that come up in recipes. */
-const FRACTION_GLYPHS: Record<string, string> = {
-	'0.5': '½',
-	'0.25': '¼',
-	'0.75': '¾',
-	'0.33': '⅓',
-	'0.67': '⅔'
-};
+/**
+ * The fractions a measuring spoon or a knife knows, simplest first: of two
+ * equally near ones the first wins. 0 and 1 are the whole numbers around.
+ */
+const KITCHEN: [value: number, glyph: string][] = [
+	[0, ''],
+	[1, ''],
+	[1 / 2, '½'],
+	[1 / 3, '⅓'],
+	[2 / 3, '⅔'],
+	[1 / 4, '¼'],
+	[3 / 4, '¾'],
+	[1 / 8, '⅛']
+];
 
 // Intl formatters are expensive to build and the locale only changes on a
 // reload (Paraglide's setLocale reloads the page), so one instance per locale
@@ -21,45 +28,97 @@ let numberFormatLocale: string | undefined;
 function decimals(): Intl.NumberFormat {
 	const locale = getLocale();
 	if (!numberFormat || numberFormatLocale !== locale) {
-		numberFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+		// Callers round first (`tidy`).
+		numberFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 20, useGrouping: false });
 		numberFormatLocale = locale;
 	}
 	return numberFormat;
 }
 
+/** A plain number in the reader's language: `1.3`, in German `1,3`. */
+export const formatNumber = (n: number): string => decimals().format(n);
+
+/** Rounded to `digits` decimals, or below 0.1 to as many telling digits, so that no amount becomes 0. */
+export const tidy = (n: number, digits: number): number =>
+	n < 0.1 ? Number(n.toPrecision(digits)) : Math.round(n * 10 ** digits) / 10 ** digits;
+
+/** The kitchen amount nearest to `abs`: whole ones and a fraction, never less than ⅛. */
+function nearest(abs: number): { whole: number; value: number; glyph: string } {
+	const whole = Math.floor(abs);
+	const rest = abs - whole;
+	// The epsilon settles a tie that binary representation has pushed off center.
+	const [value, glyph] = KITCHEN.reduce((best, next) =>
+		Math.abs(rest - next[0]) < Math.abs(rest - best[0]) - 1e-9 ? next : best
+	);
+	return abs > 0 && whole + value === 0
+		? { whole, value: 1 / 8, glyph: '⅛' }
+		: { whole, value, glyph };
+}
+
 /**
- * Formats an ingredient quantity for display.
+ * An ingredient quantity as somebody typed it; `unit` is what it counts.
  *
- * - `null` renders as an empty string.
- * - Whole numbers render plain (`2`).
- * - Common fractions (½ ¼ ¾ ⅓ ⅔) render as their Unicode glyph, with a
- *   leading integer part when there is one (`1 ½`) - this takes priority
- *   over the decimal branch below, so e.g. `1.25` is `1 ¼`, not `1.25`.
- * - Anything else renders with up to two decimals and the locale's own
- *   decimal separator (`1.1`, `1.45` in English; `1,1`, `1,45` in German).
- * - The sign is preserved for negative quantities (`-1 ½`, `-1.1`).
+ * - `null` renders as an empty string, a whole number plain (`2`).
+ * - A half, quarter or third becomes its glyph (`1 ½`), written with two
+ *   decimals too: 0.33 is a third. ⅛ only for what is counted or spooned.
+ * - Anything else keeps its number: up to two decimals, below 0.1 two telling
+ *   digits (`0.0025`), and the locale's own separator (`1.45`, in German `1,45`).
+ * - The sign is preserved (`-1 ½`).
+ *
+ * For display only: what is stored, added up or typed into a field stays
+ * exact, and text that is read back takes `exactQuantity`.
  */
-export function formatQuantity(quantity: number | null): string {
-	if (quantity === null) {
-		return '';
-	}
-	if (Number.isInteger(quantity)) {
-		return String(quantity);
-	}
+export function typedQuantity(quantity: number | null, unit: string | null): string {
+	if (quantity === null) return '';
+	if (Number.isInteger(quantity)) return String(quantity);
 
 	const sign = quantity < 0 ? '-' : '';
 	const abs = Math.abs(quantity);
-	const intPart = Math.floor(abs);
-	// Round to 2 decimals first so binary floating-point noise (e.g. 1.33 - 1
-	// = 0.32999999999999996) doesn't miss the fraction glyph lookup below.
-	const fraction = Math.round((abs - intPart) * 100) / 100;
-	const glyph = FRACTION_GLYPHS[String(fraction)];
-	if (glyph) {
-		return sign + (intPart > 0 ? `${intPart} ${glyph}` : glyph);
-	}
+	const { whole, value, glyph } = nearest(abs);
+	const same =
+		value === 1 / 8
+			? !isWeighed(unit) && Math.abs(abs - whole - value) < 5e-4
+			: Math.round((abs - whole) * 100) === Math.round(value * 100);
+	return sign + (same && glyph ? mixed(whole, glyph) : formatNumber(tidy(abs, 2)));
+}
 
-	const rounded = Math.round(abs * 100) / 100;
-	return sign + decimals().format(rounded);
+/**
+ * A converted quantity: what is measured by eye or spoon reads as the nearest
+ * kitchen fraction (`0.2` eggs is `¼`, `2.6` is `2 ⅔`), and never as nothing:
+ * the least is `⅛`. A weight or volume keeps its number; scaled, it reads by
+ * `readScaled` (scale.ts) instead.
+ */
+export function formatQuantity(quantity: number | null, unit: string | null): string {
+	if (quantity === null || Number.isInteger(quantity) || isWeighed(unit))
+		return typedQuantity(quantity, unit);
+	const { whole, value, glyph } = nearest(Math.abs(quantity));
+	return (quantity < 0 ? '-' : '') + (glyph ? mixed(whole, glyph) : whole + value);
+}
+
+/** The number `formatQuantity` reads out for what is counted or spooned: 1 for 1.04, 1.125 for 1.1. */
+export function readAs(quantity: number): number {
+	const { whole, value } = nearest(quantity);
+	return whole + value;
+}
+
+/** "1 ½", never parted at a line's end; text that is read back keeps a plain space. */
+const mixed = (whole: number, glyph: string, space = '\u00a0') =>
+	whole > 0 ? whole + space + glyph : glyph;
+
+/**
+ * A quantity in text that a list import reads back: a fraction only where it
+ * is that number (`1 ⅓`), else up to two decimals (`1.9`, in German `1,9`),
+ * below 1 three. Three behind a whole number read back as thousands: `1.234`
+ * is 1234 in German text.
+ */
+export function exactQuantity(quantity: number | null): string {
+	if (quantity === null) return '';
+	const sign = quantity < 0 ? '-' : '';
+	const abs = Math.abs(quantity);
+	const { whole, value, glyph } = nearest(abs);
+	return Math.abs(abs - whole - value) < 5e-4 && glyph
+		? sign + mixed(whole, glyph, ' ')
+		: sign + formatNumber(tidy(abs, abs < 1 ? 3 : 2));
 }
 
 /**
@@ -99,21 +158,24 @@ export function formatMinutes(minutes: number | null, compact = false): string {
  */
 export function formatFactor(from: number, to: number): string {
 	const ratio = Math.round((to / from) * 100) / 100;
-	return decimals().format(ratio);
+	return formatNumber(ratio);
 }
 
 /**
- * "serving" for exactly one, "servings" otherwise. Two plain keys instead of
+ * "serving" for what reads as one or a part of one ("½ serving"), "servings"
+ * otherwise ("1 ⅛ servings"); a `typed` count goes by its number. Two plain keys instead of
  * an inlang plural variant: no catalog uses one anywhere else, and a
  * one-vs-many split is all either language needs here.
  */
-export function servingsUnit(count: number): string {
-	return count === 1 ? m.servings_unit_one() : m.servings_unit_other();
+export function servingsUnit(count: number, typed = false): string {
+	return count > 0 && (typed ? count : readAs(count)) <= 1
+		? m.servings_unit_one()
+		: m.servings_unit_other();
 }
 
-/** `4 servings`, `1 serving` - number and unit together, for captions. */
+/** `4 servings`, `1 serving`, `1 ½ servings` - number and unit together on one line, for captions. */
 export function formatServings(count: number): string {
-	return `${count} ${servingsUnit(count)}`;
+	return `${formatQuantity(count, null)}\u00a0${servingsUnit(count)}`;
 }
 
 let dateFormat: Intl.DateTimeFormat | undefined;

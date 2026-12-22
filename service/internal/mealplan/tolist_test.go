@@ -3,6 +3,7 @@ package mealplan_test
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -492,7 +493,7 @@ func TestPreviewKeepsTypedQuantitiesAtBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || *got[0].Ingredients[0].Quantity != 1.1 || *got[1].Ingredients[0].Quantity != 2.25 {
+	if len(got) != 2 || *got[0].Ingredients[0].Quantity != 1.1 || math.Abs(*got[1].Ingredients[0].Quantity-2.2) > 1e-9 {
 		t.Fatalf("preview = %+v", got)
 	}
 }

@@ -20,7 +20,7 @@ import {
 	type RecipeForm
 } from './form';
 import { dimensionOf } from './measures';
-import { roundScaled, scaleQuantity } from './scale';
+import { roundScaled, scaleQuantity, toTheGram } from './scale';
 import { presentPhotos } from './step-photos';
 import { presentTimes } from './step-times';
 
@@ -218,7 +218,9 @@ export function scaledAmount(amount: string, unit: string, from: number, to: num
 	if (quantity === null) return amount;
 	const exact = scaleQuantity(quantity, from, to);
 	const whole = Number.isInteger(quantity) && dimensionOf(unit) === 'count';
-	return quantityToText(whole ? Math.max(1, Math.round(exact)) : roundScaled(exact));
+	if (whole) return quantityToText(Math.max(1, Math.round(exact)));
+	// The field keeps its unit: 0.667 kg is the 667 g the page reads.
+	return quantityToText(toTheGram(roundScaled(exact, unit), unit));
 }
 
 function setRow(row: FormIngredient, value: Ingredient, source: string | undefined) {

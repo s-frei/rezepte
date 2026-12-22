@@ -14,12 +14,13 @@ import (
 // browser's scale.ts are held to the same table.
 type scaleRow struct {
 	Quantity float64 `json:"quantity"`
+	Unit     string  `json:"unit"`
 	From     float64 `json:"from"`
 	To       float64 `json:"to"`
 	Want     float64 `json:"want"`
 }
 
-func scaleVectors(t *testing.T) (v struct{ Scale, Round, Scaled []scaleRow }) {
+func scaleVectors(t *testing.T) (v struct{ Scale, Round, Scaled, Reads []scaleRow }) {
 	t.Helper()
 	b, err := os.ReadFile("testdata/scale.json")
 	if err != nil {
@@ -28,7 +29,7 @@ func scaleVectors(t *testing.T) (v struct{ Scale, Round, Scaled []scaleRow }) {
 	if err := json.Unmarshal(b, &v); err != nil {
 		t.Fatal(err)
 	}
-	if len(v.Scale) == 0 || len(v.Round) == 0 || len(v.Scaled) == 0 {
+	if len(v.Scale) == 0 || len(v.Round) == 0 || len(v.Scaled) == 0 || len(v.Reads) == 0 {
 		t.Fatal("testdata/scale.json lost a table")
 	}
 	return v
@@ -42,13 +43,18 @@ func TestScaleVectors(t *testing.T) {
 		}
 	}
 	for _, r := range v.Round {
-		if got := shopping.RoundScaled(r.Quantity); math.Abs(got-r.Want) > 1e-9 {
-			t.Errorf("RoundScaled(%v) = %v, want %v", r.Quantity, got, r.Want)
+		if got := shopping.RoundScaled(r.Quantity, r.Unit); math.Abs(got-r.Want) > 1e-9 {
+			t.Errorf("RoundScaled(%v, %q) = %v, want %v", r.Quantity, r.Unit, got, r.Want)
 		}
 	}
 	for _, r := range v.Scaled {
-		if got := shopping.Scaled(r.Quantity, r.From, r.To); math.Abs(got-r.Want) > 1e-9 {
-			t.Errorf("Scaled(%v, %v→%v) = %v, want %v", r.Quantity, r.From, r.To, got, r.Want)
+		if got := shopping.Scaled(r.Quantity, r.Unit, r.From, r.To); math.Abs(got-r.Want) > 1e-9 {
+			t.Errorf("Scaled(%v, %q, %v→%v) = %v, want %v", r.Quantity, r.Unit, r.From, r.To, got, r.Want)
+		}
+	}
+	for _, r := range v.Reads {
+		if got := shopping.Reads(r.Quantity, r.Unit); math.Abs(got-r.Want) > 1e-9 {
+			t.Errorf("Reads(%v, %q) = %v, want %v", r.Quantity, r.Unit, got, r.Want)
 		}
 	}
 }
@@ -57,7 +63,7 @@ func TestBaselineKeepsTypedQuantity(t *testing.T) {
 	// Exact, not within a tolerance: at the recipe's own servings nothing
 	// may round or multiply what the author typed.
 	for _, q := range []float64{1.1, 12.5, 0.125, 1.33} {
-		if got := shopping.Scaled(q, 4, 4); got != q {
+		if got := shopping.Scaled(q, "g", 4, 4); got != q {
 			t.Errorf("Scaled(%v, 4→4) = %v", q, got)
 		}
 	}

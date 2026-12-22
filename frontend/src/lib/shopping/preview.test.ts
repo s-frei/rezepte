@@ -156,7 +156,7 @@ describe('mergeCaption', () => {
 			expect(caption.total).toBe(shown.total);
 		}
 		expect(mergeCaption(base, rows[0], rows).total).toBe('7 Stück');
-		expect(mergeCaption(base, rows[2], rows).total).toBe('1 ½ kg');
+		expect(mergeCaption(base, rows[2], rows).total).toBe('1.5 kg');
 	});
 });
 
@@ -177,5 +177,15 @@ describe('commitText', () => {
 		rows[2].pick = 'off';
 		rows[3].name = ' ';
 		expect(commitText(rows)).toBe('2 Stück Zwiebeln\n1 Bund Petersilie, glatt');
+	});
+
+	it('keeps the amounts exact, however they read on the list', () => {
+		const rows = previewRows([
+			preview({ name: 'Sahne', quantity: 1.9, unit: 'Becher' }),
+			preview({ name: 'Zimt', quantity: 0.2, unit: 'TL' }),
+			preview({ name: 'Eier', quantity: 1 / 3, unit: null }),
+			preview({ name: 'Safran', quantity: 0.0025, unit: 'g' })
+		]);
+		expect(commitText(rows)).toBe('1.9 Becher Sahne\n0.2 TL Zimt\n⅓ Eier\n0.0025 g Safran');
 	});
 });

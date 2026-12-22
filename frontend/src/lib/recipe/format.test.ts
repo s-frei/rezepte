@@ -26,81 +26,98 @@ beforeEach(() => {
 
 describe('formatQuantity', () => {
 	it('renders null as an empty string', () => {
-		expect(formatQuantity(null)).toBe('');
+		expect(formatQuantity(null, 'g')).toBe('');
+		expect(formatQuantity(null, null)).toBe('');
 	});
 
-	it('renders whole numbers plain', () => {
-		expect(formatQuantity(0)).toBe('0');
-		expect(formatQuantity(2)).toBe('2');
-		expect(formatQuantity(500)).toBe('500');
+	it.each(['g', null])('renders whole numbers plain (%s)', (unit) => {
+		expect(formatQuantity(0, unit)).toBe('0');
+		expect(formatQuantity(2, unit)).toBe('2');
+		expect(formatQuantity(500, unit)).toBe('500');
 	});
 
-	it('renders a half as a bare glyph below one', () => {
-		expect(formatQuantity(0.5)).toBe('½');
+	it.each([
+		[0.5, '½'],
+		[1.5, '1\u00a0½'],
+		[0.25, '¼'],
+		[2.25, '2\u00a0¼'],
+		[0.75, '¾'],
+		[0.33, '⅓'],
+		[1.33, '1\u00a0⅓'],
+		[0.67, '⅔'],
+		[4 + 2 / 3, '4\u00a0⅔'],
+		[-1.5, '-1\u00a0½']
+	])('renders %f as %s in any unit and language', (quantity, expected) => {
+		for (const unit of ['kg', 'TL', null]) {
+			for (locale of ['en', 'de'] as const) {
+				expect(formatQuantity(quantity, unit)).toBe(expected);
+			}
+		}
 	});
 
-	it('renders a half with a leading integer', () => {
-		expect(formatQuantity(1.5)).toBe('1 ½');
+	it.each([
+		[1.1, '1.1', '1,1'],
+		[0.4, '0.4', '0,4'],
+		[0.2, '0.2', '0,2'],
+		[0.03, '0.03', '0,03'],
+		[0.004, '0.004', '0,004'],
+		[0.0025, '0.0025', '0,0025'],
+		[0.00333, '0.0033', '0,0033'],
+		[1250.5, '1250\u00a0½', '1250\u00a0½'],
+		[1250.4, '1250.4', '1250,4'],
+		[0.125, '0.13', '0,13'],
+		[1.456, '1.46', '1,46'],
+		[1.999, '2', '2'],
+		[-1.1, '-1.1', '-1,1']
+	])('keeps the number of a weight or volume: %f', (quantity, en, de) => {
+		for (const unit of ['g', 'kg', 'mg', 'ml', 'cl', 'dl', 'l', 'L', ' Kg ']) {
+			locale = 'en';
+			expect(formatQuantity(quantity, unit)).toBe(en);
+			locale = 'de';
+			expect(formatQuantity(quantity, unit)).toBe(de);
+		}
 	});
 
-	it('renders a quarter', () => {
-		expect(formatQuantity(0.25)).toBe('¼');
-		expect(formatQuantity(2.25)).toBe('2 ¼');
-	});
-
-	it('renders three quarters', () => {
-		expect(formatQuantity(0.75)).toBe('¾');
-		expect(formatQuantity(3.75)).toBe('3 ¾');
-	});
-
-	it('renders a third', () => {
-		expect(formatQuantity(0.33)).toBe('⅓');
-		expect(formatQuantity(1.33)).toBe('1 ⅓');
-	});
-
-	it('renders two thirds', () => {
-		expect(formatQuantity(0.67)).toBe('⅔');
-		expect(formatQuantity(4.67)).toBe('4 ⅔');
-	});
-
-	it('renders fraction glyphs the same in both locales', () => {
-		expect(formatQuantity(1.5)).toBe('1 ½');
-		locale = 'de';
-		expect(formatQuantity(1.5)).toBe('1 ½');
-	});
-
-	it('uses a decimal point in English', () => {
-		expect(formatQuantity(1.1)).toBe('1.1');
-		expect(formatQuantity(0.4)).toBe('0.4');
-		expect(formatQuantity(1.45)).toBe('1.45');
-	});
-
-	it('uses a decimal comma in German', () => {
-		locale = 'de';
-		expect(formatQuantity(1.1)).toBe('1,1');
-		expect(formatQuantity(0.4)).toBe('0,4');
-		expect(formatQuantity(1.45)).toBe('1,45');
-	});
-
-	it('rounds to two decimals when given more precision', () => {
-		expect(formatQuantity(1.456)).toBe('1.46');
-		locale = 'de';
-		expect(formatQuantity(1.456)).toBe('1,46');
-	});
-
-	it('regression: 1.25 is the quarter glyph, not decimal formatting', () => {
-		expect(formatQuantity(1.25)).toBe('1 ¼');
-	});
-
-	it('regression: 2.5 is the half glyph, not decimal formatting', () => {
-		expect(formatQuantity(2.5)).toBe('2 ½');
-	});
-
-	it('preserves the sign for negative quantities', () => {
-		expect(formatQuantity(-1.5)).toBe('-1 ½');
-		expect(formatQuantity(-1.1)).toBe('-1.1');
-		locale = 'de';
-		expect(formatQuantity(-1.1)).toBe('-1,1');
+	// Either side of each middle between two neighbors, and the middle itself,
+	// which goes to the simpler one.
+	it.each([
+		[0.001, '⅛'],
+		[0.0625, '⅛'],
+		[0.1, '⅛'],
+		[0.18, '⅛'],
+		[3 / 16, '¼'],
+		[0.2, '¼'],
+		[0.29, '¼'],
+		[7 / 24, '⅓'],
+		[0.3, '⅓'],
+		[0.41, '⅓'],
+		[5 / 12, '½'],
+		[0.42, '½'],
+		[0.58, '½'],
+		[7 / 12, '½'],
+		[0.59, '⅔'],
+		[0.6, '⅔'],
+		[0.7, '⅔'],
+		[17 / 24, '⅔'],
+		[0.71, '¾'],
+		[0.87, '¾'],
+		[0.875, '1'],
+		[0.9, '1'],
+		[0.999, '1'],
+		[1.05, '1'],
+		[1.0625, '1'],
+		[1.07, '1\u00a0⅛'],
+		[1.45, '1\u00a0½'],
+		[1.9, '2'],
+		[9.95, '10'],
+		[-0.2, '-¼'],
+		[-1.9, '-2']
+	])('reads anything else as the nearest kitchen fraction: %f is %s', (quantity, expected) => {
+		for (const unit of [null, '', 'TL', 'tsp', 'Prise', 'Stück', 'Bund']) {
+			for (locale of ['en', 'de'] as const) {
+				expect(formatQuantity(quantity, unit)).toBe(expected);
+			}
+		}
 	});
 });
 
@@ -169,13 +186,17 @@ describe('formatFactor', () => {
 describe('servingsUnit and formatServings', () => {
 	it('uses the singular for exactly one', () => {
 		expect(servingsUnit(1)).toBe('serving');
-		expect(formatServings(1)).toBe('1 serving');
+		// By what reads there: "1 serving" for 1.04, "1 ⅛ servings" for 1.1.
+		expect(servingsUnit(1.04)).toBe('serving');
+		expect(servingsUnit(1.1)).toBe('servings');
+		expect(servingsUnit(0.045)).toBe('serving');
+		expect(formatServings(1)).toBe('1 serving');
 	});
 
 	it('uses the plural otherwise', () => {
 		expect(servingsUnit(4)).toBe('servings');
-		expect(formatServings(4)).toBe('4 servings');
-		expect(formatServings(0)).toBe('0 servings');
+		expect(formatServings(4)).toBe('4 servings');
+		expect(formatServings(0)).toBe('0 servings');
 	});
 });
 

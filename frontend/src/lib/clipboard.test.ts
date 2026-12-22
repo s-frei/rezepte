@@ -26,8 +26,8 @@ describe('copyText', () => {
 		const writeText = vi.fn().mockResolvedValue(undefined);
 		vi.stubGlobal('navigator', { clipboard: { writeText } });
 
-		expect(await copyText('Zwiebeln', 'copied')).toBe(true);
-		expect(writeText).toHaveBeenCalledWith('Zwiebeln');
+		expect(await copyText('1\u00a0½ Zwiebeln', 'copied')).toBe(true);
+		expect(writeText).toHaveBeenCalledWith('1 ½ Zwiebeln');
 		expect(toast.success).toHaveBeenCalledWith('copied');
 	});
 

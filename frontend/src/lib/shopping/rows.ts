@@ -9,8 +9,10 @@ import type {
 import { getLocalTimeZone, today } from '@internationalized/date';
 import { dayNames, mondayOf } from '#lib/mealplan/week.js';
 import { getLocale, type Locale } from '#lib/paraglide/runtime.js';
-import { formatQuantity } from '#lib/recipe/format.js';
+import { exactQuantity, formatNumber, readAs, tidy, typedQuantity } from '#lib/recipe/format.js';
 import { dimensionOf, fromBase, toBase } from '#lib/recipe/measures.js';
+import { readScaled, toTheGram } from '#lib/recipe/scale.js';
+import { rules } from '#lib/validation/fields.js';
 import { holderNames } from '#lib/user/holders.js';
 import { DEPARTMENTS } from './departments';
 import type { ListView } from './view.svelte';
@@ -79,16 +81,63 @@ export function entryTitle(entry: ShoppingEntry, at: Now = now()): string {
 	return day ? `${day} · ${entry.title}` : entry.title;
 }
 
-/** "2 Stück", "500 g", "2"; '' without an amount or unit. */
-export const amountText = (quantity: number | null, unit: string) =>
-	[formatQuantity(quantity), unit].filter(Boolean).join(' ');
+/** An amount and what it counts; `typed` when it is the number somebody wrote, not one scaled from it. */
+export type Amount = {
+	quantity: number | null;
+	unit: string | null;
+	typed?: boolean;
+};
+
+/** "2 Stück", "667 g", "2"; as written for a `typed` one; '' without an amount or unit. */
+export function amountText({ quantity, unit, typed }: Amount): string {
+	const { text, unit: reads } =
+		quantity === null || typed
+			? { text: typedQuantity(quantity, unit), unit }
+			: readScaled(quantity, unit, 2);
+	return [text, reads].filter(Boolean).join(' ');
+}
+
+/** The largest number an item takes, and so an import reads. */
+const MOST = rules.shopping.quantity.maximum;
+
+/**
+ * The same as text a list import reads back, nothing rounded for the eye but a
+ * scaled weight or volume to the gram. One with a third decimal goes in the
+ * small unit, "1333 g": "1.333 kg" reads back as 1333 kg. Past the most an
+ * import takes, a weight goes in the large unit with two decimals.
+ */
+const exactText = ({ quantity, unit, typed }: Amount) => {
+	const kind = dimensionOf(unit);
+	let text = exactQuantity(quantity);
+	if (quantity !== null && (kind === 'mass' || kind === 'volume')) {
+		const exact = typed ? quantity : toTheGram(quantity, unit);
+		if (!typed) text = formatNumber(exact);
+		const base = tidy(toBase(exact, unit), 2);
+		if (base > MOST) {
+			text = formatNumber(tidy(base / 1000, 2));
+			unit = kind === 'mass' ? 'kg' : 'l';
+		} else if (exact >= 1 && tidy(exact, 2) !== tidy(exact, 6)) {
+			text = formatNumber(base);
+			unit = kind === 'mass' ? 'g' : 'ml';
+		}
+	}
+	return [text, unit].filter(Boolean).join(' ');
+};
 
 /** The amounts of `items` summed by unit ("2 Stück + 200 g"); those without one left out. */
-export const amountsText = (items: { quantity: number | null; unit: string | null }[]) =>
+export const amountsText = (items: Amount[], text: (sum: Amount) => string = amountText) =>
 	sumByUnit(items.filter((i) => i.quantity !== null))
-		.map((sum) => amountText(sum.quantity, sum.unit))
+		.map(text)
 		.filter(Boolean)
 		.join(' + ');
+
+/** The items of a list as amounts: `typed` where they stand for the servings they were written for. */
+export function withTyped(list: ShoppingList, items: ShoppingItem[]) {
+	const scaled = new Set(
+		list.entries.filter((e) => e.servings !== e.baseServings).map((e) => e.id)
+	);
+	return items.map((i) => ({ ...i, typed: !i.entryId || !scaled.has(i.entryId) }));
+}
 
 /** One line of list text: the amount, the name, then the notes after a comma. */
 const textLine = (amount: string, name: string, notes: string) => {
@@ -105,7 +154,7 @@ export const itemLine = (item: {
 	unit: string | null;
 	name: string;
 	note: string | null;
-}): string => textLine(amountText(item.quantity, item.unit ?? ''), item.name, item.note ?? '');
+}): string => textLine(exactText({ ...item, typed: true }), item.name, item.note ?? '');
 
 /**
  * The key amounts add up under: a weight with a weight and a volume with a
@@ -113,33 +162,40 @@ export const itemLine = (item: {
  * pieces), anything else when spelled alike, case ignored. An item without
  * an amount never joins one with ("Eier" + "2 Eier" stay apart).
  */
-function unitKey(item: { quantity: number | null; unit: string | null }) {
+function unitKey(item: Amount) {
 	const key = dimensionOf(item.unit) ?? (item.unit ?? '').trim().toLowerCase();
 	return `${item.quantity === null ? '?' : ''}${key}`;
 }
 
 /**
  * Adds up quantities per `unitKey`, in first-seen order. Weights and volumes
- * read in the unit that suits the sum ("100 ml" + "2 l" is "2.1 l"); pieces
- * round up, since nobody buys a quarter egg; other units stay as written.
+ * read in the unit that suits the sum ("100 ml" + "2 l" is "2.1 l"), one
+ * typed amount by itself in its own; pieces
+ * round up from what the recipe reads, since nobody buys a quarter egg; other units stay as written.
  */
-export function sumByUnit(parts: { quantity: number | null; unit: string | null }[]) {
-	const sums = new Map<string, { quantity: number | null; unit: string }>();
+export function sumByUnit(parts: Amount[]): (Amount & { unit: string })[] {
+	const sums = new Map<string, Amount & { unit: string; alone?: number }>();
 	for (const p of parts) {
 		const unit = (p.unit ?? '').trim();
 		const base = p.quantity === null ? null : toBase(p.quantity, unit);
 		const sum = sums.get(unitKey(p));
-		if (!sum) sums.set(unitKey(p), { quantity: base, unit });
-		else {
+		if (!sum) {
+			const alone = p.typed && p.quantity !== null ? p.quantity : undefined;
+			sums.set(unitKey(p), { quantity: base, unit, alone });
+		} else {
+			delete sum.alone;
 			if (base !== null) sum.quantity = (sum.quantity ?? 0) + base;
 			sum.unit ||= unit;
 		}
 	}
-	return [...sums.values()].map(({ quantity, unit }) => {
+	return [...sums.values()].map(({ quantity, unit, alone }) => {
+		const typed = alone !== undefined;
 		const dimension = dimensionOf(unit);
-		if (quantity === null || !dimension) return { quantity, unit };
-		if (dimension === 'count') return { quantity: Math.ceil(quantity - 1e-9), unit };
-		return fromBase(quantity, dimension);
+		if (quantity === null || !dimension) return { quantity, unit, typed };
+		if (dimension === 'count') return { quantity: Math.ceil(readAs(quantity)), unit };
+		return alone === undefined
+			? fromBase(quantity, dimension)
+			: { quantity: alone, unit, typed: true };
 	});
 }
 
@@ -155,13 +211,14 @@ function namesOf(list: ShoppingList): Map<string, string> {
 }
 
 /** The list's rows for `items`, merged by `nameKey` as every view merges them. */
-export function rowsOf(list: ShoppingList, items: ShoppingItem[], at: Now = now()): Row[] {
+export function rowsOf(list: ShoppingList, shown: ShoppingItem[], at: Now = now()): Row[] {
+	const items = withTyped(list, shown);
 	const names = namesOf(list);
 	const titles = new Map(list.entries.map((e) => [e.id, entryTitle(e, at)]));
 	const plans = new Map(list.entries.filter((e) => e.planId).map((e) => [e.id, e]));
 	// The same recipe added twice is one origin: its lines add up instead of repeating.
 	const recipeOf = new Map(list.entries.map((e) => [e.id, e.recipeId ?? e.id]));
-	const rows = new Map<string, { row: Row; items: ShoppingItem[] }>();
+	const rows = new Map<string, { row: Row; items: typeof items }>();
 	for (const it of items) {
 		let entry = rows.get(it.nameKey);
 		if (!entry) {
@@ -190,7 +247,7 @@ export function rowsOf(list: ShoppingList, items: ShoppingItem[], at: Now = now(
 	return [...rows.values()].map(({ row, items }) => {
 		// One source per recipe (or adder) and unit: a recipe listing the same
 		// ingredient in two groups, or added twice, reads as one amount.
-		const origins = new Map<string, ShoppingItem[]>();
+		const origins = new Map<string, typeof items>();
 		for (const it of items) {
 			const origin = it.entryId ? recipeOf.get(it.entryId) : `free:${it.addedBy?.id ?? ''}`;
 			const key = `${origin}|${unitKey(it)}`;
@@ -202,7 +259,7 @@ export function rowsOf(list: ShoppingList, items: ShoppingItem[], at: Now = now(
 			const notes = [...new Set(group.map((i) => i.note).filter(Boolean))];
 			return {
 				itemId: first.id,
-				amount: amountText(sum.quantity, sum.unit),
+				amount: amountText(sum),
 				recipe: first.entryId ? (titles.get(first.entryId) ?? null) : null,
 				plan: (first.entryId && plans.get(first.entryId)) || null,
 				addedBy: first.addedBy,
@@ -303,15 +360,15 @@ export function groupByRecipe(
  * name, then the notes of the open items after a comma ("5 Stück Zwiebeln",
  * "2 Stück + 200 g Zwiebeln", "1 Bund Petersilie, glatt"), the shape
  * `shoppingList` copies from a recipe, so to-do apps turn each line into one
- * item and the list import reads it back. A row mixing items with and without
- * an amount has no `total`; the amounts that exist stand in for it.
+ * item and the list import reads it back, which is why it keeps the exact
+ * numbers. A row mixing items with and without an amount shows those that exist.
  */
 export function listText(list: ShoppingList): string {
 	return groupByDepartment(list)
 		.flatMap((g) => g.rows)
 		.map((row) => {
 			const open = list.items.filter((i) => row.itemIds.includes(i.id) && !i.checked);
-			const amount = row.total || amountsText(open);
+			const amount = amountsText(withTyped(list, open), exactText);
 			const notes = [...new Set(open.map((i) => i.note).filter(Boolean))].join(', ');
 			return textLine(amount, row.name, notes);
 		})

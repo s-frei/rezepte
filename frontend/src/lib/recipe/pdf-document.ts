@@ -4,7 +4,7 @@ import type { Recipe } from '../api/recipes';
 import { formatMinutes } from './format';
 import { segmentStep } from './references';
 import type { PrintOptions } from './print-options.svelte';
-import { formatQuantityFor, roundScaled, scaleQuantity } from './scale';
+import { readFor } from './scale';
 import { sourceLabel } from './source';
 
 /** Mirror of the Go `ClientRecipe` (service/internal/pdf); lists are never null. */
@@ -119,22 +119,14 @@ export function buildClientRecipe(recipe: Recipe, servings: number): ClientRecip
 	const ingredientGroups: ClientRecipe['ingredientGroups'] = recipe.ingredientGroups.map((g) => ({
 		name: g.name,
 		ingredients: g.ingredients.map((i) => {
-			const text = formatQuantityFor(i.quantity, recipe.servings, servings);
+			const reading = readFor(i.quantity, i.unit, recipe.servings, servings);
+			const unit = reading?.unit ?? i.unit;
 			return {
-				quantity:
-					i.quantity === null
-						? null
-						: {
-								value:
-									servings === recipe.servings
-										? i.quantity
-										: roundScaled(scaleQuantity(i.quantity, recipe.servings, servings)),
-								display: text
-							},
-				unit: i.unit,
+				quantity: reading && { value: reading.value, display: reading.text },
+				unit,
 				name: i.name,
 				note: glued(i.note),
-				display: [text, i.unit, i.name].filter(Boolean).join(' ')
+				display: [reading?.text, unit, i.name].filter(Boolean).join(' ')
 			};
 		})
 	}));

@@ -5,7 +5,7 @@
 	import Lockup from '#lib/components/brand/Lockup.svelte';
 	import { SOURCE_URL } from '#lib/docs.js';
 	import { formatMinutes, formatServings } from '#lib/recipe/format.js';
-	import { formatQuantityFor } from '#lib/recipe/scale.js';
+	import { readFor } from '#lib/recipe/scale.js';
 	import { hasIngredients } from '#lib/recipe/fill.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { objectFocus } from '#lib/images/focus.js';
@@ -99,8 +99,9 @@
 								class="grid grid-cols-[72px_1fr] gap-2 border-b border-dashed border-border py-2 last:border-b-0"
 							>
 								<span class="text-body-sm font-semibold tabular-nums">
-									{formatQuantityFor(ingredient.quantity, recipe.servings, servings)}
-									{ingredient.unit ?? ''}
+									{readFor(ingredient.quantity, ingredient.unit, recipe.servings, servings)?.text}
+									{readFor(ingredient.quantity, ingredient.unit, recipe.servings, servings)?.unit ??
+										ingredient.unit}
 								</span>
 								<span class="text-body">
 									{ingredient.name}

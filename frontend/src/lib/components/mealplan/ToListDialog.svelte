@@ -33,7 +33,7 @@
 	import { dayLabel, dayNames, spanLabel } from '#lib/mealplan/week.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { formatQuantity } from '#lib/recipe/format.js';
+	import { amountText } from '#lib/shopping/rows.js';
 	import { pickKey } from '#lib/shopping/add.js';
 	import { refusalAt } from '#lib/shopping/fail.js';
 	import { LAST_LIST, listHref } from '#lib/shopping/href.js';
@@ -628,8 +628,10 @@
 														<span
 															class="min-w-0 wrap-break-word hyphens-auto [hyphenate-limit-chars:12_6_6]"
 														>
-															{ing.quantity === undefined ? '' : formatQuantity(ing.quantity)}
-															{ing.unit ?? ''}
+															{amountText({
+																quantity: ing.quantity ?? null,
+																unit: ing.unit ?? null
+															})}
 															{ing.name}
 															{#if ing.staple}
 																<span class="block text-caption text-text-muted"

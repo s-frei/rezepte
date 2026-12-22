@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PlanRef, ShoppingItem, ShoppingList } from '#lib/api/shopping.js';
 import { DEPARTMENTS } from './departments';
 import {
+	amountsText,
 	checkedRows,
 	groupByDepartment,
 	groupByRecipe,
@@ -79,7 +80,14 @@ const ITEM_LINE_CASES: {
 	{
 		item: { quantity: null, unit: null, name: 'Klopapier', note: 'weich' },
 		text: 'Klopapier, weich'
-	}
+	},
+	// Never three decimals behind a whole number, which reads back as thousands.
+	{ item: { quantity: 1.234, unit: 'kg', name: 'Mehl', note: null }, text: '1234 g Mehl' },
+	{ item: { quantity: 2.125, unit: 'l', name: 'Milch', note: null }, text: '2125 ml Milch' },
+	{ item: { quantity: 1.999, unit: 'cup', name: 'Cream', note: null }, text: '2 cup Cream' },
+	{ item: { quantity: 1.234, unit: 'cup', name: 'Oats', note: null }, text: '1.23 cup Oats' },
+	{ item: { quantity: 0.667, unit: 'kg', name: 'Flour', note: null }, text: '⅔ kg Flour' },
+	{ item: { quantity: 0.123, unit: 'kg', name: 'Rice', note: null }, text: '0.123 kg Rice' }
 ];
 
 const LIST_TEXT_CASES: { name: string; items: Partial<ShoppingItem>[]; text: string }[] = [
@@ -114,6 +122,27 @@ const LIST_TEXT_CASES: { name: string; items: Partial<ShoppingItem>[]; text: str
 			{ name: 'Zwiebeln', nameKey: 'zwiebeln', entryId: 'e2', quantity: 200, unit: 'g' }
 		],
 		text: '2 Stück + 200 g Zwiebeln'
+	},
+	{
+		name: 'writes a sum with a third decimal in the small unit',
+		items: [
+			{ name: 'Mehl', nameKey: 'mehl', entryId: 'e1', quantity: 1, unit: 'kg' },
+			{ name: 'Mehl', nameKey: 'mehl', entryId: 'e2', quantity: 333, unit: 'g' }
+		],
+		text: '1333 g Mehl'
+	},
+	{
+		name: 'writes more than an import takes in the small unit in the large one',
+		items: [{ name: 'Reis', nameKey: 'reis', quantity: 133.333, unit: 'kg' }],
+		text: '133.33 kg Reis'
+	},
+	{
+		name: 'writes a sum past that in grams in kilos',
+		items: [
+			{ name: 'Reis', nameKey: 'reis', entryId: 'e1', quantity: 60000, unit: 'g' },
+			{ name: 'Reis', nameKey: 'reis', entryId: 'e2', quantity: 60000, unit: 'g' }
+		],
+		text: '120 kg Reis'
 	}
 ];
 
@@ -132,7 +161,7 @@ describe('groupByDepartment', () => {
 		expect(g[0].rows[0].sources).toEqual([
 			{
 				itemId: 'a',
-				amount: '1 ½ kg',
+				amount: '1\u00a0½ kg',
 				recipe: 'Soup',
 				plan: null,
 				addedBy: null,
@@ -268,6 +297,15 @@ describe('listText', () => {
 		expect(listText(l)).toBe('5 pc + 200 g Onion\n1 l Milk\nSalt');
 	});
 
+	it('keeps a typed amount, and buys whole pieces', () => {
+		const l = list([
+			item({ id: 'a', name: 'Cream', nameKey: 'cream', quantity: 1.9, unit: 'cup' }),
+			item({ id: 'b', name: 'Eggs', nameKey: 'egg', quantity: 1.04, unit: null })
+		]);
+		expect(listText(l)).toBe('1.9 cup Cream\n1 Eggs');
+		expect(groupByDepartment(l)[0].rows.map((r) => r.total)).toEqual(['1.9 cup', '1']);
+	});
+
 	// Plain data: the Go round-trip test of the list import copies these strings.
 	it.each(LIST_TEXT_CASES)('$name', ({ items, text }) => {
 		expect(listText(list(items.map((over, i) => item({ id: `i${i}`, ...over }))))).toBe(text);
@@ -384,7 +422,7 @@ describe('amounts', () => {
 		)[0].rows;
 		const by = (key: string) => rows.find((r) => r.key === key)!;
 		expect(by('milk').total).toBe('2.1 l');
-		expect(by('flour').sources[0].amount).toBe('1.63 kg');
+		expect(by('flour').sources[0].amount).toBe('1625 g');
 		expect(by('egg').sources[0].amount).toBe('2 Stück');
 	});
 
@@ -453,5 +491,20 @@ describe('planned entries', () => {
 		expect(stapleOrigins(three, 'onion').map((p) => p.planId)).toEqual(['m', 'p']);
 		expect(stapleOrigins(three, 'salt').map((p) => p.planId)).toEqual(['m']);
 		expect(stapleOrigins(list(items), 'onion')).toEqual([]);
+	});
+});
+
+describe('amountsText', () => {
+	it('keeps an amount as typed while it stands alone', () => {
+		const spoons = { quantity: 12.5, unit: 'tbsp', typed: true };
+		expect(amountsText([spoons])).toBe('12\u00a0½ tbsp');
+		expect(amountsText([{ ...spoons, typed: false }])).toBe('13 tbsp');
+	});
+
+	it('never says less of a weight than is needed for brevity', () => {
+		const grams = (quantity: number) => ({ quantity, unit: 'g' });
+		expect(amountsText([{ quantity: 1, unit: 'kg' }, grams(40)])).toBe('1.04 kg');
+		expect(amountsText([grams(500), grams(750)])).toBe('1.25 kg');
+		expect(amountsText([grams(1300)])).toBe('1.3 kg');
 	});
 });

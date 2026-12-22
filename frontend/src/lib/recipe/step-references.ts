@@ -114,7 +114,7 @@ export function pickerEntries(groups: FormGroup[]): PickerEntry[] {
 				ingredientId: row.id,
 				group: group.name,
 				name: row.name,
-				amount: [formatQuantity(row.quantity), row.unit ?? ''].join(' ').trim()
+				amount: [formatQuantity(row.quantity, row.unit), row.unit ?? ''].join(' ').trim()
 			});
 		}
 	}

@@ -1,5 +1,5 @@
 import type { Ingredient, IngredientGroup } from '#lib/api/recipes.js';
-import { formatQuantityFor } from './scale';
+import { readFor } from './scale';
 
 /**
  * The ingredient list as plain text for the clipboard, at the chosen
@@ -9,7 +9,8 @@ import { formatQuantityFor } from './scale';
  */
 
 function line(ingredient: Ingredient, from: number, to: number, withNote: boolean): string {
-	const text = [formatQuantityFor(ingredient.quantity, from, to), ingredient.unit, ingredient.name]
+	const reading = readFor(ingredient.quantity, ingredient.unit, from, to);
+	const text = [reading?.text, reading?.unit ?? ingredient.unit, ingredient.name]
 		.filter(Boolean)
 		.join(' ');
 	return withNote && ingredient.note ? `${text} (${ingredient.note})` : text;

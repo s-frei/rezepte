@@ -1,19 +1,11 @@
-import { formatQuantity } from './format';
+import { formatNumber, formatQuantity, tidy, typedQuantity } from './format';
+import { dimensionOf, fromBase, isWeighed, toBase, type Dimension } from './measures';
 
 /**
- * Servings scaling (spec §5: "Scaling multiplies `quantity` only"). Units
- * are free text and never converted; the recipe's stored `servings` is the
- * baseline `from`, the user's choice is `to`.
+ * Servings scaling. The recipe's stored `servings` is the baseline `from`,
+ * the user's choice is `to`. Units are free text; only g and kg, ml and l
+ * trade places, where a scaled amount reads better in the other.
  */
-
-/** How close a fraction has to be to ¼ ⅓ ½ ⅔ ¾ (or a whole number) to snap onto it. */
-const SNAP_TOLERANCE = 0.04;
-
-/** Snap targets below one: 0, ¼, ⅓, ½, ⅔, ¾, 1. */
-const SNAP_TARGETS_BELOW_ONE = [0, 0.25, 1 / 3, 0.5, 2 / 3, 0.75, 1];
-
-/** Between 1 and 10 only thirds need special care - quarters come out of rounding. */
-const THIRDS = [1 / 3, 2 / 3];
 
 /**
  * Multiplies a quantity from `from` servings to `to` servings. The identity
@@ -28,63 +20,82 @@ export function scaleQuantity(quantity: number, from: number, to: number): numbe
 	return (quantity * to) / from;
 }
 
-function snap(fraction: number, targets: readonly number[]): number | null {
-	for (const target of targets) {
-		// The epsilon covers binary representation error at the exact edge of
-		// the window: `0.29 - 0.25` is 0.04000000000000004, not 0.04.
-		if (Math.abs(fraction - target) <= SNAP_TOLERANCE + 1e-9) {
-			return target;
-		}
-	}
-	return null;
+/**
+ * Rounds a scaled quantity as far as the arithmetic has to: in a unit other
+ * than mg, g, kg, ml, cl, dl or l it is a whole number from 10 on. Below that,
+ * and in those units, it stays exact, so nothing scales to 0 and sums stay
+ * true; how it reads is `readScaled`'s.
+ */
+export function roundScaled(quantity: number, unit: string | null): number {
+	return isWeighed(unit) || Math.abs(quantity) < 10
+		? quantity
+		: Math.sign(quantity) * Math.round(Math.abs(quantity));
 }
 
 /**
- * Rounds a scaled quantity the way a cook would read it:
- *
- * - below 1: snaps to 0, ¼, ⅓, ½, ⅔, ¾ or 1 when within 0.04, otherwise one
- *   decimal (`0.4`);
- * - 1 to 10: a fractional part within 0.04 of ⅓ or ⅔ keeps the third,
- *   everything else rounds to the nearest quarter (`2.6` → `2.5`);
- * - from 10: whole numbers.
- *
- * Thirds are returned as `n + 1/3` / `n + 2/3`; `formatQuantity` rounds the
- * fraction to two decimals before its glyph lookup, so they render as ⅓ / ⅔.
- * The sign is preserved, although the editor never stores negatives.
+ * A quantity to the gram or milliliter, in its own unit: 0.667 kg. Below ten
+ * to a tenth, 3.5 g; mg as it is. For a field or a line of text that keeps
+ * numbers.
  */
-export function roundScaled(quantity: number): number {
-	const sign = quantity < 0 ? -1 : 1;
-	const abs = Math.abs(quantity);
-	let rounded: number;
-	if (abs < 1) {
-		rounded = snap(abs, SNAP_TARGETS_BELOW_ONE) ?? Math.round(abs * 10) / 10;
-	} else if (abs < 10) {
-		const intPart = Math.floor(abs);
-		const third = snap(abs - intPart, THIRDS);
-		rounded = third === null ? Math.round(abs * 4) / 4 : intPart + third;
-	} else {
-		rounded = Math.round(abs);
-	}
-	return sign * rounded;
+export function toTheGram(quantity: number, unit: string | null): number {
+	const base = toBase(quantity, unit);
+	if (!isWeighed(unit) || base < 1 || unit?.trim().toLowerCase() === 'mg') return quantity;
+	return tidy(base, base < 10 ? 1 : 0) / toBase(1, unit);
 }
 
-/** `roundScaled` rendered through the shared quantity formatter (½ ¼ ¾ ⅓ ⅔, the locale's decimal separator). */
-export function formatScaled(quantity: number): string {
-	return formatQuantity(roundScaled(quantity));
+/** An amount as it reads: the number in words, its value, and the unit it is in. */
+export type Reading = { text: string; value: number; unit: string };
+
+/**
+ * Grams or milliliters as a cook reads them: whole ones, from a kilo or liter
+ * up that with at most `decimals` (`1.3 kg`). Less than one keeps a telling
+ * digit, so it never reads 0.
+ */
+export function readBase(base: number, dimension: Dimension, decimals = 1): Reading {
+	const step = 1000 / 10 ** decimals;
+	const { quantity, unit } = fromBase(
+		base < 1 ? tidy(base, 1) : base < 999.5 ? Math.round(base) : Math.round(base / step) * step,
+		dimension
+	);
+	return { text: formatNumber(quantity), value: quantity, unit };
+}
+
+/**
+ * How a scaled amount reads. A weight or volume is a round number in the
+ * small unit (`667 g`, `67 ml`) and never a fraction, whether the recipe says
+ * g or kg; mg, cl and dl keep their unit with at most one decimal. Anything
+ * else is a kitchen fraction (`formatQuantity`) in its own unit. A shopping
+ * list asks for two `decimals` from a kilo on: 1 kg and 40 g is 1.04 kg to buy.
+ */
+export function readScaled(quantity: number, unit: string | null, decimals = 1): Reading {
+	const kind = dimensionOf(unit);
+	const own = unit ?? '';
+	if (kind !== 'mass' && kind !== 'volume') {
+		const value = roundScaled(quantity, unit);
+		return { text: formatQuantity(value, unit), value, unit: own };
+	}
+	if (/^(mg|cl|dl)$/i.test(own.trim())) {
+		const value = tidy(quantity, 1);
+		return { text: formatNumber(value), value, unit: own };
+	}
+	const reading = readBase(toBase(quantity, unit), kind, decimals);
+	// "L" stays "L" while the unit does not change.
+	return own.trim().toLowerCase() === reading.unit ? { ...reading, unit: own } : reading;
 }
 
 /**
  * What an ingredient row shows for `to` servings on a recipe written for
- * `from`. At the baseline the stored value is rendered exactly as before
- * (`formatQuantity`), so switching back to the recipe's servings can never
- * change a number the author typed.
+ * `from`. At the baseline the stored value reads as the author typed it
+ * (`typedQuantity`), never rounded. Null without a quantity.
  */
-export function formatQuantityFor(quantity: number | null, from: number, to: number): string {
-	if (quantity === null) {
-		return '';
-	}
-	if (from === to) {
-		return formatQuantity(quantity);
-	}
-	return formatScaled(scaleQuantity(quantity, from, to));
+export function readFor(
+	quantity: number | null,
+	unit: string | null,
+	from: number,
+	to: number
+): Reading | null {
+	if (quantity === null) return null;
+	return from === to
+		? { text: typedQuantity(quantity, unit), value: quantity, unit: unit ?? '' }
+		: readScaled(scaleQuantity(quantity, from, to), unit);
 }

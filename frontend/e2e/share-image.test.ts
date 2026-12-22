@@ -123,14 +123,14 @@ test(
 		await page.goto(`/recipes/${full.slug}`);
 		await openPassOn(page, testInfo);
 		await expect(sections).toHaveCount(2);
-		await expect(card.getByText(/\d servings/)).toHaveCount(1);
-		await expect(pills.first()).toContainText(/\d servings/);
+		await expect(card.getByText(/\d\sservings/)).toHaveCount(1);
+		await expect(pills.first()).toContainText(/\d\sservings/);
 
 		await page.goto(`/recipes/${sparse.slug}`);
 		const sheet = await openPassOn(page, testInfo);
 		await expect(card.locator('h1')).toHaveText(sparse.title);
 		await expect(sections).toHaveCount(0);
-		await expect(card.getByText(/\d servings/)).toHaveCount(0);
+		await expect(card.getByText(/\d\sservings/)).toHaveCount(0);
 		// No servings and no times: no row at all, not an empty one keeping its margin.
 		await expect(pills).toHaveCount(0);
 

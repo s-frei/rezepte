@@ -1,6 +1,6 @@
 import type { Department, PreviewItem, ShoppingItem, ShoppingList } from '#lib/api/shopping.js';
 import type { Proposal } from '#lib/refine/bulk.js';
-import { amountText, amountsText, itemLine, rowsOf, sumByUnit } from './rows';
+import { amountText, amountsText, itemLine, rowsOf, sumByUnit, withTyped } from './rows';
 
 /**
  * One item of the list preview: the service's reading of a line, as a
@@ -66,8 +66,13 @@ export function mergeCaption(
 	row: PreviewRow,
 	rows: PreviewRow[]
 ): MergeCaption {
-	const add = amountText(row.quantity, row.unit ?? '');
-	const have = list?.items.filter((i) => i.nameKey === row.nameKey) ?? [];
+	const add = amountText({ ...row, typed: true });
+	const have = list
+		? withTyped(
+				list,
+				list.items.filter((i) => i.nameKey === row.nameKey)
+			)
+		: [];
 	if (!list || have.length === 0) {
 		const near =
 			list && rowsOf(list, list.items).find((r) => !r.checked && row.nameKey.endsWith(` ${r.key}`));

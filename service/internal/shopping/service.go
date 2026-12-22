@@ -244,7 +244,7 @@ func get(ctx context.Context, q *sqlc.Queries, userID, id string) (List, error) 
 			Checked: r.CheckedAt != nil,
 		}
 		if sp, ok := spans[recipe.Deref(r.EntryID)]; ok && r.Quantity != nil {
-			v := Scaled(*r.Quantity, sp.base, sp.servings)
+			v := Scaled(*r.Quantity, recipe.Deref(r.Unit), sp.base, sp.servings)
 			it.Quantity = &v
 		}
 		it.Department = department(r.NameKey)

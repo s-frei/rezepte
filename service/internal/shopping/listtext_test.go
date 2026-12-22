@@ -141,12 +141,24 @@ func TestListTextRoundTrip(t *testing.T) {
 			{Quantity: new(float64(2)), Unit: new("Stück"), Name: "Zwiebeln"},
 			{Quantity: new(float64(200)), Unit: new("g"), Name: "Zwiebeln"},
 		}},
+		{"1333 g Mehl", []recipe.Ingredient{{Quantity: new(1333.0), Unit: new("g"), Name: "Mehl"}}},
+		{"133.33 kg Reis", []recipe.Ingredient{{Quantity: new(133.33), Unit: new("kg"), Name: "Reis"}}},
+		{"133,33 kg Reis", []recipe.Ingredient{{Quantity: new(133.33), Unit: new("kg"), Name: "Reis"}}}, // the same in German
+		{"120 kg Reis", []recipe.Ingredient{{Quantity: new(120.0), Unit: new("kg"), Name: "Reis"}}},
 		// ITEM_LINE_CASES in rows.test.ts: itemLine's lines for the list preview.
 		{"2 Stück Zwiebeln", []recipe.Ingredient{{Quantity: new(float64(2)), Unit: new("Stück"), Name: "Zwiebeln"}}},
 		{"1 ½ kg Mehl", []recipe.Ingredient{{Quantity: new(1.5), Unit: new("kg"), Name: "Mehl"}}},
 		{"½ l Milch, 1,5 %", []recipe.Ingredient{{Quantity: new(0.5), Unit: new("l"), Name: "Milch", Note: new("1,5 %")}}},
 		{"2 Leib Brot", []recipe.Ingredient{{Quantity: new(float64(2)), Name: "Leib Brot"}}},
 		{"Klopapier, weich", []recipe.Ingredient{{Name: "Klopapier", Note: new("weich")}}},
+		{"1234 g Mehl", []recipe.Ingredient{{Quantity: new(1234.0), Unit: new("g"), Name: "Mehl"}}},
+		{"2125 ml Milch", []recipe.Ingredient{{Quantity: new(2125.0), Unit: new("ml"), Name: "Milch"}}},
+		{"2 cup Cream", []recipe.Ingredient{{Quantity: new(2.0), Unit: new("cup"), Name: "Cream"}}},
+		{"1.23 cup Oats", []recipe.Ingredient{{Quantity: new(1.23), Unit: new("cup"), Name: "Oats"}}},
+		{"1,23 cup Oats", []recipe.Ingredient{{Quantity: new(1.23), Unit: new("cup"), Name: "Oats"}}}, // the same in German
+		{"⅔ kg Flour", []recipe.Ingredient{{Quantity: new(2.0 / 3), Unit: new("kg"), Name: "Flour"}}},
+		{"0.123 kg Rice", []recipe.Ingredient{{Quantity: new(0.123), Unit: new("kg"), Name: "Rice"}}},
+		{"0,123 kg Rice", []recipe.Ingredient{{Quantity: new(0.123), Unit: new("kg"), Name: "Rice"}}},
 		// rows.test.ts's English listText test.
 		{"5 pc + 200 g Onion", []recipe.Ingredient{
 			{Quantity: new(float64(5)), Unit: new("pc"), Name: "Onion"},

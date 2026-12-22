@@ -255,7 +255,7 @@ func (pv *previewer) entry(ctx context.Context, e PlanEntry) (PreviewEntry, bool
 		for i, ing := range grp.Ingredients {
 			pi := PreviewIngredient{Group: g, Index: i, Name: ing.Name, Unit: ing.Unit, Staple: pv.isStaple[ingredient.Key(ing.Name)]}
 			if ing.Quantity != nil {
-				v := shopping.Scaled(*ing.Quantity, rec.servings, float64(*e.Servings))
+				v := shopping.Scaled(*ing.Quantity, recipe.Deref(ing.Unit), rec.servings, float64(*e.Servings))
 				pi.Quantity = &v
 			}
 			pe.Ingredients = append(pe.Ingredients, pi)

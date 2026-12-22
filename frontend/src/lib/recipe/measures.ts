@@ -4,8 +4,8 @@
  * units that convert exactly, so anything else ("Bund", "EL", "can") is
  * unknown here and is left as written.
  *
- * The shopping list adds amounts up with it today; converting a recipe's
- * units is meant to build on the same table.
+ * The shopping list adds amounts up with it and a scaled weight or volume
+ * reads in g or kg, ml or l by it.
  */
 
 export type Dimension = 'mass' | 'volume' | 'count';
@@ -36,6 +36,12 @@ const measureOf = (unit: string | null) => MEASURES[(unit ?? '').trim().toLowerC
 /** The kind of a unit, or undefined for one that does not convert. */
 export function dimensionOf(unit: string | null): Dimension | undefined {
 	return measureOf(unit)?.dimension;
+}
+
+/** Whether a unit is a weight or a volume, which keeps its number instead of a kitchen fraction. */
+export function isWeighed(unit: string | null): boolean {
+	const kind = dimensionOf(unit);
+	return kind === 'mass' || kind === 'volume';
 }
 
 /** The quantity in its kind's base unit (g, ml, pieces); unknown units pass unchanged. */

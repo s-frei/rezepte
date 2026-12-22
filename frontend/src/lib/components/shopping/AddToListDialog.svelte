@@ -14,7 +14,7 @@
 	import ServingsStepper from '#lib/components/recipe/ServingsStepper.svelte';
 	import ListPicker from '#lib/components/shopping/ListPicker.svelte';
 	import { isChecked } from '#lib/recipe/checked.svelte.js';
-	import { formatQuantityFor } from '#lib/recipe/scale.js';
+	import { readFor } from '#lib/recipe/scale.js';
 	import { clampServings } from '#lib/recipe/servings.js';
 	import { pickKey, pickedRefs, preselected } from '#lib/shopping/add.js';
 	import { refusalAt } from '#lib/shopping/fail.js';
@@ -207,8 +207,9 @@
 									/>
 								</span>
 								<span class="min-w-0 wrap-break-word hyphens-auto [hyphenate-limit-chars:12_6_6]">
-									{formatQuantityFor(ingredient.quantity, baseServings, chosen)}
-									{ingredient.unit ?? ''}
+									{readFor(ingredient.quantity, ingredient.unit, baseServings, chosen)?.text}
+									{readFor(ingredient.quantity, ingredient.unit, baseServings, chosen)?.unit ??
+										ingredient.unit}
 									{ingredient.name}
 								</span>
 							</label>

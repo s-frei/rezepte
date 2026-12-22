@@ -1,14 +1,15 @@
 ---
 title: Scaling servings
-description: The servings stepper scales every quantity in the browser, rounds to kitchen fractions, remembers the choice per recipe and copies the list in two shapes
+description: The servings stepper scales every quantity in the browser, rounds to kitchen fractions and whole grams, remembers the choice per recipe and copies the list in two shapes
 ---
 
 A cook scales a recipe to another number of eaters without editing it: the detail page, the public share page and cook mode's ingredient sheet all show quantities for the chosen servings. The service stores only what the author wrote; the arithmetic is in `frontend/src/lib/recipe/scale.ts` and `format.ts`, the remembered choice in `servings.ts` and `servings.svelte.ts`, the copy text in `ingredient-text.ts`.
 
 <Callout type="warn" title="Traps">
 
-- The snapping comparison in `roundScaled` needs its `1e-9` ([Rounding](#rounding)).
-- Return to the baseline through `formatQuantityFor`, never through the rounding path ([The baseline renders exactly](#the-baseline-renders-exactly)).
+- The tie in `nearest` (`format.ts`) needs its `1e-9` ([Rounding](#rounding)).
+- What is stored, summed or read back never takes a rounded reading ([Rounding](#rounding)).
+- Return to the baseline through `readFor`, never through the rounding path ([The baseline renders exactly](#the-baseline-renders-exactly)).
 
 </Callout>
 
@@ -16,27 +17,31 @@ A cook scales a recipe to another number of eaters without editing it: the detai
 
 ### Scaling and rounding
 
-**The arithmetic runs in the browser, against the recipe's own servings.** The stored `servings` is the baseline every quantity is written for, and `scaleQuantity` is `quantity × to / from`. A base or target that is zero or negative, and the identity case, return the stored value untouched, so there is no drift and no `Infinity`. Units are free text and are never converted; only the number moves.
+**The arithmetic runs in the browser, against the recipe's own servings.** The stored `servings` is the baseline every quantity is written for, and `scaleQuantity` is `quantity × to / from`. A base or target that is zero or negative, and the identity case, return the stored value untouched, so there is no drift and no `Infinity`. Units are free text; only g and kg, ml and l trade places, where the amount reads better in the other.
 
-**Every quantity on a page scales through one function, `formatQuantityFor`.** The ingredient list, both copy shapes and a step's [ingredient references](/features/ingredient-references) call it. A reference in a step can therefore never disagree with the list.
+**Every quantity on a page scales through one function, `readFor`.** It returns the text and the unit together. The ingredient list, both copy shapes and a step's [ingredient references](/features/ingredient-references) call it. A reference in a step can therefore never disagree with the list.
 
 ### Rounding
 
-**`roundScaled` rounds by band and keeps the sign:**
+**A scaled amount is rounded once, from its exact value, and only to be read.** Rounding twice picked the wrong fraction: a sixth of a teaspoon became 0.2 and read "¼" instead of "⅛". `readScaled` in `scale.ts` decides by the unit (`dimensionOf` in `measures.ts`):
 
-| Value | Rule |
+| Scaled amount | Reads as |
 |---|---|
-| below 1 | snaps onto 0, ¼, ⅓, ½, ⅔, ¾ or 1 within `SNAP_TOLERANCE`, otherwise one decimal |
-| 1 up to 10 | a fractional part near ⅓ or ⅔ keeps that third, everything else goes to the nearest quarter |
-| from 10 | whole numbers |
+| a weight or volume below 1 kg or 1 l | whole grams or milliliters, "667 g", also when the recipe says kg |
+| from 1 kg or 1 l | kilos or liters with at most one decimal, "1.3 kg"; on a shopping list two, "1.04 kg", or too little is bought |
+| mg, cl, dl | its own unit with at most one decimal |
+| anything else below 10 | the nearest of ⅛, ¼, ⅓, ½, ⅔ and ¾, or the whole number |
+| anything else from 10 | a whole number |
 
-**The tolerance comparison adds `1e-9`.** A window edge such as `0.29 - 0.25` is `0.04000000000000004` in binary floating point and would otherwise fall outside its own band. `SNAP_TARGETS_BELOW_ONE` and `THIRDS` hold the targets.
+**A weight or volume never becomes a fraction, and nothing reads 0.** Less than a gram keeps one telling digit; anything counted or spooned is at least "⅛". Two equally near fractions give the simpler one (`KITCHEN`), and the comparison adds `1e-9`, or binary floating point breaks the tie. lb, oz and cups are units the app does not know, so they read as fractions.
 
-**One formatter renders scaled and unscaled numbers.** `formatScaled` hands the rounded number to `formatQuantity` in `format.ts`. It rounds the fraction to two decimals before its glyph lookup (½, ¼, ¾, ⅓, ⅔), which is what turns `n + 1/3` into ⅓ instead of `1.33`. Anything else gets at most two decimals with the locale's decimal separator.
+**An amount as typed goes through `typedQuantity`**, which keeps its number and turns only what equals a fraction into its glyph: 0.5 is "½", 2.6 stays "2.6". `formatQuantity` rounds a converted one. `readAs` gives the number a fraction stands for, so "serving" or "servings" fits it.
+
+**Stored amounts, the editor's fields and the shopping list's sums stay exact**, so two items of 0.2 tsp add up to 0.4 and read "⅓". Text that is read back takes `exactQuantity`, "1.9 cups" and never "2", with at most two decimals from 1 up: a list import reads "1.333 kg" as 1333 kg. A third decimal is written in grams. The service rounds as `roundScaled` does (`scale.go`), only what is no metric weight or volume, from ten up; `testdata/scale.json` pins both, and what each amount reads as.
 
 ### The baseline renders exactly
 
-**`formatQuantityFor` short-circuits when `from === to`** and formats the stored number without rounding, so stepping back to the recipe's own servings never changes a number the author typed.
+**`readFor` short-circuits when `from === to`** and shows what the author typed, "½ l" included, so stepping back to the recipe's own servings always reads as before.
 
 ### The servings choice
 
@@ -56,13 +61,13 @@ A cook scales a recipe to another number of eaters without editing it: the detai
 
 **Scaling in the browser is zero backend work and zero schema risk.** It is arithmetic over numbers the client already holds; there is no migration, endpoint or cache behind it. **A per-cook choice is not recipe data**: two people can have the same recipe open at different servings, and neither is editing it.
 
-**The kitchen wants opinionated rounding.** `2.6` reads as "2 ½" and `1.1` as "1": a cookbook number, at most an eighth off below 10. Anyone who needs exact arithmetic edits the recipe's baseline.
+**The kitchen wants opinionated rounding.** Scaled, 2.6 eggs read as "2 ⅔" and 1.1 as "1 ⅛": a cookbook number, at most an eighth off. A scale shows grams, so "⅔ kg" helps nobody. Nobody measures 0.2 of an egg. Anyone who needs exact arithmetic edits the recipe's baseline.
 
 ## Rejected
 
 - **The servings in the URL as the state.** The choice would be lost on the way back to the detail page and on every card link; a key by recipe id survives both, and the reload. The week's `?servings=` only seeds the key.
 - **A `servings` column or a `PATCH` for the chosen value.** It turns a personal preference into shared recipe data and writes on every tap.
-- **Nearest-quarter rounding without the thirds.** A stored "1 ⅓" would come back as "1 ¼" after stepping away and back, which reads as a bug.
+- **Nearest-quarter rounding without the thirds.** A third of a recipe for three is the commonest scaling there is, and would read "¼".
 - **Markdown, CSV or JSON copies.** Plain lines paste cleanly into Markdown editors, and machines read the recipe through the API and MCP.
 - **The share sheet for the shopping list on phones.** Sharing text to a reminders app tends to make one item of every line; pasting makes one per line.
 

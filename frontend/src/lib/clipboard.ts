@@ -34,6 +34,8 @@ function copyThroughField(text: string): boolean {
  * text landed on the clipboard.
  */
 export async function copyText(text: string, message?: string): Promise<boolean> {
+	// The page's no-break spaces keep an amount on one line; elsewhere they are in the way.
+	text = text.replaceAll('\u00a0', ' ');
 	try {
 		if (navigator.clipboard) {
 			await navigator.clipboard.writeText(text);

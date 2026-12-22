@@ -12,7 +12,7 @@
 	import { formatFactor, formatServings } from '#lib/recipe/format.js';
 	import { MIN_ROWS, splitColumns, type ColumnPart } from '#lib/recipe/ingredient-columns.js';
 	import { shoppingList } from '#lib/recipe/ingredient-text.js';
-	import { formatQuantityFor } from '#lib/recipe/scale.js';
+	import { readFor } from '#lib/recipe/scale.js';
 	import { copyText } from '#lib/clipboard.js';
 	import AddToListDialog from '#lib/components/shopping/AddToListDialog.svelte';
 	import AddToPlanDialog from '#lib/components/mealplan/AddToPlanDialog.svelte';
@@ -133,7 +133,7 @@
 					{@const amountInk = rowChecked
 						? 'text-text-muted transition-colors duration-220 ease-glide'
 						: 'text-accent-foreground dark:text-primary'}
-					{@const amount = formatQuantityFor(ingredient.quantity, baseServings, servings)}
+					{@const reading = readFor(ingredient.quantity, ingredient.unit, baseServings, servings)}
 					<!-- The ink fades to muted with the strike and snaps back without it.
 						 The number gets the shared column; the unit leads the name, so a
 					     long unit wraps with the text instead of widening every row. -->
@@ -167,12 +167,12 @@
 						<label for="{uid}-tick-{groupIndex}-{ingredientIndex}" class="contents cursor-pointer">
 							<!-- Keyed on the text, so only an amount the servings changed answers;
 							 it starts at 60% ink, as an empty frame would read as a flicker. -->
-							{#key amount}
+							{#key reading?.text}
 								<span
 									class="origin-right text-right text-body font-semibold tabular-nums {amountInk}"
 									in:scale={{ start: 0.9, opacity: 0.6, duration: grow }}
 								>
-									<span class="strike" data-struck={rowChecked || undefined}>{amount}</span>
+									<span class="strike" data-struck={rowChecked || undefined}>{reading?.text}</span>
 								</span>
 							{/key}
 							<!-- German compounds ("Rinderhackfleischbällchen") outrun a 320px row, so
@@ -183,8 +183,9 @@
 									class="strike {rowChecked ? 'text-text-muted' : 'text-text'}"
 									data-struck={rowChecked || undefined}
 								>
-									{#if ingredient.unit}
-										<span class="font-semibold {amountInk}">{ingredient.unit}</span>
+									{#if reading?.unit ?? ingredient.unit}
+										<span class="font-semibold {amountInk}">{reading?.unit ?? ingredient.unit}</span
+										>
 									{/if}
 									{ingredient.name}
 								</span>

@@ -5,7 +5,7 @@ import type {
 	StepPhoto,
 	StepTime
 } from '#lib/api/recipes.js';
-import { formatQuantityFor } from './scale';
+import { readFor } from './scale';
 
 /**
  * One piece of a step's text. `quantity` is present on a resolved reference, `time` on a stored step time,
@@ -150,9 +150,9 @@ export function segmentStep(
 		if (!match) continue;
 		// No number, no annotation: a unit with nothing to count (`(Prise)`)
 		// is more confusing than the plain word alone.
-		const amount = formatQuantityFor(found.quantity, baseServings, servings);
-		if (!amount) continue;
-		const quantity = [amount, found.unit ?? ''].join(' ').trim();
+		const reading = readFor(found.quantity, found.unit, baseServings, servings);
+		if (!reading) continue;
+		const quantity = [reading.text, reading.unit].join(' ').trim();
 		hits.push({ start: match.index, end: match.index + match[0].length, quantity });
 	}
 	// Stored times are marked like references: first occurrence only, earlier start wins.

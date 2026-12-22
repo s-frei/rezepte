@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -68,10 +69,12 @@ func (e env) list(t *testing.T) shopping.List {
 	return l
 }
 
+// wantQty compares to half a percent: a list gives exact amounts, and tests
+// name the round one the page shows.
 func wantQty(t *testing.T, it shopping.Item, want float64) {
 	t.Helper()
-	if it.Quantity == nil || *it.Quantity != want {
-		t.Fatalf("%s quantity = %v, want %v", it.Name, it.Quantity, want)
+	if it.Quantity == nil || math.Abs(*it.Quantity-want) > want*0.005 {
+		t.Fatalf("%s quantity = %v, want %v", it.Name, recipe.Deref(it.Quantity), want)
 	}
 }
 
@@ -135,7 +138,7 @@ func TestBaselineServingsKeepTypedQuantities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantQty(t, l.Items[0], 0.6) // 0.55 to one decimal
+	wantQty(t, l.Items[0], 0.55) // to the gram
 	wantQty(t, l.Items[1], 6.25)
 }
 
