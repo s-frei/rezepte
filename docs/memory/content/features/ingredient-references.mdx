@@ -33,7 +33,7 @@ A word in a preparation step can point at one ingredient of the recipe; the deta
 
 ### Rendering
 
-**Rendering resolves nothing; it looks a stored reference up.** `segmentStep` in `references.ts` re-finds each word with `wordPattern` and looks the ingredient up by group and name. It formats its quantity with `formatQuantityFor` from `frontend/src/lib/recipe/scale.ts`, the function the ingredient list uses, so the two never disagree ([Scaling servings](/features/servings-scaling)). A reference that no longer resolves degrades to the plain word, never a guess. A step's photo phrases cut the same segments; `StepText.svelte` renders them for the detail page (`StepList.svelte`) and the cook route.
+**Rendering resolves nothing; it looks a stored reference up.** `segmentStep` in `references.ts` re-finds each word with `wordPattern` and looks the ingredient up by group and name. It formats its quantity with `linkAmount`, which scales through `formatQuantityFor` as the ingredient list does, so the two never disagree ([Scaling servings](/features/servings-scaling)); a [linked recipe](/features/linked-recipes) reads "1 serving" or "1 ×". A reference that no longer resolves degrades to the plain word, never a guess. A step's photo phrases cut the same segments; `StepText.svelte` renders them for the detail page (`StepList.svelte`) and the cook route.
 
 ## Why it is this way
 

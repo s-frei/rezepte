@@ -126,6 +126,8 @@
 				groups={recipe.ingredientGroups}
 				servings={servings.value}
 				baseServings={servings.base}
+				linked={recipe.linkedRecipes}
+				unfold={false}
 			/>
 		</div>
 	</div>

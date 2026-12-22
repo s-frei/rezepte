@@ -1,0 +1,10 @@
+---
+title: Design system - animated icons
+description: The six icons that answer an action, how a caller plays one, and why none moves on load
+---
+
+This page owns the animated icons. How the rest of the UI moves is [Motion](/architecture/design-motion).
+
+**Six icons move, each its own component in `frontend/src/lib/components/icons/`** with Lucide's paths and plain CSS: `HeartIcon` beats when a recipe is marked tasty and `StarIcon` turns on a favorite. `CopyIcon` draws a check once a copy landed, `SendIcon` flies out when a test mail goes, and `CircleCheckIcon` draws itself when a success message appears. `SavedCheck` draws on a Save that went through and on a finished scan's "Open recipe". `Checkbox`'s tick is drawn inline, its path reversed so it draws from the short stroke; Bits UI's `onCheckedChange` sets the cue, so a box mounted checked never draws.
+
+**Motion here answers an action, never decorates.** The caller plays an icon through its `play()` export (`bind:this`) the moment the thing happened, so nothing moves on hover, on load or when a mark is taken back. `CopyIcon` plays only when the copy succeeded, which is why `copyText` resolves to whether the text reached the clipboard. `CircleCheckIcon` needs no call because its message mounts on success; a message that stays mounted keys the icon on its result. The icons are `aria-hidden`, and the button carries the name.

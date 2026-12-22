@@ -23,6 +23,16 @@ export function toggle(key: string): void {
 	saveCheckedKeys(keys);
 }
 
+/** Ticks every one of `all`, or takes the ticks back when all have one. */
+export function toggleAll(all: string[]): void {
+	const on = !all.every(isChecked);
+	for (const key of all) {
+		if (on) keys.add(key);
+		else keys.delete(key);
+	}
+	saveCheckedKeys(keys);
+}
+
 /** Drops every checked key belonging to `recipeId` (e.g. once it's deleted). */
 export function clear(recipeId: string): void {
 	for (const key of [...keys]) {

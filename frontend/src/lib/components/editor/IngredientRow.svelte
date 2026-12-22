@@ -40,6 +40,7 @@
 	import { formatServings, servingsUnit } from '#lib/recipe/format.js';
 	import { servingsLabel } from '#lib/recipe/links.js';
 	import { undoable } from '#lib/ui/undo.js';
+	import { unfold } from '#lib/ui/unfold.svelte.js';
 	import LinkGone from '#lib/components/recipe/LinkGone.svelte';
 	import CheckMark from '#lib/components/ui/CheckMark.svelte';
 	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
@@ -432,7 +433,7 @@
 			<div
 				class="col-2 {underName
 					? 'row-3'
-					: 'row-2'} grid grid-cols-[4.75rem_minmax(0,1fr)] gap-1.5 @xl:contents"
+					: 'row-2'} grid grid-cols-[4.75rem_minmax(0,1fr)] gap-1.5 self-start @xl:contents"
 			>
 				<FieldBox
 					for="ingredient-quantity-{row.id}"
@@ -507,23 +508,30 @@
 				expanded={showNote}
 				controls="ingredient-note-{row.id}"
 				onclick={openNote}
-				class="col-3 {underName ? 'row-3' : 'row-2'} @xl:hidden"
+				class="col-3 {underName ? 'row-3' : 'row-2'} mt-1.5 self-start @xl:hidden"
 			/>
-			{#if linked && row.linkedAs !== '' && firstBelow < 0 && !problems.name}
+			{#if linked && row.linkedAs !== ''}
 				{@const times = parseNumber(row.quantity) || 1}
 				<!-- What the amount stands for, right under it: "×" in servings, servings of how many;
-				     on one line it shares the row, 6px below the fields, however tall
-				     the name beside them. A bubble there takes its place. -->
-				<p
-					class="col-[2/4] -mt-2.5 text-micro leading-none text-text-muted @xl:col-[3/6] @xl:row-1 @xl:mt-11.5 @xl:mb-2"
+				     it shares the amount's line, below the fields, however tall the name beside
+				     them. It folds only with the link; a bubble there takes its place at once. -->
+				<div
+					transition:unfold
+					class="col-[2/4] {underName
+						? 'row-3'
+						: 'row-2'} mt-12.5 self-start @xl:col-[3/6] @xl:row-1 @xl:mt-10"
 				>
-					{row.linkedAs === 'servings'
-						? m.editor_link_whole({ servings: formatServings(linked.servings) })
-						: m.editor_link_makes({
-								count: parseNumber(row.quantity) ? row.quantity.trim() : '1',
-								servings: servingsLabel(times * linked.servings)
-							})}
-				</p>
+					{#if firstBelow < 0 && !problems.name}
+						<p class="pt-1.5 text-micro leading-none text-text-muted @xl:pb-2">
+							{row.linkedAs === 'servings'
+								? m.editor_link_whole({ servings: formatServings(linked.servings) })
+								: m.editor_link_makes({
+										count: parseNumber(row.quantity) ? row.quantity.trim() : '1',
+										servings: servingsLabel(times * linked.servings)
+									})}
+						</p>
+					{/if}
+				</div>
 			{/if}
 			<!-- Under line 2 on phones, only while shown; on one line always there. -->
 			<FieldBox

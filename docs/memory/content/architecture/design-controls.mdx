@@ -29,8 +29,9 @@ This page owns the controls a person taps: `Button`, `IconButton`, `SaveButton`,
 | `destructive-quiet` | a labeled button that starts a delete, revoke, turn-off or disconnect, and every Discard |
 | `success` | a finished action; the state of `SaveButton` once saved |
 | `text` | the orange action of a heading or a line ([Text actions](#text-actions)) |
+| `text-quiet` | a text action on the page ground, or beside a dish's own content |
 
-**`Button` has no `ghost` variant.** A gray or underlined text action reads as a link and hides the way out, so what can be tapped has one look. A raw `<button>` is for what is not a labeled action: a card, a tile, a chip, a row or a segment. A hand-made filled pill or orange text action is a deviation and says why in a comment; cook mode's Next, an ink pill so that only Finish is orange, is the named exception.
+**`Button` has no `ghost` variant.** A gray or underlined text action reads as a link and hides the way out, so what can be tapped has one look; `text-quiet` is only for a way aside. A raw `<button>` is for what is not a labeled action: a card, a tile, a chip, a row or a segment. A hand-made filled pill or orange text action is a deviation and says why in a comment; cook mode's Next, an ink pill so that only Finish is orange, is the named exception.
 
 **The `design/raw-button-look` lint reads literal class attributes only**, so a class string built in script passes unseen. A primary icon circle is `AddItemCard`'s add or the bottom nav's "+", which alone carries `shadow-cta` and a ring.
 
@@ -86,9 +87,9 @@ This page owns the controls a person taps: `Button`, `IconButton`, `SaveButton`,
 
 **A text action never wraps onto a line alone.** Beside a heading, the heading's text wraps and the action keeps its place; a pair in running text wraps as one.
 
-**Small orange text is `text-accent-foreground dark:text-primary`, on a card too**: a text action, a head's kicker, an amount, "Today", "Please check". Light `primary` misses 4.5:1 on `background` (4.32:1), and two oranges side by side read as a mistake; it stays for icons, big letters, and group headings on a card. In a menu or popover the text is `accent-foreground` in dark too. A group heading in a phone sheet takes `text`. On a person's tint a link is `accent-foreground` in dark too. On sand (a `ReviewNotice`) an action in the sentence keeps the notice's ink, underlined as a link, since orange misses AA there.
+**Small orange text is `text-accent-foreground dark:text-primary`, on a card too**: a text action, a head's kicker, an amount, "Today", "Please check". Light `primary` misses 4.5:1 on `background` (4.32:1), and two oranges side by side read as a mistake; it stays for icons, big letters, and group headings on a card. In a menu or popover the text is `accent-foreground` in dark too. A group heading in a phone sheet takes `text`. On a person's tint a link is `accent-foreground` in dark too. A way aside on the page ground ("Open recipe", "3 more") is `text-quiet`, muted and underlined. On sand (a `ReviewNotice`) an action in the sentence keeps the notice's ink, underlined.
 
-**Copy has two looks.** Beside a label or heading it is a text action with `CopyIcon`; beside a code box or link field (a token, a setup link, the calendar feed) it is a `secondary` pill. A link inside a sentence is a plain `<a>` in the same ink, underlined, the one text link that is not a `Button`; an outbound link with an arrow underlines on hover.
+**Copy has two looks.** Beside a label or heading it is a text action with `CopyIcon`; beside a code box or link field it is a `secondary` pill. A link inside a sentence is a plain `<a>` in the same ink, underlined, the one text link that is not a `Button`; an outbound link with an arrow underlines on hover.
 
 ## Menus
 
@@ -98,6 +99,6 @@ This page owns the controls a person taps: `Button`, `IconButton`, `SaveButton`,
 
 ## Icons
 
-**Reuse the icon that already stands for the action**: `ellipsis` for a row's menu, `circle-alert` for an error, `chef-hat` for cooking mode. Icons are per-icon imports from `@lucide/svelte/icons/<name>`, so the imports are the list in use. An icon that moves is one of six components ([Icons that answer](/architecture/design-motion#icons-that-answer)).
+**Reuse the icon that already stands for the action**: `ellipsis` for a row's menu, `circle-alert` for an error, `chef-hat` for cooking mode. Icons are per-icon imports from `@lucide/svelte/icons/<name>`, so the imports are the list in use. For moving ones see [Icons that answer](/architecture/design-animated-icons).
 
 **`IconButton` is a circle named by `label`**, a link with `href`; a menu trigger that cannot be one takes its `iconCircle` class. Its default `bg-surface` steps aside when the caller passes a `bg-*` class, since no tailwind-merge would decide. The share button of a page's head is `ShareButton`, so the glyph sits alike on every page. A dialog's back chevron beside its title (`PasteForm`, `ReviewFrame`) is an `IconButton` with `variant="bare"`: no circle, which would outweigh the title, 36px drawn and 44px hit.

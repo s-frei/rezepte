@@ -5,7 +5,7 @@ import type {
 	StepPhoto,
 	StepTime
 } from '#lib/api/recipes.js';
-import { readFor } from './scale';
+import { linkAmount } from './links';
 
 /**
  * One piece of a step's text. `quantity` is present on a resolved reference, `time` on a stored step time,
@@ -116,8 +116,8 @@ function lookup(groups: IngredientGroup[], group: string | null, ingredient: str
 
 /**
  * Splits a step's text into plain pieces and referenced words. Every quantity
- * runs through `formatQuantityFor`, the same function the ingredient list uses,
- * so a reference and the list can never disagree.
+ * runs through `linkAmount` and so `formatQuantityFor`, as the ingredient list's
+ * do, so a reference and the list can never disagree.
  *
  * Only the FIRST occurrence of a referenced word is annotated - deliberately,
  * not an oversight: `wordPattern(...).exec()` below has no `g` flag, so it
@@ -150,9 +150,8 @@ export function segmentStep(
 		if (!match) continue;
 		// No number, no annotation: a unit with nothing to count (`(Prise)`)
 		// is more confusing than the plain word alone.
-		const reading = readFor(found.quantity, found.unit, baseServings, servings);
-		if (!reading) continue;
-		const quantity = [reading.text, reading.unit].join(' ').trim();
+		const quantity = linkAmount(found, baseServings, servings);
+		if (!quantity) continue;
 		hits.push({ start: match.index, end: match.index + match[0].length, quantity });
 	}
 	// Stored times are marked like references: first occurrence only, earlier start wins.

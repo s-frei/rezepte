@@ -1,6 +1,15 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { Ingredient, Recipe, RecipeInput } from '../src/lib/api/recipes';
-import { createRecipe, createUser, openDialog, signIn, uniqueToken, type Refusal } from './helpers';
+import {
+	createRecipe,
+	createUser,
+	openDialog,
+	signIn,
+	tinyPng,
+	uniqueToken,
+	uploadImage,
+	type Refusal
+} from './helpers';
 
 const line = (
 	name: string,
@@ -75,8 +84,26 @@ const createTart = (page: Page, token: string, dough: Recipe) =>
 const stored = async (page: Page, recipe: Recipe): Promise<Recipe> =>
 	(await page.request.get(`/api/v1/recipes/${recipe.id}`)).json();
 const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click();
+const lineOf = (page: Page, title: string) =>
+	page.locator('li').getByRole('button', { name: title }).first();
 const chip = (page: Page, title: string) =>
 	page.getByRole('button', { name: `Linked recipe: ${title}` });
+
+/** 44px answer to a tap around the middle of `target`, however small it looks. */
+const expectTap = (target: Locator) =>
+	expect
+		.poll(() =>
+			target.evaluate((el) => {
+				el.scrollIntoView({ block: 'center' });
+				const box = el.getBoundingClientRect();
+				const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+				return [-21, 21].map((dy) => {
+					const hit = document.elementFromPoint(x, y + dy);
+					return el.contains(hit) ? 'hit' : (hit?.outerHTML.slice(0, 200) ?? 'outside');
+				});
+			})
+		)
+		.toEqual(['hit', 'hit']);
 
 /** The picker, open from the first group, with the search done for `query`. */
 async function pickerFor(page: Page, query: string) {
@@ -647,4 +674,433 @@ test.describe('the editor', () => {
 			line('Eggs', 2)
 		]);
 	});
+});
+
+test.describe('the recipe page', () => {
+	/** The folded line of a linked recipe, in the ingredients. */
+	/** The bar its steps unfold from. */
+	const stepsOf = (page: Page, title: string) =>
+		page.getByRole('button', { name: new RegExp(`^${title}\\s+Separate recipe`) });
+	const panel = async (trigger: Locator) =>
+		trigger.page().locator(`[id="${await trigger.getAttribute('aria-controls')}"]`);
+
+	async function openTart(page: Page) {
+		await signIn(page);
+		const token = uniqueToken();
+		const dough = await createDough(page, token);
+		const tart = await createTart(page, token, dough);
+		await page.goto(`/recipes/${tart.slug}`);
+		return { token, dough, tart, line: lineOf(page, dough.title) };
+	}
+
+	test('unfolds the dough under its line and under the step that names it', async ({ page }) => {
+		const { dough, line } = await openTart(page);
+		await expect(line).toHaveText(new RegExp(`^\\s*1\\s+serving\\s+${dough.title}\\s*$`));
+		await expect(line).toHaveAttribute('aria-expanded', 'false');
+		await expect(page.getByText('Knead the')).toHaveCount(0);
+		await line.click();
+		const ingredients = await panel(line);
+		await expect(ingredients.getByRole('listitem')).toHaveText([/167\s+g\s+Flour/, /⅓\s+Yeast/]);
+		await expect(ingredients.getByRole('link', { name: 'Open recipe' })).toHaveAttribute(
+			'href',
+			`/recipes/${dough.slug}?servings=1`
+		);
+
+		// The steps fold on their own, under step 2, with their own numbers.
+		await expect(page.getByText('Knead the')).toHaveCount(0);
+		const second = page.getByRole('listitem').filter({ hasText: 'Roll out the Dough' });
+		await expect(second).toContainText('Dough(1 serving)');
+		const steps = stepsOf(page, dough.title);
+		await expect(steps).toHaveText(/Separate recipe · 2 steps/);
+		await steps.click();
+		await expect((await panel(steps)).getByRole('listitem')).toHaveText([
+			/1\s*Knead the Flour\(167 g\)/,
+			/2\s*Let it rise/
+		]);
+	});
+
+	test('the amounts of the dough are quieter than the tart’s own', async ({ page }) => {
+		const { dough, line } = await openTart(page);
+		await line.click();
+		await stepsOf(page, dough.title).click();
+		const ink = (of: Locator) => of.evaluate((el) => getComputedStyle(el).color);
+		const parts = [await panel(line), await panel(stepsOf(page, dough.title))];
+		for (const colorScheme of ['light', 'dark'] as const) {
+			await page.emulateMedia({ colorScheme });
+			const own = await ink(line.getByText('serving', { exact: true }));
+			const quiet = [
+				await ink(parts[0].getByText('167', { exact: true })),
+				await ink(parts[1].getByText('(167 g)'))
+			];
+			expect(quiet[0]).toBe(quiet[1]);
+			expect(quiet[0]).not.toBe(own);
+		}
+	});
+
+	test('the ring stands beside the way to the recipe, however tall the line', async ({ page }) => {
+		await page.setViewportSize({ width: 320, height: 640 });
+		await signIn(page);
+		const token = uniqueToken();
+		const dough = await create(page, {
+			title: `Slowly risen yeast dough with butter and milk ${token}`,
+			servings: 3,
+			ingredientGroups: [{ name: null, ingredients: [line('Flour', 500, { unit: 'g' })] }]
+		});
+		const linked = (over = {}) =>
+			line('Dough', 1, { linkedRecipeId: dough.id, linkedAs: 'servings', ...over });
+		const tart = await create(page, {
+			title: `Tart ${token}`,
+			ingredientGroups: [
+				{ name: null, ingredients: [linked({ note: 'the day before, and kept cool until noon' })] }
+			]
+		});
+		await page.goto(`/recipes/${tart.slug}`);
+		await lineOf(page, dough.title).click();
+		const middle = (target: Locator) =>
+			target.evaluate((el) => {
+				const box = el.getBoundingClientRect();
+				return box.top + box.height / 2;
+			});
+		const way = page.getByRole('link', { name: 'Open recipe' });
+		await expect
+			.poll(async () =>
+				Math.abs((await middle(page.locator('[data-thread-ring]'))) - (await middle(way)))
+			)
+			.toBeLessThan(2);
+	});
+
+	test('amounts read as typed until the servings change', async ({ page }) => {
+		await signIn(page);
+		const token = uniqueToken();
+		const dough = await createDough(page, token);
+		const tart = await create(page, {
+			title: `Tart ${token}`,
+			servings: 2,
+			ingredientGroups: [
+				{
+					name: null,
+					ingredients: [
+						line('Eggs', 2.6),
+						line('Cream', 1.1, { unit: 'cup' }),
+						line('Dough', 2.6, { linkedRecipeId: dough.id, linkedAs: 'servings' })
+					]
+				}
+			]
+		});
+		await page.goto(`/recipes/${tart.slug}`);
+		const row = (name: string) => page.getByRole('listitem').filter({ hasText: name }).first();
+		await expect(row('Eggs')).toContainText(/2\.6\s+Eggs/);
+		await expect(row('Cream')).toContainText(/1\.1\s+cup/);
+		await expect(row(dough.title)).toContainText(/2\.6\s+servings/);
+		await lineOf(page, dough.title).click();
+		await expect(page.getByText(/2\.6 of 3\sservings/)).toBeVisible();
+		await page.getByRole('button', { name: 'More servings' }).first().click();
+		await expect(row('Eggs')).toContainText(/4\s+Eggs/);
+		await expect(row('Cream')).toContainText(/1\s⅔\s+cup/);
+	});
+
+	test('puts a linked recipe no step names before step 1', async ({ page }) => {
+		await signIn(page);
+		const token = uniqueToken();
+		const dough = await createDough(page, token);
+		const tart = await create(page, {
+			title: `Plain tart ${token}`,
+			ingredientGroups: [
+				{
+					name: null,
+					ingredients: [line('Dough', 1, { linkedRecipeId: dough.id, linkedAs: 'servings' })]
+				}
+			],
+			steps: [{ text: 'Bake it.', references: [], times: [] }]
+		});
+		await page.goto(`/recipes/${tart.slug}`);
+		const bar = (await stepsOf(page, dough.title).boundingBox())!;
+		const first = (await page.getByText('Bake it.').boundingBox())!;
+		expect(bar.y + bar.height).toBeLessThanOrEqual(first.y);
+	});
+
+	test('shows the dough’s steps when the tart has none of its own', async ({ page }) => {
+		await signIn(page);
+		const token = uniqueToken();
+		const dough = await createDough(page, token);
+		const tart = await create(page, {
+			title: `Bare tart ${token}`,
+			ingredientGroups: [
+				{
+					name: null,
+					ingredients: [line('Dough', 1, { linkedRecipeId: dough.id, linkedAs: 'servings' })]
+				}
+			]
+		});
+		await page.goto(`/recipes/${tart.slug}`);
+		await stepsOf(page, dough.title).click();
+		await expect(page.getByText('Let it rise.')).toBeVisible();
+	});
+
+	test('scaling the tart scales the dough', async ({ page }) => {
+		const { dough, line } = await openTart(page);
+		await line.click();
+		await page.getByRole('button', { name: 'More servings' }).click();
+		await expect(line).toHaveText(new RegExp(`2\\s+servings\\s+${dough.title}`));
+		await expect(await panel(line)).toContainText('2 of 3 servings');
+		await expect((await panel(line)).getByRole('listitem').first()).toHaveText(/333\s+g\s+Flour/);
+		await expect(page.getByText('Roll out the')).toContainText('(2 servings)');
+	});
+
+	test('the linked recipe opens at the amount needed, and resets', async ({ page }) => {
+		const { dough, line } = await openTart(page);
+		await line.click();
+		await (await panel(line)).getByRole('link', { name: 'Open recipe' }).click();
+		await expect(page.getByRole('heading', { level: 1, name: dough.title })).toBeVisible();
+		await expect(page.getByText('1 serving', { exact: true })).toBeVisible();
+		await expect(page.getByRole('listitem').filter({ hasText: 'Flour' }).first()).toContainText(
+			'167'
+		);
+		await page.getByRole('button', { name: 'Back to 3 servings' }).click();
+		await expect(page.getByText('3 servings', { exact: true })).toBeVisible();
+	});
+
+	test('a dough linked twice is made once, and opens at the sum', async ({ page }) => {
+		await signIn(page);
+		const token = uniqueToken();
+		const dough = await createDough(page, token);
+		const link = { linkedRecipeId: dough.id, linkedAs: 'servings' } as const;
+		const step = (word: string) => ({
+			text: `Roll out the ${word}.`,
+			references: [{ word, groupName: null, ingredientName: word }],
+			times: []
+		});
+		const pie = await create(page, {
+			title: `Pie ${token}`,
+			ingredientGroups: [
+				{ name: null, ingredients: [line('Base', 1, link), line('Lid', 0.5, link)] }
+			],
+			steps: [step('Base'), step('Lid')]
+		});
+		await page.goto(`/recipes/${pie.slug}`);
+		const once = page.getByText('Make it once: 1 ½ servings in all');
+		const made = page.getByText('Made at step 1 already');
+		await expect(once).toHaveCount(1);
+		await expect(made).toHaveCount(1);
+		expect((await once.boundingBox())!.y).toBeLessThan((await made.boundingBox())!.y);
+		await lineOf(page, dough.title).click();
+		await (
+			await panel(lineOf(page, dough.title))
+		)
+			.getByRole('link', { name: 'Open recipe' })
+			.click();
+		await expect(page.getByText('1 ½ servings', { exact: true })).toBeVisible();
+
+		// Made at the first place, all of it; the second only refers to it.
+		await page.goto(`/recipes/${pie.slug}`);
+		// The later fold's caption is part of its name.
+		const folds = page.getByRole('button', {
+			name: new RegExp(`^${dough.title}\\s+Separate recipe`)
+		});
+		const [first, second] = [folds.first(), folds.last()];
+		await first.click();
+		await expect(await panel(first)).toContainText('1 ½ of 3 servings');
+		await expect(once).toHaveCount(0);
+		await expect(first).toContainText(/Make it once\s*$/);
+		await second.click();
+		await expect(await panel(second)).toContainText('½ of 3 servings');
+		await expect(await panel(second)).not.toContainText('1 ½');
+	});
+
+	test('the unfolded part says how many servings it is for, a whole recipe too', async ({
+		page
+	}) => {
+		await signIn(page);
+		const token = uniqueToken();
+		const dough = await createDough(page, token);
+		const mayonnaise = await create(page, {
+			title: `Mayonnaise ${token}`,
+			servings: 4,
+			ingredientGroups: [{ name: null, ingredients: [line('Rapeseed oil', 150, { unit: 'ml' })] }]
+		});
+		const sandwich = await create(page, {
+			title: `Sandwich ${token}`,
+			ingredientGroups: [
+				{
+					name: null,
+					ingredients: [
+						line('Dough', 1, { linkedRecipeId: dough.id, linkedAs: 'servings' }),
+						line('Mayonnaise', 1, { linkedRecipeId: mayonnaise.id, linkedAs: 'recipes' })
+					]
+				}
+			]
+		});
+		await page.goto(`/recipes/${sandwich.slug}`);
+		await lineOf(page, dough.title).click();
+		await expect(await panel(lineOf(page, dough.title))).toContainText('1 of 3 servings');
+		const sauce = lineOf(page, mayonnaise.title);
+		await expect(sauce).toHaveText(new RegExp(`1\\s+×\\s+${mayonnaise.title}`));
+		await sauce.click();
+		await expect(await panel(sauce)).toHaveText(
+			/^\s*4\sservings\s·\s*Open recipe\s*150\s+ml\s+Rapeseed oil\s*$/
+		);
+		await page.getByRole('button', { name: 'More servings' }).click();
+		await expect(await panel(sauce)).toContainText('8 servings · 2 recipes');
+	});
+
+	test('a deleted linked recipe leaves a readable line', async ({ page }) => {
+		const { dough, tart } = await openTart(page);
+		await page.request.delete(`/api/v1/recipes/${dough.id}`);
+		await page.goto(`/recipes/${tart.slug}`);
+		await expect(page.getByRole('listitem').filter({ hasText: 'Recipe deleted' })).toHaveText(
+			new RegExp(`1\\s+serving\\s+${dough.title}\\s+Recipe deleted`)
+		);
+		await expect(page.getByRole('button', { name: dough.title })).toHaveCount(0);
+	});
+
+	test('a recipe the linked one links leads there and does not unfold', async ({ page }) => {
+		await signIn(page);
+		const token = uniqueToken();
+		const dough = await createDough(page, token);
+		const tart = await createTart(page, token, dough);
+		const menu = await create(page, {
+			title: `Menu ${token}`,
+			ingredientGroups: [
+				{
+					name: null,
+					ingredients: [line('Tart', 1, { linkedRecipeId: tart.id, linkedAs: 'recipes' })]
+				}
+			]
+		});
+		await page.goto(`/recipes/${menu.slug}`);
+		const outer = lineOf(page, tart.title);
+		await outer.click();
+		const inner = (await panel(outer)).getByRole('link', { name: dough.title });
+		await inner.click();
+		await expect(page).toHaveURL(new RegExp(`/recipes/${dough.slug}$`));
+	});
+
+	test('the line’s tick stands for every ingredient of the dough', async ({ page }) => {
+		const { dough, line } = await openTart(page);
+		const whole = page.getByRole('checkbox', { name: dough.title });
+		await line.click();
+		await page.getByRole('checkbox', { name: 'Yeast', exact: true }).click();
+		await expect(whole).toHaveAttribute('aria-checked', 'mixed');
+		await expect(page.getByText('2 of 2 ingredients')).toBeVisible();
+		await whole.click();
+		await expect(page.getByRole('checkbox', { name: 'Flour' })).toBeChecked();
+		await expect(page.getByText('1 of 2 ingredients')).toBeVisible();
+		await page.reload();
+		await expect(whole).toBeChecked();
+		await whole.click();
+		await expect(whole).not.toBeChecked();
+	});
+
+	test('the add dialog and the cook sheet read the same tick', async ({ page }) => {
+		const { tart, line } = await openTart(page);
+		const whole = page.getByRole('checkbox', { name: /Yeast dough/ });
+		const dialogRow = async () => {
+			const dialog = await openDialog(
+				page,
+				page.getByRole('button', { name: 'Add to shopping list' }),
+				'Add to shopping list'
+			);
+			return { dialog, dough: dialog.getByRole('checkbox', { name: /Dough/ }) };
+		};
+		await line.click();
+		await page.getByRole('checkbox', { name: 'Yeast', exact: true }).click();
+		let { dialog, dough } = await dialogRow();
+		await expect(dough).toBeChecked();
+		await page.keyboard.press('Escape');
+		await expect(dialog).toBeHidden();
+		await whole.click();
+		({ dialog, dough } = await dialogRow());
+		await expect(dough).not.toBeChecked();
+		await page.keyboard.press('Escape');
+		await expect(dialog).toBeHidden();
+
+		await page.goto(`/recipes/${tart.slug}/cook`);
+		await page.getByRole('button', { name: /^Ingredients · / }).click();
+		const inSheet = page.getByRole('dialog').getByRole('checkbox', { name: 'Dough' });
+		await expect(inSheet).toBeChecked();
+		await inSheet.click();
+		await expect(inSheet).not.toBeChecked();
+		await page.goto(`/recipes/${tart.slug}`);
+		await expect(whole).not.toBeChecked();
+
+		// One of its two ingredients leaves the line half ticked there too.
+		await line.click();
+		await page.getByRole('checkbox', { name: 'Yeast', exact: true }).click();
+		await expect(whole).toBeChecked({ indeterminate: true });
+		await page.goto(`/recipes/${tart.slug}/cook`);
+		await page.getByRole('button', { name: /^Ingredients · / }).click();
+		await expect(inSheet).toBeChecked({ indeterminate: true });
+	});
+
+	test('what leads to the recipe takes a 44px tap', async ({ page }) => {
+		const { line } = await openTart(page);
+		await line.click();
+		await expectTap(page.getByRole('link', { name: 'Open recipe' }).first());
+	});
+
+	test('a photo in the dough’s steps opens among the dough’s photos', async ({ page }) => {
+		await signIn(page);
+		const token = uniqueToken();
+		const dough = await createDough(page, token);
+		const image = await uploadImage(page, dough.id, tinyPng([200, 120, 40]));
+		const { title, servings, ingredientGroups, steps } = dough;
+		const updated = await page.request.put(`/api/v1/recipes/${dough.id}`, {
+			data: {
+				...emptyRest,
+				title,
+				servings,
+				ingredientGroups,
+				steps: [{ ...steps[0], photos: [{ phrase: 'Knead', imageId: image.id }] }, steps[1]]
+			}
+		});
+		expect(updated.ok(), await updated.text()).toBe(true);
+		const tart = await createTart(page, token, dough);
+		await page.goto(`/recipes/${tart.slug}`);
+		await stepsOf(page, dough.title).click();
+		await page.getByRole('button', { name: /^Show photo: Knead/ }).click();
+		await page.getByRole('button', { name: 'View large' }).click();
+		const lightbox = page.getByRole('dialog', { name: dough.title });
+		await expect(lightbox.locator(`img[src*="${image.id}"]`).first()).toBeVisible();
+	});
+});
+
+test('a linked name moves up to its amount as it unfolds, each line the same', async ({ page }) => {
+	await signIn(page);
+	const token = uniqueToken();
+	const dough = await create(page, {
+		title: `Rye sourdough pizza dough with olive oil ${token}`,
+		servings: 3
+	});
+	const tart = await createTart(page, token, dough);
+	await page.setViewportSize({ width: 320, height: 700 });
+	await page.goto(`/recipes/${tart.slug}`);
+	const head = lineOf(page, dough.title);
+	/** How far the name begins behind the amount, and on which line each of its letters stands. */
+	const read = () =>
+		head.evaluate((button) => {
+			const letters: DOMRect[] = [];
+			const text = document.createTreeWalker(
+				button.querySelector('.font-medium')!,
+				NodeFilter.SHOW_TEXT
+			);
+			while (text.nextNode()) {
+				const range = document.createRange();
+				for (let i = 0; i < text.currentNode.textContent!.length; i++) {
+					range.setStart(text.currentNode, i);
+					range.setEnd(text.currentNode, i + 1);
+					letters.push(...range.getClientRects());
+				}
+			}
+			const shown = letters.filter((box) => box.width > 0);
+			const unit = button.querySelector('.font-semibold.strike')!.getBoundingClientRect();
+			return {
+				gap: shown[0].left - unit.right,
+				lines: shown.map((box) => Math.round(box.top - shown[0].top)).join()
+			};
+		});
+	const folded = await read();
+	expect(folded.gap).toBeGreaterThan(15);
+	await head.click();
+	await expect.poll(async () => (await read()).gap).toBeLessThan(6);
+	expect((await read()).lines).toBe(folded.lines);
 });

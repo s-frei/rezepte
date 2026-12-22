@@ -6,7 +6,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import { isSignedOut } from '#lib/api/client.js';
-	import type { IngredientGroup } from '#lib/api/recipes.js';
+	import type { IngredientGroup, LinkedRecipe } from '#lib/api/recipes.js';
 	import { addRecipeToList, createShoppingList, type ShoppingSummary } from '#lib/api/shopping.js';
 	import ResponsiveDialog from '#lib/components/ui/ResponsiveDialog.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -29,6 +29,7 @@
 		open = $bindable(false),
 		recipeId,
 		groups,
+		linked = [],
 		baseServings,
 		servings,
 		title
@@ -36,6 +37,8 @@
 		open?: boolean;
 		recipeId: string;
 		groups: IngredientGroup[];
+		/** The recipes its lines link, whose ingredients carry those lines' ticks. */
+		linked?: LinkedRecipe[];
 		baseServings: number;
 		/** The reader's servings; the dialog starts there. */
 		servings: number;
@@ -77,7 +80,7 @@
 		newName = '';
 		nameProblem = null;
 		picked.clear();
-		for (const key of preselected(recipeId, groups, isChecked)) picked.add(key);
+		for (const key of preselected(recipeId, groups, isChecked, linked)) picked.add(key);
 	}
 
 	function allPicked() {

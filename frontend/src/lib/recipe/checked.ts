@@ -1,3 +1,5 @@
+import type { IngredientGroup } from '#lib/api/recipes.js';
+
 /**
  * Pure key-building and (de)serialization logic for the recipe detail
  * page's "checked ingredient" state. Split out from `checked.svelte.ts` so
@@ -13,6 +15,18 @@ const STORAGE_KEY = 'rezepte:checked-ingredients';
  */
 export function tickKey(recipeId: string, groupIndex: number, ingredientIndex: number): string {
 	return `${recipeId}:${groupIndex}:${ingredientIndex}`;
+}
+
+/**
+ * The keys a line's tick stands for: its own, or of a line that links a
+ * recipe one per ingredient of that recipe. Those extend the line's key, so
+ * the same dough in two recipes is ticked in each, and `belongsToRecipe` holds.
+ */
+export function lineKeys(lineKey: string, linked: IngredientGroup[] = []): string[] {
+	const keys = linked.flatMap((group, g) =>
+		group.ingredients.map((_, i) => tickKey(lineKey, g, i))
+	);
+	return keys.length > 0 ? keys : [lineKey];
 }
 
 /**

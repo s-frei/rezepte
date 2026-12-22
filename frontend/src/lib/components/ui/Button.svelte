@@ -14,7 +14,8 @@
 		| 'destructive'
 		| 'destructive-quiet'
 		| 'success'
-		| 'text';
+		| 'text'
+		| 'text-quiet';
 	type Size = 'sm' | 'md' | 'lg';
 
 	let {
@@ -108,8 +109,11 @@
 		// green too, so it reads as the same button.
 		success:
 			'bg-success-foreground text-primary-foreground focus-visible:outline-success-foreground',
-		// Not a pill: set by `textClasses`.
-		text: ''
+		// Not pills: `textClasses` and the ink. `text-quiet` is a way aside,
+		// or stands beside an action that matters more: muted and underlined, orange under the pointer or focus.
+		text: 'text-accent-foreground hover:underline dark:text-primary',
+		'text-quiet':
+			'text-text-muted underline decoration-text-muted/60 hover:text-accent-foreground hover:decoration-current focus-visible:text-accent-foreground dark:hover:text-primary dark:focus-visible:text-primary'
 	};
 
 	// Below md every button is 44px, the touch floor; from md `sm` is 36px,
@@ -136,7 +140,7 @@
 	// The `::after` grows the target to 44px tall on a phone without moving
 	// the line. `busy` dims it instead of the sheen, which needs a pill.
 	const textClasses =
-		'relative inline-flex items-center gap-1.5 rounded-sm font-semibold whitespace-nowrap text-accent-foreground dark:text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-busy:opacity-60 max-md:after:absolute max-md:after:inset-x-0 max-md:after:top-1/2 max-md:after:h-11 max-md:after:-translate-y-1/2';
+		'relative inline-flex items-center gap-1.5 rounded-sm font-semibold whitespace-nowrap underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-busy:opacity-60 max-md:after:absolute max-md:after:inset-x-0 max-md:after:top-1/2 max-md:after:h-11 max-md:after:-translate-y-1/2';
 
 	const textSizes: Record<Size, string> = {
 		sm: 'text-caption',
@@ -149,8 +153,8 @@
 	// beside a live one.
 	// A label never wraps: every size is one line high.
 	const classes = $derived(
-		variant === 'text'
-			? `${textClasses} ${textSizes[size]} ${className}`
+		variant === 'text' || variant === 'text-quiet'
+			? `${textClasses} ${variantClasses[variant]} ${textSizes[size]} ${className}`
 			: `${busy ? busyClasses : ''} ${ai ? 'ai-edge relative max-md:px-4 max-[359px]:gap-1.5 max-[359px]:px-3' : ''} inline-flex items-center justify-center gap-2 rounded-pill font-semibold whitespace-nowrap transition hover-tint focus-visible:outline-2 focus-visible:outline-offset-2 ${variant === 'success' ? '' : 'focus-visible:outline-primary'} active:scale-[.98] ${variantClasses[variant]} ${sizeClasses[size]} ${className}`
 	);
 </script>

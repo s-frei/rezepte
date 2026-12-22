@@ -1,43 +1,162 @@
 <script lang="ts">
-	import type { IngredientGroup, Step, StepPhoto } from '#lib/api/recipes.js';
+	import type { IngredientGroup, LinkedRecipe, Step, StepPhoto } from '#lib/api/recipes.js';
+	import {
+		linkedPlaces,
+		linkedServings,
+		needIsTyped,
+		neededServings,
+		servingsLabel
+	} from '#lib/recipe/links.js';
+	import LinkedSteps from './LinkedSteps.svelte';
 	import StepText from './StepText.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 
 	let {
 		steps,
 		groups,
 		servings,
 		baseServings,
-		onphoto
+		onphoto,
+		linked = [],
+		still = false
 	}: {
 		steps: Step[];
 		groups: IngredientGroup[];
 		servings: number;
 		baseServings: number;
-		/** A photo phrase was activated: its photo, the phrase, and the 1-based number of its step. */
-		onphoto?: (photo: StepPhoto, trigger: HTMLElement, stepNumber: number) => void;
+		/** A photo phrase was activated: its photo, the phrase, the 1-based number of its step, and the linked recipe it belongs to. */
+		onphoto?: (
+			photo: StepPhoto,
+			trigger: HTMLElement,
+			stepNumber: number,
+			of?: LinkedRecipe
+		) => void;
+		/** The recipes the ingredients link; their steps unfold where they are needed. */
+		linked?: LinkedRecipe[];
+		/** In a picture: linked steps stand unfolded, with nothing to press. */
+		still?: boolean;
 	} = $props();
+
+	// A recipe's steps unfold once per place: the dough for base and lid is
+	// made once.
+	type Aside = {
+		key: string;
+		recipe: LinkedRecipe;
+		/** Servings its steps are shown for. */
+		servings: number;
+		at: number | null;
+		/** Servings all of the recipe's lines need, wherever they are. */
+		need: number;
+		/** `servings` is the number of the one line that asks for them. */
+		typed: boolean;
+		/** What the fold says of a recipe that several places need and that is made once, at the first. */
+		note?: string;
+		/** The same over its unfolded steps, which say the amount themselves. */
+		noteOpen?: string;
+	};
+	const asides = $derived.by(() => {
+		const all: Aside[] = linkedPlaces({
+			ingredientGroups: groups,
+			steps,
+			linkedRecipes: linked
+		}).map(({ recipe, at, lines }) => ({
+			key: `${at}/${recipe.id}`,
+			recipe,
+			at,
+			servings: lines.reduce(
+				(sum, line) => sum + linkedServings(line, recipe, baseServings, servings),
+				0
+			),
+			need: neededServings(groups, recipe, baseServings, servings),
+			typed: needIsTyped(groups, recipe, baseServings, servings)
+		}));
+		return all.map((one) => {
+			const places = all.filter((other) => other.recipe.id === one.recipe.id);
+			const [{ at }] = places;
+			if (places.length === 1) return one;
+			// Made at the first place, all of it.
+			if (one.at === at)
+				return {
+					...one,
+					servings: one.need,
+					note: m.link_once({ servings: servingsLabel(one.need) }),
+					noteOpen: m.link_once_open()
+				};
+			return { ...one, note: at === null ? m.link_made_before() : m.link_made({ step: at + 1 }) };
+		});
+	});
+	const before = $derived(asides.filter((aside) => aside.at === null));
+
+	const uid = $props.id();
+	const line =
+		"before:pointer-events-none before:absolute before:border-l-2 before:border-(--thread-ink) before:content-['']";
 </script>
+
+{#snippet aside({ key, recipe, servings, need, typed, note, noteOpen }: Aside)}
+	<LinkedSteps
+		id="{uid}-{key}"
+		{recipe}
+		{servings}
+		{need}
+		{typed}
+		{note}
+		{noteOpen}
+		{still}
+		onphoto={onphoto && ((photo, trigger, step) => onphoto(photo, trigger, step, recipe))}
+	/>
+{/snippet}
+
+{#if before.length > 0}
+	<div class="mb-[22px] flex max-w-[calc(68ch+52px)] flex-col gap-1">
+		{#each before as one (one.key)}
+			{@render aside(one)}
+		{/each}
+	</div>
+{/if}
 
 <ol class="flex flex-col gap-[22px]">
 	{#each steps as step, index (index)}
-		<li class="flex gap-4">
+		{@const here = asides.filter((one) => one.at === index)}
+		<li class="flex gap-4 {here.length ? 'threaded' : ''}">
 			<span
 				aria-hidden="true"
-				class="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent font-display text-card-sm font-semibold text-accent-foreground"
+				class="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent font-display text-card-sm font-semibold text-accent-foreground {here.length
+					? 'relative z-1'
+					: ''}"
 			>
 				{index + 1}
 			</span>
 			<!-- A step reads in one sweep: the measure stops near 68 characters
 			     however wide the method column grows. -->
-			<p class="max-w-[68ch] pt-1 text-card-sm leading-[1.6] text-text">
-				<StepText
-					{step}
-					{groups}
-					{servings}
-					{baseServings}
-					onphoto={onphoto && ((photo, trigger) => onphoto(photo, trigger, index + 1))}
-				/>
-			</p>
+			<div class="max-w-[68ch] min-w-0 flex-1 text-card-sm">
+				<!-- The guide line runs down from the step's circle, 18px in, through
+				     every linked recipe to the last one's ring. A step of one line
+				     keeps room for it to show. It starts under the circle, so no
+				     rounding of its edge leaves a gap. -->
+				<p
+					class="pt-1 leading-[1.6] wrap-long-words text-text {here.length
+						? `${line} relative min-h-10 before:top-[30px] before:bottom-0 before:-left-[35px]`
+						: ''}"
+				>
+					<StepText
+						{step}
+						{groups}
+						{servings}
+						{baseServings}
+						onphoto={onphoto && ((photo, trigger) => onphoto(photo, trigger, index + 1))}
+					/>
+				</p>
+				{#each here as one, i (one.key)}
+					<div
+						class="{line} relative -ml-[52px] pt-1.5 before:top-0 before:left-[17px] {i ===
+						here.length - 1
+							? 'before:h-2.5'
+							: 'before:bottom-0'}"
+					>
+						{@render aside(one)}
+					</div>
+				{/each}
+			</div>
 		</li>
 	{/each}
 </ol>

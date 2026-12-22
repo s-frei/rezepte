@@ -3,6 +3,7 @@
 	import ImageIcon from '@lucide/svelte/icons/image';
 	import Timer from '@lucide/svelte/icons/timer';
 	import TimerRing from '#lib/components/timer/TimerRing.svelte';
+	import IconLead, { tailOf } from './IconLead.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { segmentStep, type Segment } from '#lib/recipe/references.js';
 	import { fraction, type Timer as CookTimer } from '#lib/recipe/timers.js';
@@ -82,9 +83,6 @@
 	// so its quantities are read too - an `aria-label` would replace them. It
 	// opens like a native button: Enter on keydown, Space on keyup (on keydown
 	// focus moved into the card and the keyup clicked "View large" there).
-	// Only the icon and the first letter are kept together: a whole first
-	// word in `nowrap` could no longer hyphenate and overflowed cook mode's
-	// column at its largest size.
 	// (Comment kept here, not as an HTML comment above the markup, so it never
 	// ships into the rendered DOM.)
 </script>
@@ -127,9 +125,9 @@
 			>{/if}{/if}{/snippet}
 
 {#each runs as run, index (index)}{#if run.photo && onphoto}{@const photo =
-			run.photo}{@const first = run.segments[0]}{@const head = String.fromCodePoint(
-			first.text.codePointAt(0)!
-		)}<span hidden id="{uid}-{index}-label">{m.step_photo_show()}</span><span
+			run.photo}{@const first = run.segments[0]}<span hidden id="{uid}-{index}-label"
+			>{m.step_photo_show()}</span
+		><span
 			role="button"
 			tabindex="0"
 			id="{uid}-{index}"
@@ -148,13 +146,13 @@
 				onphoto(photo, event.currentTarget);
 			}}
 			class="photo-link cursor-pointer text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-			><span class="whitespace-nowrap"
-				><ImageIcon
-					class="mr-[0.25em] inline size-[0.8em] align-[-0.06em] text-text-muted print:hidden"
-					aria-hidden="true"
-				/>{head}</span
+			><IconLead text={first.text}
+				>{#snippet icon()}<ImageIcon
+						class="mr-[0.25em] inline size-[0.8em] align-[-0.06em] text-text-muted print:hidden"
+						aria-hidden="true"
+					/>{/snippet}</IconLead
 			>{@render piece({
 				...first,
-				text: first.text.slice(head.length)
+				text: tailOf(first.text)
 			})}{#each run.segments.slice(1) as segment, at (at)}{@render piece(segment)}{/each}</span
 		>{:else}{#each run.segments as segment, at (at)}{@render piece(segment)}{/each}{/if}{/each}

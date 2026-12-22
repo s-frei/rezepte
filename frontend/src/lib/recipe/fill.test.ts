@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasIngredients } from './fill';
+import { hasIngredients, hasSteps } from './fill';
 
 const salt = { id: 'i1', name: 'Salz' } as never;
 
@@ -15,5 +15,14 @@ describe('hasIngredients', () => {
 				{ name: 'Soße', ingredients: [salt] }
 			])
 		).toBe(true);
+	});
+});
+
+describe('hasSteps', () => {
+	it('counts the steps of a linked recipe', () => {
+		expect(hasSteps({ steps: [] })).toBe(false);
+		expect(hasSteps({ steps: [], linkedRecipes: [{ steps: [] }] })).toBe(false);
+		expect(hasSteps({ steps: [], linkedRecipes: [{ steps: ['Knead.'] }] })).toBe(true);
+		expect(hasSteps({ steps: ['Bake.'], linkedRecipes: [] })).toBe(true);
 	});
 });

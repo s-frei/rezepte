@@ -23,7 +23,7 @@
 	import { getLocalTimeZone, today as todayIn } from '@internationalized/date';
 	import { markCommentsSeen } from '#lib/api/comments.js';
 	import { getRecipePlanDates, type RecipeDate } from '#lib/api/mealplan.js';
-	import { deleteRecipe, getRecipeBySlug } from '#lib/api/recipes.js';
+	import { deleteRecipe, getRecipeBySlug, type LinkedRecipe } from '#lib/api/recipes.js';
 	import RecipePlanDate from '#lib/components/mealplan/RecipePlanDate.svelte';
 	import { onNewDay } from '#lib/mealplan/new-day.js';
 	import { pickShown } from '#lib/mealplan/recipe-dates.js';
@@ -230,6 +230,9 @@
 	let pickerOpen = $state(false);
 	let lightboxOpen = $state(false);
 	let lightboxIndex = $state(0);
+	// Whose photos it shows: this recipe's, or those of a linked one a step showed.
+	let lightboxOf = $state.raw<LinkedRecipe>();
+	const pictured = $derived(lightboxOf ?? recipe);
 	// Drives the mobile header's second state: the bar fills in once it stops
 	// sitting on the photo, when the sheet's edge reaches its filled height
 	// (`h-16`, 4rem). Measured: the band is px, the sheet's overlap and the
@@ -260,7 +263,8 @@
 		passOnOpen = true;
 	}
 
-	function openLightbox(index: number) {
+	function openLightbox(index: number, of?: LinkedRecipe) {
+		lightboxOf = of;
 		lightboxIndex = index;
 		lightboxOpen = true;
 	}
@@ -336,10 +340,12 @@
 		}
 	}
 
-	/** Where the phone's back button goes: the collection the recipe was opened from, else the overview. */
+	/** Where the phone's back button goes: the collection or recipe this one was opened from, else the overview. */
 	function backHref() {
 		const from = previousUrl()?.pathname;
-		return from && /\/collections\/[^/]+$/.test(from) ? from : resolve('/');
+		const list =
+			from !== location.pathname && /\/(collections|recipes)\/(?!new$)[^/]+$/.test(from ?? '');
+		return from && list ? from : resolve('/');
 	}
 
 	function copyRecipeLink() {
@@ -508,7 +514,7 @@
 			? 'h-16 items-center border-border bg-background/80 px-[min(1.25rem,20px)] backdrop-blur'
 			: 'pointer-events-none h-28 items-start border-transparent px-5 pt-5'}"
 	>
-		<!-- Opened from the overview or a collection, the back button steps back
+		<!-- Opened from the overview, a collection or another recipe, the back button steps back
 		     to it, so it comes back with its search, filters and place in the
 		     list; a fresh `/` would start over at the top. Entered directly, `/` replaces the
 		     recipe. -->
@@ -693,8 +699,8 @@
 	<Lightbox
 		bind:open={lightboxOpen}
 		bind:index={lightboxIndex}
-		recipeId={recipe.id}
-		title={recipe.title}
-		images={recipe.images}
+		recipeId={pictured.id}
+		title={pictured.title}
+		images={pictured.images}
 	/>
 {/if}

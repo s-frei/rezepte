@@ -246,6 +246,8 @@ export type RecipeContent = Pick<
 > & {
 	// The share's photos carry no size or date: only the editor shows those.
 	images: GalleryImage[];
+	/** As `Recipe.linkedRecipes`; a page without them reads every line as a plain one. */
+	linkedRecipes?: LinkedRecipe[];
 };
 
 export type RecipePage = {

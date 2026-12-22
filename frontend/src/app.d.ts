@@ -15,6 +15,8 @@ declare global {
 			// A list just made on /lists/new: its page fades in what the
 			// draft did not have and puts the caret into "What do you need?".
 			created?: boolean;
+			// The linked recipes unfolded on a recipe's page (`#lib/recipe/folds.ts`).
+			folds?: string[];
 		}
 		// interface Platform {}
 	}

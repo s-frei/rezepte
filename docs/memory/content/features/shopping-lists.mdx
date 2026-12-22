@@ -37,7 +37,7 @@ A signed-in person keeps any number of shopping lists, alone or shared, fills th
 
 **The basket is offered only on the signed-in recipe page.** The public share page has no basket, because an anonymous reader has no lists.
 
-**`AddToListDialog` opens at the reader's current servings.** Every ingredient is picked except the ones ticked off on the recipe page. The dialog can create a list inline; when the add then fails, the retry goes to the list it just created and makes no second one.
+**`AddToListDialog` opens at the reader's current servings.** Every ingredient is picked except the ones ticked off on the recipe page; a linked line counts as ticked with all its recipe's ingredients. The dialog can create a list inline; when the add then fails, the retry goes to the list it just created and makes no second one.
 
 **`ListPicker` chooses the list, and the plan's `ToListDialog` shares it.** It picks the first list of `prefer` that it offers, else the newest.
 

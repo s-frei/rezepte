@@ -3,18 +3,18 @@
 	import Button from '#lib/components/ui/Button.svelte';
 	import Plus from '@lucide/svelte/icons/plus';
 	import { formatServings } from '#lib/recipe/format.js';
-	import { SERVINGS_MAX, SERVINGS_MIN } from '#lib/recipe/servings.js';
+	import { stepServings } from '#lib/recipe/servings.js';
 	import type { Servings } from '#lib/recipe/servings.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let { servings }: { servings: Servings } = $props();
 
 	let more = $state<HTMLButtonElement>();
-	const atMin = $derived(servings.value <= SERVINGS_MIN);
-	const atMax = $derived(servings.value >= SERVINGS_MAX);
+	const atMin = $derived(stepServings(servings.value, -1) === servings.value);
+	const atMax = $derived(stepServings(servings.value, 1) === servings.value);
 
 	// The boundary buttons only announce `aria-disabled` and keep focus (see
-	// `ServingsStepper`); a click there is a no-op, since `set` clamps.
+	// `ServingsStepper`); a click there is a no-op.
 
 	function reset() {
 		servings.reset();
@@ -37,7 +37,7 @@
 		type="button"
 		aria-label={m.servings_decrease()}
 		aria-disabled={atMin}
-		onclick={() => servings.set(servings.value - 1)}
+		onclick={() => servings.set(stepServings(servings.value, -1))}
 		class="{button} border-border text-text"
 	>
 		<Minus class="size-4" aria-hidden="true" />
@@ -75,7 +75,7 @@
 		type="button"
 		aria-label={m.servings_increase()}
 		aria-disabled={atMax}
-		onclick={() => servings.set(servings.value + 1)}
+		onclick={() => servings.set(stepServings(servings.value, 1))}
 		class="{button} border-primary bg-primary text-primary-foreground"
 	>
 		<Plus class="size-4" aria-hidden="true" />

@@ -53,6 +53,24 @@ An ingredient line can name another recipe instead of something one buys: the pl
 
 **A linked row is an ordinary row whose name field is a chip.** `AddIngredient.svelte` splits a group's add control into "Recipe" and "Add ingredient"; the first opens `RecipePicker.svelte`, which searches through `RecipeSearch`, shared with the meal plan's add sheet. Picking loads the whole recipe first: a card has no servings, and the caption ("1 × = 8 servings") and the switch between "×" and servings need them.
 
+### Reading
+
+**A linked line unfolds twice, and the two folds know nothing of each other.** A list with such a line stays in one column. `LinkedIngredient.svelte` opens the ingredients under the line. `LinkedSteps.svelte` opens the steps under the first step that names the line (`stepNaming`), or before step 1 when none does, also in a recipe without steps of its own. Both start folded on every recipe, and the linked steps keep their own numbers.
+
+**The unfolded part says how many servings its amounts are for**, through `amountLabel`: "1 of 3 servings", "4 servings · 1 ⅓ recipes". `amountBeside` drops what the line already says. Its amounts are in muted ink (`quiet-amounts`, which mutes both `accent-foreground` and the dark theme's `primary`), so the orange ones stay the recipe's own.
+
+**`Thread.svelte` is the one look of something that hangs under a line, and knows nothing about recipes.** The guide line bends into a ring, whose icon says what hangs there, and below it branches to every item. The caller places it with the custom properties its header lists; the ink (`threaded`) is mixed opaque, as an alpha color would show each joint. A row beside it must start at the top with the fixed inset of `IngredientList`'s `topRow`, or the branch misses the tick.
+
+**In the steps the line comes out of the step's circle, and the fold says what hangs there**: the name, then "Separate recipe", and its steps. Its words stand on the steps' text edge, before step 1 too, where nothing leads into the ring. The unfolded steps are a step in, except on a phone, where they keep the full width and their numbers hang before it. A recipe without steps has no fold.
+
+**In a list the ring comes with the unfolding.** The book before the name fades for the ring under the tick (`hung` on `LinkMark`), the name moves up, and a float ending its first line keeps the words from wrapping anew.
+
+**"×" amounts carry three decimals, so whole recipes are counted with a slack of 1 %.** `wholeServings` rounds down to the nearest whole count when the need exceeds it by no more, since 0.667 × of 3 servings, tripled, is 2.001 recipes.
+
+**The line's tick is its ingredients' ticks.** `lineKeys` puts each under the line's own key, so the same dough is ticked per recipe and per line, and deleting the recipe clears them. The tick shows a dash while only some are set; the shopping slip counts the line as one ingredient. Every list reads these keys and so needs `linkedRecipes`: the add dialog through `preselected`, the cook sheet with `unfold` off.
+
+**A recipe the linked one links in turn is a way there**, `LinkMark.svelte` with an address, since an answer holds no more than its name. A photo in the linked steps opens among the linked recipe's photos: `onopenimage` hands over whose they are.
+
 ### Outside the instance
 
 **A public link never says which recipe a line links.** `toPublic` in `service/internal/share/public.go` passes the groups through `recipe.Unlinked`, so a stranger reads the line's name and no id ([Public shares](/features/public-shares)).

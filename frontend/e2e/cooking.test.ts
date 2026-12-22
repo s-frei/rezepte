@@ -555,7 +555,7 @@ test(
 					};
 					const number = extent(numberCell);
 					const text = extent(textCell);
-					const firstLine = textCell.firstElementChild!.getClientRects()[0];
+					const firstLine = textCell.querySelector('.strike')!.getClientRects()[0];
 					const card = li.closest('ul')!.getBoundingClientRect();
 					return {
 						// A row without a number ("Prise Salz") has no edge to line up.

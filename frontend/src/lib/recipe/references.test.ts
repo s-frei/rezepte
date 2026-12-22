@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { servingsUnit } from './format';
 import { firstWordMatch, segmentStep, suggestReferences } from './references';
 import type { IngredientGroup } from '#lib/api/recipes.js';
 
@@ -47,6 +48,34 @@ describe('segmentStep', () => {
 			4
 		);
 		expect(out[0]).toEqual({ text: 'Zucker', quantity: '100 g' });
+	});
+
+	it('counts a linked recipe in servings or whole recipes', () => {
+		const amounts = (servings: number) =>
+			segmentStep(
+				{
+					text: 'Teig mit Mayonnaise bestreichen.',
+					references: ['Teig', 'Mayonnaise'].map((word) => ({
+						word,
+						groupName: null,
+						ingredientName: word
+					})),
+					times: []
+				},
+				[
+					{
+						name: null,
+						ingredients: [
+							{ quantity: 1, unit: null, name: 'Teig', note: null, linkedAs: 'servings' },
+							{ quantity: 1, unit: null, name: 'Mayonnaise', note: null, linkedAs: 'recipes' }
+						]
+					}
+				],
+				servings,
+				1
+			).flatMap((s) => s.quantity ?? []);
+		expect(amounts(1)).toEqual([`1\u00a0${servingsUnit(1)}`, '1 ×']);
+		expect(amounts(2)).toEqual([`2\u00a0${servingsUnit(2)}`, '2 ×']);
 	});
 
 	it('drops a reference whose ingredient is gone, leaving plain text', () => {

@@ -8,6 +8,7 @@
 	import {
 		imageUrl,
 		type ImageVariant,
+		type LinkedRecipe,
 		type RecipeContent,
 		type StepPhoto
 	} from '#lib/api/recipes.js';
@@ -23,7 +24,7 @@
 	import StepPhotoPreview from './StepPhotoPreview.svelte';
 	import { watchCut, type Fit } from '#lib/recipe/title-cut.js';
 	import { fullList } from '#lib/recipe/ingredient-text.js';
-	import { hasIngredients } from '#lib/recipe/fill.js';
+	import { hasIngredients, hasSteps } from '#lib/recipe/fill.js';
 	import { createServings } from '#lib/recipe/servings.svelte.js';
 	import { copyText } from '#lib/clipboard.js';
 	import CopyIcon from '#lib/components/icons/CopyIcon.svelte';
@@ -66,8 +67,9 @@
 		imageSrc?: (imageId: string, variant: ImageVariant) => string;
 		/** A tag's destination. Omitted renders plain, non-interactive chips. */
 		tagHref?: (tag: string) => string;
-		/** Called with the index of the picture the caller tapped/clicked, for a lightbox it owns. */
-		onopenimage: (index: number) => void;
+		/** Called with the index of the picture the caller tapped/clicked, for a lightbox it
+		 * owns; `of` is the linked recipe the picture belongs to, if not this one. */
+		onopenimage: (index: number, of?: LinkedRecipe) => void;
 		/** The line under the title, before the description - the detail
 		 * page's byline: the author, then Lecker (`RecipeByline`). */
 		byline?: Snippet;
@@ -132,7 +134,12 @@
 	let drawnTitle = $state<string | null>(null);
 
 	// The photo a step's phrase opened, into the caller's lightbox from there.
-	let photo = $state<{ photo: StepPhoto; anchor: HTMLElement; step: number } | null>(null);
+	let photo = $state.raw<{
+		photo: StepPhoto;
+		anchor: HTMLElement;
+		step: number;
+		of?: LinkedRecipe;
+	} | null>(null);
 	let photoOpen = $state(false);
 </script>
 
@@ -360,7 +367,12 @@
 					onclick={async () => {
 						if (
 							await copyText(
-								fullList(recipe.ingredientGroups, servings.base, servings.value),
+								fullList(
+									recipe.ingredientGroups,
+									servings.base,
+									servings.value,
+									recipe.linkedRecipes
+								),
 								m.ingredients_copied()
 							)
 						) {
@@ -368,31 +380,34 @@
 						}
 					}}
 				>
-					<CopyIcon bind:this={copyIcon} class="size-[15px]" />
+					<!-- Its check is this recipe's: one opened from here has copied nothing yet. -->
+					{#key recipe.id}<CopyIcon bind:this={copyIcon} class="size-[15px]" />{/key}
 					{m.ingredients_copy()}
 				</Button>
 			</div>
-			<IngredientList
-				recipeId={recipe.id}
-				groups={recipe.ingredientGroups}
-				servings={servings.value}
-				baseServings={servings.base}
-				copyable
-				{addable}
-				columns
-				title={recipe.title}
-				cover={recipe.images.find((i) => i.id === recipe.coverImageId) ?? null}
-				{onplanned}
-			/>
+			<!-- Another recipe starts with every line folded. -->
+			{#key recipe.id}
+				<IngredientList
+					recipeId={recipe.id}
+					groups={recipe.ingredientGroups}
+					servings={servings.value}
+					baseServings={servings.base}
+					copyable
+					{addable}
+					columns
+					title={recipe.title}
+					cover={recipe.images.find((i) => i.id === recipe.coverImageId) ?? null}
+					{onplanned}
+					linked={recipe.linkedRecipes}
+				/>
+			{/key}
 		{/if}
 	</section>
 	<section
-		class="min-[840px]:col-start-2 min-[840px]:row-start-2 {recipe.steps.length
-			? ''
-			: 'print:hidden'}"
+		class="min-[840px]:col-start-2 min-[840px]:row-start-2 {hasSteps(recipe) ? '' : 'print:hidden'}"
 	>
 		{#snippet steps()}
-			{#if recipe.steps.length === 0}
+			{#if !hasSteps(recipe)}
 				<EmptyList
 					motif="note"
 					title={m.recipe_empty_steps_title()}
@@ -407,8 +422,9 @@
 					groups={recipe.ingredientGroups}
 					servings={servings.value}
 					baseServings={servings.base}
-					onphoto={(next, anchor, step) => {
-						photo = { photo: next, anchor, step };
+					linked={recipe.linkedRecipes}
+					onphoto={(next, anchor, step, of) => {
+						photo = { photo: next, anchor, step, of };
 						photoOpen = true;
 					}}
 				/>
@@ -483,8 +499,11 @@
 	bind:open={photoOpen}
 	photo={photo?.photo ?? null}
 	anchor={photo?.anchor ?? null}
-	images={recipe.images}
-	src={imageSrc ?? ((id, variant) => imageUrl(recipe.id, id, variant))}
+	images={photo?.of?.images ?? recipe.images}
+	src={(id, variant) =>
+		photo?.of || !imageSrc
+			? imageUrl(photo?.of?.id ?? recipe.id, id, variant)
+			: imageSrc(id, variant)}
 	stepNumber={photo?.step ?? 1}
-	onenlarge={onopenimage}
+	onenlarge={(index) => onopenimage(index, photo?.of)}
 />

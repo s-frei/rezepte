@@ -35,7 +35,9 @@ describe('clampServings', () => {
 });
 
 describe('parseServings', () => {
-	it('parses a stored integer inside the range', () => {
+	it('parses a stored number inside the range, whole or a part', () => {
+		expect(parseServings('2.5')).toBe(2.5);
+		expect(parseServings('0.333')).toBe(0.333);
 		expect(parseServings('6')).toBe(6);
 		expect(parseServings('99')).toBe(99);
 	});
@@ -46,7 +48,8 @@ describe('parseServings', () => {
 		expect(parseServings('abc')).toBeNull();
 		expect(parseServings('0')).toBeNull();
 		expect(parseServings('100')).toBeNull();
-		expect(parseServings('2.5')).toBeNull();
+		expect(parseServings('99.5')).toBeNull();
+		expect(parseServings('0.3333')).toBeNull();
 	});
 });
 
@@ -57,11 +60,15 @@ describe('servingsParam', () => {
 		expect(servingsParam('120')).toBe(SERVINGS_MAX);
 	});
 
+	it('keeps a part of a serving', () => {
+		expect([servingsParam('2.5'), servingsParam('0.333')]).toEqual([2.5, 0.333]);
+		expect(servingsParam('120.5')).toBe(SERVINGS_MAX);
+	});
+
 	it('ignores anything else', () => {
 		expect(servingsParam(null)).toBeNull();
 		expect(servingsParam('')).toBeNull();
 		expect(servingsParam('-2')).toBeNull();
-		expect(servingsParam('2.5')).toBeNull();
 		expect(servingsParam('vier')).toBeNull();
 	});
 });

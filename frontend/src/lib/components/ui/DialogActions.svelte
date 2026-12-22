@@ -26,7 +26,7 @@
 	dialog's left edge. Below md each grows to fill its line (44px tall,
 	`Button`'s own phone height); from md they sit content-sized at the end.
 -->
-<div class={className}>
+<div data-dialog-foot class={className}>
 	{#if problems}
 		<ProblemBar
 			class="mb-3"

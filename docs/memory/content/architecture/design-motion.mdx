@@ -1,9 +1,9 @@
 ---
 title: Design system - motion
-description: Reduced motion, view transitions, page and theme changes, lists that move, and the six icons that answer an action
+description: Reduced motion, view transitions, page and theme changes, and lists that move
 ---
 
-This page owns how the UI moves: the reduced-motion rule, document and element view transitions, the page change, list and editor motion, and the animated icons. Timings live in the code. Motion answers an action and never plays on load.
+This page owns how the UI moves: the reduced-motion rule, document and element view transitions, the page change, and list and editor motion; the animated icons have [their own](/architecture/design-animated-icons). Timings live in the code. Motion answers an action and never plays on load.
 
 <Callout type="warn" title="Traps">
 
@@ -69,6 +69,8 @@ This page owns how the UI moves: the reduced-motion rule, document and element v
 
 **A picked tag travels to the front alone** (`TagFilter`). Every other chip the change moves fades out where it stood (`leavePicture`) and in where it ends. The answer to the pick changes the row again halfway, and what already stands right goes on. Active filter chips have no `out:`, because `keepFocus` hands focus on once the removed button is out of the document, and a tag chip in the editor does not flip, since the field after it reflows at once.
 
+**What unfolds in place shares `unfold`** (`#lib/ui/unfold.svelte.ts`), a linked recipe's fold: it moves at the glide's pace (`glidePace`), and what moves along takes its tokens or the property `--unfold`. A block holding such a fold takes `glideHeight`, no farther than a dialog shows, never `glides`, which would multiply it.
+
 **Settings lists slide only the viewer's own add or remove** (`rowMotion()` in `#lib/settings/row-motion.svelte.ts`). Rows are spaced by margins, not `gap`, which jumps at the end of a slide, and carry no `animate:flip`, which takes a leaving row out of the flow.
 
 **Editor lists open only ids in `fresh` and fold removals** (`#lib/components/editor/motion.ts`); loaded rows and svelte-dnd-action's shadow are simply there.
@@ -84,9 +86,3 @@ This page owns how the UI moves: the reduced-motion rule, document and element v
 **`sheet-depth` dims and zooms the phone's recipe photo as the page scrolls over it**, driven by the scroll itself (`animation-timeline: scroll(root)`), so it plays with the reader's hand; under reduced motion it only dims. Cook-step text and countdown digits stay still, and a mark taken back snaps.
 
 **A flash cannot be caught by `expect(…).toHaveCount(0)` at the end**, which retries until the flash is gone. Record it while it happens (a `MutationObserver` setting a flag) and assert the flag.
-
-## Icons that answer
-
-**Six icons move, each its own component in `frontend/src/lib/components/icons/`** with Lucide's paths and plain CSS: `HeartIcon` beats when a recipe is marked tasty and `StarIcon` turns on a favorite. `CopyIcon` draws a check once a copy landed, `SendIcon` flies out when a test mail goes, and `CircleCheckIcon` draws itself when a success message appears. `SavedCheck` draws on a Save that went through and on a finished scan's "Open recipe". `Checkbox`'s tick is drawn inline, its path reversed so it draws from the short stroke; Bits UI's `onCheckedChange` sets the cue, so a box mounted checked never draws.
-
-**Motion here answers an action, never decorates.** The caller plays an icon through its `play()` export (`bind:this`) the moment the thing happened, so nothing moves on hover, on load or when a mark is taken back. `CopyIcon` plays only when the copy succeeded, which is why `copyText` resolves to whether the text reached the clipboard. `CircleCheckIcon` needs no call because its message mounts on success; a message that stays mounted keys the icon on its result. The icons are `aria-hidden`, and the button carries the name.

@@ -1,5 +1,6 @@
 <script lang="ts" module>
 	import { prefersReducedMotion } from 'svelte/motion';
+	import { scrollBox } from '#lib/ui/reveal.js';
 
 	/** How far the spotlight's hole stands out from the step, on every side. */
 	const SPOTLIGHT_MARGIN = 10;
@@ -25,14 +26,6 @@
 		// Only a bar that starts where the one above it ends is pinned there.
 		for (const box of bars) if (box.top <= edge + 1) edge = Math.max(edge, box.bottom);
 		return edge;
-	}
-
-	/** The scroll box `element` sits in below the page, if any: cook mode's step. */
-	export function scrollBox(element: HTMLElement): HTMLElement | null {
-		for (let at = element.parentElement; at && at !== document.body; at = at.parentElement) {
-			if (/auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
-		}
-		return null;
 	}
 
 	/** What `revealAbove` padded at its bottom, cleared again when the sheet closes. */

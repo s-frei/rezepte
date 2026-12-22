@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { Dialog, Popover } from 'bits-ui';
 	import type { GalleryImage, StepPhoto } from '#lib/api/recipes.js';
-	import BottomSheet, { revealAbove, scrollBox } from '#lib/components/ui/BottomSheet.svelte';
+	import BottomSheet, { revealAbove } from '#lib/components/ui/BottomSheet.svelte';
+	import { scrollBox } from '#lib/ui/reveal.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { phone } from '#lib/ui/phone.svelte.js';
 	import { objectFocus } from '#lib/images/focus.js';

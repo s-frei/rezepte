@@ -17,7 +17,7 @@ A recipe needs only a title, so `RecipeView.svelte` (`frontend/src/lib/component
 
 ### The grid
 
-**One two-column grid keeps every part on shared column edges.** `RecipeView` places head and cover in the first row, ingredients and method in the second. The cover stands over the ingredients and the facts card over the method on the same column lines. The head comes first in the source, so a screen reader meets the title before the cover; the grid lines place them. `e2e/cooking.test.ts` ("shared column edges") measures the edges with and without a photo. [Cooking](/features/cooking#the-detail-page-layout) owns the phone's full-bleed sheet.
+**One two-column grid keeps every part on shared column edges.** `RecipeView` places head and cover in the first row, ingredients and method in the second. The cover stands over the ingredients and the facts card over the method on the same column lines. The head comes first in the source, so a screen reader meets the title before the cover; the grid lines place them. `e2e/cooking.test.ts` ("shared column edges") measures the edges with and without a photo. [Cooking](/features/cooking#the-detail-page-layout) owns the phone's full-bleed sheet, [Linked recipes](/features/linked-recipes#reading) what unfolds in either column.
 
 ### The drawn cover
 

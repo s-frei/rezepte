@@ -1,16 +1,40 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	belongsToRecipe,
+	lineKeys,
 	tickKey,
 	loadCheckedKeys,
 	parseCheckedKeys,
 	saveCheckedKeys,
 	serializeCheckedKeys
 } from './checked';
+import { isChecked, toggle, toggleAll } from './checked.svelte';
 
 describe('tickKey', () => {
 	it('joins recipe id, group index and ingredient index with colons', () => {
 		expect(tickKey('recipe-1', 0, 2)).toBe('recipe-1:0:2');
+	});
+});
+
+describe('lineKeys', () => {
+	const line = tickKey('recipe-1', 0, 2);
+	const row = { name: 'Mehl', quantity: 1, unit: null, note: null };
+
+	it('is the key of the line for a plain one', () => {
+		expect(lineKeys(line)).toEqual([line]);
+	});
+
+	it('is the key of every ingredient of the linked recipe, dropped with the recipe that links it', () => {
+		const keys = lineKeys(line, [
+			{ name: null, ingredients: [row] },
+			{ name: 'Guss', ingredients: [row, row] }
+		]);
+		expect(keys).toEqual(['recipe-1:0:2:0:0', 'recipe-1:0:2:1:0', 'recipe-1:0:2:1:1']);
+		expect(keys.every((key) => belongsToRecipe(key, 'recipe-1'))).toBe(true);
+	});
+
+	it('falls back to the line when the linked recipe has no ingredients', () => {
+		expect(lineKeys(line, [{ name: null, ingredients: [] }])).toEqual([line]);
 	});
 });
 
@@ -104,5 +128,32 @@ describe('session storage', () => {
 		});
 		saveCheckedKeys(['recipe-1:0:0']);
 		expect(loadCheckedKeys()).toEqual(['recipe-1:0:0']);
+	});
+});
+
+describe('toggleAll', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('saves the ticks once, however many ingredients the line stands for', () => {
+		const setItem = vi.fn<(key: string, value: string) => void>();
+		vi.stubGlobal('sessionStorage', { getItem: () => null, setItem });
+		const keys = ['s:0:0:0:0', 's:0:0:0:1', 's:0:0:0:2'];
+		toggleAll(keys);
+		expect(setItem).toHaveBeenCalledTimes(1);
+		expect(parseCheckedKeys(setItem.mock.calls[0][1])).toEqual(expect.arrayContaining(keys));
+		toggleAll(keys);
+		expect(setItem).toHaveBeenCalledTimes(2);
+		expect(keys.map(isChecked)).toEqual([false, false, false]);
+	});
+
+	it('completes a half-ticked line and takes only a whole one back', () => {
+		const keys = ['r:0:0:0:0', 'r:0:0:0:1'];
+		toggle(keys[0]);
+		toggleAll(keys);
+		expect(keys.map(isChecked)).toEqual([true, true]);
+		toggleAll(keys);
+		expect(keys.map(isChecked)).toEqual([false, false]);
 	});
 });

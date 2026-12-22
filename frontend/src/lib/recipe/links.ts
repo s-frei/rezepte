@@ -48,6 +48,22 @@ export function linkedServings(
 	);
 }
 
+/**
+ * The servings of `linked` all of a recipe's lines need together: a dough
+ * for the base and the lid is made once, for both.
+ */
+export function neededServings(
+	groups: IngredientGroup[],
+	linked: Pick<LinkedRecipe, 'id' | 'servings'>,
+	from: number,
+	to: number
+): number {
+	return groups
+		.flatMap((group) => group.ingredients)
+		.filter((ing) => ing.linkedRecipeId === linked.id)
+		.reduce((sum, ing) => sum + linkedServings(ing, linked, from, to), 0);
+}
+
 /** The word after a line's scaled amount: "×", "serving" or "servings" of a linked one, else the unit it reads in. */
 export function lineUnit(
 	ing: Pick<Ingredient, 'quantity' | 'unit' | 'linkedAs'>,
@@ -100,6 +116,35 @@ const mention = (steps: Step[], at: number | null, group: Group, ing: Ingredient
 
 /** Ascending, for `sort`; two Infinities are equal. */
 const ascending = (a: number, b: number): number => (a === b ? 0 : a - b);
+
+/**
+ * Where the method unfolds the steps of linked recipes: under the first step
+ * that names a line of theirs, or before step 1 (`at` null) when none does.
+ * Lines that link one recipe in one place share it. Those of one step stand
+ * as its sentence names them.
+ */
+export function linkedPlaces(recipe: {
+	ingredientGroups: IngredientGroup[];
+	steps: Step[];
+	linkedRecipes: LinkedRecipe[];
+}): { recipe: LinkedRecipe; at: number | null; lines: Ingredient[] }[] {
+	const places: (ReturnType<typeof linkedPlaces>[number] & { from: number })[] = [];
+	for (const group of recipe.ingredientGroups)
+		for (const line of group.ingredients) {
+			const linked = linkOf(line, recipe.linkedRecipes)?.recipe;
+			if (!linked?.steps.length) continue;
+			const at = stepNaming(recipe.steps, group, line);
+			const from = mention(recipe.steps, at, group, line);
+			const same = places.find((one) => one.at === at && one.recipe.id === linked.id);
+			if (same) {
+				same.lines.push(line);
+				same.from = Math.min(same.from, from);
+			} else places.push({ recipe: linked, at, lines: [line], from });
+		}
+	return places
+		.sort((a, b) => ascending(a.at ?? -1, b.at ?? -1) || ascending(a.from, b.from))
+		.map(({ recipe, at, lines }) => ({ recipe, at, lines }));
+}
 
 /**
  * The recipes a recipe links in the order a cook needs them: by the first

@@ -6,6 +6,7 @@ import {
 	forRecipes,
 	linkAmount,
 	linkedOrder,
+	linkedPlaces,
 	linkedServings,
 	linkOf,
 	linkTitle,
@@ -131,6 +132,53 @@ describe('stepNaming', () => {
 
 	it('is null when no step names the line', () => {
 		expect(stepNaming([step('Rest.')], group, oneServing)).toBeNull();
+	});
+});
+
+describe('linkedPlaces', () => {
+	it('has a recipe with steps once per place, with the lines that share it', () => {
+		const base = line({ name: 'Base', linkedRecipeId: 'dough', linkedAs: 'servings' });
+		const lid = { ...base, name: 'Lid' };
+		const rim = { ...base, name: 'Rim' };
+		const places = (...steps: Step[]) =>
+			linkedPlaces({
+				ingredientGroups: [{ name: null, ingredients: [base, lid, rim, line({})] }],
+				steps,
+				linkedRecipes: [{ ...dough, links: [], steps: made }]
+			}).map(({ at, lines }) => [at, lines.map((l) => l.name)]);
+		let made = [step('Knead.')];
+		expect(places(step('Roll out the Base.', 'Base'), step('Add Lid, Rim.', 'Lid', 'Rim'))).toEqual(
+			[
+				[0, ['Base']],
+				[1, ['Lid', 'Rim']]
+			]
+		);
+		expect(places(step('Roll out the Base.', 'Base'))).toEqual([
+			[null, ['Lid', 'Rim']],
+			[0, ['Base']]
+		]);
+		expect(places()).toEqual([[null, ['Base', 'Lid', 'Rim']]]);
+		made = [];
+		expect(places()).toEqual([]);
+	});
+
+	it('has those of one step as its sentence names them', () => {
+		const ids = ['custard', 'dough', 'glaze'];
+		const at = linkedPlaces({
+			ingredientGroups: [
+				{
+					name: null,
+					ingredients: ids.map((id) => line({ name: id, linkedRecipeId: id, linkedAs: 'recipes' }))
+				}
+			],
+			steps: [step('Fill the dough with custard.', 'custard', 'dough')],
+			linkedRecipes: ids.map((id) => ({ ...linked({ id }), links: [], steps: [step('Mix.')] }))
+		});
+		expect(at.map(({ recipe, at }) => [recipe.id, at])).toEqual([
+			['glaze', null],
+			['dough', 0],
+			['custard', 0]
+		]);
 	});
 });
 

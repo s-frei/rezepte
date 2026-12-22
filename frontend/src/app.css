@@ -951,6 +951,30 @@
 }
 
 /*
+ * The ink of the guide line that ties a recipe to what links it (`Thread`,
+ * and `StepList`'s way down to it): the accent's own ink thinned into the
+ * ground the line lies on, `--thread-ground`. Opaque, since pieces overlap.
+ */
+@utility threaded {
+	--thread-ink: color-mix(
+		in srgb,
+		var(--color-accent-foreground) 32%,
+		var(--thread-ground, var(--color-background))
+	);
+}
+
+/*
+ * An unfolded recipe's ingredients and steps, inside another's: the orange of
+ * its amounts (`accent-foreground`, `primary` in the dark) is muted, so the
+ * orange column stays the outer recipe's. The thread keeps its ink, mixed
+ * outside of it.
+ */
+@utility quiet-amounts {
+	--color-primary: var(--color-text-muted);
+	--color-accent-foreground: var(--color-text-muted);
+}
+
+/*
  * A text area's fades: its text runs out under a fade rather than being cut
  * by the box, and only where more is out of sight (`scrollFades` in
  * `#lib/ui/scroll-fades.ts` sets `data-above` / `data-below`). On the box
@@ -2018,6 +2042,18 @@ body {
 @utility hyphenate-words {
 	hyphens: auto;
 	hyphenate-limit-chars: 10 4 4;
+}
+
+/*
+ * Running text of a step: a word wider than the line breaks. It hyphenates only
+ * where the browser can spare the shorter words, which Safari cannot.
+ */
+@utility wrap-long-words {
+	overflow-wrap: break-word;
+	@supports (hyphenate-limit-chars: 20 6 6) {
+		hyphens: auto;
+		hyphenate-limit-chars: 20 6 6;
+	}
 }
 
 /*

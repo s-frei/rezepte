@@ -6,7 +6,8 @@ import { lineAmount, linkedServings, linkOf, linkTitle } from './links';
  * The ingredient list as plain text for the clipboard, at the chosen
  * servings. Two shapes: `shoppingList` is one ingredient per line and nothing
  * else, because reminder and to-do apps turn every pasted line into an item;
- * `fullList` is the list as the page shows it, for a message or a note.
+ * `fullList` is the list as the page shows it, for a message or a note, with
+ * what a linked recipe takes under its line.
  */
 
 function line(
@@ -57,7 +58,11 @@ export function shoppingList(
 		.join('\n');
 }
 
-/** Every ingredient with its note, each named group under its name. */
+/**
+ * Every ingredient with its note, each named group under its name. Below a
+ * line that links a recipe stand that recipe's own, indented, as much of them
+ * as it needs.
+ */
 export function fullList(
 	groups: IngredientGroup[],
 	from: number,
@@ -66,7 +71,19 @@ export function fullList(
 ): string {
 	return groups
 		.map((group) =>
-			[group.name, ...group.ingredients.map((ing) => line(ing, from, to, true, linked))]
+			[
+				group.name,
+				...group.ingredients.flatMap((ing) => {
+					const recipe = linkOf(ing, linked)?.recipe;
+					const need = recipe ? linkedServings(ing, recipe, from, to) : 0;
+					return [
+						line(ing, from, to, true, linked),
+						...(recipe?.ingredientGroups ?? [])
+							.flatMap((inner) => inner.ingredients)
+							.map((child) => `    ${line(child, recipe!.servings, need, true, recipe!.links)}`)
+					];
+				})
+			]
 				.filter(Boolean)
 				.join('\n')
 		)

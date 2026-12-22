@@ -24,19 +24,38 @@ export function clampServings(value: number): number {
 	return Math.min(SERVINGS_MAX, Math.max(SERVINGS_MIN, Math.round(value)));
 }
 
-/** A stored value is only trusted when it is a whole number inside the range. */
+/**
+ * The next whole number of servings up or down. From a fraction, as a linked
+ * recipe's need may be, the one beside it: 2.5 goes to 3 or 2, and 0.999,
+ * a rounded 1, to 2. A step that would leave the range returns `value`; a
+ * need above it still goes down.
+ */
+export function stepServings(value: number, delta: 1 | -1): number {
+	const near = Math.round(value);
+	const at = Math.abs(value - near) <= 0.01 * near ? near : value;
+	const next = delta > 0 ? Math.floor(at) + 1 : Math.ceil(at) - 1;
+	return next < SERVINGS_MIN || (delta > 0 && next > SERVINGS_MAX) ? value : next;
+}
+
+/** Whole or in part, as a recipe that another links may be needed: "2", "0.333". */
+const NUMBER = /^\d{1,4}(\.\d{1,3})?$/;
+
+/** A stored value is only trusted when it is a number above 0 inside the range. */
 export function parseServings(raw: string | null): number | null {
-	if (raw === null || !/^\d{1,4}$/.test(raw)) {
+	if (raw === null || !NUMBER.test(raw)) {
 		return null;
 	}
 	const value = Number(raw);
-	return value >= SERVINGS_MIN && value <= SERVINGS_MAX ? value : null;
+	return value > 0 && value <= SERVINGS_MAX ? value : null;
 }
 
 /**
- * A link's `?servings=`, as the week opens a planned recipe: a whole number,
- * clamped into the range; anything else is no ask at all.
+ * A link's `?servings=`, as the week opens a planned recipe and a recipe one
+ * it links: a whole number, clamped into the range, or a part of a serving as
+ * it is; anything else is no ask at all.
  */
 export function servingsParam(raw: string | null): number | null {
-	return raw !== null && /^\d{1,4}$/.test(raw) ? clampServings(Number(raw)) : null;
+	return raw === null || !NUMBER.test(raw)
+		? null
+		: (parseServings(raw) ?? clampServings(Number(raw)));
 }

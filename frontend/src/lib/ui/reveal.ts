@@ -16,3 +16,11 @@ export function revealAndFlash(
 	lit.classList.add('motion-safe:animate-flash');
 	setTimeout(() => lit.classList.remove('motion-safe:animate-flash'), 1800);
 }
+
+/** The scroll box `element` sits in below the page, if any: cook mode's step, a sheet's body. */
+export function scrollBox(element: HTMLElement): HTMLElement | null {
+	for (let at = element.parentElement; at && at !== document.body; at = at.parentElement) {
+		if (/auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
+	}
+	return null;
+}

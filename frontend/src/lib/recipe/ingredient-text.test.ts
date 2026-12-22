@@ -106,10 +106,14 @@ describe('a linked line', () => {
 		}
 	];
 
-	it('stays one line in the full list, under the title of its recipe', () => {
+	it('stands in the full list with what its recipe takes, indented', () => {
 		expect(fullList(sandwich, 2, 2, [mayonnaise])).toBe(
-			'2 Rolls\n1 × Lemon basil mayonnaise (chilled)'
+			'2 Rolls\n1 × Lemon basil mayonnaise (chilled)\n    200 ml Oil (neutral)\n    1 × Coarse mustard'
 		);
+		expect(fullList(sandwich, 2, 1, [mayonnaise])).toContain('\n    100 ml Oil (neutral)\n    ½ ×');
+		const gone = structuredClone(sandwich);
+		gone[0].ingredients[1].linkedRecipeId = null;
+		expect(fullList(gone, 2, 2, [mayonnaise])).toBe('2 Rolls\n1 × Mayo (chilled)');
 	});
 
 	it('gives way to the scaled ingredients of its recipe on a shopping list', () => {

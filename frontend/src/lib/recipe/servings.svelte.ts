@@ -17,7 +17,7 @@ export class Servings {
 	readonly base: number;
 	value = $state(1);
 
-	/** `asked`, a link's servings (the week's planned ones), wins and is kept as the choice. */
+	/** `asked`, a link's servings (the week's planned ones, what a linking recipe needs), wins and is kept as the choice. */
 	constructor(recipeId: string, base: number, asked: number | null = null) {
 		this.recipeId = recipeId;
 		this.base = base;
@@ -34,7 +34,7 @@ export class Servings {
 	}
 
 	set(next: number): void {
-		const clamped = clampServings(next);
+		const clamped = next === this.value ? next : clampServings(next);
 		this.value = clamped;
 		writeStored(this.recipeId, clamped === this.base ? null : clamped);
 	}
