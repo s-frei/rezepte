@@ -219,18 +219,20 @@ func (q *Queries) GetRecipeBySlug(ctx context.Context, slug string) (Recipe, err
 }
 
 const insertIngredient = `-- name: InsertIngredient :exec
-INSERT INTO ingredients (id, group_id, quantity, unit, name, note, position)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO ingredients (id, group_id, quantity, unit, name, note, position, linked_recipe_id, linked_as)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertIngredientParams struct {
-	ID       string
-	GroupID  string
-	Quantity *float64
-	Unit     *string
-	Name     string
-	Note     *string
-	Position int64
+	ID             string
+	GroupID        string
+	Quantity       *float64
+	Unit           *string
+	Name           string
+	Note           *string
+	Position       int64
+	LinkedRecipeID *string
+	LinkedAs       string
 }
 
 func (q *Queries) InsertIngredient(ctx context.Context, arg InsertIngredientParams) error {
@@ -242,6 +244,8 @@ func (q *Queries) InsertIngredient(ctx context.Context, arg InsertIngredientPara
 		arg.Name,
 		arg.Note,
 		arg.Position,
+		arg.LinkedRecipeID,
+		arg.LinkedAs,
 	)
 	return err
 }
@@ -828,7 +832,7 @@ func (q *Queries) ListIngredientNamesForRecipes(ctx context.Context, recipeIds [
 }
 
 const listIngredientsByRecipe = `-- name: ListIngredientsByRecipe :many
-SELECT i.id, i.group_id, i.quantity, i.unit, i.name, i.note, i.position
+SELECT i.id, i.group_id, i.quantity, i.unit, i.name, i.note, i.position, i.linked_recipe_id, i.linked_as
 FROM ingredients i
 JOIN ingredient_groups g ON g.id = i.group_id
 WHERE g.recipe_id = ?
@@ -852,6 +856,133 @@ func (q *Queries) ListIngredientsByRecipe(ctx context.Context, recipeID string) 
 			&i.Name,
 			&i.Note,
 			&i.Position,
+			&i.LinkedRecipeID,
+			&i.LinkedAs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecipeLinks = `-- name: ListRecipeLinks :many
+SELECT DISTINCT i.linked_recipe_id FROM ingredients i
+JOIN ingredient_groups g ON g.id = i.group_id
+WHERE g.recipe_id = ? AND i.linked_recipe_id IS NOT NULL
+`
+
+// The recipes one recipe's lines link, each once.
+func (q *Queries) ListRecipeLinks(ctx context.Context, recipeID string) ([]*string, error) {
+	rows, err := q.db.QueryContext(ctx, listRecipeLinks, recipeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []*string{}
+	for rows.Next() {
+		var linked_recipe_id *string
+		if err := rows.Scan(&linked_recipe_id); err != nil {
+			return nil, err
+		}
+		items = append(items, linked_recipe_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecipeRefs = `-- name: ListRecipeRefs :many
+SELECT id, slug, title, cover_image_id, servings FROM recipes WHERE id IN (/*SLICE:ids*/?)
+`
+
+type ListRecipeRefsRow struct {
+	ID           string
+	Slug         string
+	Title        string
+	CoverImageID *string
+	Servings     int64
+}
+
+func (q *Queries) ListRecipeRefs(ctx context.Context, ids []string) ([]ListRecipeRefsRow, error) {
+	query := listRecipeRefs
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecipeRefsRow{}
+	for rows.Next() {
+		var i ListRecipeRefsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Title,
+			&i.CoverImageID,
+			&i.Servings,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecipeUsers = `-- name: ListRecipeUsers :many
+SELECT DISTINCT r.id, r.slug, r.title, r.cover_image_id FROM recipes r
+JOIN ingredient_groups g ON g.recipe_id = r.id
+JOIN ingredients i ON i.group_id = g.id
+WHERE i.linked_recipe_id = ?
+ORDER BY r.title COLLATE unicode, r.id
+`
+
+type ListRecipeUsersRow struct {
+	ID           string
+	Slug         string
+	Title        string
+	CoverImageID *string
+}
+
+// The recipes with a line that links this one, by title.
+func (q *Queries) ListRecipeUsers(ctx context.Context, linkedRecipeID *string) ([]ListRecipeUsersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRecipeUsers, linkedRecipeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecipeUsersRow{}
+	for rows.Next() {
+		var i ListRecipeUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Title,
+			&i.CoverImageID,
 		); err != nil {
 			return nil, err
 		}

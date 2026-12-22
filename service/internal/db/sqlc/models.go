@@ -102,13 +102,15 @@ type Image struct {
 }
 
 type Ingredient struct {
-	ID       string
-	GroupID  string
-	Quantity *float64
-	Unit     *string
-	Name     string
-	Note     *string
-	Position int64
+	ID             string
+	GroupID        string
+	Quantity       *float64
+	Unit           *string
+	Name           string
+	Note           *string
+	Position       int64
+	LinkedRecipeID *string
+	LinkedAs       string
 }
 
 type IngredientGroup struct {

@@ -16,7 +16,7 @@ description: Sequential goose migrations, embedded and applied at startup
   <Step>
 
     ### Create the file
-    `service/internal/db/migrations/NNNN_short_name.sql` with the next four-digit number. Never reuse or renumber.
+    `service/internal/db/migrations/NNNN_short_name.sql` with the next four-digit number. Never reuse a number, or renumber a migration that has shipped. goose refuses one below a number a database already ran, so a gap left for another branch must be filled before the higher number ships.
 
   </Step>
   <Step>

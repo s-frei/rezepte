@@ -23,6 +23,7 @@ erDiagram
   users ||--o{ recipes : creates
   recipes ||--o{ ingredient_groups : has
   ingredient_groups ||--o{ ingredients : has
+  recipes |o--o{ ingredients : linked
   recipes ||--o{ steps : has
   steps ||--o{ step_references : has
   steps ||--o{ step_times : has
@@ -169,6 +170,8 @@ erDiagram
   ingredients {
     text id PK
     text group_id FK
+    text linked_recipe_id FK
+    text linked_as
   }
   steps {
     text id PK
@@ -347,7 +350,7 @@ erDiagram
 
 ## Deleting rows
 
-**Deletes cascade, with two kinds of exceptions.** A column that names who did something (an author, uploader, issuer, editor, ticker or adder) is `ON DELETE SET NULL`, so the row outlives the person and reads as a former member's. A reference to a recipe or a recipe photo from a row that keeps its own copy (a list or plan entry with its title, a comment photo) is `SET NULL` too. Each feature page names its own columns; the migrations hold the list.
+**Deletes cascade, with two kinds of exceptions.** A column that names who did something (an author, uploader, issuer, editor, ticker or adder) is `ON DELETE SET NULL`, so the row outlives the person and reads as a former member's. A reference to a recipe or a recipe photo from a row that keeps its own copy (a list or plan entry with its title, an ingredient line that links a recipe, a comment photo) is `SET NULL` too. Each feature page names its own columns; the migrations hold the list.
 
 **A foreign-key child column gets an index.** SQLite finds a parent's children by the child column, so a cascade or `SET NULL` without one scans the whole table per deleted row (`shopping_list_items_entry_idx`, `step_photos_image_idx`, `meal_plan_entries_recipe_idx`, `comment_images_recipe_image_idx`).
 
