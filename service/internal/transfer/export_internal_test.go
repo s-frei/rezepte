@@ -22,7 +22,7 @@ func TestWriteZipStopsWhenTheClientIsGone(t *testing.T) {
 	cancel()
 	// The zero Service has no image store: reaching a recipe's photos would
 	// panic, so returning at all proves the loop checked ctx first.
-	err := (&Service{}).writeZip(ctx, io.Discard, []recipe.Recipe{{}}, nil)
+	err := (&Service{}).writeZip(ctx, io.Discard, []recipe.Recipe{{}}, nil, "")
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}

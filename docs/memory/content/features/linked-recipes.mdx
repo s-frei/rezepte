@@ -100,4 +100,4 @@ An ingredient line can name another recipe instead of something one buys: the pl
 ## Limits
 
 - A recipe links at most `MaxLinks` lines, since each distinct link is one more recipe to load on every read.
-- An archive carries no links: `writeZip` passes the groups through `Unlinked`, so a linked line arrives as a plain one with its name and amount.
+- An archive keeps a link only when it holds both recipes; otherwise the line arrives plain, with its name and amount ([Import and export](/features/import-export#the-format)).

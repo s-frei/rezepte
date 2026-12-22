@@ -26,14 +26,16 @@ import (
 // ErrTooManyCollections; empty means none. The caller closes and removes
 // the file. Every id is loaded before the file is created, so an unknown
 // id (recipe.ErrNotFound, collection.ErrNotFound) costs no disk. A
-// collection whose picture file is gone travels without one.
-func (s *Service) Export(ctx context.Context, ids []string, collectionIDs *[]string) (*os.File, error) {
+// collection whose picture file is gone travels without one. locale is the
+// language of the unit a link gets whose recipe is not among the exported
+// ones.
+func (s *Service) Export(ctx context.Context, ids []string, collectionIDs *[]string, locale user.Locale) (*os.File, error) {
 	if len(ids) > maxExportRecipes {
 		return nil, fmt.Errorf("export: at most %d recipes", maxExportRecipes)
 	}
 	recipes := make([]recipe.Recipe, 0, len(ids))
 	for _, id := range ids {
-		r, err := s.recipes.ByID(ctx, id)
+		r, err := s.recipes.ArchiveByID(ctx, id)
 		if err != nil {
 			return nil, fmt.Errorf("export %s: %w", id, err)
 		}
@@ -47,7 +49,7 @@ func (s *Service) Export(ctx context.Context, ids []string, collectionIDs *[]str
 	if err != nil {
 		return nil, fmt.Errorf("create export file: %w", err)
 	}
-	err = s.writeZip(ctx, f, recipes, cols)
+	err = s.writeZip(ctx, f, recipes, cols, locale)
 	if err == nil {
 		if _, serr := f.Seek(0, io.SeekStart); serr != nil {
 			err = fmt.Errorf("rewind export file: %w", serr)
@@ -109,17 +111,20 @@ func (s *Service) loadCollections(ctx context.Context, ids, picked []string, nam
 	return cols, nil
 }
 
-func (s *Service) writeZip(ctx context.Context, w io.Writer, recipes []recipe.Recipe, cols []collection.Collection) error {
+func (s *Service) writeZip(ctx context.Context, w io.Writer, recipes []recipe.Recipe, cols []collection.Collection, locale user.Locale) error {
+	folders := make(map[string]string, len(recipes))
+	for _, r := range recipes {
+		folders[r.ID] = r.Slug
+	}
 	zw := zip.NewWriter(w)
 	for _, r := range recipes {
 		// A client that gave up gets nothing from the rest of a large export.
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("export: %w", err)
 		}
-		in := r.Input
+		in := r.WithCurrentTitles()
 		in.EditPolicy = "" // omitempty: the target's default applies
-		// A link's id names a recipe of this instance only.
-		in.IngredientGroups = recipe.Unlinked(in.IngredientGroups)
+		in.IngredientGroups, _ = relink(in.IngredientGroups, folders, locale)
 		file := File{Format: Format, Version: Version, Input: in, Images: []string{}}
 		// Image id -> file name; r.Images is ordered by position.
 		names := make(map[string]string, len(r.Images))

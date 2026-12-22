@@ -408,6 +408,33 @@ func (s *Service) PageByID(ctx context.Context, id string) (Recipe, error) {
 	return s.page(ctx, row)
 }
 
+// ArchiveByID loads what an archive takes of a recipe, by id: its content
+// and, of the recipes it links, their names alone, in one statement. A linked
+// recipe in full is eight statements per link, to read a title. It returns
+// ErrNotFound when no such recipe exists.
+func (s *Service) ArchiveByID(ctx context.Context, id string) (Recipe, error) {
+	row, err := s.q.GetRecipe(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Recipe{}, ErrNotFound
+	}
+	if err != nil {
+		return Recipe{}, fmt.Errorf("get recipe %s: %w", id, err)
+	}
+	r, err := s.own(ctx, row)
+	if err != nil {
+		return Recipe{}, err
+	}
+	names, err := refs(ctx, s.q, linkTargets(r.IngredientGroups))
+	if err != nil {
+		return Recipe{}, err
+	}
+	r.LinkedRecipes = make([]LinkedRecipe, len(names))
+	for i, n := range names {
+		r.LinkedRecipes[i] = LinkedRecipe{Ref: n.Ref, Servings: n.Servings}
+	}
+	return r, nil
+}
+
 // BySlug loads a recipe by slug. It returns ErrNotFound when no such recipe
 // exists.
 func (s *Service) BySlug(ctx context.Context, slug string) (Recipe, error) {
@@ -648,11 +675,19 @@ func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 // page assembles what a recipe's row and content say, without what load adds
 // for members.
 func (s *Service) page(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
-	groups, steps, images, err := s.content(ctx, row.ID)
+	r, err := s.own(ctx, row)
 	if err != nil {
 		return Recipe{}, err
 	}
-	linked, err := s.linkedRecipes(ctx, groups)
+	if r.LinkedRecipes, err = s.linkedRecipes(ctx, r.IngredientGroups); err != nil {
+		return Recipe{}, err
+	}
+	return r, nil
+}
+
+// own is page without the recipes the lines link.
+func (s *Service) own(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
+	groups, steps, images, err := s.content(ctx, row.ID)
 	if err != nil {
 		return Recipe{}, err
 	}
@@ -687,7 +722,6 @@ func (s *Service) page(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 		Images:           images,
 		CreatedAt:        created,
 		UpdatedAt:        updated,
-		LinkedRecipes:    linked,
 	}, nil
 }
 

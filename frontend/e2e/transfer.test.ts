@@ -1439,6 +1439,58 @@ test('a broken collections.json is named and the recipes still import', async ({
 	await expect(page.getByRole('button', { name: 'Recipes imported', exact: true })).toBeDisabled();
 });
 
+test('recipes that link each other come back linked after an import', async ({ page }) => {
+	await login(page);
+	const token = uniqueToken();
+	const dough = await createRecipe(page, { ...loadFixture(0), title: `Dough ${token}` });
+	// Listed before its dough, so the import has to turn the two around.
+	const cake = await createRecipe(page, {
+		...loadFixture(1),
+		title: `Cake ${token}`,
+		steps: [],
+		ingredientGroups: [
+			{
+				name: null,
+				ingredients: [
+					{
+						quantity: 1,
+						unit: null,
+						name: 'Dough',
+						note: null,
+						linkedRecipeId: dough.id,
+						linkedAs: 'recipes'
+					}
+				]
+			}
+		]
+	});
+
+	await page.goto('/settings/transfer');
+	await page.getByRole('searchbox').fill(token);
+	await expect(page.getByRole('checkbox', { name: dough.title })).toBeVisible();
+	await page.getByRole('button', { name: 'Tick all' }).click();
+	const downloading = page.waitForEvent('download');
+	await page.getByRole('button', { name: 'Export .zip' }).click();
+	const file = await (await downloading).path();
+	for (const { id } of [cake, dough]) {
+		expect((await page.request.delete(`/api/v1/recipes/${id}`)).ok()).toBeTruthy();
+	}
+	await page.reload();
+
+	await page.getByLabel('Choose a file').setInputFiles(file);
+	await page.getByRole('button', { name: 'Import 2 recipes' }).click();
+	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(2);
+
+	const { items } = await (await page.request.get(`/api/v1/recipes?q=${token}`)).json();
+	const idOf = (title: string) => items.find((r: { title: string }) => r.title === title).id;
+	const back = await (await page.request.get(`/api/v1/recipes/${idOf(cake.title)}`)).json();
+	expect(back.linkedRecipes.map((r: { id: string }) => r.id)).toEqual([idOf(dough.title)]);
+	expect(back.ingredientGroups[0].ingredients[0]).toMatchObject({
+		quantity: 1,
+		linkedAs: 'recipes'
+	});
+});
+
 test('an export of more recipes than the service takes is held back', async ({ page }) => {
 	await login(page);
 	await createRecipe(page, { ...loadFixture(0), title: `Many ${uniqueToken()}` });

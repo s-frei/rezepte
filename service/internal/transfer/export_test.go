@@ -39,7 +39,7 @@ func TestExportWritesOneFolderPerRecipe(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	f, err := e.svc.Export(ctx, []string{r.ID}, nil)
+	f, err := e.svc.Export(ctx, []string{r.ID}, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestExportWritesOneFolderPerRecipe(t *testing.T) {
 
 func TestExportRefusesUnknownIDWithoutLeavingAFile(t *testing.T) {
 	e := newEnv(t)
-	_, err := e.svc.Export(context.Background(), []string{"0190aaaa-0000-7000-8000-000000000000"}, nil)
+	_, err := e.svc.Export(context.Background(), []string{"0190aaaa-0000-7000-8000-000000000000"}, nil, "")
 	if !errors.Is(err, recipe.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
@@ -141,7 +141,7 @@ func entries(t *testing.T, raw []byte) ([]string, map[string][]byte) {
 
 func exportWith(t *testing.T, e *env, ids []string, collectionIDs *[]string) []byte {
 	t.Helper()
-	f, err := e.svc.Export(context.Background(), ids, collectionIDs)
+	f, err := e.svc.Export(context.Background(), ids, collectionIDs, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +301,7 @@ func TestExportSelectedButEmpty(t *testing.T) {
 func TestExportUnknownCollection(t *testing.T) {
 	e := newEnv(t)
 	a := e.recipe(t, "Apfel")
-	if _, err := e.svc.Export(context.Background(), []string{a.ID}, &[]string{"missing"}); !errors.Is(err, collection.ErrNotFound) {
+	if _, err := e.svc.Export(context.Background(), []string{a.ID}, &[]string{"missing"}, ""); !errors.Is(err, collection.ErrNotFound) {
 		t.Fatalf("err = %v, want collection.ErrNotFound", err)
 	}
 }
@@ -312,7 +312,7 @@ func TestExportRefusesMoreThanAHundred(t *testing.T) {
 	for i := range 101 {
 		e.collection(t, fmt.Sprint("K", i), a.ID)
 	}
-	if _, err := e.svc.Export(context.Background(), []string{a.ID}, nil); !errors.Is(err, transfer.ErrTooManyCollections) {
+	if _, err := e.svc.Export(context.Background(), []string{a.ID}, nil, ""); !errors.Is(err, transfer.ErrTooManyCollections) {
 		t.Fatalf("err = %v, want ErrTooManyCollections", err)
 	}
 }

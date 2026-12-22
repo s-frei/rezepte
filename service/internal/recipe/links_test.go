@@ -547,3 +547,21 @@ func TestLinkedNeedsSumsLinesAndKeepsOrder(t *testing.T) {
 		t.Errorf("deleted link = %+v", lines[4])
 	}
 }
+
+func TestArchiveByIDNamesWhatTheLinesLink(t *testing.T) {
+	k := newKitchen(t)
+	full := mustRead(t, k.svc, k.tarte.ID)
+	light, err := k.svc.ArchiveByID(context.Background(), k.tarte.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(light.WithCurrentTitles(), full.WithCurrentTitles()) || !slices.Equal(linkedIDs(light), linkedIDs(full)) {
+		t.Fatalf("archive load = %+v, want the content and links of %+v", light, full)
+	}
+	if dough := light.LinkedRecipes[0]; dough.Title != "Yeast dough" || dough.Servings != 3 || dough.IngredientGroups != nil {
+		t.Fatalf("linked dough = %+v, want its name alone", dough)
+	}
+	if _, err := k.svc.ArchiveByID(context.Background(), "missing"); !errors.Is(err, recipe.ErrNotFound) {
+		t.Fatalf("missing recipe: %v, want ErrNotFound", err)
+	}
+}

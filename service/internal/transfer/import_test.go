@@ -18,7 +18,7 @@ import (
 
 func exportOf(t *testing.T, e *env, ids ...string) []byte {
 	t.Helper()
-	f, err := e.svc.Export(context.Background(), ids, nil)
+	f, err := e.svc.Export(context.Background(), ids, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,42 +431,5 @@ func TestImportDropsALinkBuriedInAHyphenatedWord(t *testing.T) {
 	}
 	if refs := got.Steps[0].References; len(refs) != 1 || refs[0].Word != "Milch" {
 		t.Fatalf("references %+v, want only Milch", refs)
-	}
-}
-
-// TestLinkedRecipesArriveUnlinked: a link's id means nothing on another
-// instance, so the line travels as a plain one and the import goes through.
-func TestLinkedRecipesArriveUnlinked(t *testing.T) {
-	ctx := context.Background()
-	src := newEnv(t)
-	dough, err := src.recipes.Create(ctx, src.admin.ID, sampleInput("Dough"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	in := sampleInput("Tarte")
-	in.IngredientGroups[0].Ingredients = append(in.IngredientGroups[0].Ingredients, recipe.Ingredient{
-		Quantity: new(2.0), Name: "Dough", LinkedRecipeID: &dough.ID, LinkedAs: recipe.LinkServings,
-	})
-	tarte, err := src.recipes.Create(ctx, src.admin.ID, in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	archive := exportOf(t, src, dough.ID, tarte.ID)
-
-	dst := newEnv(t)
-	res, err := dst.svc.Import(ctx, dst.admin, bytes.NewReader(archive), int64(len(archive)), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Created) != 2 {
-		t.Fatalf("created = %+v, want both", res.Created)
-	}
-	got, err := dst.recipes.BySlug(ctx, "tarte")
-	if err != nil {
-		t.Fatal(err)
-	}
-	l := got.IngredientGroups[0].Ingredients[2]
-	if l.LinkedRecipeID != nil || l.LinkedAs != "" || l.Name != "Dough" || l.Quantity == nil || *l.Quantity != 2 {
-		t.Fatalf("line = %+v, want 2 Dough without a link", l)
 	}
 }

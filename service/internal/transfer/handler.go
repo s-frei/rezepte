@@ -101,10 +101,11 @@ func Register(api huma.API, svc *Service) {
 			Content:     map[string]*huma.MediaType{"application/zip": {Schema: &huma.Schema{Type: "string", Format: "binary"}}},
 		}},
 	}, func(ctx context.Context, in *exportInput) (*huma.StreamResponse, error) {
-		if _, err := auth.RequireRole(ctx, user.RoleAdmin); err != nil {
+		u, err := auth.RequireRole(ctx, user.RoleAdmin)
+		if err != nil {
 			return nil, err
 		}
-		f, err := svc.Export(ctx, in.Body.RecipeIDs, in.Body.CollectionIDs)
+		f, err := svc.Export(ctx, in.Body.RecipeIDs, in.Body.CollectionIDs, u.Locale)
 		switch {
 		case errors.Is(err, recipe.ErrNotFound):
 			return nil, huma.Error404NotFound("recipe not found")

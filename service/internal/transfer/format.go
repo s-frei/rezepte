@@ -54,6 +54,8 @@ const (
 // refuses the key.
 //
 // A line's linkedRecipeId holds the folder of the linked recipe, not an id.
+// A line whose linked recipe is not in the export is written as a plain one,
+// its form as the unit's text ("2 servings", "1 ×").
 type File struct {
 	Format  string `json:"format"`
 	Version int    `json:"version"`

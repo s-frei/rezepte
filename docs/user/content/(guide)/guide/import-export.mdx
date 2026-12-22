@@ -21,7 +21,9 @@ Move recipes with their photos, and the collections they are in, from one Rezept
 3. Look through **Collections** and untick any you want to leave behind. Its recipes stay ticked.
 4. Choose **Export .zip**.
 
-The file holds one folder per recipe, with its text and photos. A collection travels with its title, description, picture and order, but only with the recipes you ticked. Choose its count, such as **2 of 4 recipes**, to see which. A collection without recipes is not listed and cannot be exported.
+The file holds one folder per recipe, with its text and photos. To keep an ingredient that links another recipe linked, tick that recipe too; otherwise it arrives as an ordinary ingredient.
+
+A collection travels with its title, description, picture and order, but only with the recipes you ticked. Choose its count, such as **2 of 4 recipes**, to see which. A collection without recipes is not listed and cannot be exported.
 
 What you tick decides which collections go along:
 
@@ -54,6 +56,8 @@ You become the author of every recipe and the creator of every collection the im
 <Screenshot name="import-export-import" caption="A file's recipes before the import, some of them already here" />
 
 If a recipe fails, the ones before it stay. Its reason appears under its title. Read it, then choose **Import remaining**.
+
+An ingredient that links another recipe stays linked when you import both from the same file. If you leave the linked recipe unticked, it arrives as an ordinary ingredient, even if you already have a recipe with that title.
 
 Leaving during an import asks **Stop the import?** first. After **Stop and leave**, the recipes that made it stay, but their collections may be missing. To finish, choose the same file again: those recipes are now **already here**, and the import adds the rest and the collections.
 
@@ -90,6 +94,7 @@ A photo that cannot be read fails its recipe, and nothing of that recipe is kept
 - Photos follow the [photo limits](/guide/images#formats-and-limits).
 - Photos travel at 2400 px on the long side and are prepared again on import, so they lose a little quality each round trip.
 - A file with a [photo focus](/guide/images#choose-what-a-photo-shows) away from the center imports only into a Rezepte that knows the photo focus; update an older one first.
+- A file with [linked recipes](#export) imports only into a Rezepte that knows them; update an older one first.
 - Recipes are matched by title only, so a different recipe with the same name counts as **already here**. Each recipe here counts for one recipe in the file.
 
 ## From a program
