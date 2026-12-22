@@ -77,6 +77,8 @@ test('the shell shows every variant as a tab, dropped ones marked, and carries n
 	expect(html).toContain('<label class="card" for="m1">'); // the overview opens a mockup without script
 	expect(html.match(/<em class="new">New<\/em>/g)).toHaveLength(2); // 1C: its tab and its overview row
 	expect(html.match(/<img /g)).toHaveLength(2); // the frame and the overview thumbnail
+	expect(html).toContain(`.thumb .d-dark,${DARK} .thumb .d-light{display:none}`); // one thumbnail, the theme's
+	expect(html).toContain(`${DARK} .thumb .d-dark{display:block}`);
 });
 
 test('tokens come from the @theme block, dark ones from the dark block', () => {

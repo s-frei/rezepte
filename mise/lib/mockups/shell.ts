@@ -212,6 +212,8 @@ em.off{background:none;border:1px dashed var(--color-border);color:var(--color-t
 .card:hover{border-color:var(--color-primary)}
 .thumb{flex:none;align-self:start;width:96px;aspect-ratio:360/780;border:3px solid var(--bezel);border-radius:var(--radius-lg);overflow:hidden;background:color-mix(in srgb,var(--color-text) 9%,var(--color-surface));display:grid}
 .thumb img{width:100%;height:100%;object-fit:cover;object-position:top}
+.thumb .d-dark,${DARK} .thumb .d-light{display:none}
+${DARK} .thumb .d-dark{display:block}
 .thumb .none{place-self:center;font:600 28px/1 var(--font-display);color:var(--color-text-muted)}
 .card-text{display:flex;flex-direction:column;gap:8px;min-width:0}
 .card strong{font:600 20px/1.25 var(--font-display)}
