@@ -40,7 +40,7 @@ An AI assistant reaches the recipes over the Model Context Protocol: stateless S
 | `create_shopping_list`, `check_shopping_items`, `remove_shopping_items` | `lists:write` | |
 | `clear_checked_shopping_items` | `lists:write` | an emptied recipe block leaves the list, as with Remove done ([Shopping lists](/features/shopping-lists#the-list-page)) |
 | `remove_recipe_from_shopping_list` | `lists:write` | releases a plan link; a wrong `entryId` on a reachable list answers "recipe not on this shopping list" |
-| `add_recipe_to_shopping_list` | `lists:write` | `servings` defaults to the recipe's, `ingredients` to all |
+| `add_recipe_to_shopping_list` | `lists:write` | `servings` defaults to the recipe's, `ingredients` to all; `linked` refines [the linked recipes it brings](/features/linked-recipes-shopping) |
 | `add_shopping_items` | `lists:write` | all or nothing (`shopping.Service.AddFree`); the error names the bad line |
 | `delete_shopping_list` | `lists:write` | creator only ([why no delete scope](/features/api-tokens#scopes-and-the-raw-value)) |
 | `list_meal_plans`, `get_meal_plan` | `plan:read` | no `planId` means the personal plan |

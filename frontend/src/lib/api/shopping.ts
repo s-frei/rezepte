@@ -1,3 +1,4 @@
+import type { LinkForm } from './recipes';
 import type { UserColor } from '#lib/user/color.js';
 import type { ImageFocus } from '#lib/images/focus.js';
 import { api, BASE, send } from './client';
@@ -29,7 +30,50 @@ export type ShoppingEntry = {
 	servings: number;
 	/** The planned day, `YYYY-MM-DD`; null for a tray entry or one added by hand. */
 	planDay: string | null;
+	/** Set on the block of a linked recipe; its `servings` then mean nothing. */
+	linked?: LinkedBlock;
+	/** The linked recipes this entry needs, each a block of its own on the list. */
+	links: EntryLink[];
 } & PlanRef;
+
+/**
+ * From an entry to the block of a linked recipe it needs; `entryId` is null when that
+ * recipe was left out or taken off the list, `recipeId` once it is deleted.
+ */
+export type EntryLink = { entryId: string | null; recipeId: string | null; title: string };
+
+/** An entry's need of a linked recipe, in servings; `typed` is the number its recipe's line has. */
+export type Need = { entryId: string; title: string; need: number; typed?: boolean };
+
+/** What a linked recipe's block is for; all amounts are servings of it, `baseServings` one recipe. */
+export type LinkedBlock = {
+	/** What the entries in `for` need together; may be a fraction. */
+	need: number;
+	/** What the items are scaled to: `need`, or with `whole` the next full recipe, `bought / baseServings` of them. */
+	bought: number;
+	whole: boolean;
+	/** The entries that need it, in list order. */
+	for: Need[];
+};
+
+/** How a linked recipe goes on a list: which of its own ingredients (all when left out), and whether as whole recipes. */
+export type LinkedAdd = {
+	recipeId: string;
+	include?: { group: number; index: number }[];
+	/** False leaves a block already on the list as it is. */
+	whole?: boolean;
+};
+
+/** A linked recipe as it is today against its block on a list. */
+export type LinkedOnList = {
+	recipeId: string;
+	/** What one recipe makes today, in the servings its block counts in. */
+	batch: number;
+	/** The ingredients the block has, each with its item. */
+	items: { group: number; index: number; itemId: string }[];
+	/** Entries that link it without a block, and how much each needs, in the servings it makes today. */
+	missing: Need[];
+};
 
 /**
  * Where a planned list entry came from, as the reader may see it. Only a
@@ -62,6 +106,8 @@ export type ShoppingItem = {
 	/** Already scaled and rounded by the server. */
 	quantity: number | null;
 	unit: string | null;
+	/** What the quantity counts on a line that linked a recipe with nothing to buy behind it. */
+	linkedAs?: LinkForm;
 	note: string | null;
 	group: string | null;
 	department: Department;
@@ -232,6 +278,10 @@ export const importIntoShoppingList = (id: string, text: string, signal?: AbortS
 
 export const getShoppingList = (id: string) => api<ShoppingList>(base(id));
 
+/** The linked recipes with a block on a list, and which of their ingredients it has. */
+export const listLinkedRecipes = (id: string) =>
+	api<{ items: LinkedOnList[] }>(`${base(id)}/linked-recipes`);
+
 export const renameShoppingList = (id: string, name: string) =>
 	send<ShoppingList>(base(id), 'PATCH', { name });
 
@@ -239,11 +289,29 @@ export const deleteShoppingList = (id: string) => send<void>(base(id), 'DELETE')
 
 export const addRecipeToList = (
 	id: string,
-	input: { recipeId: string; servings: number; ingredients: { group: number; index: number }[] }
+	input: {
+		recipeId: string;
+		servings: number;
+		ingredients: { group: number; index: number }[];
+		linked?: LinkedAdd[];
+	}
 ) => send<ShoppingList>(`${base(id)}/recipes`, 'POST', input);
 
 export const setEntryServings = (id: string, entryId: string, servings: number) =>
 	send<ShoppingList>(`${base(id)}/recipes/${encodeURIComponent(entryId)}`, 'PATCH', { servings });
+
+/** Whether a linked recipe's block is bought as whole recipes; any other entry is refused. */
+export const setEntryWhole = (id: string, entryId: string, whole: boolean) =>
+	send<ShoppingList>(`${base(id)}/recipes/${encodeURIComponent(entryId)}`, 'PATCH', { whole });
+
+const link = (id: string, entryId: string, recipeId: string) =>
+	`${base(id)}/recipes/${encodeURIComponent(entryId)}/links/${encodeURIComponent(recipeId)}`;
+
+/** Puts what an entry needs of a linked recipe back on the list, or takes it off. */
+export const addEntryLink = (id: string, entryId: string, recipeId: string) =>
+	send<ShoppingList>(link(id, entryId, recipeId), 'PUT');
+export const removeEntryLink = (id: string, entryId: string, recipeId: string) =>
+	send<ShoppingList>(link(id, entryId, recipeId), 'DELETE');
 
 export const removeEntry = (id: string, entryId: string, { keepalive = false } = {}) =>
 	api<ShoppingList>(`${base(id)}/recipes/${encodeURIComponent(entryId)}`, {

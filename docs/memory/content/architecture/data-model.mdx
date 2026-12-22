@@ -55,8 +55,11 @@ erDiagram
   shopping_lists ||--o{ shopping_list_members : shares
   shopping_lists ||--o{ shopping_list_entries : holds
   shopping_lists ||--o{ shopping_list_items : holds
+  shopping_list_entries ||--o{ shopping_list_entry_needs : needs
+  shopping_list_entries |o--o{ shopping_list_entry_needs : linked
   shopping_list_entries |o--o{ shopping_list_items :
   recipes |o--o{ shopping_list_entries :
+  recipes |o--o{ shopping_list_entry_needs :
   users |o--o{ shopping_list_items :
   users |o--o{ shopping_list_items :
   users |o--o{ shopping_department_overrides :
@@ -265,6 +268,17 @@ erDiagram
     text added_by FK
     integer base_servings
     integer servings
+    integer linked
+    integer whole_batch
+  }
+  shopping_list_entry_needs {
+    text entry_id PK
+    integer position PK
+    text linked_entry_id FK
+    text recipe_id FK
+    text title
+    real need
+    integer batch
   }
   shopping_list_items {
     text id PK
@@ -272,6 +286,7 @@ erDiagram
     text entry_id FK
     text name_key
     real quantity
+    text linked_as
     text added_by FK
     text checked_at
     text checked_by FK
@@ -350,7 +365,7 @@ erDiagram
 
 ## Deleting rows
 
-**Deletes cascade, with two kinds of exceptions.** A column that names who did something (an author, uploader, issuer, editor, ticker or adder) is `ON DELETE SET NULL`, so the row outlives the person and reads as a former member's. A reference to a recipe or a recipe photo from a row that keeps its own copy (a list or plan entry with its title, an ingredient line that links a recipe, a comment photo) is `SET NULL` too. Each feature page names its own columns; the migrations hold the list.
+**Deletes cascade, with two kinds of exceptions.** A column that names who did something (an author, uploader, issuer, editor, ticker or adder) is `ON DELETE SET NULL`, so the row outlives the person and reads as a former member's. A reference to a recipe or a recipe photo from a row that keeps its own copy (a list or plan entry with its title, an ingredient line that links a recipe, a comment photo) is `SET NULL` too. So are `linked_entry_id` and `recipe_id` of `shopping_list_entry_needs`. Each feature page names its own columns; the migrations hold the list.
 
 **A foreign-key child column gets an index.** SQLite finds a parent's children by the child column, so a cascade or `SET NULL` without one scans the whole table per deleted row (`shopping_list_items_entry_idx`, `step_photos_image_idx`, `meal_plan_entries_recipe_idx`, `comment_images_recipe_image_idx`).
 
@@ -391,6 +406,7 @@ erDiagram
 | `tasty` | [Tasty](/features/tasty) |
 | `recipe_comments`, `recipe_comment_reads`, `comment_images` | [Recipe comments](/features/recipe-comments) |
 | `shopping_lists`, `shopping_list_members`, `shopping_list_entries`, `shopping_list_items`, `shopping_department_overrides` | [Shopping lists](/features/shopping-lists) |
+| `shopping_list_entry_needs`, `hidden_shopping_entries`, `shopping_list_entries.linked` and `whole_batch` | [Linked recipes on a shopping list](/features/linked-recipes-shopping) |
 | `shopping_list_entries.plan_entry_id` | [Plan to shopping list](/features/meal-plan-shopping) |
 | `meal_plans`, `meal_plan_members`, `meal_plan_entries`, `meal_plan_staples`, `calendar_feeds` | [Meal plan](/features/meal-plan) |
 | `push_subscriptions`, `timer_alarms`, `vapid_key` | [Push](/features/push) |

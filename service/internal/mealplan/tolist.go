@@ -103,7 +103,7 @@ func (s *Service) ToList(ctx context.Context, userID, planID, from, to string, i
 			skip[e.ID] = true
 			adds = append(adds, shopping.PlannedRecipe{PlanEntryID: e.ID, RecipeID: *e.RecipeID, Servings: int(*e.Servings), Include: pick.Include})
 		}
-		return s.lists.AddPlanned(ctx, q, userID, listID, adds)
+		return s.lists.AddPlanned(ctx, q, userID, listID, adds, nil)
 	})
 	if err != nil {
 		return Plan{}, "", err

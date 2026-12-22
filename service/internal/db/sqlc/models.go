@@ -88,6 +88,10 @@ type Favorite struct {
 	CreatedAt string
 }
 
+type HiddenShoppingEntry struct {
+	ID string
+}
+
 type Image struct {
 	ID        string
 	RecipeID  string
@@ -341,6 +345,18 @@ type ShoppingListEntry struct {
 	CreatedAt    string
 	PlanEntryID  *string
 	AddedBy      *string
+	Linked       int64
+	WholeBatch   int64
+}
+
+type ShoppingListEntryNeed struct {
+	EntryID       string
+	Position      int64
+	LinkedEntryID *string
+	RecipeID      *string
+	Title         string
+	Need          float64
+	Batch         int64
 }
 
 type ShoppingListItem struct {
@@ -358,6 +374,7 @@ type ShoppingListItem struct {
 	CheckedAt *string
 	CheckedBy *string
 	CreatedAt string
+	LinkedAs  string
 }
 
 type ShoppingListMember struct {

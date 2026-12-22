@@ -9,6 +9,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/shopping"
 )
 
@@ -23,9 +24,17 @@ func init() {
 	inputs["add_recipe_to_shopping_list"] = input[addRecipeIn](func(p map[string]*jsonschema.Schema) {
 		p["servings"].Minimum, p["servings"].Maximum = new(1.0), new(99.0)
 		p["ingredients"].MinItems = new(1)
-		pick := p["ingredients"].Items.Properties
-		pick["group"].Minimum, pick["group"].Description = new(0.0), "The ingredient group, counted from 0, as in get_recipe"
-		pick["index"].Minimum, pick["index"].Description = new(0.0), "The ingredient within its group, counted from 0"
+		p["linked"].MaxItems = new(recipe.MaxLinks)
+		linked := p["linked"].Items.Properties
+		linked["recipeId"].Description = "The linked recipe's id, a linkedRecipeId of the recipe's ingredients"
+		linked["include"].MinItems = new(1)
+		linked["include"].Description = "Which of the linked recipe's own ingredients to add; defaults to all of them"
+		linked["whole"].Description = "true buys whole recipes: the amounts round up to the next full one"
+		for _, picks := range []*jsonschema.Schema{p["ingredients"], linked["include"]} {
+			pick := picks.Items.Properties
+			pick["group"].Minimum, pick["group"].Description = new(0.0), "The ingredient group, counted from 0, as in get_recipe"
+			pick["index"].Minimum, pick["index"].Description = new(0.0), "The ingredient within its group, counted from 0"
+		}
 	})
 	inputs["add_shopping_items"] = input[addItemsIn](func(p map[string]*jsonschema.Schema) {
 		p["items"].MinItems, p["items"].MaxItems = new(1), new(maxShoppingLines)
@@ -71,6 +80,7 @@ type addRecipeIn struct {
 	Slug        string                    `json:"slug,omitempty" jsonschema:"The recipe's slug, as in its URL"`
 	Servings    *int                      `json:"servings,omitempty" jsonschema:"Servings to shop for, 1 to 99; defaults to the recipe's own"`
 	Ingredients []shopping.IngredientPick `json:"ingredients,omitempty" jsonschema:"Which ingredients to add, by group and index as in get_recipe, both counted from 0; defaults to all of them"`
+	Linked      []shopping.LinkedAdd      `json:"linked,omitempty" jsonschema:"How single linked recipes go on the list; one left out goes on with all its ingredients, as much as is needed"`
 }
 
 type addItemsIn struct {
@@ -116,7 +126,7 @@ func addListShoppingLists(s *mcp.Server, c caller) {
 func addGetShoppingList(s *mcp.Server, c caller) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_shopping_list",
-		Description: "Read one shopping list: its recipe entries and its items. Item amounts are already scaled to each entry's servings. Items with the same nameKey are one row in the app. Each item has a department and a checked flag; its id is what check_shopping_items and remove_shopping_items take. Entry ids feed remove_recipe_from_shopping_list.",
+		Description: "Read one shopping list: its recipe entries and its items. Item amounts are already scaled to each entry's servings, those of a linked entry to linked.bought. They are unrounded, such as 833.3333333333334 g, except that one scaled in a unit other than mg, g, kg, ml, cl, dl or l is a whole number from 10 up: round them for the reader. An entry with linked is a recipe that the entries in linked.for need: need and bought count its servings, whole says it is bought as whole recipes, and its own servings field means nothing. An entry's links name the linked recipes it needs; one with entryId null was left off the list. On an item with linkedAs the quantity counts servings or whole recipes of the recipe it names. Items with the same nameKey are one row in the app. Each item has a department and a checked flag; its id is what check_shopping_items and remove_shopping_items take. Entry ids feed remove_recipe_from_shopping_list.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listIn) (*mcp.CallToolResult, any, error) {
 		l, err := c.lists.Get(ctx, c.user.ID, in.ListID)
@@ -147,7 +157,7 @@ func addRecipeToShoppingList(s *mcp.Server, c caller) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "add_recipe_to_shopping_list",
 		InputSchema: c.in["add_recipe_to_shopping_list"],
-		Description: "Copy a recipe's ingredients onto a shopping list as one entry. Pass exactly one of recipeId or slug. Without servings the recipe's own are used; without ingredients all are added. Amounts come back already scaled to the servings, and items with the same nameKey merge into one row in the app.",
+		Description: "Copy a recipe's ingredients onto a shopping list as one entry. Pass exactly one of recipeId or slug. Without servings the recipe's own are used; without ingredients all are added. Amounts come back already scaled to the servings and unrounded, except that one scaled in a unit other than mg, g, kg, ml, cl, dl or l is a whole number from 10 up; items with the same nameKey merge into one row in the app. An ingredient that links another recipe puts that recipe on the list as an entry of its own, once for all recipes that need it; linked picks its ingredients or buys whole recipes. " + shopping.NeedFirst,
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in addRecipeIn) (*mcp.CallToolResult, any, error) {
 		r, err := c.recipe(ctx, "recipeId", in.RecipeID, in.Slug)
@@ -169,7 +179,7 @@ func addRecipeToShoppingList(s *mcp.Server, c caller) {
 		if len(picks) == 0 {
 			return nil, nil, fmt.Errorf("recipe %q has no ingredients; nothing was added", r.Title)
 		}
-		l, err := c.lists.AddRecipe(ctx, c.user.ID, in.ListID, r.ID, servings, picks)
+		l, err := c.lists.AddRecipe(ctx, c.user.ID, in.ListID, r.ID, servings, picks, in.Linked)
 		if err != nil {
 			return nil, nil, shoppingError(ctx, err)
 		}
@@ -239,7 +249,7 @@ func addClearCheckedShoppingItems(s *mcp.Server, c caller) {
 func addRemoveRecipeFromShoppingList(s *mcp.Server, c caller) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "remove_recipe_from_shopping_list",
-		Description: "Take one recipe off a shopping list with all its items. Takes an entry id from get_shopping_list. A recipe that came from a meal plan is released, so put_meal_plan_on_list adds it again.",
+		Description: "Take one recipe off a shopping list with all its items, and the linked recipes nothing else on the list needs. Takes an entry id from get_shopping_list. A recipe that came from a meal plan is released, so put_meal_plan_on_list adds it again.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), IdempotentHint: true, OpenWorldHint: new(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listEntryIn) (*mcp.CallToolResult, any, error) {
 		l, err := c.lists.RemoveEntry(ctx, c.user.ID, in.ListID, in.EntryID)

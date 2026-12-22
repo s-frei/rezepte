@@ -1,0 +1,73 @@
+---
+title: Linked recipes on a shopping list
+description: The block a linked recipe gets on a list, how much of it is bought, and when it leaves
+---
+
+A recipe that another one links goes on a shopping list as a block of its own: the plum cake brings its yeast dough, and a second cake that needs the same dough adds to that block. The service side is `service/internal/shopping/linked.go`, on top of `recipe.LinkedNeeds` in `service/internal/recipe/links.go`; the link itself is on [Linked recipes](/features/linked-recipes).
+
+<Callout type="warn" title="Traps">
+
+- A new read, count or delete of list rows leaves out `hidden_shopping_entries`, never only the entries of removed plan entries ([hidden blocks](#hidden-blocks)).
+- An entry without items of its own can still be needed on the list ([when a block leaves](#when-a-block-leaves)).
+- A later migration that rebuilds a table `hidden_shopping_entries` names has to drop that view first and create it again after.
+
+</Callout>
+
+## How it works
+
+### One block per linked recipe
+
+**A linked recipe is one entry per list, `shopping_list_entries.linked`, whoever needs it.** A unique index holds that. Each entry that needs it has a row in `shopping_list_entry_needs` with the servings it needs at its own base servings, the `batch` they are counted in, and the `recipe_id`, which outlives the block. The line that links becomes no item. The same recipe put on the list by itself is an ordinary entry beside the block.
+
+**`LinkedNeeds` says what a list takes of a recipe.** Lines that link the same recipe add up. A nested link is an item with its title and no amount, because links are followed one level deep. A link whose recipe is deleted or has no ingredients stays an ordinary item with its amount.
+
+**A second recipe joins the block, and only the ingredients it lacks are added** (`lacking`), so ticks stay. Its name stays too: pointers read the block's title, though the recipe was renamed since.
+
+**The block goes on counting in the servings and the batch its recipe had when it was added.** A need added after the recipe's servings changed is converted to them. `batchRatio` tells a recount (500 g, now for 6) from a larger batch (1000 g for 6). The first line decides that has an amount on both sides and a name the recipe lists once; without one, the batch counts as unchanged (`TestBatchRatioLine`).
+
+**A caller refines single linked recipes with `linked`:** which ingredients, and whether to buy whole recipes. A linked recipe it does not name goes on with everything, which is what a script or MCP gets. A recipe no picked line links is ignored, one given twice is a 422.
+
+### How much is bought
+
+**Need is computed on read, as a fraction, and nothing rounds it.** `placeLinked` sums the needs at each entry's current servings, so a change of servings or of the plan reaches the block by itself. `Bought` rounds up to full recipes only with `whole_batch`. The items scale to `bought` as every list item does ([Adding and scaling](/features/shopping-lists#adding-and-scaling)).
+
+**Whole recipes are a flag of the block.** `PATCH …/recipes/{entryId}` takes `whole` for a linked block and `servings` for any other entry, exactly one of them; the wrong one is a 422 at its field. It outlasts later adds (`TestWholeOutlastsLaterAdds`) and goes with the block (`TestWholeIsNotRemembered`). With it, `bought / baseServings` is the number of recipes.
+
+### Order and pointers
+
+**`get` puts a linked block right behind the first entry that needs it**, so the order the client receives is the one it shows. `Entry.links` names every linked recipe an entry needs, with `entryId` null while no block counts that need.
+
+**The overview leaves linked blocks out of a list's recipes** (`TestOverviewLeavesLinkedBlocksOut`), since nobody picked them. Their items count like all others.
+
+### When a block leaves
+
+**`dropEmptyEntries` ends blocks.** A linked block goes once it has no items or no entry needs it. An ordinary entry without items stays while it still needs a block, or bought broccoli would take the unbought dough off the list (`TestEntryStaysWhileItNeedsABlock`). A block a person removes leaves the needs of its users behind.
+
+### Hidden blocks
+
+**The view `hidden_shopping_entries` says which entries no reader sees:** those of a removed plan entry, and linked blocks that only such entries need. They stay stored with their ticks until the plan entry is restored or purged ([Removed entries](/features/meal-plan-shopping#removed-entries)). A block whose last user was purged stays hidden until the next add clears it, so its ticks never come back.
+
+**An add that needs a hidden block starts it over** (`startOver`): nothing ticked, bought by need, since what was bought for the removed meal is gone by then (`TestAddStartsAHiddenBlockOver`). The row itself stays, so restoring that meal joins the same block, without its old ticks.
+
+**Migration 0044's Down deletes hidden blocks** and turns the others into ordinary entries at their recipe's servings. A meal restored after the downgrade comes back without its linked recipe.
+
+## Why it is this way
+
+**A block of its own rather than more items in the linking recipe's**, because two cakes that share a dough need one amount of flour, and because a dough is bought or skipped as one thing.
+
+**The need is stored and the amount computed**, so removing one of two cakes is a plain delete.
+
+## Rejected
+
+- **Rounding the need to whole servings.** Half a serving of dough would buy a whole one.
+- **A servings stepper on a linked block.** Two sources would claim the same amount.
+
+## Limits
+
+- Leftovers of a whole recipe are not tracked.
+- A list keeps the linked recipe as it was when it was added, like every copy on a list. Buying whole then rounds to the batch of that time.
+- A larger batch at the same servings is not noticed.
+- One edited line can mislead `batchRatio`, if only the deciding amount changed along with the servings.
+- A swapped ingredient stands twice in a joined block, each time for the whole need. So does one whose unit or group changed.
+- A block started over keeps every item it had, also those the new add left out.
+- A need left without a block counts as that many batches once the recipe was edited: with twice the servings and twice the batch it buys twice as much.

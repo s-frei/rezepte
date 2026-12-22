@@ -488,3 +488,58 @@ func TestEditToLinkedRecipeShowsInUser(t *testing.T) {
 		t.Fatalf("the locked tarte shows %+v, want the edited flour", got)
 	}
 }
+
+func TestLinkedServings(t *testing.T) {
+	for _, c := range []struct {
+		quantity float64
+		form     recipe.LinkForm
+		want     float64
+	}{
+		{1, recipe.LinkServings, 1},
+		{0.5, recipe.LinkServings, 0.5},
+		{1, recipe.LinkRecipes, 3},
+		{2, recipe.LinkRecipes, 6},
+	} {
+		if got := recipe.LinkedServings(linked("Dough", "id", c.quantity, c.form), 3); got != c.want {
+			t.Errorf("%v %s of a recipe for 3 = %v servings, want %v", c.quantity, c.form, got, c.want)
+		}
+	}
+}
+
+func TestLinkedNeedsSumsLinesAndKeepsOrder(t *testing.T) {
+	svc, uid := setup(t)
+	spice := mustCreate(t, svc, uid, doc("Spice mix", 10, recipe.Ingredient{Name: "Cumin"}))
+	dough := mustCreate(t, svc, uid, doc("Dough", 3, recipe.Ingredient{Quantity: new(500.0), Unit: new("g"), Name: "Flour"}, linked("our spices", spice.ID, 2, recipe.LinkServings)))
+	custard := mustCreate(t, svc, uid, doc("Custard", 4, recipe.Ingredient{Name: "Eggs"}))
+	stock := mustCreate(t, svc, uid, doc("Stock", 2))
+	gone := mustCreate(t, svc, uid, doc("Gone", 2, recipe.Ingredient{Name: "Air"}))
+	pie := mustCreate(t, svc, uid, doc("Pie", 1,
+		linked("base", dough.ID, 1, recipe.LinkServings), linked("custard", custard.ID, 1, recipe.LinkRecipes),
+		linked("lid", dough.ID, 1, recipe.LinkServings), linked("my stock", stock.ID, 2, recipe.LinkRecipes),
+		linked("old glaze", gone.ID, 1, recipe.LinkServings)))
+	if err := svc.Delete(t.Context(), gone.ID, adminActor(uid)); err != nil {
+		t.Fatal(err)
+	}
+
+	groups, needs, err := recipe.LinkedNeeds(t.Context(), sqlc.New(testConns[t]), pie.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(needs) != 2 || needs[0].Title != "Dough" || needs[0].Need != 2 || needs[0].Servings != 3 || needs[1].Title != "Custard" || needs[1].Need != 4 {
+		t.Fatalf("needs = %+v, want 2 servings of the dough, then 4 of the custard", needs)
+	}
+	nested := needs[0].Groups[0].Ingredients[1]
+	if nested.Name != "Spice mix" || nested.Quantity == nil || nested.LinkedAs != recipe.LinkServings || nested.LinkedRecipeID != nil {
+		t.Errorf("nested link = %+v, want a line with its title and amount", nested)
+	}
+	lines := groups[0].Ingredients
+	if lines[0].LinkedRecipeID == nil || lines[2].LinkedRecipeID == nil {
+		t.Errorf("the dough's lines lost their link: %+v", lines)
+	}
+	if want := (recipe.Ingredient{Quantity: new(2.0), Name: "Stock", LinkedRecipeID: &stock.ID, LinkedAs: recipe.LinkRecipes}); !reflect.DeepEqual(lines[3], want) {
+		t.Errorf("link without ingredients = %+v, want %+v", lines[3], want)
+	}
+	if lines[4].Name != "Gone" || lines[4].LinkedRecipeID != nil || *lines[4].Quantity != 1 {
+		t.Errorf("deleted link = %+v", lines[4])
+	}
+}

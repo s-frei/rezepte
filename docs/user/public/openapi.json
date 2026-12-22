@@ -276,11 +276,22 @@
             "type": "string"
           },
           "ingredients": {
-            "description": "The recipe ingredients to copy, by group and position",
+            "description": "The recipe ingredients to copy, by group and position; one that links a recipe puts that recipe on the list as a block of its own",
             "items": {
               "$ref": "#/components/schemas/IngredientPick"
             },
             "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "linked": {
+            "description": "How single linked recipes go on the list; one left out goes on with all its ingredients, as much as is needed",
+            "items": {
+              "$ref": "#/components/schemas/LinkedAdd"
+            },
+            "maxItems": 20,
             "type": [
               "array",
               "null"
@@ -2289,6 +2300,17 @@
           "id": {
             "type": "string"
           },
+          "linked": {
+            "$ref": "#/components/schemas/LinkedBlock",
+            "description": "Set on the block of a linked recipe: its amounts follow the entries that need it, and its servings mean nothing"
+          },
+          "links": {
+            "description": "The linked recipes this entry needs, each a block of its own on the list",
+            "items": {
+              "$ref": "#/components/schemas/EntryLink"
+            },
+            "type": "array"
+          },
           "planAddedBy": {
             "oneOf": [
               {
@@ -2361,12 +2383,67 @@
           "baseServings",
           "servings",
           "planDay",
+          "links",
           "planId",
           "planEntryId",
           "planMember",
           "planName",
           "planPersonal",
           "planAddedBy"
+        ],
+        "type": "object"
+      },
+      "EntryBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/EntryBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "servings": {
+            "description": "New servings; not for the block of a linked recipe, whose amounts follow the entries that need it",
+            "format": "int64",
+            "maximum": 99,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "whole": {
+            "description": "Buy whole recipes; only for the block of a linked recipe. Give this or servings",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "EntryLink": {
+        "additionalProperties": false,
+        "properties": {
+          "entryId": {
+            "description": "The linked recipe's block; null when it was left out or is no longer on the list",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipeId": {
+            "description": "The linked recipe; null once it is deleted",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entryId",
+          "recipeId",
+          "title"
         ],
         "type": "object"
       },
@@ -3763,6 +3840,14 @@
           "id": {
             "type": "string"
           },
+          "linkedAs": {
+            "description": "What the quantity counts on a line that linked a recipe with nothing to buy behind it: recipes (2 ×) or servings",
+            "enum": [
+              "recipes",
+              "servings"
+            ],
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -3776,6 +3861,7 @@
             ]
           },
           "quantity": {
+            "description": "The amount, unrounded (833.3333333333334), except that one scaled in a unit other than mg, g, kg, ml, cl, dl or l is a whole number from 10 up: round it for display",
             "format": "double",
             "type": [
               "number",
@@ -4072,6 +4158,68 @@
         ],
         "type": "object"
       },
+      "LinkedAdd": {
+        "additionalProperties": false,
+        "properties": {
+          "include": {
+            "description": "The linked recipe's ingredients to copy, by its own group and position; left out, all of them",
+            "items": {
+              "$ref": "#/components/schemas/IngredientPick"
+            },
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "recipeId": {
+            "description": "A recipe the added one links; any other is ignored",
+            "minLength": 1,
+            "type": "string"
+          },
+          "whole": {
+            "description": "Buy whole recipes: the amounts round up to the next full one. False leaves a block already on the list as it is",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "recipeId"
+        ],
+        "type": "object"
+      },
+      "LinkedBlock": {
+        "additionalProperties": false,
+        "properties": {
+          "bought": {
+            "description": "Servings the items are scaled to: need, or with whole the next full recipe, so that bought / baseServings is how many recipes that is",
+            "format": "double",
+            "type": "number"
+          },
+          "for": {
+            "description": "The entries that need it, in list order",
+            "items": {
+              "$ref": "#/components/schemas/NeedRef"
+            },
+            "type": "array"
+          },
+          "need": {
+            "description": "Servings the entries in for need together, a fraction where they need one",
+            "format": "double",
+            "type": "number"
+          },
+          "whole": {
+            "description": "Bought as whole recipes",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "need",
+          "bought",
+          "whole",
+          "for"
+        ],
+        "type": "object"
+      },
       "LinkedIdentity": {
         "additionalProperties": false,
         "properties": {
@@ -4092,6 +4240,30 @@
         },
         "required": [
           "linkedAt"
+        ],
+        "type": "object"
+      },
+      "LinkedItem": {
+        "additionalProperties": false,
+        "properties": {
+          "group": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "index": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "itemId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "itemId",
+          "group",
+          "index"
         ],
         "type": "object"
       },
@@ -4120,6 +4292,64 @@
           "id",
           "name",
           "openCount"
+        ],
+        "type": "object"
+      },
+      "LinkedOnList": {
+        "additionalProperties": false,
+        "properties": {
+          "batch": {
+            "description": "What one recipe makes today, in the servings its block counts in; differs from the block's baseServings when the recipe became larger or smaller",
+            "format": "double",
+            "type": "number"
+          },
+          "items": {
+            "description": "The ingredients the block has already, which another add only raises",
+            "items": {
+              "$ref": "#/components/schemas/LinkedItem"
+            },
+            "type": "array"
+          },
+          "missing": {
+            "description": "The entries that need it and have none of it on the list, in the servings it makes today; the recipe added by itself goes to them first, unless an ingredient added with it links another recipe",
+            "items": {
+              "$ref": "#/components/schemas/NeedRef"
+            },
+            "type": "array"
+          },
+          "recipeId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipeId",
+          "batch",
+          "items",
+          "missing"
+        ],
+        "type": "object"
+      },
+      "LinkedOnListSet": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/LinkedOnListSet.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedOnList"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -4676,6 +4906,32 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "NeedRef": {
+        "additionalProperties": false,
+        "properties": {
+          "entryId": {
+            "type": "string"
+          },
+          "need": {
+            "description": "Servings of the linked recipe this entry needs at its own servings",
+            "format": "double",
+            "type": "number"
+          },
+          "title": {
+            "type": "string"
+          },
+          "typed": {
+            "description": "The need is the number its recipe's line has, so it reads as typed (2.6); any other is rounded for display",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entryId",
+          "title",
+          "need"
         ],
         "type": "object"
       },
@@ -7352,30 +7608,6 @@
           "value",
           "original",
           "display"
-        ],
-        "type": "object"
-      },
-      "ServingsBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "https://example.com/api/v1/schemas/ServingsBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "servings": {
-            "format": "int64",
-            "maximum": 99,
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "servings"
         ],
         "type": "object"
       },
@@ -20558,6 +20790,78 @@
         ]
       }
     },
+    "/api/v1/shopping-lists/{id}/linked-recipes": {
+      "get": {
+        "description": "For every linked recipe that has a block on the list: which of its ingredients the block has already (`items`). Adding a recipe that needs it raises those and adds the others. `missing` names the entries that need it and have none of it on the list; a recipe that entries only miss has no block, so its `items` is empty.",
+        "operationId": "list-linked-recipes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkedOnListSet"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "lists:read"
+            ]
+          }
+        ],
+        "summary": "Compare a list's linked recipes with its items",
+        "tags": [
+          "shopping-lists"
+        ]
+      }
+    },
     "/api/v1/shopping-lists/{id}/members/{userId}": {
       "delete": {
         "operationId": "remove-shopping-list-member",
@@ -20899,6 +21203,7 @@
     },
     "/api/v1/shopping-lists/{id}/recipes": {
       "post": {
+        "description": "If recipes on the list miss this one, their need is filled first, whatever servings you ask for; only servings beyond it become an entry of its own. Not when an ingredient you add links another recipe.",
         "operationId": "add-recipe-to-shopping-list",
         "parameters": [
           {
@@ -21080,7 +21385,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ServingsBody"
+                "$ref": "#/components/schemas/EntryBody"
               }
             }
           },
@@ -21138,7 +21443,181 @@
             ]
           }
         ],
-        "summary": "Change the servings of a recipe on a list",
+        "summary": "Change the servings of a recipe on a list, or whether a linked one is bought whole",
+        "tags": [
+          "shopping-lists"
+        ]
+      }
+    },
+    "/api/v1/shopping-lists/{id}/recipes/{entryId}/links/{recipeId}": {
+      "delete": {
+        "description": "Takes what the entry needs of a linked recipe off its block. The block goes when nothing else needs it, and with it that it was bought as whole recipes. Idempotent: one that is off stays off. 404 for a recipe the entry does not link.",
+        "operationId": "remove-shopping-entry-link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entryId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recipeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/List"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "lists:write"
+            ]
+          }
+        ],
+        "summary": "Leave a linked recipe off the list",
+        "tags": [
+          "shopping-lists"
+        ]
+      },
+      "put": {
+        "description": "Adds what the entry needs of a linked recipe that was left off or removed, with all its ingredients: to its block, or as a new one that is bought by need, not as whole recipes. Idempotent: one that is on the list stays as it is. 404 for a recipe the entry does not link.",
+        "operationId": "add-shopping-entry-link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entryId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recipeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/List"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "lists:write"
+            ]
+          }
+        ],
+        "summary": "Put a linked recipe back on the list",
         "tags": [
           "shopping-lists"
         ]

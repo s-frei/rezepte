@@ -18,16 +18,22 @@ type (
 		Items       []Summary    `json:"items" nullable:"false"`
 		Invitations []Invitation `json:"invitations" nullable:"false"`
 	}
+	// LinkedOnListSet is the response body of the list-linked-recipes operation.
+	LinkedOnListSet struct {
+		Items []LinkedOnList `json:"items" nullable:"false"`
+	}
 	nameBody struct {
 		Name string `json:"name" minLength:"1" maxLength:"80" pattern:"\\S" doc:"List name; surrounding whitespace is trimmed"`
 	}
 	addRecipeBody struct {
 		RecipeID    string           `json:"recipeId" minLength:"1"`
 		Servings    int              `json:"servings" minimum:"1" maximum:"99"`
-		Ingredients []IngredientPick `json:"ingredients" minItems:"1" doc:"The recipe ingredients to copy, by group and position"`
+		Ingredients []IngredientPick `json:"ingredients" minItems:"1" doc:"The recipe ingredients to copy, by group and position; one that links a recipe puts that recipe on the list as a block of its own"`
+		Linked      []LinkedAdd      `json:"linked,omitempty" maxItems:"20" doc:"How single linked recipes go on the list; one left out goes on with all its ingredients, as much as is needed"`
 	}
-	servingsBody struct {
-		Servings int `json:"servings" minimum:"1" maximum:"99"`
+	entryBody struct {
+		Servings *int  `json:"servings,omitempty" minimum:"1" maximum:"99" doc:"New servings; not for the block of a linked recipe, whose amounts follow the entries that need it"`
+		Whole    *bool `json:"whole,omitempty" doc:"Buy whole recipes; only for the block of a linked recipe. Give this or servings"`
 	}
 	textBody struct {
 		Text     string   `json:"text" minLength:"1" maxLength:"200" pattern:"\\S" doc:"Free text such as \"2 l Milch\", or only the name when quantity or unit is given"`
@@ -72,6 +78,11 @@ type (
 		ID      string `path:"id"`
 		EntryID string `path:"entryId"`
 	}
+	entryLinkIn struct {
+		ID       string `path:"id"`
+		EntryID  string `path:"entryId"`
+		RecipeID string `path:"recipeId"`
+	}
 	inviteIn struct {
 		ID   string `path:"id"`
 		Body struct {
@@ -83,6 +94,7 @@ type (
 		UserID string `path:"userId"`
 	}
 	listOut   struct{ Body List }
+	linkedOut struct{ Body LinkedOnListSet }
 	emptyOut  struct{}
 	summaries struct{ Body SummaryList }
 
@@ -95,10 +107,10 @@ type (
 		ID   string `path:"id"`
 		Body addRecipeBody
 	}
-	servingsIn struct {
+	entryIn struct {
 		ID      string `path:"id"`
 		EntryID string `path:"entryId"`
-		Body    servingsBody
+		Body    entryBody
 	}
 	textIn struct {
 		ID   string `path:"id"`
@@ -203,6 +215,21 @@ func Register(api huma.API, svc *Service) {
 			return mutation(ctx, "", func(uid string) (List, error) { return svc.Get(ctx, uid, in.ID) })
 		})
 
+	linked := reader(op("list-linked-recipes", http.MethodGet, "/api/v1/shopping-lists/{id}/linked-recipes", "Compare a list's linked recipes with its items", http.StatusOK, 404))
+	linked.Description = "For every linked recipe that has a block on the list: which of its ingredients the block has already (`items`). Adding a recipe that needs it raises those and adds the others. " +
+		"`missing` names the entries that need it and have none of it on the list; a recipe that entries only miss has no block, so its `items` is empty."
+	huma.Register(api, linked, func(ctx context.Context, in *listID) (*linkedOut, error) {
+		uid, err := auth.CurrentUserID(ctx)
+		if err != nil {
+			return nil, err
+		}
+		items, err := svc.LinkedRecipes(ctx, uid, in.ID)
+		if err != nil {
+			return nil, Fail(err, "")
+		}
+		return &linkedOut{LinkedOnListSet{items}}, nil
+	})
+
 	stream := reader(op("stream-shopping-list", http.MethodGet, "/api/v1/shopping-lists/{id}/events", "Follow a shopping list's changes", http.StatusOK, 404))
 	stream.Description = "A Server-Sent Events stream: `retry: 3000` first, then `event: changed` once as you connect and after every change to the list, its JSON data carrying the list's `revision` " +
 		"(refetch the list to see what changed, unless the one you hold already has that revision), and a `: ping` comment every 25 seconds. The stream ends when the caller loses access to the list or the server shuts down."
@@ -253,23 +280,48 @@ func Register(api huma.API, svc *Service) {
 			return mutation(ctx, "", func(uid string) (List, error) { return svc.Accept(ctx, uid, in.ID) })
 		})
 
-	huma.Register(api, op("add-recipe-to-shopping-list", http.MethodPost, "/api/v1/shopping-lists/{id}/recipes", "Copy a recipe's ingredients onto a list", http.StatusOK, 404, 422),
+	addRecipe := op("add-recipe-to-shopping-list", http.MethodPost, "/api/v1/shopping-lists/{id}/recipes", "Copy a recipe's ingredients onto a list", http.StatusOK, 404, 422)
+	addRecipe.Description = NeedFirst
+	huma.Register(api, addRecipe,
 		func(ctx context.Context, in *addRecipeIn) (*listOut, error) {
 			return mutation(ctx, "ingredients", func(uid string) (List, error) {
-				return svc.AddRecipe(ctx, uid, in.ID, in.Body.RecipeID, in.Body.Servings, in.Body.Ingredients)
+				return svc.AddRecipe(ctx, uid, in.ID, in.Body.RecipeID, in.Body.Servings, in.Body.Ingredients, in.Body.Linked)
 			})
 		})
 
-	huma.Register(api, op("set-shopping-entry-servings", http.MethodPatch, "/api/v1/shopping-lists/{id}/recipes/{entryId}", "Change the servings of a recipe on a list", http.StatusOK, 404, 422),
-		func(ctx context.Context, in *servingsIn) (*listOut, error) {
+	huma.Register(api, op("set-shopping-entry-servings", http.MethodPatch, "/api/v1/shopping-lists/{id}/recipes/{entryId}", "Change the servings of a recipe on a list, or whether a linked one is bought whole", http.StatusOK, 404, 422),
+		func(ctx context.Context, in *entryIn) (*listOut, error) {
 			return mutation(ctx, "servings", func(uid string) (List, error) {
-				return svc.SetServings(ctx, uid, in.ID, in.EntryID, in.Body.Servings)
+				switch b := in.Body; {
+				case (b.Servings == nil) == (b.Whole == nil):
+					return List{}, invalid(problem.NeedsExactlyOne, "give either servings or whole")
+				case b.Whole != nil:
+					return svc.SetWhole(ctx, uid, in.ID, in.EntryID, *b.Whole)
+				default:
+					return svc.SetServings(ctx, uid, in.ID, in.EntryID, *b.Servings)
+				}
 			})
 		})
 
 	huma.Register(api, op("remove-shopping-entry", http.MethodDelete, "/api/v1/shopping-lists/{id}/recipes/{entryId}", "Remove a recipe and its items from a list", http.StatusOK, 404),
 		func(ctx context.Context, in *removeEntryIn) (*listOut, error) {
 			return mutation(ctx, "", func(uid string) (List, error) { return svc.RemoveEntry(ctx, uid, in.ID, in.EntryID) })
+		})
+
+	addLink := op("add-shopping-entry-link", http.MethodPut, "/api/v1/shopping-lists/{id}/recipes/{entryId}/links/{recipeId}", "Put a linked recipe back on the list", http.StatusOK, 404)
+	addLink.Description = "Adds what the entry needs of a linked recipe that was left off or removed, with all its ingredients: to its block, or as a new one that is bought by need, not as whole recipes. " +
+		"Idempotent: one that is on the list stays as it is. 404 for a recipe the entry does not link."
+	huma.Register(api, addLink,
+		func(ctx context.Context, in *entryLinkIn) (*listOut, error) {
+			return mutation(ctx, "", func(uid string) (List, error) { return svc.AddLink(ctx, uid, in.ID, in.EntryID, in.RecipeID) })
+		})
+
+	removeLink := op("remove-shopping-entry-link", http.MethodDelete, "/api/v1/shopping-lists/{id}/recipes/{entryId}/links/{recipeId}", "Leave a linked recipe off the list", http.StatusOK, 404)
+	removeLink.Description = "Takes what the entry needs of a linked recipe off its block. The block goes when nothing else needs it, and with it that it was bought as whole recipes. " +
+		"Idempotent: one that is off stays off. 404 for a recipe the entry does not link."
+	huma.Register(api, removeLink,
+		func(ctx context.Context, in *entryLinkIn) (*listOut, error) {
+			return mutation(ctx, "", func(uid string) (List, error) { return svc.RemoveLink(ctx, uid, in.ID, in.EntryID, in.RecipeID) })
 		})
 
 	huma.Register(api, op("add-shopping-item", http.MethodPost, "/api/v1/shopping-lists/{id}/items", "Add a free-text item", http.StatusOK, 404, 422),

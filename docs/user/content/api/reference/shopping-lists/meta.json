@@ -19,12 +19,15 @@
     "add-shopping-item",
     "check-shopping-items",
     "remove-shopping-items",
+    "list-linked-recipes",
     "remove-shopping-list-member",
     "accept-shopping-list-invitation",
     "leave-shopping-list",
     "preview-shopping-items",
     "add-recipe-to-shopping-list",
     "set-shopping-entry-servings",
-    "remove-shopping-entry"
+    "remove-shopping-entry",
+    "remove-shopping-entry-link",
+    "add-shopping-entry-link"
   ]
 }

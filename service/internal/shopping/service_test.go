@@ -82,7 +82,7 @@ func TestAddRecipeCopiesSelectedIngredientsAtServings(t *testing.T) {
 	ctx := context.Background()
 	e := setup(t)
 	r := e.hackfleisch(t)
-	l, err := e.svc.AddRecipe(ctx, e.a.ID, e.list(t).ID, r.ID, 6, []shopping.IngredientPick{{Group: 0, Index: 0}})
+	l, err := e.svc.AddRecipe(ctx, e.a.ID, e.list(t).ID, r.ID, 6, []shopping.IngredientPick{{Group: 0, Index: 0}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestAddRecipeCopiesSelectedIngredientsAtServings(t *testing.T) {
 	if l.Entries[0].BaseServings != 4 || l.Entries[0].Servings != 6 || l.Entries[0].RecipeSlug == nil || l.OpenCount != 1 {
 		t.Fatalf("entry/counts = %+v %d", l.Entries[0], l.OpenCount)
 	}
-	l, err = e.svc.AddRecipe(ctx, e.a.ID, l.ID, r.ID, 2, []shopping.IngredientPick{{Group: 0, Index: 1}})
+	l, err = e.svc.AddRecipe(ctx, e.a.ID, l.ID, r.ID, 2, []shopping.IngredientPick{{Group: 0, Index: 1}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestAddRecipeCopiesSelectedIngredientsAtServings(t *testing.T) {
 		t.Fatalf("salt = %+v", l.Items[1])
 	}
 	wantQty(t, l.Items[1], 0.5) // 1 Prise at 4 servings, scaled to 2
-	if _, err := e.svc.AddRecipe(ctx, e.a.ID, l.ID, r.ID, 2, []shopping.IngredientPick{{Group: 0, Index: 5}}); !errors.Is(err, shopping.ErrInvalid) {
+	if _, err := e.svc.AddRecipe(ctx, e.a.ID, l.ID, r.ID, 2, []shopping.IngredientPick{{Group: 0, Index: 5}}, nil); !errors.Is(err, shopping.ErrInvalid) {
 		t.Fatalf("out of range: %v", err)
 	}
 }
@@ -128,7 +128,7 @@ func TestBaselineServingsKeepTypedQuantities(t *testing.T) {
 		t.Fatal(err)
 	}
 	both := []shopping.IngredientPick{{Group: 0, Index: 0}, {Group: 0, Index: 1}}
-	l, err := e.svc.AddRecipe(ctx, e.a.ID, e.list(t).ID, r.ID, 4, both)
+	l, err := e.svc.AddRecipe(ctx, e.a.ID, e.list(t).ID, r.ID, 4, both, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestRecipeWithoutQuantityStaysWithout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := e.svc.AddRecipe(ctx, e.a.ID, e.list(t).ID, r.ID, 2, []shopping.IngredientPick{{Group: 0, Index: 0}})
+	l, err := e.svc.AddRecipe(ctx, e.a.ID, e.list(t).ID, r.ID, 2, []shopping.IngredientPick{{Group: 0, Index: 0}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestRecipeEditDoesNotReachList(t *testing.T) {
 	ctx := context.Background()
 	e := setup(t)
 	r := e.hackfleisch(t)
-	l, err := e.svc.AddRecipe(ctx, e.a.ID, e.list(t).ID, r.ID, 4, []shopping.IngredientPick{{Group: 0, Index: 0}})
+	l, err := e.svc.AddRecipe(ctx, e.a.ID, e.list(t).ID, r.ID, 4, []shopping.IngredientPick{{Group: 0, Index: 0}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestDeletedRecipeKeepsItems(t *testing.T) {
 	ctx := context.Background()
 	e := setup(t)
 	r := e.hackfleisch(t)
-	l, err := e.svc.AddRecipe(ctx, e.a.ID, e.list(t).ID, r.ID, 4, []shopping.IngredientPick{{Group: 0, Index: 0}})
+	l, err := e.svc.AddRecipe(ctx, e.a.ID, e.list(t).ID, r.ID, 4, []shopping.IngredientPick{{Group: 0, Index: 0}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,11 +208,11 @@ func TestDeletedRecipeKeepsItems(t *testing.T) {
 	}
 }
 
-func TestSetServingsRescalesAndKeepsTicks(t *testing.T) {
+func TestLowerServingsRescaleAndKeepTicks(t *testing.T) {
 	ctx := context.Background()
 	e := setup(t)
 	r := e.hackfleisch(t)
-	l, err := e.svc.AddRecipe(ctx, e.a.ID, e.list(t).ID, r.ID, 4, []shopping.IngredientPick{{Group: 0, Index: 0}})
+	l, err := e.svc.AddRecipe(ctx, e.a.ID, e.list(t).ID, r.ID, 4, []shopping.IngredientPick{{Group: 0, Index: 0}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestForeignListIsNotFound(t *testing.T) {
 	ctx := context.Background()
 	e := setup(t)
 	r := e.hackfleisch(t)
-	l, err := e.svc.AddRecipe(ctx, e.a.ID, e.list(t).ID, r.ID, 4, []shopping.IngredientPick{{Group: 0, Index: 0}})
+	l, err := e.svc.AddRecipe(ctx, e.a.ID, e.list(t).ID, r.ID, 4, []shopping.IngredientPick{{Group: 0, Index: 0}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func TestForeignListIsNotFound(t *testing.T) {
 		"Get":          func() error { _, err := e.svc.Get(ctx, b, id); return err },
 		"Rename":       func() error { _, err := e.svc.Rename(ctx, b, id, "Neu"); return err },
 		"Delete":       func() error { return e.svc.Delete(ctx, b, id) },
-		"AddRecipe":    func() error { _, err := e.svc.AddRecipe(ctx, b, id, r.ID, 2, nil); return err },
+		"AddRecipe":    func() error { _, err := e.svc.AddRecipe(ctx, b, id, r.ID, 2, nil, nil); return err },
 		"SetServings":  func() error { _, err := e.svc.SetServings(ctx, b, id, entryID, 2); return err },
 		"RemoveEntry":  func() error { _, err := e.svc.RemoveEntry(ctx, b, id, entryID); return err },
 		"AddFree":      func() error { _, err := e.svc.AddFree(ctx, b, id, "Milch"); return err },
@@ -366,7 +366,7 @@ func TestListsNewestFirstWithRecipes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.AddRecipe(ctx, e.a.ID, first.ID, r.ID, 3, []shopping.IngredientPick{{Group: 0, Index: 0}}); err != nil {
+	if _, err := e.svc.AddRecipe(ctx, e.a.ID, first.ID, r.ID, 3, []shopping.IngredientPick{{Group: 0, Index: 0}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	sums, err := e.svc.Lists(ctx, e.a.ID)
@@ -484,14 +484,14 @@ func TestAddRecipeUnknownRecipeAndEmptyInclude(t *testing.T) {
 	r := e.hackfleisch(t)
 	l := e.list(t)
 	ref := []shopping.IngredientPick{{Group: 0, Index: 0}}
-	if _, err := e.svc.AddRecipe(ctx, e.a.ID, l.ID, "no-such-recipe", 2, ref); !errors.Is(err, shopping.ErrRecipeNotFound) {
+	if _, err := e.svc.AddRecipe(ctx, e.a.ID, l.ID, "no-such-recipe", 2, ref, nil); !errors.Is(err, shopping.ErrRecipeNotFound) {
 		t.Errorf("unknown recipe: %v, want ErrRecipeNotFound", err)
 	}
 	// A foreign list wins over an unknown recipe.
-	if _, err := e.svc.AddRecipe(ctx, e.b.ID, l.ID, "no-such-recipe", 2, ref); !errors.Is(err, shopping.ErrNotFound) {
+	if _, err := e.svc.AddRecipe(ctx, e.b.ID, l.ID, "no-such-recipe", 2, ref, nil); !errors.Is(err, shopping.ErrNotFound) {
 		t.Errorf("foreign list: %v, want ErrNotFound", err)
 	}
-	if _, err := e.svc.AddRecipe(ctx, e.a.ID, l.ID, r.ID, 2, nil); !errors.Is(err, shopping.ErrInvalid) {
+	if _, err := e.svc.AddRecipe(ctx, e.a.ID, l.ID, r.ID, 2, nil, nil); !errors.Is(err, shopping.ErrInvalid) {
 		t.Errorf("empty include: %v, want ErrInvalid", err)
 	}
 }
@@ -558,7 +558,7 @@ func TestMemberCanReadAndChange(t *testing.T) {
 		func() (shopping.List, error) { return e.svc.Rename(ctx, m, l.ID, "Neu") },
 		func() (shopping.List, error) {
 			// Two items, so clearing the ticked one leaves the entry on the list.
-			return e.svc.AddRecipe(ctx, m, l.ID, r.ID, 4, []shopping.IngredientPick{{Group: 0, Index: 0}, {Group: 0, Index: 1}})
+			return e.svc.AddRecipe(ctx, m, l.ID, r.ID, 4, []shopping.IngredientPick{{Group: 0, Index: 0}, {Group: 0, Index: 1}}, nil)
 		},
 		func() (shopping.List, error) { return e.svc.AddFree(ctx, m, l.ID, "Milch") },
 	}
@@ -1031,7 +1031,7 @@ func TestEntriesCarryTheCoverShapeAndFocus(t *testing.T) {
 	}
 	l := e.list(t)
 	for _, r := range []recipe.Recipe{withCover, without} {
-		if _, err := e.svc.AddRecipe(ctx, e.a.ID, l.ID, r.ID, 4, []shopping.IngredientPick{{Group: 0, Index: 0}}); err != nil {
+		if _, err := e.svc.AddRecipe(ctx, e.a.ID, l.ID, r.ID, 4, []shopping.IngredientPick{{Group: 0, Index: 0}}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1067,7 +1067,7 @@ func (e env) entryRows(t *testing.T, listID string) int {
 
 func (e env) recipeOnList(t *testing.T) shopping.List {
 	t.Helper()
-	l, err := e.svc.AddRecipe(context.Background(), e.a.ID, e.list(t).ID, e.hackfleisch(t).ID, 4, []shopping.IngredientPick{{Group: 0, Index: 0}, {Group: 0, Index: 1}})
+	l, err := e.svc.AddRecipe(context.Background(), e.a.ID, e.list(t).ID, e.hackfleisch(t).ID, 4, []shopping.IngredientPick{{Group: 0, Index: 0}, {Group: 0, Index: 1}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

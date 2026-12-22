@@ -118,7 +118,7 @@ func (q *Queries) CountShoppingListsByCreator(ctx context.Context) ([]CountShopp
 
 const deleteCheckedShoppingItems = `-- name: DeleteCheckedShoppingItems :exec
 DELETE FROM shopping_list_items WHERE shopping_list_items.list_id = ? AND shopping_list_items.checked_at IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM shopping_list_entries he JOIN meal_plan_entries hp ON hp.id = he.plan_entry_id WHERE he.id = shopping_list_items.entry_id AND hp.removed_at IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = shopping_list_items.entry_id)
 `
 
 // Items of a removed plan entry's block stay, ticks and all, so Undo brings
@@ -131,10 +131,12 @@ func (q *Queries) DeleteCheckedShoppingItems(ctx context.Context, listID string)
 const deleteEmptyUnlinkedShoppingEntries = `-- name: DeleteEmptyUnlinkedShoppingEntries :exec
 DELETE FROM shopping_list_entries WHERE shopping_list_entries.list_id = ? AND shopping_list_entries.plan_entry_id IS NULL
   AND NOT EXISTS (SELECT 1 FROM shopping_list_items i WHERE i.entry_id = shopping_list_entries.id)
+  AND NOT EXISTS (SELECT 1 FROM shopping_list_entry_needs n WHERE n.entry_id = shopping_list_entries.id AND n.linked_entry_id IS NOT NULL)
 `
 
-// An entry without items and without a plan link serves nobody. A linked
-// one stays, hidden: the plan counts its meal as on the list.
+// An entry without items, without a linked block it needs and without a plan
+// link serves nobody. One with a plan link stays, hidden: the plan counts its
+// meal as on the list.
 func (q *Queries) DeleteEmptyUnlinkedShoppingEntries(ctx context.Context, listID string) error {
 	_, err := q.db.ExecContext(ctx, deleteEmptyUnlinkedShoppingEntries, listID)
 	return err
@@ -238,6 +240,57 @@ func (q *Queries) DeleteShoppingMembership(ctx context.Context, arg DeleteShoppi
 	return result.RowsAffected()
 }
 
+const deleteUnneededLinkedShoppingEntries = `-- name: DeleteUnneededLinkedShoppingEntries :exec
+DELETE FROM shopping_list_entries WHERE shopping_list_entries.list_id = ? AND shopping_list_entries.linked = 1
+  AND (NOT EXISTS (SELECT 1 FROM shopping_list_items i WHERE i.entry_id = shopping_list_entries.id)
+    OR NOT EXISTS (SELECT 1 FROM shopping_list_entry_needs n WHERE n.linked_entry_id = shopping_list_entries.id))
+`
+
+// A linked recipe's block leaves the list once it has no items or no entry
+// needs it any more.
+func (q *Queries) DeleteUnneededLinkedShoppingEntries(ctx context.Context, listID string) error {
+	_, err := q.db.ExecContext(ctx, deleteUnneededLinkedShoppingEntries, listID)
+	return err
+}
+
+const getLinkedShoppingEntry = `-- name: GetLinkedShoppingEntry :one
+SELECT e.id, e.base_servings, e.whole_batch,
+       CAST((SELECT COALESCE(SUM(n.need * u.servings / u.base_servings), 0) FROM shopping_list_entry_needs n
+             JOIN shopping_list_entries u ON u.id = n.entry_id
+             WHERE n.linked_entry_id = e.id AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = u.id)) AS REAL) AS need,
+       EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = e.id) AS hidden
+FROM shopping_list_entries e WHERE e.list_id = ? AND e.recipe_id = ? AND e.linked = 1
+`
+
+type GetLinkedShoppingEntryParams struct {
+	ListID   string
+	RecipeID *string
+}
+
+type GetLinkedShoppingEntryRow struct {
+	ID           string
+	BaseServings int64
+	WholeBatch   int64
+	Need         float64
+	Hidden       bool
+}
+
+// A linked recipe's block on a list; there is at most one. hidden says that
+// nothing on the list needs it any more, need how many servings the entries
+// on the list need of it.
+func (q *Queries) GetLinkedShoppingEntry(ctx context.Context, arg GetLinkedShoppingEntryParams) (GetLinkedShoppingEntryRow, error) {
+	row := q.db.QueryRowContext(ctx, getLinkedShoppingEntry, arg.ListID, arg.RecipeID)
+	var i GetLinkedShoppingEntryRow
+	err := row.Scan(
+		&i.ID,
+		&i.BaseServings,
+		&i.WholeBatch,
+		&i.Need,
+		&i.Hidden,
+	)
+	return i, err
+}
+
 const getShoppingList = `-- name: GetShoppingList :one
 SELECT l.id, l.name, l.created_by, l.created_at, l.updated_at, l.revision,
        o.display_name AS owner_name, o.color AS owner_color, o.avatar_id AS owner_avatar_id
@@ -320,6 +373,34 @@ func (q *Queries) GetShoppingListRevision(ctx context.Context, arg GetShoppingLi
 	return revision, err
 }
 
+const insertLinkedShoppingEntry = `-- name: InsertLinkedShoppingEntry :exec
+INSERT INTO shopping_list_entries (id, list_id, recipe_id, title, base_servings, servings, created_at, added_by, linked)
+VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, 1)
+`
+
+type InsertLinkedShoppingEntryParams struct {
+	ID        string
+	ListID    string
+	RecipeID  *string
+	Title     string
+	Servings  int64
+	CreatedAt string
+	AddedBy   *string
+}
+
+func (q *Queries) InsertLinkedShoppingEntry(ctx context.Context, arg InsertLinkedShoppingEntryParams) error {
+	_, err := q.db.ExecContext(ctx, insertLinkedShoppingEntry,
+		arg.ID,
+		arg.ListID,
+		arg.RecipeID,
+		arg.Title,
+		arg.Servings,
+		arg.CreatedAt,
+		arg.AddedBy,
+	)
+	return err
+}
+
 const insertShoppingEntry = `-- name: InsertShoppingEntry :exec
 INSERT INTO shopping_list_entries (id, list_id, recipe_id, title, base_servings, servings, created_at, plan_entry_id, added_by)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -352,9 +433,36 @@ func (q *Queries) InsertShoppingEntry(ctx context.Context, arg InsertShoppingEnt
 	return err
 }
 
+const insertShoppingEntryNeed = `-- name: InsertShoppingEntryNeed :exec
+INSERT INTO shopping_list_entry_needs (entry_id, position, linked_entry_id, recipe_id, title, need, batch) VALUES (?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertShoppingEntryNeedParams struct {
+	EntryID       string
+	Position      int64
+	LinkedEntryID *string
+	RecipeID      *string
+	Title         string
+	Need          float64
+	Batch         int64
+}
+
+func (q *Queries) InsertShoppingEntryNeed(ctx context.Context, arg InsertShoppingEntryNeedParams) error {
+	_, err := q.db.ExecContext(ctx, insertShoppingEntryNeed,
+		arg.EntryID,
+		arg.Position,
+		arg.LinkedEntryID,
+		arg.RecipeID,
+		arg.Title,
+		arg.Need,
+		arg.Batch,
+	)
+	return err
+}
+
 const insertShoppingItem = `-- name: InsertShoppingItem :exec
-INSERT INTO shopping_list_items (id, list_id, entry_id, name, name_key, quantity, unit, note, group_name, position, added_by, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO shopping_list_items (id, list_id, entry_id, name, name_key, quantity, unit, linked_as, note, group_name, position, added_by, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertShoppingItemParams struct {
@@ -365,6 +473,7 @@ type InsertShoppingItemParams struct {
 	NameKey   string
 	Quantity  *float64
 	Unit      *string
+	LinkedAs  string
 	Note      *string
 	GroupName *string
 	Position  int64
@@ -381,6 +490,7 @@ func (q *Queries) InsertShoppingItem(ctx context.Context, arg InsertShoppingItem
 		arg.NameKey,
 		arg.Quantity,
 		arg.Unit,
+		arg.LinkedAs,
 		arg.Note,
 		arg.GroupName,
 		arg.Position,
@@ -435,6 +545,23 @@ func (q *Queries) InsertShoppingMember(ctx context.Context, arg InsertShoppingMe
 	return result.RowsAffected()
 }
 
+const isLinkedShoppingEntry = `-- name: IsLinkedShoppingEntry :one
+SELECT linked FROM shopping_list_entries WHERE id = ? AND list_id = ?
+`
+
+type IsLinkedShoppingEntryParams struct {
+	ID     string
+	ListID string
+}
+
+// Whether an entry is a linked recipe's block.
+func (q *Queries) IsLinkedShoppingEntry(ctx context.Context, arg IsLinkedShoppingEntryParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, isLinkedShoppingEntry, arg.ID, arg.ListID)
+	var linked int64
+	err := row.Scan(&linked)
+	return linked, err
+}
+
 const listDepartmentOverrides = `-- name: ListDepartmentOverrides :many
 SELECT name_key, department FROM shopping_department_overrides
 `
@@ -468,7 +595,7 @@ func (q *Queries) ListDepartmentOverrides(ctx context.Context) ([]ListDepartment
 }
 
 const listShoppingEntries = `-- name: ListShoppingEntries :many
-SELECT e.id, e.recipe_id, e.title, e.base_servings, e.servings,
+SELECT e.id, e.recipe_id, e.title, e.base_servings, e.servings, e.linked, e.whole_batch,
        r.slug AS recipe_slug, r.cover_image_id, p.day AS plan_day, p.plan_id, e.plan_entry_id,
        ci.width AS cover_width, ci.height AS cover_height, ci.focus_x AS cover_focus_x, ci.focus_y AS cover_focus_y,
        mp.id AS reader_plan_id, mp.name AS plan_name, mp.personal AS plan_personal,
@@ -479,8 +606,9 @@ LEFT JOIN images ci ON ci.id = r.cover_image_id
 LEFT JOIN meal_plan_entries p ON p.id = e.plan_entry_id
 LEFT JOIN meal_plans mp ON mp.id = p.plan_id AND (mp.created_by = ?1 OR EXISTS (SELECT 1 FROM meal_plan_members pm WHERE pm.plan_id = mp.id AND pm.user_id = ?1 AND pm.accepted_at IS NOT NULL))
 LEFT JOIN users au ON au.id = e.added_by
-WHERE e.list_id = ?2 AND p.removed_at IS NULL
-  AND EXISTS (SELECT 1 FROM shopping_list_items i WHERE i.entry_id = e.id)
+WHERE e.list_id = ?2 AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = e.id)
+  AND (EXISTS (SELECT 1 FROM shopping_list_items i WHERE i.entry_id = e.id)
+    OR EXISTS (SELECT 1 FROM shopping_list_entry_needs n WHERE n.entry_id = e.id AND n.linked_entry_id IS NOT NULL))
 ORDER BY e.created_at, e.id
 `
 
@@ -495,6 +623,8 @@ type ListShoppingEntriesRow struct {
 	Title           string
 	BaseServings    int64
 	Servings        int64
+	Linked          int64
+	WholeBatch      int64
 	RecipeSlug      *string
 	CoverImageID    *string
 	PlanDay         *string
@@ -516,7 +646,8 @@ type ListShoppingEntriesRow struct {
 // A list's entries as the person reads them: reader_plan_id, plan_name and
 // plan_personal are set only when the entry came from a plan the person
 // created or accepted, so a plan's name never reaches anyone outside it;
-// the added_by columns are who put the entry on the list.
+// the added_by columns are who put the entry on the list. An entry shows
+// while it has items or needs a linked recipe's block.
 func (q *Queries) ListShoppingEntries(ctx context.Context, arg ListShoppingEntriesParams) ([]ListShoppingEntriesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listShoppingEntries, arg.UserID, arg.ListID)
 	if err != nil {
@@ -532,6 +663,8 @@ func (q *Queries) ListShoppingEntries(ctx context.Context, arg ListShoppingEntri
 			&i.Title,
 			&i.BaseServings,
 			&i.Servings,
+			&i.Linked,
+			&i.WholeBatch,
 			&i.RecipeSlug,
 			&i.CoverImageID,
 			&i.PlanDay,
@@ -562,6 +695,99 @@ func (q *Queries) ListShoppingEntries(ctx context.Context, arg ListShoppingEntri
 	return items, nil
 }
 
+const listShoppingEntryItems = `-- name: ListShoppingEntryItems :many
+SELECT id, name_key, unit, quantity, group_name FROM shopping_list_items WHERE entry_id = ? ORDER BY position, id
+`
+
+type ListShoppingEntryItemsRow struct {
+	ID        string
+	NameKey   string
+	Unit      *string
+	Quantity  *float64
+	GroupName *string
+}
+
+func (q *Queries) ListShoppingEntryItems(ctx context.Context, entryID *string) ([]ListShoppingEntryItemsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listShoppingEntryItems, entryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListShoppingEntryItemsRow{}
+	for rows.Next() {
+		var i ListShoppingEntryItemsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.NameKey,
+			&i.Unit,
+			&i.Quantity,
+			&i.GroupName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listShoppingEntryNeeds = `-- name: ListShoppingEntryNeeds :many
+SELECT n.entry_id, n.linked_entry_id, n.recipe_id, n.title, n.need,
+       CAST(e.servings = e.base_servings AND (SELECT COUNT(*) = 1 AND MAX(i.linked_as) = 'servings' AND MAX(i.quantity) = n.need
+             FROM ingredients i JOIN ingredient_groups g ON g.id = i.group_id
+             WHERE g.recipe_id = e.recipe_id AND i.linked_recipe_id = n.recipe_id) AS BOOLEAN) AS typed
+FROM shopping_list_entry_needs n
+JOIN shopping_list_entries e ON e.id = n.entry_id
+WHERE e.list_id = ?
+ORDER BY n.entry_id, n.position
+`
+
+type ListShoppingEntryNeedsRow struct {
+	EntryID       string
+	LinkedEntryID *string
+	RecipeID      *string
+	Title         string
+	Need          float64
+	Typed         bool
+}
+
+// The linked recipes a list's entries need, in each entry's order. typed says
+// that need is the number the one line of the entry's recipe has today.
+func (q *Queries) ListShoppingEntryNeeds(ctx context.Context, listID string) ([]ListShoppingEntryNeedsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listShoppingEntryNeeds, listID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListShoppingEntryNeedsRow{}
+	for rows.Next() {
+		var i ListShoppingEntryNeedsRow
+		if err := rows.Scan(
+			&i.EntryID,
+			&i.LinkedEntryID,
+			&i.RecipeID,
+			&i.Title,
+			&i.Need,
+			&i.Typed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listShoppingEntryTitlesForUser = `-- name: ListShoppingEntryTitlesForUser :many
 SELECT e.list_id, e.title, e.servings, e.recipe_id, p.plan_id, e.plan_entry_id,
        mp.id AS reader_plan_id, mp.name AS plan_name, mp.personal AS plan_personal,
@@ -571,7 +797,9 @@ JOIN shopping_lists l ON l.id = e.list_id
 LEFT JOIN meal_plan_entries p ON p.id = e.plan_entry_id
 LEFT JOIN meal_plans mp ON mp.id = p.plan_id AND (mp.created_by = ?1 OR EXISTS (SELECT 1 FROM meal_plan_members pm WHERE pm.plan_id = mp.id AND pm.user_id = ?1 AND pm.accepted_at IS NOT NULL))
 LEFT JOIN users au ON au.id = e.added_by
-WHERE p.removed_at IS NULL AND EXISTS (SELECT 1 FROM shopping_list_items i WHERE i.entry_id = e.id)
+WHERE e.linked = 0 AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = e.id)
+  AND (EXISTS (SELECT 1 FROM shopping_list_items i WHERE i.entry_id = e.id)
+    OR EXISTS (SELECT 1 FROM shopping_list_entry_needs n WHERE n.entry_id = e.id AND n.linked_entry_id IS NOT NULL))
   AND (l.created_by = ?1 OR EXISTS (SELECT 1 FROM shopping_list_members m WHERE m.list_id = l.id AND m.user_id = ?1 AND m.accepted_at IS NOT NULL))
 ORDER BY e.created_at, e.id
 `
@@ -592,9 +820,12 @@ type ListShoppingEntryTitlesForUserRow struct {
 	AddedByAvatarID *string
 }
 
-// The recipe entries of every list one person created or accepted, for the list overview.
-// Every read of a list's entries, items and counts hides what came from a
-// removed plan entry (meal_plan_entries.removed_at), so Undo can bring it back.
+// The recipe entries of every list one person created or accepted, for the list overview;
+// the blocks of linked recipes are left out, since nobody picked them.
+// Every read of a list's entries, items and counts leaves out
+// hidden_shopping_entries: what came from a removed plan entry
+// (meal_plan_entries.removed_at), so Undo can bring it back, and the linked
+// blocks only such entries need.
 // The plan columns are as ListShoppingEntries gives them.
 func (q *Queries) ListShoppingEntryTitlesForUser(ctx context.Context, userID string) ([]ListShoppingEntryTitlesForUserRow, error) {
 	rows, err := q.db.QueryContext(ctx, listShoppingEntryTitlesForUser, userID)
@@ -636,7 +867,7 @@ func (q *Queries) ListShoppingEntryTitlesForUser(ctx context.Context, userID str
 const listShoppingInvitations = `-- name: ListShoppingInvitations :many
 SELECT l.id, l.name, m.invited_at, l.created_by,
        o.display_name AS owner_name, o.color AS owner_color, o.avatar_id AS owner_avatar_id,
-       (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i WHERE i.list_id = l.id AND i.checked_at IS NULL AND NOT EXISTS (SELECT 1 FROM shopping_list_entries he JOIN meal_plan_entries hp ON hp.id = he.plan_entry_id WHERE he.id = i.entry_id AND hp.removed_at IS NOT NULL)) AS open_count
+       (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i WHERE i.list_id = l.id AND i.checked_at IS NULL AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = i.entry_id)) AS open_count
 FROM shopping_list_members m
 JOIN shopping_lists l ON l.id = m.list_id
 JOIN users o ON o.id = l.created_by
@@ -689,16 +920,14 @@ func (q *Queries) ListShoppingInvitations(ctx context.Context, userID string) ([
 }
 
 const listShoppingItems = `-- name: ListShoppingItems :many
-SELECT i.id, i.entry_id, i.name, i.name_key, i.quantity, i.unit, i.note, i.group_name,
+SELECT i.id, i.entry_id, i.name, i.name_key, i.quantity, i.unit, i.linked_as, i.note, i.group_name,
        i.checked_at, i.added_by,
        u.display_name AS adder_name, u.color AS adder_color, u.avatar_id AS adder_avatar_id,
        i.checked_by, c.display_name AS checker_name, c.color AS checker_color, c.avatar_id AS checker_avatar_id
 FROM shopping_list_items i
 LEFT JOIN users u ON u.id = i.added_by
 LEFT JOIN users c ON c.id = i.checked_by
-LEFT JOIN shopping_list_entries e ON e.id = i.entry_id
-LEFT JOIN meal_plan_entries p ON p.id = e.plan_entry_id
-WHERE i.list_id = ? AND p.removed_at IS NULL
+WHERE i.list_id = ? AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = i.entry_id)
 ORDER BY i.position, i.id
 `
 
@@ -709,6 +938,7 @@ type ListShoppingItemsRow struct {
 	NameKey         string
 	Quantity        *float64
 	Unit            *string
+	LinkedAs        string
 	Note            *string
 	GroupName       *string
 	CheckedAt       *string
@@ -738,6 +968,7 @@ func (q *Queries) ListShoppingItems(ctx context.Context, listID string) ([]ListS
 			&i.NameKey,
 			&i.Quantity,
 			&i.Unit,
+			&i.LinkedAs,
 			&i.Note,
 			&i.GroupName,
 			&i.CheckedAt,
@@ -863,9 +1094,9 @@ const listShoppingLists = `-- name: ListShoppingLists :many
 SELECT l.id, l.name, l.updated_at, l.created_by,
        o.display_name AS owner_name, o.color AS owner_color, o.avatar_id AS owner_avatar_id,
        l.updated_by, u.display_name AS updater_name, u.color AS updater_color, u.avatar_id AS updater_avatar_id,
-       (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i WHERE i.list_id = l.id AND i.checked_at IS NULL AND NOT EXISTS (SELECT 1 FROM shopping_list_entries he JOIN meal_plan_entries hp ON hp.id = he.plan_entry_id WHERE he.id = i.entry_id AND hp.removed_at IS NOT NULL)) AS open_count,
-       (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i WHERE i.list_id = l.id AND NOT EXISTS (SELECT 1 FROM shopping_list_entries he JOIN meal_plan_entries hp ON hp.id = he.plan_entry_id WHERE he.id = i.entry_id AND hp.removed_at IS NOT NULL))
-         - (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i WHERE i.list_id = l.id AND i.checked_at IS NULL AND NOT EXISTS (SELECT 1 FROM shopping_list_entries he JOIN meal_plan_entries hp ON hp.id = he.plan_entry_id WHERE he.id = i.entry_id AND hp.removed_at IS NOT NULL)) AS done_count
+       (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i WHERE i.list_id = l.id AND i.checked_at IS NULL AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = i.entry_id)) AS open_count,
+       (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i WHERE i.list_id = l.id AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = i.entry_id))
+         - (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i WHERE i.list_id = l.id AND i.checked_at IS NULL AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = i.entry_id)) AS done_count
 FROM shopping_lists l
 JOIN users o ON o.id = l.created_by
 LEFT JOIN users u ON u.id = l.updated_by
@@ -929,6 +1160,134 @@ func (q *Queries) ListShoppingLists(ctx context.Context, userID string) ([]ListS
 	return items, nil
 }
 
+const listTickedShoppingAmounts = `-- name: ListTickedShoppingAmounts :many
+SELECT i.id, i.quantity, i.unit, i.linked_as, e.base_servings, e.servings, e.linked, e.whole_batch,
+       CAST(COALESCE(needed.need, 0) AS REAL) AS need
+FROM shopping_list_items i
+JOIN shopping_list_entries e ON e.id = i.entry_id
+LEFT JOIN (SELECT b.id, SUM(n.need * u.servings / u.base_servings) AS need
+           FROM shopping_list_entries b
+           JOIN shopping_list_entry_needs n ON n.linked_entry_id = b.id
+           JOIN shopping_list_entries u ON u.id = n.entry_id
+           WHERE b.list_id = ?1 AND b.linked = 1
+             AND EXISTS (SELECT 1 FROM shopping_list_items t WHERE t.entry_id = b.id AND t.checked_at IS NOT NULL AND t.quantity IS NOT NULL)
+             AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = u.id)
+           GROUP BY b.id) needed ON needed.id = e.id
+WHERE i.list_id = ?1 AND i.checked_at IS NOT NULL AND i.quantity IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = e.id)
+`
+
+type ListTickedShoppingAmountsRow struct {
+	ID           string
+	Quantity     *float64
+	Unit         *string
+	LinkedAs     string
+	BaseServings int64
+	Servings     int64
+	Linked       int64
+	WholeBatch   int64
+	Need         float64
+}
+
+// The ticked items with an amount that readers see, and what their entry
+// scales them to. need is as for GetLinkedShoppingEntry, summed once per
+// block, not once per item.
+func (q *Queries) ListTickedShoppingAmounts(ctx context.Context, listID string) ([]ListTickedShoppingAmountsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTickedShoppingAmounts, listID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTickedShoppingAmountsRow{}
+	for rows.Next() {
+		var i ListTickedShoppingAmountsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Quantity,
+			&i.Unit,
+			&i.LinkedAs,
+			&i.BaseServings,
+			&i.Servings,
+			&i.Linked,
+			&i.WholeBatch,
+			&i.Need,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnmetShoppingNeeds = `-- name: ListUnmetShoppingNeeds :many
+SELECT n.entry_id, n.position, n.need, n.batch, e.title, CAST(e.servings * 1.0 / e.base_servings AS REAL) AS times,
+       CAST(e.servings = e.base_servings AND (SELECT COUNT(*) = 1 AND MAX(i.linked_as) = 'servings' AND MAX(i.quantity) = n.need
+             FROM ingredients i JOIN ingredient_groups g ON g.id = i.group_id
+             WHERE g.recipe_id = e.recipe_id AND i.linked_recipe_id = n.recipe_id) AS BOOLEAN) AS typed
+FROM shopping_list_entry_needs n
+JOIN shopping_list_entries e ON e.id = n.entry_id
+WHERE e.list_id = ?1 AND n.recipe_id = ?2 AND n.linked_entry_id IS NULL
+  AND n.entry_id = COALESCE(?3, n.entry_id)
+  AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = e.id)
+ORDER BY e.created_at, e.id
+`
+
+type ListUnmetShoppingNeedsParams struct {
+	ListID   string
+	RecipeID *string
+	EntryID  *string
+}
+
+type ListUnmetShoppingNeedsRow struct {
+	EntryID  string
+	Position int64
+	Need     float64
+	Batch    int64
+	Title    string
+	Times    float64
+	Typed    bool
+}
+
+// What entries readers see need of a recipe that has no block for them; one
+// entry's with entry_id. times is how many of its base servings it is on for,
+// typed as for ListShoppingEntryNeeds.
+func (q *Queries) ListUnmetShoppingNeeds(ctx context.Context, arg ListUnmetShoppingNeedsParams) ([]ListUnmetShoppingNeedsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnmetShoppingNeeds, arg.ListID, arg.RecipeID, arg.EntryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnmetShoppingNeedsRow{}
+	for rows.Next() {
+		var i ListUnmetShoppingNeedsRow
+		if err := rows.Scan(
+			&i.EntryID,
+			&i.Position,
+			&i.Need,
+			&i.Batch,
+			&i.Title,
+			&i.Times,
+			&i.Typed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const maxShoppingItemPosition = `-- name: MaxShoppingItemPosition :one
 SELECT CAST(COALESCE(MAX(position), 0) AS INTEGER) FROM shopping_list_items WHERE list_id = ?
 `
@@ -938,6 +1297,31 @@ func (q *Queries) MaxShoppingItemPosition(ctx context.Context, listID string) (i
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const meetShoppingEntryNeed = `-- name: MeetShoppingEntryNeed :exec
+UPDATE shopping_list_entry_needs SET linked_entry_id = ?, title = ?, need = ?, batch = ? WHERE entry_id = ? AND position = ?
+`
+
+type MeetShoppingEntryNeedParams struct {
+	LinkedEntryID *string
+	Title         string
+	Need          float64
+	Batch         int64
+	EntryID       string
+	Position      int64
+}
+
+func (q *Queries) MeetShoppingEntryNeed(ctx context.Context, arg MeetShoppingEntryNeedParams) error {
+	_, err := q.db.ExecContext(ctx, meetShoppingEntryNeed,
+		arg.LinkedEntryID,
+		arg.Title,
+		arg.Need,
+		arg.Batch,
+		arg.EntryID,
+		arg.Position,
+	)
+	return err
 }
 
 const renameShoppingList = `-- name: RenameShoppingList :execrows
@@ -1009,6 +1393,20 @@ func (q *Queries) SetShoppingEntryServingsByPlanEntries(ctx context.Context, arg
 	return err
 }
 
+const setShoppingEntryWhole = `-- name: SetShoppingEntryWhole :exec
+UPDATE shopping_list_entries SET whole_batch = ? WHERE id = ?
+`
+
+type SetShoppingEntryWholeParams struct {
+	WholeBatch int64
+	ID         string
+}
+
+func (q *Queries) SetShoppingEntryWhole(ctx context.Context, arg SetShoppingEntryWholeParams) error {
+	_, err := q.db.ExecContext(ctx, setShoppingEntryWhole, arg.WholeBatch, arg.ID)
+	return err
+}
+
 const setShoppingItemsChecked = `-- name: SetShoppingItemsChecked :exec
 UPDATE shopping_list_items SET checked_at = ?1, checked_by = ?2
 WHERE list_id = ?3 AND id IN (/*SLICE:ids*/?)
@@ -1042,6 +1440,26 @@ func (q *Queries) SetShoppingItemsChecked(ctx context.Context, arg SetShoppingIt
 	return err
 }
 
+const shoppingEntryLinks = `-- name: ShoppingEntryLinks :one
+SELECT EXISTS (SELECT 1 FROM shopping_list_entry_needs n JOIN shopping_list_entries e ON e.id = n.entry_id
+  WHERE n.entry_id = ?1 AND n.recipe_id = ?2 AND e.list_id = ?3
+    AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = e.id))
+`
+
+type ShoppingEntryLinksParams struct {
+	EntryID  string
+	RecipeID *string
+	ListID   string
+}
+
+// Whether an entry of the list links a recipe, its block there or not.
+func (q *Queries) ShoppingEntryLinks(ctx context.Context, arg ShoppingEntryLinksParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, shoppingEntryLinks, arg.EntryID, arg.RecipeID, arg.ListID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const touchShoppingList = `-- name: TouchShoppingList :execrows
 UPDATE shopping_lists SET updated_at = ?1, updated_by = ?2, revision = revision + 1
 WHERE id = ?3 AND (shopping_lists.created_by = ?2 OR EXISTS (SELECT 1 FROM shopping_list_members m WHERE m.list_id = shopping_lists.id AND m.user_id = ?2 AND m.accepted_at IS NOT NULL))
@@ -1060,6 +1478,29 @@ func (q *Queries) TouchShoppingList(ctx context.Context, arg TouchShoppingListPa
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const unmeetShoppingEntryNeed = `-- name: UnmeetShoppingEntryNeed :exec
+UPDATE shopping_list_entry_needs SET linked_entry_id = NULL WHERE entry_id = ? AND recipe_id = ?
+`
+
+type UnmeetShoppingEntryNeedParams struct {
+	EntryID  string
+	RecipeID *string
+}
+
+func (q *Queries) UnmeetShoppingEntryNeed(ctx context.Context, arg UnmeetShoppingEntryNeedParams) error {
+	_, err := q.db.ExecContext(ctx, unmeetShoppingEntryNeed, arg.EntryID, arg.RecipeID)
+	return err
+}
+
+const untickShoppingEntry = `-- name: UntickShoppingEntry :exec
+UPDATE shopping_list_items SET checked_at = NULL, checked_by = NULL WHERE entry_id = ?
+`
+
+func (q *Queries) UntickShoppingEntry(ctx context.Context, entryID *string) error {
+	_, err := q.db.ExecContext(ctx, untickShoppingEntry, entryID)
+	return err
 }
 
 const upsertDepartmentOverride = `-- name: UpsertDepartmentOverride :exec

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 
@@ -153,7 +154,7 @@ func (s *Service) linkedRecipes(ctx context.Context, groups []IngredientGroup) (
 		if l.IngredientGroups, l.Steps, l.Images, err = s.content(ctx, id); err != nil {
 			return nil, fmt.Errorf("load linked recipe %s: %w", id, err)
 		}
-		if l.Links, err = s.refs(ctx, linkTargets(l.IngredientGroups)); err != nil {
+		if l.Links, err = refs(ctx, s.q, linkTargets(l.IngredientGroups)); err != nil {
 			return nil, err
 		}
 		out = append(out, l)
@@ -279,13 +280,114 @@ func keepTitle(ctx context.Context, q *sqlc.Queries, recipe sqlc.Recipe) error {
 	return nil
 }
 
+// LinkedServings is how many servings of a linked recipe, which makes
+// linkedServings of them, the line ing needs at its own recipe's servings.
+func LinkedServings(ing Ingredient, linkedServings int) float64 {
+	if ing.LinkedAs == LinkRecipes {
+		return Deref(ing.Quantity) * float64(linkedServings)
+	}
+	return Deref(ing.Quantity)
+}
+
+// LinkedNeed is one recipe that the lines of another link, as a shopping
+// list takes it: its ingredients, where a link of its own is a name only.
+type LinkedNeed struct {
+	RecipeID string
+	Title    string
+	Servings int     // what the ingredients in Groups make
+	Need     float64 // servings all linking lines need, at the linking recipe's servings
+	Typed    bool    // Need is the servings one line has, as somebody typed them
+	Groups   []IngredientGroup
+}
+
+// LinkedNeeds returns a recipe's ingredient groups as a shopping list takes
+// them, a linked line under its recipe's current title, and the recipes they
+// link in the order of first use. One without ingredients has no LinkedNeed:
+// its line is bought as it stands, as that of a deleted recipe is.
+func LinkedNeeds(ctx context.Context, q *sqlc.Queries, recipeID string) ([]IngredientGroup, []LinkedNeed, error) {
+	groups, err := IngredientGroups(ctx, q, recipeID)
+	if err != nil {
+		return nil, nil, err
+	}
+	var needs []LinkedNeed
+	for _, id := range linkTargets(groups) {
+		n, err := Linked(ctx, q, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue // deleted since the lines were read
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		for ing := range linksTo(groups, id) {
+			n.Typed = n.Need == 0 && ing.LinkedAs == LinkServings
+			n.Need += LinkedServings(*ing, n.Servings)
+			ing.Name = n.Title
+		}
+		if slices.ContainsFunc(n.Groups, func(g IngredientGroup) bool { return len(g.Ingredients) > 0 }) {
+			needs = append(needs, n)
+		}
+	}
+	return groups, needs, nil
+}
+
+// Linked returns a recipe as another that links it takes it to a shopping
+// list, without a need; sql.ErrNoRows when there is no such recipe.
+func Linked(ctx context.Context, q *sqlc.Queries, id string) (LinkedNeed, error) {
+	row, err := q.GetRecipe(ctx, id)
+	if err != nil {
+		return LinkedNeed{}, fmt.Errorf("get linked recipe %s: %w", id, err)
+	}
+	groups, err := linkedGroups(ctx, q, id)
+	return LinkedNeed{RecipeID: id, Title: row.Title, Servings: int(row.Servings), Groups: groups}, err
+}
+
+// linkedGroups returns the ingredient groups of a recipe that another links,
+// as a shopping list takes them: a link of its own is a line like any other,
+// its amount in the form it was written in.
+func linkedGroups(ctx context.Context, q *sqlc.Queries, recipeID string) ([]IngredientGroup, error) {
+	groups, err := IngredientGroups(ctx, q, recipeID)
+	if err != nil {
+		return nil, err
+	}
+	nested, err := refs(ctx, q, linkTargets(groups))
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range nested {
+		for ing := range linksTo(groups, r.ID) {
+			ing.Name, ing.LinkedRecipeID = r.Title, nil
+		}
+	}
+	return groups, nil
+}
+
+// Needs reports whether ing links one of needs, which goes on a list as an
+// entry of its own.
+func (ing Ingredient) Needs(needs []LinkedNeed) bool {
+	return ing.LinkedRecipeID != nil && slices.ContainsFunc(needs, func(n LinkedNeed) bool { return n.RecipeID == *ing.LinkedRecipeID })
+}
+
+// linksTo are the lines of groups that link the recipe id, to change in place.
+func linksTo(groups []IngredientGroup, id string) iter.Seq[*Ingredient] {
+	return func(yield func(*Ingredient) bool) {
+		for _, g := range groups {
+			for i := range g.Ingredients {
+				ing := &g.Ingredients[i]
+				if ing.LinkedRecipeID != nil && *ing.LinkedRecipeID == id && !yield(ing) {
+					return
+				}
+			}
+		}
+	}
+}
+
 // refs names the recipes ids, in their order.
-func (s *Service) refs(ctx context.Context, ids []string) ([]LinkRef, error) {
+func refs(ctx context.Context, q *sqlc.Queries, ids []string) ([]LinkRef, error) {
 	out := []LinkRef{}
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := s.q.ListRecipeRefs(ctx, ids)
+	rows, err := q.ListRecipeRefs(ctx, ids)
 	if err != nil {
 		return nil, fmt.Errorf("list recipe refs: %w", err)
 	}

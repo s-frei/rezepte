@@ -34,6 +34,7 @@ const entry = (id: string, title: string) => ({
 	baseServings: 4,
 	servings: 4,
 	planDay: null as string | null,
+	links: [],
 	...noPlan
 });
 

@@ -414,7 +414,7 @@ func TestListEntriesNameThePlanOnlyToItsMembers(t *testing.T) {
 		}
 	}
 	e.toList(t, e.a.ID, personal, listID, e.planned(t, e.a.ID, personal, r, 2))
-	if _, err := e.lists.AddRecipe(ctx, e.a.ID, listID, r.ID, 4, both); err != nil {
+	if _, err := e.lists.AddRecipe(ctx, e.a.ID, listID, r.ID, 4, both, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.lists.Invite(ctx, e.a.ID, listID, e.b.ID); err != nil {

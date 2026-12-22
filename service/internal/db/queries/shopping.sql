@@ -34,18 +34,21 @@ SELECT created_by FROM shopping_lists WHERE id = ?;
 SELECT l.id, l.name, l.updated_at, l.created_by,
        o.display_name AS owner_name, o.color AS owner_color, o.avatar_id AS owner_avatar_id,
        l.updated_by, u.display_name AS updater_name, u.color AS updater_color, u.avatar_id AS updater_avatar_id,
-       (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i WHERE i.list_id = l.id AND i.checked_at IS NULL AND NOT EXISTS (SELECT 1 FROM shopping_list_entries he JOIN meal_plan_entries hp ON hp.id = he.plan_entry_id WHERE he.id = i.entry_id AND hp.removed_at IS NOT NULL)) AS open_count,
-       (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i WHERE i.list_id = l.id AND NOT EXISTS (SELECT 1 FROM shopping_list_entries he JOIN meal_plan_entries hp ON hp.id = he.plan_entry_id WHERE he.id = i.entry_id AND hp.removed_at IS NOT NULL))
-         - (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i WHERE i.list_id = l.id AND i.checked_at IS NULL AND NOT EXISTS (SELECT 1 FROM shopping_list_entries he JOIN meal_plan_entries hp ON hp.id = he.plan_entry_id WHERE he.id = i.entry_id AND hp.removed_at IS NOT NULL)) AS done_count
+       (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i WHERE i.list_id = l.id AND i.checked_at IS NULL AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = i.entry_id)) AS open_count,
+       (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i WHERE i.list_id = l.id AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = i.entry_id))
+         - (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i WHERE i.list_id = l.id AND i.checked_at IS NULL AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = i.entry_id)) AS done_count
 FROM shopping_lists l
 JOIN users o ON o.id = l.created_by
 LEFT JOIN users u ON u.id = l.updated_by
 WHERE (l.created_by = sqlc.arg(user_id) OR EXISTS (SELECT 1 FROM shopping_list_members m WHERE m.list_id = l.id AND m.user_id = sqlc.arg(user_id) AND m.accepted_at IS NOT NULL))
 ORDER BY l.updated_at DESC, l.id DESC;
 
--- The recipe entries of every list one person created or accepted, for the list overview.
--- Every read of a list's entries, items and counts hides what came from a
--- removed plan entry (meal_plan_entries.removed_at), so Undo can bring it back.
+-- The recipe entries of every list one person created or accepted, for the list overview;
+-- the blocks of linked recipes are left out, since nobody picked them.
+-- Every read of a list's entries, items and counts leaves out
+-- hidden_shopping_entries: what came from a removed plan entry
+-- (meal_plan_entries.removed_at), so Undo can bring it back, and the linked
+-- blocks only such entries need.
 -- The plan columns are as ListShoppingEntries gives them.
 -- name: ListShoppingEntryTitlesForUser :many
 SELECT e.list_id, e.title, e.servings, e.recipe_id, p.plan_id, e.plan_entry_id,
@@ -56,7 +59,9 @@ JOIN shopping_lists l ON l.id = e.list_id
 LEFT JOIN meal_plan_entries p ON p.id = e.plan_entry_id
 LEFT JOIN meal_plans mp ON mp.id = p.plan_id AND (mp.created_by = sqlc.arg(user_id) OR EXISTS (SELECT 1 FROM meal_plan_members pm WHERE pm.plan_id = mp.id AND pm.user_id = sqlc.arg(user_id) AND pm.accepted_at IS NOT NULL))
 LEFT JOIN users au ON au.id = e.added_by
-WHERE p.removed_at IS NULL AND EXISTS (SELECT 1 FROM shopping_list_items i WHERE i.entry_id = e.id)
+WHERE e.linked = 0 AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = e.id)
+  AND (EXISTS (SELECT 1 FROM shopping_list_items i WHERE i.entry_id = e.id)
+    OR EXISTS (SELECT 1 FROM shopping_list_entry_needs n WHERE n.entry_id = e.id AND n.linked_entry_id IS NOT NULL))
   AND (l.created_by = sqlc.arg(user_id) OR EXISTS (SELECT 1 FROM shopping_list_members m WHERE m.list_id = l.id AND m.user_id = sqlc.arg(user_id) AND m.accepted_at IS NOT NULL))
 ORDER BY e.created_at, e.id;
 
@@ -103,7 +108,7 @@ WHERE list_id = sqlc.arg(list_id) AND user_id = sqlc.arg(member_id)
 -- name: ListShoppingInvitations :many
 SELECT l.id, l.name, m.invited_at, l.created_by,
        o.display_name AS owner_name, o.color AS owner_color, o.avatar_id AS owner_avatar_id,
-       (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i WHERE i.list_id = l.id AND i.checked_at IS NULL AND NOT EXISTS (SELECT 1 FROM shopping_list_entries he JOIN meal_plan_entries hp ON hp.id = he.plan_entry_id WHERE he.id = i.entry_id AND hp.removed_at IS NOT NULL)) AS open_count
+       (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i WHERE i.list_id = l.id AND i.checked_at IS NULL AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = i.entry_id)) AS open_count
 FROM shopping_list_members m
 JOIN shopping_lists l ON l.id = m.list_id
 JOIN users o ON o.id = l.created_by
@@ -120,9 +125,10 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 -- A list's entries as the person reads them: reader_plan_id, plan_name and
 -- plan_personal are set only when the entry came from a plan the person
 -- created or accepted, so a plan's name never reaches anyone outside it;
--- the added_by columns are who put the entry on the list.
+-- the added_by columns are who put the entry on the list. An entry shows
+-- while it has items or needs a linked recipe's block.
 -- name: ListShoppingEntries :many
-SELECT e.id, e.recipe_id, e.title, e.base_servings, e.servings,
+SELECT e.id, e.recipe_id, e.title, e.base_servings, e.servings, e.linked, e.whole_batch,
        r.slug AS recipe_slug, r.cover_image_id, p.day AS plan_day, p.plan_id, e.plan_entry_id,
        ci.width AS cover_width, ci.height AS cover_height, ci.focus_x AS cover_focus_x, ci.focus_y AS cover_focus_y,
        mp.id AS reader_plan_id, mp.name AS plan_name, mp.personal AS plan_personal,
@@ -133,9 +139,99 @@ LEFT JOIN images ci ON ci.id = r.cover_image_id
 LEFT JOIN meal_plan_entries p ON p.id = e.plan_entry_id
 LEFT JOIN meal_plans mp ON mp.id = p.plan_id AND (mp.created_by = sqlc.arg(user_id) OR EXISTS (SELECT 1 FROM meal_plan_members pm WHERE pm.plan_id = mp.id AND pm.user_id = sqlc.arg(user_id) AND pm.accepted_at IS NOT NULL))
 LEFT JOIN users au ON au.id = e.added_by
-WHERE e.list_id = sqlc.arg(list_id) AND p.removed_at IS NULL
-  AND EXISTS (SELECT 1 FROM shopping_list_items i WHERE i.entry_id = e.id)
+WHERE e.list_id = sqlc.arg(list_id) AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = e.id)
+  AND (EXISTS (SELECT 1 FROM shopping_list_items i WHERE i.entry_id = e.id)
+    OR EXISTS (SELECT 1 FROM shopping_list_entry_needs n WHERE n.entry_id = e.id AND n.linked_entry_id IS NOT NULL))
 ORDER BY e.created_at, e.id;
+
+-- The linked recipes a list's entries need, in each entry's order. typed says
+-- that need is the number the one line of the entry's recipe has today.
+-- name: ListShoppingEntryNeeds :many
+SELECT n.entry_id, n.linked_entry_id, n.recipe_id, n.title, n.need,
+       CAST(e.servings = e.base_servings AND (SELECT COUNT(*) = 1 AND MAX(i.linked_as) = 'servings' AND MAX(i.quantity) = n.need
+             FROM ingredients i JOIN ingredient_groups g ON g.id = i.group_id
+             WHERE g.recipe_id = e.recipe_id AND i.linked_recipe_id = n.recipe_id) AS BOOLEAN) AS typed
+FROM shopping_list_entry_needs n
+JOIN shopping_list_entries e ON e.id = n.entry_id
+WHERE e.list_id = ?
+ORDER BY n.entry_id, n.position;
+
+-- name: InsertShoppingEntryNeed :exec
+INSERT INTO shopping_list_entry_needs (entry_id, position, linked_entry_id, recipe_id, title, need, batch) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- What entries readers see need of a recipe that has no block for them; one
+-- entry's with entry_id. times is how many of its base servings it is on for,
+-- typed as for ListShoppingEntryNeeds.
+-- name: ListUnmetShoppingNeeds :many
+SELECT n.entry_id, n.position, n.need, n.batch, e.title, CAST(e.servings * 1.0 / e.base_servings AS REAL) AS times,
+       CAST(e.servings = e.base_servings AND (SELECT COUNT(*) = 1 AND MAX(i.linked_as) = 'servings' AND MAX(i.quantity) = n.need
+             FROM ingredients i JOIN ingredient_groups g ON g.id = i.group_id
+             WHERE g.recipe_id = e.recipe_id AND i.linked_recipe_id = n.recipe_id) AS BOOLEAN) AS typed
+FROM shopping_list_entry_needs n
+JOIN shopping_list_entries e ON e.id = n.entry_id
+WHERE e.list_id = sqlc.arg(list_id) AND n.recipe_id = sqlc.arg(recipe_id) AND n.linked_entry_id IS NULL
+  AND n.entry_id = COALESCE(sqlc.narg(entry_id), n.entry_id)
+  AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = e.id)
+ORDER BY e.created_at, e.id;
+
+-- name: MeetShoppingEntryNeed :exec
+UPDATE shopping_list_entry_needs SET linked_entry_id = ?, title = ?, need = ?, batch = ? WHERE entry_id = ? AND position = ?;
+
+-- name: UnmeetShoppingEntryNeed :exec
+UPDATE shopping_list_entry_needs SET linked_entry_id = NULL WHERE entry_id = ? AND recipe_id = ?;
+
+-- Whether an entry of the list links a recipe, its block there or not.
+-- name: ShoppingEntryLinks :one
+SELECT EXISTS (SELECT 1 FROM shopping_list_entry_needs n JOIN shopping_list_entries e ON e.id = n.entry_id
+  WHERE n.entry_id = sqlc.arg(entry_id) AND n.recipe_id = sqlc.arg(recipe_id) AND e.list_id = sqlc.arg(list_id)
+    AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = e.id));
+
+-- name: InsertLinkedShoppingEntry :exec
+INSERT INTO shopping_list_entries (id, list_id, recipe_id, title, base_servings, servings, created_at, added_by, linked)
+VALUES (sqlc.arg(id), sqlc.arg(list_id), sqlc.arg(recipe_id), sqlc.arg(title), sqlc.arg(servings), sqlc.arg(servings), sqlc.arg(created_at), sqlc.arg(added_by), 1);
+
+-- A linked recipe's block on a list; there is at most one. hidden says that
+-- nothing on the list needs it any more, need how many servings the entries
+-- on the list need of it.
+-- name: GetLinkedShoppingEntry :one
+SELECT e.id, e.base_servings, e.whole_batch,
+       CAST((SELECT COALESCE(SUM(n.need * u.servings / u.base_servings), 0) FROM shopping_list_entry_needs n
+             JOIN shopping_list_entries u ON u.id = n.entry_id
+             WHERE n.linked_entry_id = e.id AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = u.id)) AS REAL) AS need,
+       EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = e.id) AS hidden
+FROM shopping_list_entries e WHERE e.list_id = ? AND e.recipe_id = ? AND e.linked = 1;
+
+-- name: UntickShoppingEntry :exec
+UPDATE shopping_list_items SET checked_at = NULL, checked_by = NULL WHERE entry_id = ?;
+
+-- name: ListShoppingEntryItems :many
+SELECT id, name_key, unit, quantity, group_name FROM shopping_list_items WHERE entry_id = ? ORDER BY position, id;
+
+-- The ticked items with an amount that readers see, and what their entry
+-- scales them to. need is as for GetLinkedShoppingEntry, summed once per
+-- block, not once per item.
+-- name: ListTickedShoppingAmounts :many
+SELECT i.id, i.quantity, i.unit, i.linked_as, e.base_servings, e.servings, e.linked, e.whole_batch,
+       CAST(COALESCE(needed.need, 0) AS REAL) AS need
+FROM shopping_list_items i
+JOIN shopping_list_entries e ON e.id = i.entry_id
+LEFT JOIN (SELECT b.id, SUM(n.need * u.servings / u.base_servings) AS need
+           FROM shopping_list_entries b
+           JOIN shopping_list_entry_needs n ON n.linked_entry_id = b.id
+           JOIN shopping_list_entries u ON u.id = n.entry_id
+           WHERE b.list_id = sqlc.arg(list_id) AND b.linked = 1
+             AND EXISTS (SELECT 1 FROM shopping_list_items t WHERE t.entry_id = b.id AND t.checked_at IS NOT NULL AND t.quantity IS NOT NULL)
+             AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = u.id)
+           GROUP BY b.id) needed ON needed.id = e.id
+WHERE i.list_id = sqlc.arg(list_id) AND i.checked_at IS NOT NULL AND i.quantity IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = e.id);
+
+-- Whether an entry is a linked recipe's block.
+-- name: IsLinkedShoppingEntry :one
+SELECT linked FROM shopping_list_entries WHERE id = ? AND list_id = ?;
+
+-- name: SetShoppingEntryWhole :exec
+UPDATE shopping_list_entries SET whole_batch = ? WHERE id = ?;
 
 -- name: SetShoppingEntryServings :execrows
 UPDATE shopping_list_entries SET servings = sqlc.arg(servings)
@@ -148,20 +244,18 @@ DELETE FROM shopping_list_entries WHERE id = sqlc.arg(id) AND list_id = sqlc.arg
 SELECT CAST(COALESCE(MAX(position), 0) AS INTEGER) FROM shopping_list_items WHERE list_id = ?;
 
 -- name: InsertShoppingItem :exec
-INSERT INTO shopping_list_items (id, list_id, entry_id, name, name_key, quantity, unit, note, group_name, position, added_by, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO shopping_list_items (id, list_id, entry_id, name, name_key, quantity, unit, linked_as, note, group_name, position, added_by, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListShoppingItems :many
-SELECT i.id, i.entry_id, i.name, i.name_key, i.quantity, i.unit, i.note, i.group_name,
+SELECT i.id, i.entry_id, i.name, i.name_key, i.quantity, i.unit, i.linked_as, i.note, i.group_name,
        i.checked_at, i.added_by,
        u.display_name AS adder_name, u.color AS adder_color, u.avatar_id AS adder_avatar_id,
        i.checked_by, c.display_name AS checker_name, c.color AS checker_color, c.avatar_id AS checker_avatar_id
 FROM shopping_list_items i
 LEFT JOIN users u ON u.id = i.added_by
 LEFT JOIN users c ON c.id = i.checked_by
-LEFT JOIN shopping_list_entries e ON e.id = i.entry_id
-LEFT JOIN meal_plan_entries p ON p.id = e.plan_entry_id
-WHERE i.list_id = ? AND p.removed_at IS NULL
+WHERE i.list_id = ? AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = i.entry_id)
 ORDER BY i.position, i.id;
 
 -- Ticking stamps only open items, so a merged row ticked again keeps who
@@ -178,13 +272,22 @@ DELETE FROM shopping_list_items WHERE list_id = sqlc.arg(list_id) AND id IN (sql
 -- the block back as it was.
 -- name: DeleteCheckedShoppingItems :exec
 DELETE FROM shopping_list_items WHERE shopping_list_items.list_id = ? AND shopping_list_items.checked_at IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM shopping_list_entries he JOIN meal_plan_entries hp ON hp.id = he.plan_entry_id WHERE he.id = shopping_list_items.entry_id AND hp.removed_at IS NOT NULL);
+  AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = shopping_list_items.entry_id);
 
--- An entry without items and without a plan link serves nobody. A linked
--- one stays, hidden: the plan counts its meal as on the list.
+-- A linked recipe's block leaves the list once it has no items or no entry
+-- needs it any more.
+-- name: DeleteUnneededLinkedShoppingEntries :exec
+DELETE FROM shopping_list_entries WHERE shopping_list_entries.list_id = ? AND shopping_list_entries.linked = 1
+  AND (NOT EXISTS (SELECT 1 FROM shopping_list_items i WHERE i.entry_id = shopping_list_entries.id)
+    OR NOT EXISTS (SELECT 1 FROM shopping_list_entry_needs n WHERE n.linked_entry_id = shopping_list_entries.id));
+
+-- An entry without items, without a linked block it needs and without a plan
+-- link serves nobody. One with a plan link stays, hidden: the plan counts its
+-- meal as on the list.
 -- name: DeleteEmptyUnlinkedShoppingEntries :exec
 DELETE FROM shopping_list_entries WHERE shopping_list_entries.list_id = ? AND shopping_list_entries.plan_entry_id IS NULL
-  AND NOT EXISTS (SELECT 1 FROM shopping_list_items i WHERE i.entry_id = shopping_list_entries.id);
+  AND NOT EXISTS (SELECT 1 FROM shopping_list_items i WHERE i.entry_id = shopping_list_entries.id)
+  AND NOT EXISTS (SELECT 1 FROM shopping_list_entry_needs n WHERE n.entry_id = shopping_list_entries.id AND n.linked_entry_id IS NOT NULL);
 
 -- The lists that hold entries of these plan entries, hidden ones too.
 -- name: ListShoppingListIDsByPlanEntries :many

@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -84,6 +85,28 @@ func TestAddRecipeDefaults(t *testing.T) {
 	res := call(t, cs, "add_recipe_to_shopping_list", map[string]any{"listId": l.ID, "slug": r.Slug, "recipeId": r.ID})
 	if !res.IsError || !strings.Contains(text(res), "exactly one") {
 		t.Fatalf("both: %q", text(res))
+	}
+}
+
+func TestAddRecipeToListFollowsLinks(t *testing.T) {
+	e := newEnv(t)
+	dough := e.seed(t, "Dough")
+	cs := e.connect(t, append(slices.Clone(full), auth.ScopeListsWrite)...)
+	call(t, cs, "create_recipe", map[string]any{"recipe": linkedLine("Tarte", "Dough", dough.ID)})
+	l := e.list(t)
+	add := func(more map[string]any) shopping.List {
+		t.Helper()
+		args := map[string]any{"listId": l.ID, "slug": "tarte"}
+		maps.Copy(args, more)
+		return structured[shopping.List](t, call(t, cs, "add_recipe_to_shopping_list", args))
+	}
+	got := add(nil)
+	if len(got.Entries) != 2 || got.Entries[1].Linked == nil || got.Entries[1].Title != "Dough" || len(got.Items) != len(dough.IngredientGroups[0].Ingredients) {
+		t.Fatalf("list = %+v", got)
+	}
+	got = add(map[string]any{"linked": []map[string]any{{"recipeId": dough.ID, "whole": true}}})
+	if len(got.Entries) != 3 || !got.Entries[1].Linked.Whole || len(got.Entries[1].Linked.For) != 2 {
+		t.Fatalf("list after whole = %+v", got)
 	}
 }
 

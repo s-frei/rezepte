@@ -1,0 +1,22 @@
+[
+ {"need": 1, "batch": 3, "whole": false, "bought": 1},
+ {"need": 0.5, "batch": 3, "whole": false, "bought": 0.5},
+ {"need": 2.9999999999999996, "batch": 3, "whole": false, "bought": 3},
+ {"need": 4, "batch": 3, "whole": false, "bought": 4},
+ {"need": 0, "batch": 3, "whole": true, "bought": 0},
+ {"need": 0.5, "batch": 3, "whole": true, "bought": 3},
+ {"need": 1, "batch": 3, "whole": true, "bought": 3},
+ {"need": 3, "batch": 3, "whole": true, "bought": 3},
+ {"need": 3.0000000000000004, "batch": 3, "whole": true, "bought": 3},
+ {"need": 4, "batch": 3, "whole": true, "bought": 6},
+ {"need": 6, "batch": 3, "whole": true, "bought": 6},
+ {"need": 6.003, "batch": 3, "whole": true, "bought": 6},
+ {"need": 6.003, "batch": 3, "whole": false, "bought": 6},
+ {"need": 7.007, "batch": 7, "whole": true, "bought": 7},
+ {"need": 2.997, "batch": 3, "whole": false, "bought": 3},
+ {"need": 100, "batch": 99, "whole": true, "bought": 198},
+ {"need": 100, "batch": 99, "whole": false, "bought": 100},
+ {"need": 0.01, "batch": 3, "whole": true, "bought": 3},
+ {"need": 98.098, "batch": 7, "whole": true, "bought": 98},
+ {"need": 21, "batch": 20, "whole": true, "bought": 40}
+]

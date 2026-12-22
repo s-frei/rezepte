@@ -451,6 +451,57 @@ func TestMealPlansMigrationDownAndUp(t *testing.T) {
 	}
 }
 
+// TestShoppingLinkedBlocksMigrationDownAndUp rolls 0044 back over a list
+// with a linked block and one hidden with its removed meal: the first stays
+// as an ordinary entry with its ticks, the second must not turn up.
+func TestShoppingLinkedBlocksMigrationDownAndUp(t *testing.T) {
+	ctx := t.Context()
+	conn, provider := openAt(t, 44)
+	for _, q := range []string{
+		`INSERT INTO users (id, username, display_name, password_hash, role, color, locale, created_at, updated_at)
+			VALUES ('u1', 'u', 'U', 'x', 'user', '#000', 'en', 't', 't')`,
+		`INSERT INTO meal_plans (id, name, created_by, created_at, updated_at) VALUES ('p1', 'P', 'u1', 't', 't')`,
+		`INSERT INTO meal_plan_entries (id, plan_id, title, position, created_at, removed_at) VALUES ('pe1', 'p1', 'Pizza', 0, 't', 't')`,
+		`INSERT INTO shopping_lists (id, name, created_by, created_at, updated_at) VALUES ('l1', 'L', 'u1', 't', 't')`,
+		`INSERT INTO shopping_list_entries (id, list_id, title, base_servings, servings, created_at, plan_entry_id, linked, whole_batch) VALUES
+			('tarte', 'l1', 'Tarte', 1, 1, 't', NULL, 0, 0), ('dough', 'l1', 'Dough', 3, 3, 't', NULL, 1, 1),
+			('pizza', 'l1', 'Pizza', 1, 1, 't', 'pe1', 0, 0), ('sauce', 'l1', 'Sauce', 4, 4, 't', NULL, 1, 0)`,
+		`INSERT INTO shopping_list_entry_needs (entry_id, position, linked_entry_id, title, need, batch)
+			VALUES ('tarte', 0, 'dough', 'Dough', 1, 3), ('pizza', 0, 'dough', 'Dough', 1, 3), ('pizza', 1, 'sauce', 'Sauce', 1, 4)`,
+		`INSERT INTO shopping_list_items (id, list_id, entry_id, name, name_key, position, checked_at, created_at) VALUES
+			('i1', 'l1', 'tarte', 'Leek', 'leek', 1, NULL, 't'), ('i2', 'l1', 'dough', 'Flour', 'flour', 2, 't', 't'),
+			('i3', 'l1', 'sauce', 'Tomato', 'tomato', 3, 't', 't'), ('i4', 'l1', 'pizza', 'Cheese', 'cheese', 4, NULL, 't')`,
+	} {
+		if _, err := conn.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	check := func(when string) {
+		t.Helper()
+		var entries, items string
+		if err := conn.QueryRowContext(ctx, `SELECT
+			(SELECT group_concat(id) FROM (SELECT id FROM shopping_list_entries ORDER BY id)),
+			(SELECT group_concat(id || iif(checked_at IS NULL, '', '+')) FROM (SELECT * FROM shopping_list_items ORDER BY id))`).Scan(&entries, &items); err != nil {
+			t.Fatal(err)
+		}
+		if entries != "dough,pizza,tarte" || items != "i1,i2+,i4" {
+			t.Fatalf("%s: entries %s, items %s", when, entries, items)
+		}
+	}
+	if _, err := provider.DownTo(ctx, 43); err != nil {
+		t.Fatalf("down to 43: %v", err)
+	}
+	check("down")
+	if _, err := provider.UpTo(ctx, 44); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	check("up again")
+	var linked int
+	if err := conn.QueryRowContext(ctx, `SELECT SUM(linked + whole_batch) FROM shopping_list_entries`).Scan(&linked); err != nil || linked != 0 {
+		t.Fatalf("linked after down and up = %d, %v", linked, err)
+	}
+}
+
 // TestImageFocusMigration applies 0033 over a stored photo, which reads as
 // centered, checks that the columns refuse a point outside 0..1, and rolls
 // it back and forth.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -421,5 +422,111 @@ func TestCheckListText(t *testing.T) {
 	}
 	if rec := a.do(http.MethodPost, base+"/check", `{"text":"x"}`, nil); rec.Code != http.StatusUnauthorized {
 		t.Errorf("anonymous: status %d", rec.Code)
+	}
+}
+
+func TestLinkedRecipeOverHTTP(t *testing.T) {
+	a := newAPI(t)
+	c := a.login(t, "anna")
+	anna, err := a.users.ByUsername(t.Context(), "anna")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dough := a.recipeID(t)
+	r, err := recipe.NewService(a.conn, t.TempDir()).Create(t.Context(), anna.ID, recipe.Input{
+		Title: "Tarte", Servings: 1, Tags: []string{},
+		IngredientGroups: []recipe.IngredientGroup{{Ingredients: []recipe.Ingredient{
+			{Quantity: new(1.0), Name: "Hack", LinkedRecipeID: &dough, LinkedAs: recipe.LinkServings}}}},
+		Steps: []recipe.Step{{Text: "Backen."}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := a.call(t, c, http.MethodPost, base, map[string]string{"name": "Woche"}, http.StatusCreated)
+	p := base + "/" + l.ID + "/recipes"
+	first := []map[string]int{{"group": 0, "index": 0}}
+	add := func(linked map[string]any) map[string]any {
+		return map[string]any{"recipeId": r.ID, "servings": 1, "ingredients": first, "linked": []map[string]any{linked}}
+	}
+	a.call(t, c, http.MethodPost, p, add(map[string]any{"recipeId": dough, "include": []any{}}), http.StatusUnprocessableEntity)
+	for want, linked := range map[string][]map[string]any{
+		"body.linked[1].recipeId": {{"recipeId": dough}, {"recipeId": dough}},
+		"body.linked[1].include":  {{"recipeId": "other"}, {"recipeId": dough, "include": []map[string]int{{"group": 0, "index": 9}}}},
+	} {
+		body, _ := json.Marshal(map[string]any{"recipeId": r.ID, "servings": 1, "ingredients": first, "linked": linked})
+		if rec := a.do(http.MethodPost, p, string(body), c); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"`+want+`"`) {
+			t.Errorf("%s: %d %s, want 422 naming %s", body, rec.Code, rec.Body, want)
+		}
+	}
+	l = a.call(t, c, http.MethodPost, p, add(map[string]any{"recipeId": dough, "include": first, "whole": true}), http.StatusOK)
+	if len(l.Entries) != 2 || len(l.Items) != 1 || l.Entries[1].Linked == nil || l.Entries[1].Linked.Bought != 4 {
+		t.Fatalf("after add: %+v", l)
+	}
+	want := fmt.Sprintf(`"items":[{"recipeId":%q,"batch":4,"items":[{"group":0,"index":0,"itemId":%q}],"missing":[]}]`, dough, l.Items[0].ID)
+	if rec := a.bearer(t, []string{auth.ScopeListsRead}, http.MethodGet, base+"/"+l.ID+"/linked-recipes", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
+		t.Fatalf("linked recipes: %d %s, want %s", rec.Code, rec.Body, want)
+	}
+	if rec := a.do(http.MethodGet, base+"/x/linked-recipes", "", c); rec.Code != http.StatusNotFound {
+		t.Fatalf("linked recipes of no list: %d", rec.Code)
+	}
+	tarte, block := p+"/"+l.Entries[0].ID, p+"/"+l.Entries[1].ID
+	l = a.call(t, c, http.MethodPatch, block, map[string]bool{"whole": false}, http.StatusOK)
+	if l.Entries[1].Linked.Bought != 1 {
+		t.Fatalf("after whole false: %+v", l.Entries[1].Linked)
+	}
+	for _, refused := range []struct {
+		path, field string
+		body        string
+	}{
+		{block, "body.servings", `{"servings":2}`},
+		{tarte, "body.whole", `{"whole":true}`},
+		{tarte, "needs_exactly_one", `{}`},
+		{tarte, "needs_exactly_one", `{"servings":2,"whole":true}`},
+	} {
+		if rec := a.do(http.MethodPatch, refused.path, refused.body, c); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), refused.field) {
+			t.Errorf("PATCH %s: %d %s, want 422 naming %s", refused.body, rec.Code, rec.Body, refused.field)
+		}
+	}
+}
+
+// Taken off or put back, a link answers the list however often it is asked:
+// a second tap or a stale undo is no lost list.
+func TestEntryLinkOverHTTP(t *testing.T) {
+	a := newAPI(t)
+	c, ben := a.login(t, "anna"), a.login(t, "ben")
+	anna, err := a.users.ByUsername(t.Context(), "anna")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dough := a.recipeID(t)
+	r, err := recipe.NewService(a.conn, t.TempDir()).Create(t.Context(), anna.ID, recipe.Input{
+		Title: "Tarte", Servings: 1, Tags: []string{},
+		IngredientGroups: []recipe.IngredientGroup{{Ingredients: []recipe.Ingredient{
+			{Name: "Lauch"}, {Quantity: new(1.0), Name: "Hack", LinkedRecipeID: &dough, LinkedAs: recipe.LinkServings}}}},
+		Steps: []recipe.Step{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := a.call(t, c, http.MethodPost, base, map[string]string{"name": "Woche"}, http.StatusCreated)
+	p := base + "/" + l.ID + "/recipes"
+	l = a.call(t, c, http.MethodPost, p, map[string]any{
+		"recipeId": r.ID, "servings": 1, "ingredients": []map[string]int{{"group": 0, "index": 0}, {"group": 0, "index": 1}},
+	}, http.StatusOK)
+	tarte, block := p+"/"+l.Entries[0].ID, p+"/"+l.Entries[1].ID
+	for _, method := range []string{http.MethodDelete, http.MethodPut} {
+		for _, path := range []string{p + "/nope/links/" + dough, block + "/links/" + dough, tarte + "/links/" + r.ID, tarte + "/links/nope"} {
+			a.call(t, c, method, path, nil, http.StatusNotFound)
+		}
+		a.call(t, ben, method, tarte+"/links/"+dough, nil, http.StatusNotFound)
+	}
+	for _, step := range []struct {
+		method  string
+		entries int
+	}{{http.MethodPut, 2}, {http.MethodDelete, 1}, {http.MethodDelete, 1}, {http.MethodPut, 2}, {http.MethodPut, 2}} {
+		l = a.call(t, c, step.method, tarte+"/links/"+dough, nil, http.StatusOK)
+		if len(l.Entries) != step.entries || step.entries == 2 && l.Entries[1].Linked.Need != 1 {
+			t.Fatalf("after %s: %+v, want %d entries", step.method, l.Entries, step.entries)
+		}
 	}
 }

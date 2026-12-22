@@ -60,6 +60,32 @@ type Entry struct {
 	// entry on the plan's tray or added by hand.
 	PlanDay *string `json:"planDay" nullable:"true"`
 	PlanRef
+	Linked *LinkedBlock `json:"linked,omitempty" required:"false" doc:"Set on the block of a linked recipe: its amounts follow the entries that need it, and its servings mean nothing"`
+	Links  []EntryLink  `json:"links" nullable:"false" doc:"The linked recipes this entry needs, each a block of its own on the list"`
+}
+
+// EntryLink points from an entry to the block of a linked recipe it needs.
+type EntryLink struct {
+	EntryID  *string `json:"entryId" nullable:"true" doc:"The linked recipe's block; null when it was left out or is no longer on the list"`
+	RecipeID *string `json:"recipeId" nullable:"true" doc:"The linked recipe; null once it is deleted"`
+	Title    string  `json:"title"`
+}
+
+// LinkedBlock is what a linked recipe's block is for. All amounts count
+// servings of that recipe, of which it makes the entry's baseServings.
+type LinkedBlock struct {
+	Need   float64   `json:"need" doc:"Servings the entries in for need together, a fraction where they need one"`
+	Bought float64   `json:"bought" doc:"Servings the items are scaled to: need, or with whole the next full recipe, so that bought / baseServings is how many recipes that is"`
+	Whole  bool      `json:"whole" doc:"Bought as whole recipes"`
+	For    []NeedRef `json:"for" nullable:"false" doc:"The entries that need it, in list order"`
+}
+
+// NeedRef is an entry that needs a linked recipe.
+type NeedRef struct {
+	EntryID string  `json:"entryId"`
+	Title   string  `json:"title"`
+	Need    float64 `json:"need" doc:"Servings of the linked recipe this entry needs at its own servings"`
+	Typed   bool    `json:"typed,omitempty" doc:"The need is the number its recipe's line has, so it reads as typed (2.6); any other is rounded for display"`
 }
 
 // PlanRef is the meal plan a list entry came from, as the reader may see it.
@@ -107,15 +133,19 @@ func planRef(r planRow) PlanRef {
 	return ref
 }
 
+// NeedFirst is what the API and MCP say about adding a recipe that others link.
+const NeedFirst = "If recipes on the list miss this one, their need is filled first, whatever servings you ask for; only servings beyond it become an entry of its own. Not when an ingredient you add links another recipe."
+
 // Item is one line of a list. Quantity is already scaled to the entry's
-// servings and rounded; AddedBy is set for free items only.
+// servings; AddedBy is set for free items only.
 type Item struct {
 	ID         string                    `json:"id"`
 	EntryID    *string                   `json:"entryId" nullable:"true"`
 	Name       string                    `json:"name"`
 	NameKey    string                    `json:"nameKey"`
-	Quantity   *float64                  `json:"quantity" nullable:"true"`
+	Quantity   *float64                  `json:"quantity" nullable:"true" doc:"The amount, unrounded (833.3333333333334), except that one scaled in a unit other than mg, g, kg, ml, cl, dl or l is a whole number from 10 up: round it for display"`
 	Unit       *string                   `json:"unit" nullable:"true"`
+	LinkedAs   recipe.LinkForm           `json:"linkedAs,omitempty" enum:"recipes,servings" doc:"What the quantity counts on a line that linked a recipe with nothing to buy behind it: recipes (2 ×) or servings"`
 	Note       *string                   `json:"note" nullable:"true"`
 	Group      *string                   `json:"group" nullable:"true"`
 	Department Department                `json:"department" enum:"produce,bakery,chilled,meat,pantry,frozen,drinks,household,other"`
@@ -171,4 +201,27 @@ type SummaryRecipe struct {
 type IngredientPick struct {
 	Group int `json:"group" minimum:"0"`
 	Index int `json:"index" minimum:"0"`
+}
+
+// LinkedOnList is a linked recipe as it is today against its block on a
+// list, or without one, when entries only miss it.
+type LinkedOnList struct {
+	RecipeID string       `json:"recipeId"`
+	Batch    float64      `json:"batch" doc:"What one recipe makes today, in the servings its block counts in; differs from the block's baseServings when the recipe became larger or smaller"`
+	Items    []LinkedItem `json:"items" nullable:"false" doc:"The ingredients the block has already, which another add only raises"`
+	Missing  []NeedRef    `json:"missing" nullable:"false" doc:"The entries that need it and have none of it on the list, in the servings it makes today; the recipe added by itself goes to them first, unless an ingredient added with it links another recipe"`
+}
+
+// LinkedItem is an ingredient of a linked recipe and the item that is it.
+type LinkedItem struct {
+	IngredientPick
+	ItemID string `json:"itemId"`
+}
+
+// LinkedAdd says how a linked recipe goes on a list with the recipe that
+// links it.
+type LinkedAdd struct {
+	RecipeID string           `json:"recipeId" minLength:"1" doc:"A recipe the added one links; any other is ignored"`
+	Include  []IngredientPick `json:"include,omitempty" minItems:"1" doc:"The linked recipe's ingredients to copy, by its own group and position; left out, all of them"`
+	Whole    bool             `json:"whole,omitempty" doc:"Buy whole recipes: the amounts round up to the next full one. False leaves a block already on the list as it is"`
 }

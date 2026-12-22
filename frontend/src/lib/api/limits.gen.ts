@@ -73,6 +73,26 @@ export const limits = {
 			integer: true,
 			minimum: 0
 		},
+		linked: {
+			maxItems: 20
+		},
+		'linked[].include': {
+			minItems: 1
+		},
+		'linked[].include[].group': {
+			required: true,
+			integer: true,
+			minimum: 0
+		},
+		'linked[].include[].index': {
+			required: true,
+			integer: true,
+			minimum: 0
+		},
+		'linked[].recipeId': {
+			required: true,
+			minLength: 1
+		},
 		recipeId: {
 			required: true,
 			minLength: 1
@@ -1121,7 +1141,6 @@ export const limits = {
 	},
 	'set-shopping-entry-servings': {
 		servings: {
-			required: true,
 			integer: true,
 			minimum: 1,
 			maximum: 99

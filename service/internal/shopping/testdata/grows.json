@@ -1,0 +1,14 @@
+[
+ {"quantity": 500, "unit": "g", "batch": 3, "before": 1, "after": 2, "grows": true},
+ {"quantity": 500, "unit": "g", "batch": 3, "before": 3, "after": 3, "grows": false},
+ {"quantity": 500, "unit": "g", "batch": 3, "before": 1, "after": 3, "grows": true},
+ {"quantity": 500, "unit": "g", "batch": 3, "before": 3, "after": 1, "grows": false},
+ {"quantity": 4, "unit": null, "batch": 3, "before": 3, "after": 2, "grows": false},
+ {"quantity": 1, "unit": null, "batch": 3, "before": 1, "after": 2, "grows": false},
+ {"quantity": 1, "unit": "Stück", "batch": 3, "before": 1, "after": 3, "grows": false},
+ {"quantity": 1, "unit": "pcs", "batch": 3, "before": 3, "after": 4, "grows": true},
+ {"quantity": 2, "unit": null, "batch": 3, "before": 1, "after": 2, "grows": true},
+ {"quantity": 1, "unit": "cube", "batch": 3, "before": 1, "after": 2, "grows": true},
+ {"quantity": null, "unit": null, "batch": 3, "before": 1, "after": 6, "grows": false},
+ {"quantity": null, "unit": "pinch", "batch": 3, "before": 1, "after": 6, "grows": false}
+]

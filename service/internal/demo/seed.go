@@ -989,7 +989,7 @@ func seedLists(ctx context.Context, conn *sql.DB, sum Summary, admin user.User) 
 					all = append(all, shopping.IngredientPick{Group: g, Index: n})
 				}
 			}
-			if l, err = lists.AddRecipe(ctx, owner.ID, l.ID, r.ID, listServings, all); err != nil {
+			if l, err = lists.AddRecipe(ctx, owner.ID, l.ID, r.ID, listServings, all, nil); err != nil {
 				return nil, fmt.Errorf("add sample %d to %q: %w", i, name, err)
 			}
 		}

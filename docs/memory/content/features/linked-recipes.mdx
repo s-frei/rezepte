@@ -16,7 +16,7 @@ An ingredient line can name another recipe instead of something one buys: the pl
 
 ### What a line stores
 
-**A linked line is an ordinary ingredient line plus `linkedRecipeId` and `linkedAs`.** Its name, group and position work as on any other line, so step references, search and shopping lists read it unchanged. Both fields are left out of the JSON when unset, and a `PUT` without them makes the line plain again. `TestUpdateRecipeWithoutLinkUnlinksOverMCP` pins that, because the MCP tool descriptions and the user docs promise it.
+**A linked line is an ordinary ingredient line plus `linkedRecipeId` and `linkedAs`.** Step references and search read it unchanged. Both fields are left out of the JSON when unset, and a `PUT` without them makes the line plain again. `TestUpdateRecipeWithoutLinkUnlinksOverMCP` pins that, because the MCP tool descriptions and the user docs promise it.
 
 **`linkedAs` says what the quantity counts.** With `recipes` it counts whole batches of the linked recipe, "1 ×"; with `servings` it counts servings, to be read against the linked recipe's own `servings`. A linked line has no unit, since the form is one. Migration 0043 adds the links.
 
@@ -72,6 +72,10 @@ An ingredient line can name another recipe instead of something one buys: the pl
 **`UsedIn.svelte` says after the collections' pill which recipes an edit reaches**, from `usedIn` and only on the signed-in page. One user is a link to it; more open `RecipeListDialog`, which adds that an edit changes them all only for a reader who may edit.
 
 **Deleting a used recipe asks with what stays behind**: the count, and the same list behind "Which recipes?".
+
+### On a shopping list
+
+**A linked recipe is bought as a block of its own**, shared by every recipe on the list that needs it ([Linked recipes on a shopping list](/features/linked-recipes-shopping)).
 
 ### Outside the instance
 
