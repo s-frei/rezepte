@@ -3,7 +3,6 @@ import type { IngredientGroup, LinkedRecipe } from '#lib/api/recipes.js';
 import {
 	countLines,
 	hostLines,
-	hostNeed,
 	hostsOf,
 	linkedAdd,
 	ownKeys,
@@ -66,10 +65,6 @@ describe('linked recipes of the add dialog', () => {
 
 	it('stand once, with every line that links them, and only with ingredients', () => {
 		expect(hosts.map((h) => [h.recipe.id, h.keys])).toEqual([['dough', ['0:0', '1:0']]]);
-	});
-	it('need what their lines need together, at the servings bought', () => {
-		expect(hostNeed(dough, pie, 1, 1)).toBe(2);
-		expect(hostNeed(dough, pie, 1, 3)).toBe(6);
 	});
 	it('name a recipe they link in turn by its title', () => {
 		expect(hostLines(dough)).toEqual([

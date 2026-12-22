@@ -64,6 +64,7 @@ type PublicLinkedRecipe struct {
 	ID               string                  `json:"id" doc:"The key ingredient lines name it by, not a recipe id"`
 	Title            string                  `json:"title"`
 	Servings         int                     `json:"servings"`
+	TotalMinutes     *int                    `json:"totalMinutes" nullable:"true"`
 	IngredientGroups []PublicIngredientGroup `json:"ingredientGroups" nullable:"false"`
 	Steps            []recipe.Step           `json:"steps" nullable:"false"`
 	Images           []PublicImage           `json:"images" nullable:"false"`
@@ -117,6 +118,7 @@ func toPublic(r recipe.Recipe) PublicRecipe {
 			ID:               keys[l.ID],
 			Title:            l.Title,
 			Servings:         l.Servings,
+			TotalMinutes:     l.TotalMinutes,
 			IngredientGroups: publicGroups(l.IngredientGroups, nil),
 			Steps:            l.Steps,
 			Images:           publicImages(l.Images),

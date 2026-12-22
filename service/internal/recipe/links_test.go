@@ -292,6 +292,7 @@ func newKitchen(t *testing.T) kitchen {
 		References: []recipe.IngredientRef{{Word: "Flour", IngredientName: "Flour"}},
 		Times:      []recipe.StepTime{{Phrase: "10 minutes", Seconds: 600}},
 	}}
+	dough.PrepMinutes, dough.CookMinutes = new(20), new(80)
 	k.dough = mustCreate(t, svc, uid, dough)
 	q, now := sqlc.New(testConns[t]), db.FormatTime(time.Now())
 	if _, err := q.InsertImage(context.Background(), sqlc.InsertImageParams{
@@ -340,6 +341,9 @@ func TestReadEmbedsLinkedRecipesOneLevel(t *testing.T) {
 	if dough.Title != "Yeast dough" || dough.Slug != "yeast-dough" || dough.Servings != 3 {
 		t.Fatalf("dough = %+v", dough)
 	}
+	if m := dough.TotalMinutes; m == nil || *m != 100 {
+		t.Fatalf("dough takes %v minutes, want prep plus cook: 100", m)
+	}
 	if !reflect.DeepEqual(dough.IngredientGroups, k.dough.IngredientGroups) || !reflect.DeepEqual(dough.Steps, k.dough.Steps) {
 		t.Fatalf("the embedded content differs from the recipe's own:\n%+v\n%+v", dough, k.dough)
 	}
@@ -353,8 +357,8 @@ func TestReadEmbedsLinkedRecipesOneLevel(t *testing.T) {
 	if got, want := refIDs([]recipe.Ref{dough.Links[0].Ref, dough.Links[1].Ref}), []string{k.starter.ID, k.spice.ID}; !slices.Equal(got, want) || dough.Links[0].Title != "Starter" || dough.Links[0].Servings != k.starter.Servings {
 		t.Fatalf("dough links = %+v, want the starter, then the spice mix", dough.Links)
 	}
-	if custard := tarte.LinkedRecipes[1]; custard.Links == nil || custard.Images == nil || custard.CoverImageID != nil {
-		t.Fatalf("custard = %+v, want empty links and images and no cover", custard)
+	if custard := tarte.LinkedRecipes[1]; custard.Links == nil || custard.Images == nil || custard.CoverImageID != nil || custard.TotalMinutes != nil {
+		t.Fatalf("custard = %+v, want empty links and images, no cover and no time", custard)
 	}
 }
 

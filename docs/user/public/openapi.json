@@ -4399,10 +4399,18 @@
           },
           "title": {
             "type": "string"
+          },
+          "totalMinutes": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
           "servings",
+          "totalMinutes",
           "ingredientGroups",
           "steps",
           "images",
@@ -6563,12 +6571,20 @@
           },
           "title": {
             "type": "string"
+          },
+          "totalMinutes": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
           "id",
           "title",
           "servings",
+          "totalMinutes",
           "ingredientGroups",
           "steps",
           "images"

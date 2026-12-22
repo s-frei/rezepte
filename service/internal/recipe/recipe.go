@@ -216,7 +216,10 @@ type Ref struct {
 // shows.
 type LinkedRecipe struct {
 	Ref
-	Servings         int               `json:"servings"`
+	Servings int `json:"servings"`
+	// TotalMinutes is the sum a Recipe carries, for a cook who plans when to
+	// start the linked one.
+	TotalMinutes     *int              `json:"totalMinutes" nullable:"true"`
 	IngredientGroups []IngredientGroup `json:"ingredientGroups" nullable:"false"`
 	Steps            []Step            `json:"steps" nullable:"false"`
 	Images           []Image           `json:"images" nullable:"false"`

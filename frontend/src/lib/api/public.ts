@@ -15,6 +15,8 @@ export type PublicLinkedRecipe = {
 	id: string;
 	title: string;
 	servings: number;
+	/** As `Recipe.totalMinutes`. */
+	totalMinutes: number | null;
 	ingredientGroups: IngredientGroup[];
 	steps: Step[];
 	images: PublicImage[];

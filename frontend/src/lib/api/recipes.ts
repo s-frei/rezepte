@@ -172,6 +172,8 @@ export type LinkRef = RecipeRef & { servings: number };
 /** A recipe a line links, one level deep: its own links are only named, in `links`. */
 export type LinkedRecipe = RecipeRef & {
 	servings: number;
+	/** As `Recipe.totalMinutes`. */
+	totalMinutes: number | null;
 	ingredientGroups: IngredientGroup[];
 	steps: Step[];
 	images: Image[];
@@ -184,7 +186,7 @@ export type LinkedRecipe = RecipeRef & {
  */
 export type LinkedContent = Pick<
 	LinkedRecipe,
-	'id' | 'title' | 'servings' | 'ingredientGroups' | 'steps'
+	'id' | 'title' | 'servings' | 'totalMinutes' | 'ingredientGroups' | 'steps'
 > & { slug?: string; images: GalleryImage[]; links?: LinkRef[] };
 
 export type Recipe = RecipeInput & {

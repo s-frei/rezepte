@@ -41,7 +41,7 @@ An ingredient line can name another recipe instead of something one buys: the pl
 
 **Three read-only fields spare a client the follow-up requests.** `load` fills them on every full recipe; the overview's cards do not have them.
 
-- `linkedRecipes` holds each linked recipe once, in the order of first use, with its servings, ingredients, steps and photos. Its own links are only named, in `links`.
+- `linkedRecipes` holds each linked recipe once, in the order of first use, with its servings, total time, ingredients, steps and photos. Its own links are only named, in `links`.
 - `usedIn` names the recipes with a line that links this one, by title.
 - `cannotLink` holds the ids of every recipe that leads here through any chain, for the picker to bar.
 
@@ -61,7 +61,7 @@ An ingredient line can name another recipe instead of something one buys: the pl
 
 **`Thread.svelte` is the one look of something that hangs under a line, and knows nothing about recipes.** The guide line bends into a ring, whose icon says what hangs there, and below it branches to every item. The caller places it with the custom properties its header lists; the ink (`threaded`) is mixed opaque, as an alpha color would show each joint. A row beside it must start at the top with the fixed inset of `IngredientList`'s `topRow`, or the branch misses the tick.
 
-**In the steps the line comes out of the step's circle, and the fold says what hangs there**: the name, then "Separate recipe", and its steps. Its words stand on the steps' text edge, before step 1 too, where nothing leads into the ring. The unfolded steps are a step in, except on a phone, where they keep the full width and their numbers hang before it. A recipe without steps has no fold.
+**In the steps the line comes out of the step's circle, and the fold says what hangs there**: the name, then "Separate recipe", its steps and its time. Its words stand on the steps' text edge, before step 1 too, where nothing leads into the ring. The unfolded steps are a step in, except on a phone, where they keep the full width and their numbers hang before it. A recipe without steps has no fold.
 
 **In a list the ring comes with the unfolding.** The book before the name fades for the ring under the tick (`hung` on `LinkMark`), the name moves up, and a float ending its first line keeps the words from wrapping anew.
 

@@ -149,7 +149,7 @@ func (s *Service) linkedRecipes(ctx context.Context, groups []IngredientGroup) (
 		}
 		l := LinkedRecipe{
 			ID: row.ID, Slug: row.Slug, Title: row.Title, CoverImageID: row.CoverImageID,
-			Servings: int(row.Servings),
+			Servings: int(row.Servings), TotalMinutes: totalMinutes(row.PrepMinutes, row.CookMinutes),
 		}
 		if l.IngredientGroups, l.Steps, l.Images, err = s.content(ctx, id); err != nil {
 			return nil, fmt.Errorf("load linked recipe %s: %w", id, err)

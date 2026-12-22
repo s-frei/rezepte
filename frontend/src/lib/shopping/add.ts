@@ -2,7 +2,7 @@ import type { IngredientGroup, LinkedContent } from '#lib/api/recipes.js';
 import type { LinkedAdd } from '#lib/api/shopping.js';
 import { tickKey } from '#lib/recipe/checked.js';
 import { hasIngredients } from '#lib/recipe/fill.js';
-import { linkedServings, linkOf, linkTitle } from '#lib/recipe/links.js';
+import { linkOf, linkTitle } from '#lib/recipe/links.js';
 import type { Join } from './join.js';
 
 /** Selection keys use the same `group:index` shape as the recipe page's checks. */
@@ -40,14 +40,6 @@ export function hostsOf(groups: IngredientGroup[], linked: LinkedContent[]): Hos
 	);
 	return hosts;
 }
-
-/** Servings of a host all its lines need while the recipe, written for `from`, is bought for `to`. */
-export const hostNeed = (host: Host, groups: IngredientGroup[], from: number, to: number) =>
-	refsOf(host.keys).reduce(
-		(sum, { group, index }) =>
-			sum + linkedServings(groups[group].ingredients[index], host.recipe, from, to),
-		0
-	);
 
 /** A host's ingredients as the list takes them: one that links a recipe in turn by its title, a line like any other. */
 export const hostLines = ({ recipe }: Host) =>

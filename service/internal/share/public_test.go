@@ -584,7 +584,7 @@ func newLinkedStack(t *testing.T) *linkedStack {
 		r := l.newRecipe(t, title)
 		photo := l.upload(t, r.ID)
 		in := r.Input
-		in.Servings = 3
+		in.Servings, in.PrepMinutes, in.CookMinutes = 3, new(20), new(25)
 		in.IngredientGroups = []recipe.IngredientGroup{{Ingredients: []recipe.Ingredient{line}}}
 		in.Steps = []recipe.Step{{
 			Text:       line.Name + " vorbereiten.",
@@ -647,7 +647,7 @@ func TestPublicRecipeFoldsLinkedRecipesIn(t *testing.T) {
 		t.Fatalf("linked recipes = %+v, want the dough", got.LinkedRecipes)
 	}
 	dough := got.LinkedRecipes[0]
-	if dough.ID != "1" || dough.Title != "Hefeteig" || dough.Servings != 3 || len(dough.Steps) != 1 {
+	if dough.ID != "1" || dough.Title != "Hefeteig" || dough.Servings != 3 || recipe.Deref(dough.TotalMinutes) != 45 || len(dough.Steps) != 1 {
 		t.Errorf("dough = %+v", dough)
 	}
 	if len(dough.Images) != 1 || dough.Steps[0].Photos[0].ImageID != dough.Images[0].ID {

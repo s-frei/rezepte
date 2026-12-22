@@ -30,6 +30,7 @@
 		linkOf,
 		linkTitle,
 		needIsTyped,
+		neededServings,
 		readServings,
 		servingsLabel,
 		typedNeed
@@ -38,7 +39,6 @@
 	import {
 		hostLines,
 		countLines,
-		hostNeed,
 		hostsOf,
 		linkedAdd,
 		ownKeys,
@@ -141,7 +141,7 @@
 				join(
 					hostLines(host),
 					picks,
-					hostNeed(host, groups, baseServings, chosen),
+					neededServings(groups, host.recipe, baseServings, chosen),
 					batch,
 					wholes.has(id),
 					listed.of(id),

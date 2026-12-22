@@ -3,6 +3,7 @@
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import type { LinkedContent, StepPhoto } from '#lib/api/recipes.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { formatMinutes } from '#lib/recipe/format.js';
 	import DotLine from '#lib/components/ui/DotLine.svelte';
 	import { unfold } from '#lib/ui/unfold.svelte.js';
 	import LinkedHint from './LinkedHint.svelte';
@@ -57,8 +58,9 @@
 			<DotLine
 				parts={[
 					m.link_own(),
-					steps.length === 1 ? m.link_steps_one() : m.link_steps({ count: steps.length })
-				]}
+					steps.length === 1 ? m.link_steps_one() : m.link_steps({ count: steps.length }),
+					formatMinutes(recipe.totalMinutes)
+				].filter(Boolean)}
 			/>
 			{#if note && noteOpen && !still && note !== noteOpen}
 				<!-- One gives way to the other in place; the head shrinks to the shorter one's line. -->

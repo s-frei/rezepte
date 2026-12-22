@@ -11,6 +11,8 @@ import {
 	linkedServings,
 	linkOf,
 	linkTitle,
+	needIsTyped,
+	neededServings,
 	needParts,
 	readServings,
 	sameNeed,
@@ -41,6 +43,7 @@ const linked = (over: Partial<LinkedRecipe>): LinkedRecipe => ({
 	title: 'Yeast dough',
 	coverImageId: null,
 	servings: 3,
+	totalMinutes: null,
 	ingredientGroups: [
 		{ name: null, ingredients: [line({ quantity: 500, unit: 'g', name: 'Flour' })] }
 	],
@@ -315,6 +318,27 @@ describe('forRecipes', () => {
 		locale = 'de';
 		expect(forRecipes([long, 'Pilztarte'])).toBe(`für ${long} und Pilztarte`);
 		expect(forRecipes(['a', 'b', 'c'])).toBe('für 3\u00a0Rezepte');
+	});
+});
+
+describe('neededServings', () => {
+	it('adds up every line that links the recipe, scaled', () => {
+		const groups = [
+			{ name: null, ingredients: [oneServing, line({ name: 'Ham' })] },
+			{
+				name: 'Lid',
+				ingredients: [line({ linkedRecipeId: 'dough', linkedAs: 'recipes', quantity: 0.5 })]
+			}
+		];
+		expect(neededServings([groups[0]], dough, 1, 2)).toBe(2);
+		expect(neededServings(groups, dough, 1, 1)).toBe(2.5);
+	});
+
+	it('is typed only as the servings of one line, at the servings it is written for', () => {
+		const one = [{ name: null, ingredients: [oneServing, line({ name: 'Ham' })] }];
+		expect(needIsTyped(one, dough, 1, 1)).toBe(true);
+		expect(needIsTyped(one, dough, 1, 2)).toBe(false);
+		expect(needIsTyped([...one, ...one], dough, 1, 1)).toBe(false);
 	});
 });
 

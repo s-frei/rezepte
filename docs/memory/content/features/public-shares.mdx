@@ -68,7 +68,7 @@ A member shares a recipe with people outside the instance through a link that op
 
 ### Linked recipes
 
-**A link shows the recipes its recipe links, one level deep.** `PublicRecipe.linkedRecipes` holds each one's title, servings, ingredients, steps and photos. A line names it by a key ("1", "2"), never by its id. A link one level deeper and one to a deleted recipe both keep `linkedAs` without a key: the amount still reads as written. In the shared recipe such a line is a deleted link and stays unmarked; inside a linked recipe the two cannot be told apart, so both get the closed book.
+**A link shows the recipes its recipe links, one level deep.** `PublicRecipe.linkedRecipes` holds each one's title, servings, total time, ingredients, steps and photos. A line names it by a key ("1", "2"), never by its id. A link one level deeper and one to a deleted recipe both keep `linkedAs` without a key: the amount still reads as written. In the shared recipe such a line is a deleted link and stays unmarked; inside a linked recipe the two cannot be told apart, so both get the closed book.
 
 **The photo route follows the links as they stand.** `GetPublicImage` finds a photo only in the shared recipe or in one its lines link at that moment, so an unlink closes it like a revoke. `TestPublicImagesServeLinkedStepPhotos` holds the boundary: another token, a second level, an unlinked recipe.
 

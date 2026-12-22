@@ -67,6 +67,7 @@ describe('a linked line', () => {
 		title: 'Lemon basil mayonnaise',
 		coverImageId: null,
 		servings: 4,
+		totalMinutes: null,
 		ingredientGroups: [
 			{
 				name: 'Base',
