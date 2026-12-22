@@ -33,7 +33,8 @@
 
 	let { children }: { children: Snippet } = $props();
 
-	/** Where the toasts go while a dialog or sheet is open: below the notch. */
+	const toastsUp = $derived(openDialogs.any || (narrow.current && openDialogs.menu));
+	/** Where the toasts go up there: below the notch. */
 	const overDialog = { top: 'calc(16px + env(safe-area-inset-top))' };
 
 	// /login, /welcome (a setup or reset link's landing page), /forgot-password
@@ -201,20 +202,21 @@
      undo toast lay over the nav for its whole life. The action's hit area
      grows into the toast's padding to a finger's 44px: 11px each way from
      the padding box, which the 24px button's border leaves 22px tall. While
-     a dialog or sheet is open they show at the top: at the bottom they would
-     cover its actions, and a tap meant for "Fertig" would land on one. From
-     `md` at the right, over a dialog's empty corner and not its title. -->
+     a dialog or sheet is open, or a menu on a phone, they show at the top: at
+     the bottom they would cover its actions, and a tap meant for "Fertig" would land on one. From
+     `md` at the right, over a dialog's empty corner and not its title.
+     The action goes under a text that does not fit on one line beside it. -->
 <Toaster
 	class="font-sans!"
-	position={openDialogs.any ? (narrow.current ? 'top-center' : 'top-right') : undefined}
-	offset={openDialogs.any
+	position={toastsUp ? (narrow.current ? 'top-center' : 'top-right') : undefined}
+	offset={toastsUp
 		? overDialog
 		: players
 			? { bottom: `${(dock ? 140 : 84) + stacked}px`, right: '24px' }
 			: dock
 				? { bottom: dockClear }
 				: undefined}
-	mobileOffset={openDialogs.any
+	mobileOffset={toastsUp
 		? overDialog
 		: players
 			? { bottom: `${(dock ? 140 : 68) + stacked}px` }
@@ -225,7 +227,8 @@
 	toastOptions={{
 		classes: {
 			toast:
-				'rounded-toast! border-none! bg-inverse! px-[18px]! py-3.5! text-body-sm! font-semibold! text-inverse-foreground! shadow-dialog!',
+				'rounded-toast! border-none! bg-inverse! px-[18px]! py-3.5! text-body-sm! font-semibold! text-inverse-foreground! shadow-dialog! flex-wrap!',
+			content: 'basis-auto! [[data-icon]~&]:max-w-[calc(100%-1.75rem)]!',
 			description: 'text-inverse-muted!',
 			actionButton:
 				'relative! rounded-pill! border! border-inverse-muted! bg-transparent! px-3.5! py-1.5! font-semibold! text-inverse-foreground! hover:bg-inverse-foreground/10! after:absolute after:-inset-x-1 after:-inset-y-[11px]',

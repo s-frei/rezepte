@@ -1,0 +1,47 @@
+---
+title: Linked recipes in the list's dialogs
+description: The group a linked recipe is in both add dialogs, what the button and the toasts say, and its block and pointer line on the list's page
+---
+
+Adding a plum cake to a list shows its yeast dough as one group, and the list's page shows the dough as a block with the cakes it is for. What a block is and how much of it is bought is on [Linked recipes on a shopping list](/features/linked-recipes-shopping); this page holds what the browser makes of it.
+
+## How it works
+
+### The add dialogs
+
+**In both add dialogs a linked recipe is one `LinkedGroup`**: one box, mixed while only some ingredients are picked, and a switch for whole recipes where that makes a difference. Its ingredients hang in the recipe page's `Thread`, the ring beside the captions. `countLines` counts its ingredients, not the line, and `ToListDialog` lists them in one scroller, the dialog's own. The request names a linked recipe only when it was changed (`linkedAdd`), since one recipe's add takes 20 of them and a plan's 200.
+
+**The dialog's amounts are what the tap adds; words say what the list has.** `join` in `shopping/join.ts` works that out from the block on the chosen list (`ListBlocks`). Where whole recipes there are enough, the group's head says so ("Enough already · 2 of 3 needed", after this add), its tick locked and its ingredients folded, and it counts as no ingredient. Unticked, the group says that nothing is added and what the list has. The button says "Add", or "Update amounts" when nothing is new.
+
+**What the block has already cannot be unticked**, since a block scales as one; a line under the name says so, and a ticked ingredient says whether it opens again. `GET …/linked-recipes` answers which ones it has, by the match an add makes.
+
+**A recipe that others on the list link says what they need of it, under the list choice.** What they miss lands in any case, so the stepper starts at the number that line shows, rounded up, whatever servings the page shows, and goes no lower. More servings come on top as an entry of their own, which the toast counts as "extra"; the request asks for the exact need, rounded up, and those (`beyondNeed`). Where nothing is missing, the stepper starts at the page's servings and the line says how much is there for whom, and how much for nobody ("extra"). Servings the reader set are kept per list while the dialog is open.
+
+**Until `ListBlocks` has answered or failed, "Add" waits.** For the first list a skeleton holds the dialog's height; on a change of list the last answer and the servings set for it stay until the next is in.
+
+### What grew or shrank
+
+**Every tap that can change a block's amount answers through `growth.ts`**: both add dialogs, new servings on the list or in the plan, the switch for whole recipes, and putting a linked recipe back. `changedText` compares the list before and after and names each block that grew or shrank and how many ticks opened again; it is silent when nothing changed. `toastLine` joins the parts with a dot. With an undo, "Open list" gives way: a toast has room for one action.
+
+**`undoGrowth` takes back what that tap did and leaves what others changed.** It reads the list once, first: every step answers it. A value goes back only where it still is what the tap made it, an entry goes only when the tap added it, and a tick returns only in a block that is back at its old amount. Ingredients that joined a block leave it only while its amount and its need are the tap's. What is gone meanwhile is skipped. When nothing is left to take back, a toast says so; an error stops no other step and shows once at the end. The plan checks the week the change was made in (`takeBack` in `WeekView`).
+
+### The list's page
+
+**On the list, the block's head says how much is bought and for whom**, one above the other in every block of a narrow list and side by side in every one of a wide list. Its ⋯ has the switch instead of servings. A recipe that links it ends in a pointer line, which scrolls to the block and lights it (`jumpTo`), or says that it is [off the list](/features/linked-recipes-shopping#off-the-list-and-back). Shopping mode leaves the pointers out. A change there also lights the rows it opened again. The card "Recipes on the list" beside a wide one names only what somebody put on it (`ListSide`); a recipe's count there includes the blocks it links, as in the add dialog.
+
+**While an undo toast holds a removed entry, the page shows what the service will answer.** `withoutHidden` in `frontend/src/lib/shopping/need.ts` lowers, moves or drops the blocks that entry shared, and `bought` there is the one copy of the service's rule; both suites read `testdata/need.json`. `leaving` compares the entries before and after, so the toast names all that went, a recipe left with nothing of its own included, and what shrank. The amounts scale from the list's rounded ones and can be a step off until the answer comes.
+
+## Why it is this way
+
+**The list's page is for ticking off.** Whoever stands in the shop must not add or change a recipe by a stray tap, so everything that changes a block is in its ⋯ menu.
+
+**The add button carries no number.** Rows that only grow are ticked too, and "15 of 15" above "Add 8" read as a mistake.
+
+## Rejected
+
+- **A tap on the muted line puts the recipe back.** It stands among rows whose tap means "bought".
+- **"For plum cake and dumplings" on a group of the plan's dialog.** The rows above lead to it, and the two dialogs then said different things of the same block.
+
+## Limits
+
+- The plan's page reads the lists before and after a change of servings, so a tick another member sets in between can be named as opened.

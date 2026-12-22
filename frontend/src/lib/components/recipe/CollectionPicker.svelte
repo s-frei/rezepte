@@ -32,6 +32,7 @@
 	import { listFade } from '#lib/ui/list-fade.js';
 	import { narrow } from '#lib/ui/narrow.js';
 	import { dismissErrors, shortTitle } from '#lib/ui/toast.js';
+	import { undoable } from '#lib/ui/undo.js';
 	import { rules } from '#lib/validation/fields.js';
 
 	/**
@@ -248,10 +249,7 @@
 			into
 				? m.recipe_collections_added({ title: shortTitle(c.title) })
 				: m.recipe_collections_removed({ title: shortTitle(c.title) }),
-			{
-				duration: 7000,
-				action: { label: m.common_undo(), onClick: () => void write(c, !into, recipeId, { at }) }
-			}
+			undoable(() => void write(c, !into, recipeId, { at }))
 		);
 	}
 
@@ -297,10 +295,10 @@
 		try {
 			const made = await createCollection({ title, description: '', recipeIds: [recipeId] });
 			onchange();
-			toast.success(m.recipe_collections_created({ title: shortTitle(made.title, 24) }), {
-				duration: 7000,
-				action: { label: m.common_undo(), onClick: () => void uncreate(made, recipeId) }
-			});
+			toast.success(
+				m.recipe_collections_created({ title: shortTitle(made.title, 24) }),
+				undoable(() => void uncreate(made, recipeId))
+			);
 			creating = false;
 			newTitle = '';
 			query = '';

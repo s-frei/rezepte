@@ -48,6 +48,7 @@
 	import { leaveGuard, proceed, type Blocked } from '#lib/ui/leave-guard.js';
 	import { Save } from '#lib/ui/save.svelte.js';
 	import { dismissErrors, shortTitle } from '#lib/ui/toast.js';
+	import { undoable } from '#lib/ui/undo.js';
 	import { check } from '#lib/validation/check.js';
 	import { rules } from '#lib/validation/fields.js';
 	import { FormValidation } from '#lib/validation/form-state.svelte.js';
@@ -316,10 +317,10 @@
 		order = withTakenOut(order, ids());
 		form.recipes = form.recipes.filter((r) => r.id !== recipe.id);
 		undos.push(
-			toast(m.collection_recipe_removed({ title: shortTitle(recipe.title) }), {
-				duration: 7000,
-				action: { label: m.common_undo(), onClick: () => void putBack(recipe) }
-			})
+			toast(
+				m.collection_recipe_removed({ title: shortTitle(recipe.title) }),
+				undoable(() => void putBack(recipe))
+			)
 		);
 		await tick();
 		focusRow(index);

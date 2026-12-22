@@ -4,6 +4,7 @@ import { planHref } from '#lib/mealplan/href.js';
 import { mondayOf } from '#lib/mealplan/week.js';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
+import { joinNames } from '#lib/user/holders.js';
 
 /**
  * A plan as a list names it: "Haushalt" or "Mein Plan" for a reader in it,
@@ -144,9 +145,7 @@ export function groupByPlan<T extends Planned>(
 
 /** "„Wocheneinkauf“ und „Markt Samstag“". */
 export function quotedList(names: string[]): string {
-	return new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(
-		names.map((name) => m.quoted({ name }))
-	);
+	return joinNames(names.map((name) => m.quoted({ name })));
 }
 
 /** Lists by name, so none moves when counts change: an entry's stamps, its popover and its ⋯. */

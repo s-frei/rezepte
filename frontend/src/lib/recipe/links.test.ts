@@ -3,6 +3,7 @@ import type { Ingredient, IngredientGroup, LinkedRecipe, Step } from '#lib/api/r
 import {
 	amountBeside,
 	amountLabel,
+	beyondNeed,
 	forRecipes,
 	linkAmount,
 	linkedOrder,
@@ -11,6 +12,8 @@ import {
 	linkOf,
 	linkTitle,
 	needParts,
+	readServings,
+	sameNeed,
 	stepNaming,
 	wholeLabel
 } from './links';
@@ -315,4 +318,25 @@ describe('forRecipes', () => {
 		expect(forRecipes([long, 'Pilztarte'])).toBe(`für ${long} und Pilztarte`);
 		expect(forRecipes(['a', 'b', 'c'])).toBe('für 3\u00a0Rezepte');
 	});
+});
+
+describe('sameNeed', () => {
+	it('forgives the three decimals of "×" and no whole serving', () => {
+		expect(sameNeed(1, 0.999)).toBe(true);
+		expect(sameNeed(0.999, 1)).toBe(true);
+		expect(sameNeed(98, 99)).toBe(false);
+	});
+});
+
+it('reads the servings out as the number they are shown with', () => {
+	expect([3.0333, 2.6, 0.03, 0].map((n) => readServings(n))).toEqual([3, 2 + 2 / 3, 1 / 8, 0]);
+	expect(readServings(2.6, true)).toBe(2.6);
+});
+
+it('asks for the exact need and what is beyond it as read, no more than can be sent', () => {
+	expect(beyondNeed(3, 3.0333)).toEqual({ servings: 4, beyond: 0 });
+	expect(beyondNeed(4, 3.0333)).toEqual({ servings: 5, beyond: 1 });
+	expect(beyondNeed(99, 3.0333)).toEqual({ servings: 99, beyond: 95 });
+	expect(beyondNeed(4, 2.6, true)).toEqual({ servings: 4, beyond: 1 });
+	expect(beyondNeed(7, 0)).toEqual({ servings: 7, beyond: 7 });
 });

@@ -1170,3 +1170,18 @@ export async function installUntil(page: Page) {
 			});
 	});
 }
+
+/**
+ * The API requests the page sends from here on, each as
+ * "GET /shopping-lists/:id": what a tap or a page costs, in counts. A stream
+ * carries no answer and stays out, unless `streams` asks for them too.
+ */
+export function apiRequests(page: Page, { streams = false } = {}): string[] {
+	const sent: string[] = [];
+	page.on('request', (r) => {
+		const path = new URL(r.url()).pathname;
+		if (!path.startsWith('/api/v1/') || (!streams && path.endsWith('/events'))) return;
+		sent.push(`${r.method()} ${path.slice(7).replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, ':id')}`);
+	});
+	return sent;
+}

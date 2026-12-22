@@ -19,6 +19,7 @@ import {
 	uniqueToken,
 	uploadImage
 } from './helpers';
+import { create, createDough, createTart, holdBack, line } from './linked-helpers';
 
 // Motion on (the `motion` project): the paths most people run, and the
 // motion the product promises. A test here asserts the animation the page
@@ -3242,3 +3243,195 @@ async function expectSizeGlide(
 		expect(byZ[i].way).toBeGreaterThanOrEqual(byZ[i - 1].way - 0.5);
 	}
 }
+
+// What lies around something that comes, goes or changes its height moves with
+// it. The browser is told so as an animation of `height`, by Svelte's
+// `unfold` and by `glideHeight` alike.
+test.describe('what unfolds moves its neighbors along', () => {
+	type Step = { el: Element; from: number; to: number; faint: boolean };
+	/** Waits, after `act`, for an animated height of an element `selector` matches or that holds one; `faint` tells one that fades. */
+	async function watchHeights(page: Page) {
+		await page.addInitScript(() => {
+			const w = window as unknown as { heights: Step[] };
+			w.heights = [];
+			const animate = Element.prototype.animate;
+			Element.prototype.animate = function (frames, options) {
+				const all = Array.isArray(frames) ? frames : [];
+				const [from, to] = [all[0]?.height, all.at(-1)?.height].map((h) => parseFloat(String(h)));
+				if (from !== to && !Number.isNaN(from + to)) {
+					const faint = all.some(({ opacity }) => Number(opacity ?? 1) < 1);
+					w.heights.push({ el: this, from, to, faint });
+				}
+				return animate.call(this, frames, options);
+			};
+		});
+		return async (selector: string, act: () => Promise<unknown>) => {
+			await page.evaluate(() => ((window as unknown as { heights: unknown[] }).heights = []));
+			await act();
+			const read = () =>
+				page.evaluate((selector) => {
+					const { heights } = window as unknown as { heights: Step[] };
+					const step = heights.find(({ el }) => el.matches(selector) || el.querySelector(selector));
+					return step && { from: step.from, to: step.to, faint: step.faint };
+				}, selector);
+			await expect.poll(read).toBeTruthy();
+			return (await read())!;
+		};
+	}
+
+	test('the group of a linked recipe once the list has enough of it', async ({ page }) => {
+		const glides = await watchHeights(page);
+		await loginFresh(page);
+		const token = uniqueToken();
+		const dough = await createDough(page, token);
+		const tart = await createTart(page, token, dough);
+		const made = await page.request.post('/api/v1/shopping-lists', { data: { name: 'Market' } });
+		const { id } = (await made.json()) as { id: string };
+		const put = await page.request.post(`/api/v1/shopping-lists/${id}/recipes`, {
+			data: {
+				recipeId: tart.id,
+				servings: 1,
+				ingredients: [
+					{ group: 0, index: 1 },
+					{ group: 0, index: 0 }
+				],
+				linked: [{ recipeId: dough.id, whole: true }]
+			}
+		});
+		expect(put.ok(), await put.text()).toBe(true);
+		const pizza = await create(page, {
+			title: `Pizza ${token}`,
+			ingredientGroups: [
+				{
+					name: null,
+					ingredients: [line('Dough', 1, { linkedRecipeId: dough.id, linkedAs: 'servings' })]
+				}
+			]
+		});
+		await page.goto(`/recipes/${pizza.slug}`);
+		await page.getByRole('button', { name: 'Add to shopping list' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Add to shopping list' });
+		const enough = dialog.getByText(/Enough already/);
+		await expect(enough).toBeVisible();
+		await glides('ul', () => dialog.getByRole('button', { name: 'New list' }).click());
+		await expect(enough).toHaveCount(0);
+		// Read again, so the group starts anew inside its frame.
+		await glides('*', () => dialog.getByRole('button', { name: 'Pick a list' }).click());
+		await expect(enough).toBeVisible();
+	});
+
+	test('the own page’s line about the list, once that is known', async ({ page }) => {
+		const glides = await watchHeights(page);
+		await loginFresh(page);
+		const dough = await createDough(page, uniqueToken());
+		const made = await page.request.post('/api/v1/shopping-lists', { data: { name: 'Market' } });
+		const { id } = (await made.json()) as { id: string };
+		await page.request.post(`/api/v1/shopping-lists/${id}/recipes`, {
+			data: { recipeId: dough.id, servings: 3, ingredients: [{ group: 0, index: 0 }] }
+		});
+		const answer = await holdBack(page, '**/api/v1/shopping-lists');
+		await page.goto(`/recipes/${dough.slug}`);
+		await page.getByRole('button', { name: 'Add to shopping list' }).click();
+		await expect(page.getByRole('dialog', { name: 'Add to shopping list' })).toBeVisible();
+		await glides('p', answer);
+	});
+
+	test('the own page’s line about the list comes once, in its last words', async ({ page }) => {
+		const glides = await watchHeights(page);
+		await loginFresh(page);
+		const token = uniqueToken();
+		const dough = await createDough(page, token);
+		const tart = await createTart(page, token, dough);
+		const made = await page.request.post('/api/v1/shopping-lists', { data: { name: 'Market' } });
+		const { id } = (await made.json()) as { id: string };
+		for (const recipeId of [dough.id, tart.id])
+			await page.request.post(`/api/v1/shopping-lists/${id}/recipes`, {
+				data: { recipeId, servings: 3, ingredients: [{ group: 0, index: 0 }] }
+			});
+		const answer = await holdBack(page, '**/linked-recipes');
+		await page.goto(`/recipes/${dough.slug}`);
+		await page.getByRole('button', { name: 'Add to shopping list' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Add to shopping list' });
+		await expect(dialog.getByRole('button').filter({ hasText: 'Market' })).toBeVisible();
+		await expect(dialog.getByText(/^Already/)).toHaveCount(0);
+		await glides('p', answer);
+		await expect(dialog.getByText(new RegExp(`^Already.*${tart.title}`))).toBeVisible();
+	});
+
+	test('the caption of a linked row, as it is unlinked and linked again', async ({ page }) => {
+		const glides = await watchHeights(page);
+		await login(page);
+		const token = uniqueToken();
+		const tart = await createTart(page, token, await createDough(page, token));
+		await page.goto(`/recipes/${tart.slug}/edit`);
+		await page.getByRole('button', { name: /^Linked recipe: / }).click();
+		await glides('p.text-micro', () => page.getByRole('menuitem', { name: 'Unlink' }).click());
+		await glides('p.text-micro', () => page.getByRole('button', { name: 'Undo' }).click());
+	});
+
+	test('the plan’s recipes, once the preview is there', async ({ page }) => {
+		const glides = await watchHeights(page);
+		await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
+		await loginFresh(page);
+		const token = uniqueToken();
+		const plan = await personalPlanId(page);
+		// More of them than the dialog has room for.
+		for (let n = 1; n <= 14; n++) {
+			const { id } = await createDough(page, `${n} ${token}`);
+			await page.request.post(`/api/v1/meal-plans/${plan}/entries`, {
+				data: { day: '2026-11-19', recipeId: id }
+			});
+		}
+		const answer = await holdBack(page, '**/shopping-preview*');
+		await page.goto(`/plans/${plan}?from=2026-11-16`);
+		await page
+			.getByRole('main')
+			.getByRole('button', { name: /^Put on the list/ })
+			.click();
+		const dialog = page.getByRole('dialog', { name: 'Put on the list' });
+		await expect(dialog).toBeVisible();
+		// Come to rest: it opens a little smaller.
+		await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+		const grown = await glides('ul', answer);
+		// As far as it shows above the buttons, or it would stop dead on the way.
+		const list = dialog.locator('.overflow-clip:has(ul)').first();
+		const settled = () =>
+			list.evaluate(async (el) => {
+				await Promise.all(el.getAnimations().map((a) => a.finished));
+				const foot = el.closest('[role=dialog]')!.querySelector('[data-dialog-foot]')!;
+				return foot.getBoundingClientRect().top - el.getBoundingClientRect().top;
+			});
+		expect(Math.abs(grown.to - (await settled()))).toBeLessThanOrEqual(1);
+	});
+
+	test('the ingredients, as another list is picked that has some of them', async ({ page }) => {
+		const glides = await watchHeights(page);
+		await loginFresh(page);
+		const token = uniqueToken();
+		const dough = await createDough(page, token);
+		const tart = await createTart(page, token, dough);
+		const ids: string[] = [];
+		for (const name of ['Full', 'Empty']) {
+			const made = await page.request.post('/api/v1/shopping-lists', { data: { name } });
+			ids.push(((await made.json()) as { id: string }).id);
+		}
+		await page.request.post(`/api/v1/shopping-lists/${ids[0]}/recipes`, {
+			data: {
+				recipeId: tart.id,
+				servings: 1,
+				ingredients: [{ group: 0, index: 0 }],
+				linked: [{ recipeId: dough.id, whole: true }]
+			}
+		});
+		await page.addInitScript((id) => localStorage.setItem('rezepte:last-list', id), ids[0]);
+		await page.goto(`/recipes/${tart.slug}`);
+		await page.getByRole('button', { name: 'Add to shopping list' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Add to shopping list' });
+		await expect(dialog.getByText(/Enough already/)).toBeVisible();
+		await dialog.getByRole('button').filter({ hasText: 'Full' }).click();
+		const frame = await glides('.scroll-fades', () =>
+			page.getByRole('option', { name: 'Empty' }).click()
+		);
+		expect(frame.to).toBeGreaterThan(frame.from);
+	});
+});

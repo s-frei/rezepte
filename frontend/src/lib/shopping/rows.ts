@@ -304,8 +304,11 @@ export function stapleOrigins(list: ShoppingList, key: string): PlanRef[] {
 	const entries = new Map(list.entries.map((e) => [e.id, e]));
 	const out = new Map<string, PlanRef>();
 	for (const it of list.items) {
-		const e = it.nameKey === key && it.entryId ? entries.get(it.entryId) : undefined;
-		if (e?.planId && e.planMember && !out.has(e.planId)) out.set(e.planId, e);
+		const from = it.nameKey === key && it.entryId ? entries.get(it.entryId) : undefined;
+		// A linked recipe comes from the plans of the recipes that need it.
+		for (const e of from?.linked?.for.map((n) => entries.get(n.entryId)) ?? [from]) {
+			if (e?.planId && e.planMember && !out.has(e.planId)) out.set(e.planId, e);
+		}
 	}
 	return [...out.values()].sort(
 		(a, b) =>

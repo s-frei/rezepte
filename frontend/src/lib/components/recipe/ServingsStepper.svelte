@@ -9,19 +9,28 @@
 
 	let {
 		value,
+		min = SERVINGS_MIN,
+		waiting = false,
+		unknown = false,
 		onchange,
 		class: className = ''
 	}: {
 		/** Current servings, 1-99. */
 		value: number;
+		/** Fewer than this cannot be asked for. */
+		min?: number;
+		/** The value may be about to change: it dims, and nothing can be pressed. */
+		waiting?: boolean;
+		/** There is no value yet: its place stays empty. */
+		unknown?: boolean;
 		/** Called with the next value; the owner clamps and persists it. */
 		onchange: (next: number) => void;
 		class?: string;
 	} = $props();
 
 	const duration = $derived(prefersReducedMotion.current ? 0 : 150);
-	const atMin = $derived(value <= SERVINGS_MIN);
-	const atMax = $derived(value >= SERVINGS_MAX);
+	const atMin = $derived(waiting || value <= Math.max(min, SERVINGS_MIN));
+	const atMax = $derived(waiting || value >= SERVINGS_MAX);
 
 	/**
 	 * The boundary buttons stay enabled and only announce `aria-disabled`:
@@ -31,7 +40,7 @@
 	 */
 	function step(delta: number) {
 		const next = value + delta;
-		if (next < SERVINGS_MIN || next > SERVINGS_MAX) {
+		if ((delta < 0 && atMin) || (delta > 0 && atMax)) {
 			return;
 		}
 		onchange(next);
@@ -58,7 +67,14 @@
 	<!-- `{#key}` re-mounts the number on every change so the `in:` transition
 	     runs; with no `out:` the old value leaves instantly and nothing
 	     overlaps. `aria-live` reads the new count to screen readers. -->
-	<span class="min-w-[104px] text-center" aria-live="polite">
+	<span
+		class="min-w-[104px] px-1 text-center transition-opacity duration-160 motion-reduce:transition-none {unknown
+			? 'invisible'
+			: waiting
+				? 'opacity-40'
+				: ''}"
+		aria-live="polite"
+	>
 		{#key value}
 			<span class="inline-block" in:scale={{ duration, start: 0.8 }}>
 				<span class="font-display text-body-lg font-semibold tabular-nums">{value}</span>

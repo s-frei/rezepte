@@ -1,7 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import type { Ingredient, Recipe, RecipeInput } from '../src/lib/api/recipes';
+import type { Recipe } from '../src/lib/api/recipes';
 import {
-	createRecipe,
 	createUser,
 	openDialog,
 	openRecipeMenu,
@@ -11,76 +10,7 @@ import {
 	uploadImage,
 	type Refusal
 } from './helpers';
-
-const line = (
-	name: string,
-	quantity: number | null,
-	over: Partial<Ingredient> = {}
-): Ingredient => ({
-	name,
-	quantity,
-	unit: null,
-	note: null,
-	...over
-});
-const emptyRest = {
-	description: '',
-	prepMinutes: null,
-	cookMinutes: null,
-	sourceUrl: null,
-	sourceName: null,
-	tags: []
-};
-const create = (page: Page, input: Partial<RecipeInput> & { title: string }) =>
-	createRecipe(page, {
-		...emptyRest,
-		servings: 1,
-		ingredientGroups: [{ name: null, ingredients: [] }],
-		steps: [],
-		...input
-	});
-
-/** The dough: 3 servings from 500 g of flour, in two steps. */
-const createDough = (page: Page, token: string) =>
-	create(page, {
-		title: `Yeast dough ${token}`,
-		servings: 3,
-		ingredientGroups: [
-			{ name: null, ingredients: [line('Flour', 500, { unit: 'g' }), line('Yeast', 1)] }
-		],
-		steps: [
-			{
-				text: 'Knead the Flour.',
-				references: [{ word: 'Flour', groupName: null, ingredientName: 'Flour' }],
-				times: []
-			},
-			{ text: 'Let it rise.', references: [], times: [] }
-		]
-	});
-
-/** One tart: a serving of the dough, which step 2 names, and mushrooms. */
-const createTart = (page: Page, token: string, dough: Recipe) =>
-	create(page, {
-		title: `Mushroom tart ${token}`,
-		servings: 1,
-		ingredientGroups: [
-			{
-				name: null,
-				ingredients: [
-					line('Dough', 1, { linkedRecipeId: dough.id, linkedAs: 'servings' }),
-					line('Mushrooms', 250, { unit: 'g' })
-				]
-			}
-		],
-		steps: [
-			{ text: 'Slice the mushrooms.', references: [], times: [] },
-			{
-				text: 'Roll out the Dough.',
-				references: [{ word: 'Dough', groupName: null, ingredientName: 'Dough' }],
-				times: []
-			}
-		]
-	});
+import { create, createDough, createTart, emptyRest, line } from './linked-helpers';
 
 const stored = async (page: Page, recipe: Recipe): Promise<Recipe> =>
 	(await page.request.get(`/api/v1/recipes/${recipe.id}`)).json();
@@ -982,10 +912,10 @@ test.describe('the recipe page', () => {
 		await line.click();
 		await page.getByRole('checkbox', { name: 'Yeast', exact: true }).click();
 		await expect(whole).toHaveAttribute('aria-checked', 'mixed');
-		await expect(page.getByText('2 of 2 ingredients')).toBeVisible();
+		await expect(page.getByText('2 of 3 ingredients')).toBeVisible();
 		await whole.click();
 		await expect(page.getByRole('checkbox', { name: 'Flour' })).toBeChecked();
-		await expect(page.getByText('1 of 2 ingredients')).toBeVisible();
+		await expect(page.getByText('1 of 3 ingredients')).toBeVisible();
 		await page.reload();
 		await expect(whole).toBeChecked();
 		await whole.click();
@@ -1001,12 +931,14 @@ test.describe('the recipe page', () => {
 				page.getByRole('button', { name: 'Add to shopping list' }),
 				'Add to shopping list'
 			);
-			return { dialog, dough: dialog.getByRole('checkbox', { name: /Dough/ }) };
+			return { dialog, dough: dialog.getByRole('checkbox', { name: /Yeast dough/ }) };
 		};
 		await line.click();
 		await page.getByRole('checkbox', { name: 'Yeast', exact: true }).click();
 		let { dialog, dough } = await dialogRow();
-		await expect(dough).toBeChecked();
+		await expect(dough).toBeChecked({ indeterminate: true });
+		await expect(dialog.getByRole('checkbox', { name: 'Yeast', exact: true })).not.toBeChecked();
+		await expect(dialog.getByRole('checkbox', { name: 'Flour', exact: true })).toBeChecked();
 		await page.keyboard.press('Escape');
 		await expect(dialog).toBeHidden();
 		await whole.click();

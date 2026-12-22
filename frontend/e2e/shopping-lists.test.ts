@@ -214,7 +214,7 @@ test('a shopping list fills from a recipe and by hand', async ({ page }) => {
 	const more = dialog.getByRole('button', { name: 'More servings' });
 	await more.click();
 	await more.click();
-	await dialog.getByRole('button', { name: 'Add 12 ingredients' }).click();
+	await dialog.getByRole('button', { name: 'Add', exact: true }).click();
 	await page.getByRole('button', { name: 'Open list' }).click();
 	await expect(page.getByRole('heading', { level: 1, name: `Woche ${token}` })).toBeVisible();
 
@@ -222,7 +222,7 @@ test('a shopping list fills from a recipe and by hand', async ({ page }) => {
 	await page.goto(`/recipes/${recipe.slug}`);
 	await page.getByRole('button', { name: 'Add to shopping list' }).click();
 	await expect(
-		page.getByRole('dialog').getByText('Already on this list: the amounts will be added to it.')
+		page.getByRole('dialog').getByText('Already on this list: what you pick below is added to it.')
 	).toBeVisible();
 	await page.keyboard.press('Escape');
 	await page.goto(page.url().replace(/\/recipes\/.*/, '/lists'));
@@ -259,7 +259,7 @@ test('a shopping list fills from a recipe and by hand', async ({ page }) => {
 	await page.getByRole('button', { name: 'Check off Zwiebel' }).click();
 	await expect(page.getByRole('heading', { name: 'Done · 1' })).toBeVisible();
 	await page.getByRole('button', { name: 'Remove done' }).click();
-	await expect(page.getByText('1 done item removed')).toBeVisible();
+	await expect(page.getByText('1 done item removed from the list')).toBeVisible();
 	await expect(page.getByRole('heading', { name: /^Done/ })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Check off Zwiebel' })).toHaveCount(0);
 
@@ -1869,7 +1869,7 @@ const RAMBLE = 'Wir brauchen Milch, zwei Packungen Butter und irgendwas für Pas
 const AI_ANSWER = '```\nListe: Wocheneinkauf\nMilch\n2 Packungen Butter\n500 g Spaghetti\n```';
 
 /** How long the undo toast of a removal stays (`ui/undo.ts`). */
-const UNDO_TOAST = 7_000;
+const UNDO_TOAST = 8_000;
 /** The instant the undo tests pin the page to. */
 const UNDO_NOW = new Date('2026-11-18T10:00:00Z');
 
@@ -1991,7 +1991,7 @@ test(
 		await page.getByRole('button', { name: 'Remove done' }).click();
 
 		// Gone at once, while the toast still offers Undo, and after a reload.
-		await expect(page.getByText('2 done items removed')).toBeVisible();
+		await expect(page.getByText('2 done items removed from the list')).toBeVisible();
 		await expect(page.getByText(title)).toHaveCount(0);
 		await expect(page.getByRole('button', { name: 'Milch', exact: true })).toBeVisible();
 		await page.reload();

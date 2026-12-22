@@ -16,29 +16,44 @@
 	import { isSignedOut } from '#lib/api/client.js';
 	import {
 		getEntryShoppingPreview,
+		getPlan,
 		getShoppingPreview,
 		putPlanOnList,
 		setStaple,
 		type PlanEntry,
-		type PreviewEntry
+		type PreviewEntry,
+		type PreviewIngredient,
+		type PreviewLinked,
+		type ShoppingPreview
 	} from '#lib/api/mealplan.js';
-	import type { ShoppingSummary } from '#lib/api/shopping.js';
+	import { getShoppingList, type ShoppingSummary } from '#lib/api/shopping.js';
+	import DotLine from '#lib/components/ui/DotLine.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Checkbox from '#lib/components/ui/Checkbox.svelte';
 	import ResponsiveDialog from '#lib/components/ui/ResponsiveDialog.svelte';
+	import LinkGone from '#lib/components/recipe/LinkGone.svelte';
+	import LinkMark from '#lib/components/recipe/LinkMark.svelte';
+	import LinkedGroup from '#lib/components/shopping/LinkedGroup.svelte';
 	import ListPicker from '#lib/components/shopping/ListPicker.svelte';
+	import PickRow from '#lib/components/shopping/PickRow.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import Switch from '#lib/components/ui/Switch.svelte';
 	import type { PlanState } from '#lib/mealplan/plan-state.svelte.js';
 	import { dayLabel, dayNames, spanLabel } from '#lib/mealplan/week.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { amountText } from '#lib/shopping/rows.js';
-	import { pickKey } from '#lib/shopping/add.js';
+	import { servingsLabel, typedNeed } from '#lib/recipe/links.js';
+	import { countLines, linkedAdd, pickKey } from '#lib/shopping/add.js';
 	import { refusalAt } from '#lib/shopping/fail.js';
+	import { changedText, toastLine, undoGrowth } from '#lib/shopping/growth.js';
 	import { LAST_LIST, listHref } from '#lib/shopping/href.js';
 	import { byListName, quotedList } from '#lib/shopping/plan-ref.js';
+	import { join, listAmount, type GroupLine } from '#lib/shopping/join.js';
+	import { ListBlocks } from '#lib/shopping/list-blocks.svelte.js';
 	import { load, save } from '#lib/storage.js';
+	import { jumpTo } from '#lib/ui/reveal.js';
+	import { undoable } from '#lib/ui/undo.js';
+	import { glideHeight, unfold } from '#lib/ui/unfold.svelte.js';
 	import { check } from '#lib/validation/check.js';
 	import { rules } from '#lib/validation/fields.js';
 	import type { Problem } from '#lib/validation/rule.js';
@@ -49,7 +64,8 @@
 	 * recipe its ingredients - all picked but the plan's staples. Recipes on
 	 * a list the reader can open already are left out and counted in one
 	 * line; the server skips them too. A changed range or tray refetches the
-	 * preview, and a recipe kept in it keeps the reader's picks.
+	 * preview, and a recipe kept in it keeps the reader's picks. A recipe they
+	 * link stands below them once ("Dazu"), for all that need it.
 	 *
 	 * `only`: one entry, from its ⋯. No days; its ingredients open and its
 	 * recipe always picked; the lists it is on already are left out of the
@@ -95,21 +111,99 @@
 	let nameProblem = $state<Problem | null>(null);
 
 	let entries = $state<PreviewEntry[]>([]);
+	/** The recipes the entries link, each once. */
+	let linked = $state<PreviewLinked[]>([]);
 	let previewLoaded = $state(false);
 	/** Why the preview is missing: the request failed, or the days span too far (a 422). */
 	let previewFailed = $state<'' | 'error' | 'range'>('');
 	/** A changed range, tray or staple is being fetched: the recipes shown are the old ones. */
 	let refreshing = $state(false);
-	/** Picked ingredients per entry; an entry with none stays off the list. */
+	/**
+	 * Picked ingredients per entry and per linked recipe, by their ids; one with
+	 * none stays off the list. An entry's line that links a recipe is picked
+	 * only while that recipe has picks, and the other way around (`settle`).
+	 */
 	const picks = new SvelteMap<string, SvelteSet<string>>();
+	/** Linked recipes to buy as whole recipes, while the need is not whole anyway. */
+	const wholes = new SvelteSet<string>();
+	/** Linked recipes the reader took off: ticking a recipe that links one does not bring it back. */
+	const dropped = new SvelteSet<string>();
 	const expanded = new SvelteSet<string>();
 	let saving = $state(false);
+
+	const keyOf = (i: PreviewIngredient) => pickKey(i.group, i.index);
+	const idOf = (of: PreviewEntry | PreviewLinked) => ('entryId' in of ? of.entryId : of.recipeId);
+
+	/** An entry's rows: a recipe two of its lines link is one row, as `for` adds the two up. */
+	const linesOf = (entry: PreviewEntry) =>
+		entry.ingredients.filter(
+			(ing, i, all) =>
+				!linked.some((l) => l.recipeId === ing.linkedRecipeId) ||
+				all.findIndex((other) => other.linkedRecipeId === ing.linkedRecipeId) === i
+		);
 
 	/** Tray recipes the switch would add: on no list the reader can open yet. */
 	const trayRecipes = $derived(
 		plan.entries.filter((e) => e.day === null && e.recipeId && e.lists.length === 0).length
 	);
 	const fresh = $derived(only ? entries : entries.filter((e) => !e.alreadyListed));
+	// A fresh start on every opening. Before `ListBlocks`, whose effect would
+	// else ask for the last opening's list.
+	$effect(() => {
+		if (!open) return;
+		untrack(start);
+	});
+	const blocks = new ListBlocks(() => (open && !showNew && linked.length > 0 ? listId : ''));
+	const blocksWanted = $derived(linked.length > 0 && !showNew && !listsFailed);
+	/** The recipes are held back until it is known what the list has of the linked ones. */
+	const held = $derived(blocksWanted && blocks.unknown(listId));
+	let frame = $state<HTMLElement>();
+	glideHeight(
+		() => frame,
+		() => !previewLoaded || held
+	);
+	/**
+	 * What goes with the recipes: per linked recipe who needs it, and how much
+	 * of it that takes. Each by itself: a tick in one leaves the rows of the
+	 * others alone.
+	 */
+	const along = $derived.by(() =>
+		linked.map((l) => {
+			const lines = l.ingredients.map((i) => ({
+				key: keyOf(i),
+				name: i.name,
+				quantity: i.quantity ?? null,
+				unit: i.unit ?? null,
+				linkedAs: i.linkedAs,
+				staple: i.staple
+			}));
+			const needed = $derived(l.for.filter((f) => needs(f.entryId, l.recipeId)));
+			const joined = $derived.by(() => {
+				// Off the list, it still says what it would be for.
+				const uses = needed.length > 0 ? needed : l.for;
+				return join(
+					lines,
+					picks.get(l.recipeId) ?? new Set(),
+					uses.reduce((sum, f) => sum + f.need, 0),
+					l.batch,
+					wholes.has(l.recipeId),
+					blocks.of(l.recipeId),
+					typedNeed(uses)
+				);
+			});
+			return {
+				...l,
+				get needed() {
+					return needed.length > 0;
+				},
+				get join() {
+					return joined;
+				}
+			};
+		})
+	);
+	const alongOf = (ing: PreviewIngredient) => along.find((l) => l.recipeId === ing.linkedRecipeId);
+	const alongCount = $derived(countLines(along.map((l) => l.join)));
 	const listed = $derived(only ? [] : entries.filter((e) => e.alreadyListed));
 	const chosen = $derived(fresh.filter((e) => (picks.get(e.entryId)?.size ?? 0) > 0));
 	const canSubmit = $derived(
@@ -119,6 +213,7 @@
 			!previewFailed &&
 			!refreshing &&
 			(showNew ? !!newName.trim() : !!listId) &&
+			(!blocksWanted || blocks.list === listId) &&
 			!saving
 	);
 
@@ -169,12 +264,6 @@
 		return day >= range.from && day <= range.to ? names.weekday : `${names.weekday} ${names.date}`;
 	}
 
-	// A fresh start on every opening.
-	$effect(() => {
-		if (!open) return;
-		untrack(start);
-	});
-
 	function start() {
 		const sunday = range.to;
 		// Days gone by start with none, as the badge counts none of them;
@@ -193,10 +282,27 @@
 		nameProblem = null;
 		newName = listName(from, sunday);
 		picks.clear();
+		wholes.clear();
+		dropped.clear();
 		expanded.clear();
 		if (only) expanded.add(only.id);
 		entries = [];
+		linked = [];
 		void loadPreview();
+	}
+
+	/** A preview without the entries on a day, and without what only those need. */
+	function trayOnly({ entries, linked }: ShoppingPreview): ShoppingPreview {
+		const kept = entries.filter((e) => e.day === null);
+		return {
+			entries: kept,
+			linked: linked
+				.map((l) => ({
+					...l,
+					for: l.for.filter((f) => kept.some((e) => e.entryId === f.entryId))
+				}))
+				.filter((l) => l.for.length > 0)
+		};
 	}
 
 	/** What the server would put on a list; `keep` merges into the picks made so far. */
@@ -206,42 +312,39 @@
 		if (!keep) previewLoaded = false;
 		refreshing = keep;
 		previewFailed = '';
-		const before = new Map(entries.map((e) => [e.entryId, e]));
+		const before = new Map([...entries, ...linked].map((of) => [idOf(of), of.ingredients]));
 		try {
-			let answer = (
-				await (only
-					? getEntryShoppingPreview(plan.id, only.id)
-					: getShoppingPreview(plan.id, span.from ? span : range, tray))
-			).entries;
+			let answer = await (only
+				? getEntryShoppingPreview(plan.id, only.id)
+				: getShoppingPreview(plan.id, span.from ? span : range, tray));
 			// No days: the tray alone. ponytail: the preview has no tray-only mode,
 			// so this asks for the shown week (seven days) and drops its days; the
 			// filter is the point, not a leftover. A tray-only mode if it grows.
-			if (!only && !span.from) answer = answer.filter((e) => e.day === null);
+			if (!only && !span.from) answer = trayOnly(answer);
 			if (mine !== previewReq || !open) return;
-			for (const entry of answer) {
-				const old = before.get(entry.entryId);
-				const set = picks.get(entry.entryId);
+			for (const of of [...answer.entries, ...answer.linked]) {
+				const old = before.get(idOf(of));
+				const set = picks.get(idOf(of));
 				if (!old || !set) {
 					// New in the range: everything but the staples.
-					picks.set(
-						entry.entryId,
-						new SvelteSet(
-							entry.ingredients.filter((i) => !i.staple).map((i) => pickKey(i.group, i.index))
-						)
-					);
+					picks.set(idOf(of), new SvelteSet(of.ingredients.filter((i) => !i.staple).map(keyOf)));
 					continue;
 				}
 				// Kept: the reader's picks stay, but a staple marked or cleared since follows.
-				for (const ing of entry.ingredients) {
-					const was = old.ingredients.find((o) => o.group === ing.group && o.index === ing.index);
+				for (const ing of of.ingredients) {
+					const was = old.find((o) => keyOf(o) === keyOf(ing));
 					if (was && was.staple !== ing.staple) {
-						const key = pickKey(ing.group, ing.index);
-						if (ing.staple) set.delete(key);
-						else set.add(key);
+						if (ing.staple) set.delete(keyOf(ing));
+						else set.add(keyOf(ing));
 					}
 				}
 			}
-			entries = answer;
+			entries = answer.entries;
+			linked = answer.linked;
+			for (const l of linked) {
+				if (staysOff(l)) setNeeded(l, false);
+				else settle(l);
+			}
 			previewLoaded = true;
 		} catch (error) {
 			if (mine !== previewReq || !open) return;
@@ -283,36 +386,123 @@
 		void tick().then(() => document.getElementById(`${uid}-days`)?.focus());
 	}
 
-	/** On: everything but the staples (all, when the recipe holds nothing else). */
-	function toggleRecipe(entry: PreviewEntry, on: boolean) {
-		const wanted = entry.ingredients.filter((i) => !i.staple);
-		const keys = (wanted.length ? wanted : entry.ingredients).map((i) => pickKey(i.group, i.index));
-		picks.set(entry.entryId, new SvelteSet(on ? keys : []));
+	/** Everything but the staples (all, when there is nothing else). */
+	function wanted(ingredients: PreviewIngredient[]): string[] {
+		const fresh = ingredients.filter((i) => !i.staple);
+		return (fresh.length ? fresh : ingredients).map(keyOf);
 	}
 
-	function toggleIngredient(entryId: string, key: string, on: boolean) {
-		const set = picks.get(entryId);
-		if (!set) return;
-		if (on) set.add(key);
-		else set.delete(key);
+	/** A linked recipe off the list that only the reader brings back: all staples, or taken off. */
+	const staysOff = (l: PreviewLinked) =>
+		picks.get(l.recipeId)?.size === 0 &&
+		(dropped.has(l.recipeId) || l.ingredients.every((i) => i.staple));
+
+	function toggleRecipe(entry: PreviewEntry, on: boolean) {
+		const off = linked.filter(staysOff).map((l) => l.recipeId);
+		const own = entry.ingredients.filter((i) => !off.includes(i.linkedRecipeId ?? ''));
+		// A recipe of nothing else would not tick at all.
+		const keys = on ? wanted(own.length ? own : entry.ingredients) : [];
+		picks.set(entry.entryId, new SvelteSet(keys));
+		for (const l of linked) settle(l);
+	}
+
+	/** Remembers whether the reader took a linked recipe off or wants some of it. */
+	function remember(l: PreviewLinked) {
+		if (picks.get(l.recipeId)?.size) dropped.delete(l.recipeId);
+		else dropped.add(l.recipeId);
+	}
+
+	function toggle(id: string, keys: string[], on: boolean) {
+		const set = picks.get(id);
+		for (const key of keys) {
+			if (on) set?.add(key);
+			else set?.delete(key);
+		}
+	}
+
+	/** An entry's lines that link the recipe; two are picked and dropped together. */
+	const linkKeys = (entry: PreviewEntry | undefined, recipeId: string) =>
+		entry?.ingredients.filter((i) => i.linkedRecipeId === recipeId).map(keyOf) ?? [];
+
+	/** Whether the entry's line that links the recipe is picked. */
+	function needs(entryId: string, recipeId: string): boolean {
+		const entry = entries.find((e) => e.entryId === entryId);
+		return linkKeys(entry, recipeId).some((key) => picks.get(entryId)?.has(key));
+	}
+
+	/** Picks or drops the line that links the recipe in the entries that have one. */
+	function setNeeded(l: PreviewLinked, on: boolean) {
+		for (const entry of entries) toggle(entry.entryId, linkKeys(entry, l.recipeId), on);
+	}
+
+	/** Brings a linked recipe's picks in line with the entries' lines that link it. */
+	function settle(l: PreviewLinked) {
+		const set = picks.get(l.recipeId);
+		if (!l.for.some((f) => needs(f.entryId, l.recipeId))) set?.clear();
+		else if (set?.size === 0) toggle(l.recipeId, wanted(l.ingredients), true);
+	}
+
+	function toggleIngredient(entry: PreviewEntry, ing: PreviewIngredient, on: boolean) {
+		const l = linked.find((l) => l.recipeId === ing.linkedRecipeId);
+		toggle(entry.entryId, l ? linkKeys(entry, l.recipeId) : [keyOf(ing)], on);
+		if (!l) return;
+		settle(l);
+		remember(l);
+	}
+
+	/**
+	 * Picks ingredients of a linked recipe: with the last one gone no entry
+	 * needs it, and with the first one back the picked entries do again (all
+	 * that link it, when none is picked).
+	 */
+	function toggleLinked(l: PreviewLinked, keys: string[], on: boolean) {
+		// From what shows as picked: a locked line is, whatever the reader ticked.
+		const shown = along.find((a) => a.recipeId === l.recipeId)?.join.picked ?? [];
+		toggle(l.recipeId, [...shown], true);
+		toggle(l.recipeId, keys, on);
+		remember(l);
+		if (picks.get(l.recipeId)?.size === 0) return setNeeded(l, false);
+		if (l.for.some((f) => needs(f.entryId, l.recipeId))) return;
+		const uses = entries.filter((e) => l.for.some((f) => f.entryId === e.entryId));
+		const going = uses.filter((e) => picks.get(e.entryId)?.size);
+		for (const entry of going.length > 0 ? going : uses)
+			toggle(entry.entryId, linkKeys(entry, l.recipeId), true);
+	}
+
+	/** Stops a jump to a linked recipe still waiting to light it. */
+	let stopJump: (() => void) | undefined;
+	$effect(() => {
+		if (open) return () => stopJump?.();
+	});
+	/** From a line that links a recipe down to that recipe's ingredients. */
+	function showLinked(recipeId: string) {
+		const group = document.getElementById(`${uid}-along-${recipeId}`);
+		if (!group) return;
+		stopJump?.();
+		stopJump = jumpTo(
+			group,
+			group.querySelector('[data-group-fold]') ?? group.querySelector('[role=checkbox], input')
+		);
 	}
 
 	let stapling = $state('');
-	async function toggleStaple(entry: PreviewEntry, ing: PreviewEntry['ingredients'][number]) {
-		const key = pickKey(ing.group, ing.index);
+	/** `id`: the entry or the linked recipe the ingredient stands in. */
+	async function toggleStaple(id: string, ing: Pick<GroupLine, 'key' | 'name' | 'staple'>) {
 		const next = !ing.staple;
-		stapling = `${entry.entryId}/${key}`;
+		stapling = `${id}/${ing.key}`;
 		try {
 			await setStaple(plan.id, ing.name, next);
 			// The row as shown now - a range refetch may have replaced it meanwhile
 			// - at once; the same ingredient in the other recipes with the refetch,
 			// which also supersedes one still in flight.
-			const row = entries
-				.find((e) => e.entryId === entry.entryId)
-				?.ingredients.find((i) => i.group === ing.group && i.index === ing.index);
+			const row = [...entries, ...linked]
+				.find((of) => idOf(of) === id)
+				?.ingredients.find((i) => keyOf(i) === ing.key);
 			if (row) {
 				row.staple = next;
-				toggleIngredient(entry.entryId, key, !next);
+				const l = linked.find((l) => l.recipeId === id);
+				if (l) toggleLinked(l, [ing.key], !next);
+				else toggle(id, [ing.key], !next);
 			}
 			await loadPreview(true);
 		} catch (error) {
@@ -327,6 +517,7 @@
 		// A name over its limit shows its bubble already; nothing is sent.
 		if (!canSubmit || (showNew && check(newName, rules.plan.newListName))) return;
 		saving = true;
+		const before = showNew ? null : await getShoppingList(listId).catch(() => null);
 		const name = showNew ? newName.trim() : (lists.find((l) => l.id === listId)?.name ?? '');
 		const count = chosen.length;
 		const request = putPlanOnList(
@@ -337,9 +528,10 @@
 				picks: chosen.map((e) => ({
 					entryId: e.entryId,
 					ingredients: e.ingredients
-						.filter((i) => picks.get(e.entryId)?.has(pickKey(i.group, i.index)))
+						.filter((i) => picks.get(e.entryId)?.has(keyOf(i)))
 						.map(({ group, index }) => ({ group, index }))
-				}))
+				})),
+				linked: along.filter((l) => l.needed).flatMap((l) => linkedAdd(l.recipeId, l.join))
 			},
 			week.range
 		);
@@ -357,12 +549,31 @@
 		save(LAST_PLAN_LIST, target);
 		save(LAST_LIST, target);
 		open = false;
-		toast.success(
+		const after = before && (await getShoppingList(target).catch(() => null));
+		const changed = before && after ? changedText([[before, after]]) : [];
+		const added = new Set(chosen.map((e) => e.entryId));
+		const said =
 			count === 1
 				? m.plan_to_list_added_one({ list: name })
-				: m.plan_to_list_added({ count, list: name }),
-			{ action: { label: m.add_to_list_open(), onClick: () => goto(listHref(target)) } }
-		);
+				: m.plan_to_list_added({ count, list: name });
+		toast.success(DotLine, {
+			componentProps: { parts: toastLine(said, ...changed) },
+			// What grew or opened again was there before: that can be taken back.
+			...(before && after && changed.length > 0
+				? undoable(
+						() =>
+							void week.apply(
+								undoGrowth(before, after, (e) => added.has(e.planEntryId ?? '')).then(() =>
+									getPlan(plan.id, week.range)
+								),
+								undefined,
+								(error) => {
+									if (!isSignedOut(error)) toast.error(m.plan_to_list_error());
+								}
+							)
+					)
+				: { action: { label: m.add_to_list_open(), onClick: () => goto(listHref(target)) } })
+		});
 	}
 
 	const label = 'eyebrow text-text-muted';
@@ -379,6 +590,28 @@
 			class="shrink-0 pl-3 font-semibold whitespace-nowrap text-accent-foreground dark:text-primary"
 			>{m.add_to_list_retry()}</span
 		>
+	</button>
+{/snippet}
+
+<!-- "Haben wir immer" at the end of an ingredient's row; `id` as in `toggleStaple`. -->
+{#snippet house(id: string, ing: Pick<GroupLine, 'key' | 'name' | 'staple'>)}
+	<button
+		type="button"
+		aria-label={m.plan_staple_toggle({ name: ing.name })}
+		aria-pressed={ing.staple}
+		title={m.plan_staple()}
+		disabled={stapling !== ''}
+		onclick={() => toggleStaple(id, ing)}
+		class="flex size-11 shrink-0 items-center justify-center rounded-full hover-tint transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60 md:size-10 {ing.staple
+			? 'text-primary'
+			: 'text-text-muted'}"
+	>
+		<House
+			class="size-4"
+			fill={ing.staple ? 'currentColor' : 'none'}
+			fill-opacity={ing.staple ? 0.18 : 0}
+			aria-hidden="true"
+		/>
 	</button>
 {/snippet}
 
@@ -530,7 +763,7 @@
 			{/if}
 		</ListPicker>
 
-		<div>
+		<div bind:this={frame} class="overflow-clip">
 			{#if fresh.length > 0 && !previewFailed && !only}
 				<span class="mb-2 block {label}"
 					>{m.plan_to_list_recipes({ selected: chosen.length, total: fresh.length })}</span
@@ -544,22 +777,24 @@
 				</p>
 			{:else if previewFailed}
 				{@render retry(m.plan_to_list_load_error(), () => loadPreview())}
-			{:else if !previewLoaded}
+			{:else if !previewLoaded || held}
 				<Skeleton class="h-28 rounded-2xl" />
 			{:else}
 				{#if fresh.length > 0}
-					<!-- The frame rounds and clips; on a computer the recipes scroll inside
-					     it, so the dialog's buttons stay in view (as AddToListDialog). -->
+					<!-- Not a scroller of its own: with what goes along below it, two would
+					     share the dialog. -->
 					<div
 						aria-busy={refreshing}
 						class="overflow-hidden rounded-2xl border border-border bg-surface-elevated transition-opacity {refreshing
 							? 'opacity-55'
 							: ''}"
 					>
-						<ul class="md:max-h-[40dvh] md:overflow-y-auto md:overscroll-contain">
+						<ul>
 							{#each fresh as entry (entry.entryId)}
 								{@const set = picks.get(entry.entryId)}
-								{@const count = set?.size ?? 0}
+								{@const lines = linesOf(entry)}
+								{@const selected = lines.filter((i) => set?.has(keyOf(i))).length}
+								{@const goesOn = selected > 0}
 								{@const day = dayOf(entry.day)}
 								{@const isOpen = expanded.has(entry.entryId)}
 								<li class="border-b border-border last:border-b-0">
@@ -570,12 +805,13 @@
 											<!-- One entry: its recipe stays picked, only its ingredients can go. -->
 											{#if !only}
 												<Checkbox
-													bind:checked={() => count > 0, (on) => toggleRecipe(entry, on)}
+													bind:checked={() => goesOn, (on) => toggleRecipe(entry, on)}
 													label={entry.title}
 												/>
 											{/if}
-											<span class="min-w-0 {count > 0 ? 'text-text' : 'text-text-muted'}">
-												<span class="block font-semibold break-words [hyphens:none]"
+											<span class="min-w-0 {goesOn ? 'text-text' : 'text-text-muted'}">
+												<span
+													class="block font-semibold break-words hyphens-auto [hyphenate-limit-chars:12_6_6]"
 													>{entry.title}</span
 												>
 												<span class="block text-caption text-text-muted"
@@ -594,79 +830,118 @@
 												isOpen ? expanded.delete(entry.entryId) : expanded.add(entry.entryId)}
 											class="flex min-h-11 shrink-0 items-center gap-1 rounded-md hover-tint px-2 text-caption whitespace-nowrap text-text-muted tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
 										>
-											{m.plan_to_list_picked({ selected: count, total: entry.ingredients.length })}
+											{m.plan_to_list_picked({ selected, total: lines.length })}
 											<ChevronDown
-												class="size-4 transition-transform {isOpen ? 'rotate-180' : ''}"
+												class="size-4 transition-transform duration-(--duration-glide) ease-glide motion-reduce:transition-none {isOpen
+													? 'rotate-180'
+													: ''}"
 												aria-hidden="true"
 											/>
 										</button>
 									</div>
 									{#if isOpen}
-										<ul
-											id="{uid}-ing-{entry.entryId}"
-											class="mx-3.5 mb-2 border-t border-dashed border-border"
-										>
-											{#each entry.ingredients as ing (pickKey(ing.group, ing.index))}
-												{@const key = pickKey(ing.group, ing.index)}
-												{@const on = set?.has(key) ?? false}
-												<li
-													class="flex items-start gap-1 border-b border-dashed border-border last:border-b-0"
-												>
-													<label
-														class="flex min-h-11 min-w-0 flex-1 cursor-pointer items-start gap-3 py-2.5 text-body-sm {on
-															? 'text-text'
-															: 'text-text-muted'}"
+										<div transition:unfold class="flow-root">
+											<ul
+												id="{uid}-ing-{entry.entryId}"
+												class="mx-3.5 mb-2 border-t border-dashed border-border"
+											>
+												{#each lines as ing (keyOf(ing))}
+													{@const key = keyOf(ing)}
+													{@const l = alongOf(ing)}
+													<li
+														class="flex items-start gap-1 border-b border-dashed border-border last:border-b-0 {l
+															? 'flex-col'
+															: ''}"
 													>
-														<span class="mt-[calc((1lh_-_20px)/2)] flex">
-															<Checkbox
-																bind:checked={
-																	() => on, (v) => toggleIngredient(entry.entryId, key, v)
-																}
-																label={ing.name}
-															/>
-														</span>
-														<span
-															class="min-w-0 wrap-break-word hyphens-auto [hyphenate-limit-chars:12_6_6]"
+														<PickRow
+															picked={set?.has(key) ?? false}
+															label={ing.name}
+															locked={!!set?.has(key) && !!l?.join.enough}
+															onpick={(on) => toggleIngredient(entry, ing, on)}
+															small
+															class={l ? 'self-stretch' : 'flex-1'}
 														>
-															{amountText({
-																quantity: ing.quantity ?? null,
-																unit: ing.unit ?? null,
-																typed: entry.servings === entry.baseServings
-															})}
-															{ing.name}
-															{#if ing.staple}
-																<span class="block text-caption text-text-muted"
-																	>{m.plan_staple()}</span
-																>
+															{#if l}
+																{@const f = l.for.find((f) => f.entryId === entry.entryId)}
+																{servingsLabel(f?.need ?? 0, f?.typed)}
+																<LinkMark after caption={ing.name} />
+															{:else}
+																{listAmount(
+																	{
+																		quantity: ing.quantity ?? null,
+																		unit: ing.unit ?? null,
+																		linkedAs: ing.linkedAs,
+																		typed: entry.servings === entry.baseServings
+																	},
+																	1,
+																	1
+																)}
+																{ing.name}
+																{#if ing.linkedAs && !ing.linkedRecipeId}<LinkGone />{/if}
+																{#if ing.staple}
+																	<span class="block text-caption text-text-muted"
+																		>{m.plan_staple()}</span
+																	>
+																{/if}
 															{/if}
-														</span>
-													</label>
-													<button
-														type="button"
-														aria-label={m.plan_staple_toggle({ name: ing.name })}
-														aria-pressed={ing.staple}
-														title={m.plan_staple()}
-														disabled={stapling !== ''}
-														onclick={() => toggleStaple(entry, ing)}
-														class="flex size-11 shrink-0 items-center justify-center rounded-full hover-tint transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60 md:size-10 {ing.staple
-															? 'text-primary'
-															: 'text-text-muted'}"
-													>
-														<House
-															class="size-4"
-															fill={ing.staple ? 'currentColor' : 'none'}
-															fill-opacity={ing.staple ? 0.18 : 0}
-															aria-hidden="true"
-														/>
-													</button>
-												</li>
-											{/each}
-										</ul>
+														</PickRow>
+														{#if l}
+															<!-- The group stands under all recipes, far down on a phone; without
+														     ingredients where the list has enough. -->
+															{#if !l.join.enough}
+																<div transition:unfold class="flow-root">
+																	<Button
+																		variant="text"
+																		size="sm"
+																		class="-mt-2.5 mb-2.5 ml-8"
+																		label={m.link_below_aria({ title: l.title })}
+																		onclick={() => showLinked(l.recipeId)}>{m.link_below()}</Button
+																	>
+																</div>
+															{/if}
+														{:else}
+															{@render house(entry.entryId, {
+																key,
+																name: ing.name,
+																staple: ing.staple
+															})}
+														{/if}
+													</li>
+												{/each}
+											</ul>
+										</div>
 									{/if}
 								</li>
 							{/each}
 						</ul>
 					</div>
+					{#if along.length > 0}
+						<span class="mt-5 mb-2 block {label}"
+							>{alongCount.total > 0 ? m.link_along(alongCount) : m.link_along_enough()}</span
+						>
+						<div
+							aria-busy={refreshing}
+							class="overflow-hidden rounded-2xl border border-border bg-surface-elevated px-3.5 py-2 transition-opacity {refreshing
+								? 'opacity-55'
+								: ''}"
+						>
+							{#each along as l (l.recipeId)}
+								{#snippet aside(line: GroupLine)}
+									{@render house(l.recipeId, line)}
+								{/snippet}
+								<LinkedGroup
+									id="{uid}-along-{l.recipeId}"
+									title={l.title}
+									join={l.join}
+									picked={!!picks.get(l.recipeId)?.size}
+									onpick={(on, keys = l.ingredients.map(keyOf)) => toggleLinked(l, keys, on)}
+									onwhole={(on) => (on ? wholes.add(l.recipeId) : wholes.delete(l.recipeId))}
+									small
+									{aside}
+								/>
+							{/each}
+						</div>
+					{/if}
 					<p class="mt-2 text-caption text-text-muted">{m.plan_to_list_hint()}</p>
 				{:else}
 					<p

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { prefersReducedMotion } from 'svelte/motion';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ShoppingBasket from '@lucide/svelte/icons/shopping-basket';
 	import Share2 from '@lucide/svelte/icons/share-2';
@@ -25,11 +24,15 @@
 		renameShoppingList,
 		setDepartment,
 		setEntryServings,
+		addEntryLink,
+		setEntryWhole,
 		type Department,
 		type PlanRef,
 		type ShoppingEntry,
-		type ShoppingList
+		type ShoppingList,
+		type EntryLink
 	} from '#lib/api/shopping.js';
+	import DotLine from '#lib/components/ui/DotLine.svelte';
 	import AddItemCard from '#lib/components/shopping/AddItemCard.svelte';
 	import EntryMenu from '#lib/components/shopping/EntryMenu.svelte';
 	import PeopleSheet from '#lib/components/shopping/PeopleSheet.svelte';
@@ -51,14 +54,17 @@
 	import { session } from '#lib/auth.svelte.js';
 	import { copyText } from '#lib/clipboard.js';
 	import { departmentLabel } from '#lib/shopping/departments.js';
-	import { listText, listViews, stapleOrigins, type Row } from '#lib/shopping/rows.js';
+	import { leaving } from '#lib/shopping/need.js';
+	import { changedText, reopened, undoGrowth } from '#lib/shopping/growth.js';
+	import { listText, listViews, removedText, stapleOrigins, type Row } from '#lib/shopping/rows.js';
 	import { failList, type Refuse } from '#lib/shopping/fail.js';
 	import { ListState } from '#lib/shopping/list-state.svelte.js';
 	import { shopHref } from '#lib/shopping/href.js';
 	import { borrowListView, listView } from '#lib/shopping/view.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { shell } from '#lib/shell.svelte.js';
-	import { heldDeletes } from '#lib/ui/undo.js';
+	import { jumpTo } from '#lib/ui/reveal.js';
+	import { heldDeletes, undoable } from '#lib/ui/undo.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -87,13 +93,21 @@
 
 	/**
 	 * A plan card's list stamp (`?entry=<plan entry>`): the recipe view, for
-	 * this visit only (`borrowListView`), scrolled to that recipe's block, its heading focused
-	 * and the block lit once; the address drops the parameter, so Back or a
-	 * reload does not jump again.
+	 * this visit only (`borrowListView`), at that recipe's block; the address drops the
+	 * parameter, so Back or a reload does not jump again.
 	 */
 	let giveBack: (() => void) | undefined;
 	/** Stops a jump still waiting to light its block. */
 	let stopJump: (() => void) | undefined;
+	/** Scrolls to an entry's block in the recipe view, its heading focused and the block lit once. */
+	function jumpToBlock(entryId: string) {
+		const block = document.querySelector<HTMLElement>(
+			`[data-entry-block="${CSS.escape(entryId)}"]`
+		);
+		if (!block) return;
+		stopJump?.();
+		stopJump = jumpTo(block, block.querySelector('h2'));
+	}
 	// Leaving the list (to another list too: the page stays mounted then),
 	// the view the reader chose comes back, and a jump still waiting stops.
 	const giveViewBack = () => {
@@ -116,39 +130,7 @@
 		if (!entry) return;
 		giveViewBack();
 		giveBack = borrowListView('recipe');
-		void tick().then(() => {
-			const block = document.querySelector<HTMLElement>(
-				`[data-entry-block="${CSS.escape(entry.id)}"]`
-			);
-			if (!block) return;
-			// Its head at the top, clear of the bar (`scroll-mt-*`): a recipe's
-			// block is often taller than the screen, and centered, its title
-			// scrolled away.
-			block.scrollIntoView({
-				block: 'start',
-				behavior: prefersReducedMotion.current ? 'instant' : 'smooth'
-			});
-			block.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
-			// Lit once the page stands still, so its brightest moment is seen:
-			// 150ms after the last scroll, or 400ms after the tap when nothing
-			// scrolls. Not `scrollend`: the navigation's own scroll ends one
-			// before this one starts, and older Safari has none.
-			const light = () => {
-				stopJump?.();
-				block.dataset.lit = '';
-				setTimeout(() => delete block.dataset.lit, 1800);
-			};
-			let still = setTimeout(light, 400);
-			const moved = () => {
-				clearTimeout(still);
-				still = setTimeout(light, 150);
-			};
-			addEventListener('scroll', moved, { passive: true });
-			stopJump = () => {
-				clearTimeout(still);
-				removeEventListener('scroll', moved);
-			};
-		});
+		void tick().then(() => jumpToBlock(entry.id));
 	});
 
 	let sheetOpen = $state(false);
@@ -194,7 +176,7 @@
 		);
 	}
 
-	const held = heldDeletes();
+	const held = heldDeletes<Promise<unknown> | undefined>();
 	const unhide = (ids: string[]) => (lst.hidden = lst.hidden.filter((id) => !ids.includes(id)));
 
 	/**
@@ -215,8 +197,8 @@
 			commit: (unloading) => {
 				const request = send(unloading);
 				if (!request) return;
-				if (unloading) void request.catch(() => {});
-				else void lst.apply(request).then((done) => done || unhide(ids));
+				if (unloading) return void request.catch(() => {});
+				return lst.apply(request).then((done) => done || unhide(ids));
 			}
 		});
 	}
@@ -266,11 +248,38 @@
 		}
 	}
 
+	/**
+	 * A change that can make more or less of a linked recipe. The toast says
+	 * so, and how many ticks it opened; its undo takes the change back.
+	 * `named` is a linked recipe to name in any case.
+	 */
+	async function changeBlock(request: Promise<ShoppingList>, named?: string): Promise<boolean> {
+		const before = lst.list;
+		if (!(await lst.apply(request))) return false;
+		const after = await request;
+		flash(reopened(before, after));
+		const parts = changedText([[before, after]], named);
+		if (parts.length > 0)
+			toast(DotLine, {
+				componentProps: { parts },
+				...undoable(() => void lst.apply(undoGrowth(before, after)))
+			});
+		return true;
+	}
 	const changeServings = (entry: ShoppingEntry, servings: number) =>
-		lst.apply(setEntryServings(list.id, entry.id, servings));
+		changeBlock(setEntryServings(list.id, entry.id, servings));
+	const changeWhole = (entry: ShoppingEntry, whole: boolean) =>
+		changeBlock(setEntryWhole(list.id, entry.id, whole));
+	async function relink(entry: ShoppingEntry, { recipeId }: EntryLink) {
+		if (!recipeId) return;
+		// A block whose removal can still be undone goes first, or that would take the new one.
+		const block = lst.list.entries.find((e) => e.linked && e.recipeId === recipeId);
+		await held.flush(block?.id ?? '');
+		await changeBlock(addEntryLink(list.id, entry.id, recipeId), recipeId);
+	}
 	function dropEntry(entry: ShoppingEntry) {
 		const id = list.id;
-		removeLater([entry.id], m.list_removed({ name: entry.title }), (keepalive) =>
+		removeLater([entry.id], removedText(entry.title, leaving(list, entry)), (keepalive) =>
 			removeEntry(id, entry.id, { keepalive })
 		);
 	}
@@ -296,22 +305,24 @@
 	async function imported(answer: ShoppingList, addedIds: string[]) {
 		if (!(await lst.apply(Promise.resolve(answer))) || addedIds.length === 0) return;
 		const count = addedIds.length;
-		toast.success(count === 1 ? m.list_import_added_one() : m.list_import_added({ count }), {
-			action: {
-				label: m.common_undo(),
-				onClick: async () => {
-					if (await lst.apply(removeItems(answer.id, addedIds)))
-						toast.success(
-							count === 1 ? m.list_import_undone_one() : m.list_import_undone({ count })
-						);
-				}
-			}
-		});
+		toast.success(
+			count === 1 ? m.list_import_added_one() : m.list_import_added({ count }),
+			undoable(async () => {
+				if (await lst.apply(removeItems(answer.id, addedIds)))
+					toast.success(count === 1 ? m.list_import_undone_one() : m.list_import_undone({ count }));
+			})
+		);
 	}
 
-	/** The item just added: its row lights up where the list sorted it. */
-	let flashId = $state<string | null>(null);
+	/** The item just added, or the ones a change opened again: their rows light up where the list has them. */
+	let flashIds = $state<string[]>([]);
+	const flashing = $derived(new Set(flashIds));
 	let flashTimer: ReturnType<typeof setTimeout> | undefined;
+	function flash(ids: string[]) {
+		clearTimeout(flashTimer);
+		flashIds = ids;
+		flashTimer = setTimeout(() => (flashIds = []), 1800);
+	}
 
 	async function add(text: string, fields: { quantity?: number; unit?: string }, refuse: Refuse) {
 		const before = new Set(list.items.map((i) => i.id));
@@ -323,9 +334,7 @@
 			(i) => !before.has(i.id) && i.addedBy?.id === session.user?.id
 		);
 		if (item) {
-			clearTimeout(flashTimer);
-			flashId = item.id;
-			flashTimer = setTimeout(() => (flashId = null), 1800);
+			flash([item.id]);
 			toast.success(
 				m.list_added_to({ name: item.name, department: departmentLabel(item.department) })
 			);
@@ -479,15 +488,18 @@
 					{departments}
 					{recipes}
 					checkers={people.length > 1}
-					{flashId}
+					{flashIds}
 					stamps
 					onToggle={(row) => lst.toggle(row)}
 					onOpen={openSheet}
+					onjump={jumpToBlock}
 				>
 					{#snippet entryMenu(entry)}
 						<EntryMenu
 							{entry}
 							onservings={(n) => changeServings(entry, n)}
+							onwhole={(whole) => changeWhole(entry, whole)}
+							onlink={(link) => relink(entry, link)}
 							onremove={() => dropEntry(entry)}
 						/>
 					{/snippet}
@@ -510,7 +522,7 @@
 								<ShoppingRow
 									checkers={people.length > 1}
 									{row}
-									flash={!!flashId && row.itemIds.includes(flashId)}
+									flash={row.itemIds.some((id) => flashing.has(id))}
 									onToggle={(row) => lst.toggle(row)}
 									onOpen={openSheet}
 								/>
@@ -525,6 +537,7 @@
 			<ListSide
 				{list}
 				onservings={changeServings}
+				onlink={relink}
 				onremove={dropEntry}
 				onshare={owner ? () => (shareOpen = true) : undefined}
 			/>

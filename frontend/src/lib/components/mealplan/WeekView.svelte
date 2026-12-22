@@ -5,6 +5,7 @@
 	import { toast } from 'svelte-sonner';
 	import { ApiError, isSignedOut } from '#lib/api/client.js';
 	import {
+		getPlan,
 		movePlanEntry,
 		removePlanEntry,
 		restorePlanEntry,
@@ -23,8 +24,12 @@
 	} from '#lib/mealplan/week.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { getShoppingList, type ShoppingList } from '#lib/api/shopping.js';
+	import { changedText, retick } from '#lib/shopping/growth.js';
 	import { applyDndAriaStrings, applyDrag } from '#lib/recipe/dnd.js';
 	import { narrow } from '#lib/ui/narrow.js';
+	import { undoable } from '#lib/ui/undo.js';
+	import DotLine from '#lib/components/ui/DotLine.svelte';
 	import DayColumn from './DayColumn.svelte';
 	import DayRow from './DayRow.svelte';
 	import DayStrip from './DayStrip.svelte';
@@ -167,17 +172,62 @@
 		if (day !== null && past.includes(day)) expanded = true;
 	}
 
-	function servings(entry: PlanEntry, count: number) {
+	/** The lists an entry is on, as they are now; those the reader can open. */
+	const listsOf = async (entry: PlanEntry) =>
+		(await Promise.all(entry.lists.map((l) => getShoppingList(l.id).catch(() => null)))).filter(
+			(list) => list !== null
+		);
+
+	async function servings(entry: PlanEntry, count: number) {
+		// Lists follow the plan: other servings make more or less of what a
+		// linked recipe buys there, and more may open what is ticked.
+		// The week may be another one by the time of the undo.
+		const { range } = week;
+		const lists = await listsOf(entry);
+		// The plan as it is by now: another change may have come meanwhile.
 		const before = week.plan;
 		week.plan = {
 			...before,
 			entries: before.entries.map((e) => (e.id === entry.id ? { ...e, servings: count } : e))
 		};
-		return week.apply(
+		const done = await week.apply(
 			setPlanServings(before.id, entry.id, count, week.range),
 			() => before,
 			failed
 		);
+		if (!done || lists.length === 0) return done;
+		const after = await listsOf(entry);
+		const changes = lists.flatMap((was): [ShoppingList, ShoppingList][] => {
+			const then = after.find((l) => l.id === was.id);
+			return then ? [[was, then]] : [];
+		});
+		const parts = changedText(changes);
+		if (parts.length > 0)
+			toast(DotLine, {
+				componentProps: { parts },
+				...undoable(() => void week.apply(takeBack(), undefined, failed))
+			});
+		async function takeBack() {
+			const found = await listsOf(entry);
+			const plan = await getPlan(before.id, range);
+			// Changed or removed since, it stays as it is.
+			if (plan.entries.find((e) => e.id === entry.id)?.servings !== count) {
+				toast(m.undo_nothing());
+				return getPlan(before.id, week.range);
+			}
+			const back = await setPlanServings(before.id, entry.id, entry.servings!, week.range);
+			// The plan's answer is the plan: what it made of the lists is read once.
+			const ends = await listsOf(entry);
+			await Promise.all(
+				changes.map(([was, then]) => {
+					const now = found.find((l) => l.id === was.id);
+					const end = ends.find((l) => l.id === was.id);
+					return now && end && retick(was, then, now, end);
+				})
+			);
+			return back;
+		}
+		return done;
 	}
 
 	async function remove(entry: PlanEntry) {
@@ -202,24 +252,18 @@
 				: lists.length === 1
 					? m.plan_entry_removed_listed({ title, list: lists[0].name })
 					: m.plan_entry_removed_lists({ title, count: lists.length });
-		toast.success(said, {
-			action: {
-				label: m.common_undo(),
+		toast.success(
+			said,
+			undoable(async () => {
+				if (
+					!(await week.apply(restorePlanEntry(before.id, entry.id, week.range), undefined, failed))
+				)
+					return;
+				if (entry.day !== null && past.includes(entry.day)) expanded = true;
 				// Back in its place, the keyboard goes back to it: its ⋯, else its day's "+".
-				onClick: async () => {
-					if (
-						!(await week.apply(
-							restorePlanEntry(before.id, entry.id, week.range),
-							undefined,
-							failed
-						))
-					)
-						return;
-					if (entry.day !== null && past.includes(entry.day)) expanded = true;
-					focusAfter(() => menuOf(entry.id) ?? addOf(entry.day));
-				}
-			}
-		});
+				focusAfter(() => menuOf(entry.id) ?? addOf(entry.day));
+			})
+		);
 	}
 
 	const PAST_ID = 'week-past-days';

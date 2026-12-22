@@ -63,7 +63,7 @@ An ingredient line can name another recipe instead of something one buys: the pl
 
 **"×" amounts carry three decimals, so whole recipes are counted with a slack of 1 %.** `wholeServings` rounds down to the nearest whole count when the need exceeds it by no more, since 0.667 × of 3 servings, tripled, is 2.001 recipes.
 
-**The line's tick is its ingredients' ticks.** `lineKeys` puts each under the line's own key, so the same dough is ticked per recipe and per line, and deleting the recipe clears them. The tick shows a dash while only some are set; the shopping slip counts the line as one ingredient. Every list reads these keys and so needs `linkedRecipes`: the add dialog through `preselected`, the cook sheet with `unfold` off.
+**The line's tick is its ingredients' ticks.** `lineKeys` puts each under the line's own key, so the same dough is ticked per recipe and per line, and deleting the recipe clears them. The tick shows a dash while only some are set; the shopping slip counts the line as one ingredient. Every list reads these keys and so needs `linkedRecipes`: the add dialog through `preselectedOf`, the cook sheet with `unfold` off.
 
 **A recipe the linked one links in turn is a way there**, `LinkMark.svelte` with an address, since an answer holds no more than its name. A photo in the linked steps opens among the linked recipe's photos: `onopenimage` hands over whose they are.
 

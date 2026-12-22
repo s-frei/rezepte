@@ -508,6 +508,25 @@ describe('planned entries', () => {
 		expect(stapleOrigins(three, 'salt').map((p) => p.planId)).toEqual(['m']);
 		expect(stapleOrigins(list(items), 'onion')).toEqual([]);
 	});
+
+	it('takes a linked recipe to come from the plans of the recipes that need it', () => {
+		const dough: ShoppingList = {
+			...list([item({ id: 'a', entryId: 'e2' })]),
+			entries: [
+				{ ...entry('e1', 'Tart'), planId: 'p', planMember: true, planName: 'Home' },
+				{
+					...entry('e2', 'Dough'),
+					linked: {
+						need: 1,
+						bought: 1,
+						whole: false,
+						for: [{ entryId: 'e1', title: 'Tart', need: 1 }]
+					}
+				}
+			]
+		};
+		expect(stapleOrigins(dough, 'onion').map((p) => p.planId)).toEqual(['p']);
+	});
 });
 
 describe('amountsText', () => {

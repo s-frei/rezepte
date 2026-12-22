@@ -31,13 +31,13 @@ A plan member puts the planned recipes of some days on a shopping list, and the 
 
 ### The dialog
 
-**`ToListDialog` is one form over `getShoppingPreview`.** The preview (`GET …/shopping-preview`) lists the range's recipe entries with each ingredient by `(group, index)` scaled through the lists' `Scaled`, marks `alreadyListed` by the caller's lists and `staple` by this plan's staples ([Staples](/features/meal-plan#staples)). Recipes they link come once, in `linked` ([From a meal plan](/features/linked-recipes-shopping#from-a-meal-plan)). Each recipe starts with every ingredient picked but its staples; recipes already on a reachable list are left out and counted in one line. A changed range, tray or staple refetches; until it answers the frame is `aria-busy` and the button disabled.
+**`ToListDialog` is one form over `getShoppingPreview`.** The preview (`GET …/shopping-preview`) lists the range's recipe entries with each ingredient by `(group, index)` scaled through the lists' `Scaled`, marks `alreadyListed` by the caller's lists and `staple` by this plan's staples ([Staples](/features/meal-plan#staples)). Recipes they link come once, in `linked` ([From a meal plan](/features/linked-recipes-shopping#from-a-meal-plan)), and stand under the entries; one has picks exactly while an entry's line for it does (`settle`). Each recipe starts with every ingredient picked but its staples; recipes already on a reachable list are left out and counted in one line. A changed range, tray or staple refetches; until it answers the frame is `aria-busy` and the button disabled.
 
-**The dialog takes the days in view, from today.** The page passes the days at rest as `range`; days gone by start with none, and the tray ("Someday") is on while it holds recipes on no list. A `RangeCalendar` changes the days and disables any end that would span more than 62 days, the server's limit; a 422 anyway shows `plan_to_list_range_error` without a Retry.
+**The dialog takes the days in view, from today.** The page passes the days at rest as `range`; days gone by start with none, and the tray ("Someday") is on while it holds recipes on no list. The `RangeCalendar` disables any end that would span more than 62 days, the server's limit; a 422 anyway shows no Retry.
 
 **Escape folds the open calendar before it closes the dialog.** Bits closes a dialog from a document `keydown` listener, so the calendar's wrapper stops Escape on its own element first and calls `preventDefault` (`foldOnEscape`).
 
-**The list preselects the last one a plan went to on this device** (`rezepte:last-plan-list`). Then comes `plan.lists[0]`, then the last list used anywhere (`rezepte:last-list`), else a new list named after the days (`spanLabel`) until the reader types a name. `ListPicker` is shared with the recipe page's `AddToListDialog` ([Shopping lists](/features/shopping-lists#adding-and-scaling)).
+**The list preselects the last one a plan went to on this device** (`rezepte:last-plan-list`), then `plan.lists[0]`, then the last used anywhere (`rezepte:last-list`), else a new list named after the days (`spanLabel`). `ListPicker` is shared with the recipe page's `AddToListDialog` ([Shopping lists](/features/shopping-lists#adding-and-scaling)).
 
 **The one-entry dialog is `ToListDialog` with `only`.** It previews the entry alone (`?entry=`, `PreviewOne`, a free text is 422), offers only lists the entry is not on, counting one whose block is `cleared` as off, and sends `alsoListed`.
 
@@ -65,7 +65,7 @@ A plan member puts the planned recipes of some days on a shopping list, and the 
 
 **All plan wording on a list comes from `PlanRef`.** `planStamp` in `#lib/shopping/plan-ref.ts` and `plannedDay`, `entryTitle`, `groupByPlan` in `#lib/shopping/rows.ts` build the stamps, heads and overview line. A member's stamp links to `/plans/<id>?day=&entry=`; a plan card's list bar links back with `listEntryHref` while its block has items, which borrows the recipe view for that visit (`borrowListView`) and lights the block.
 
-**A list item's sheet offers one staple switch per plan its name came from.** `stapleOrigins(list, row.key)` collects the reader's plans behind items with that key; each switch acts on its plan alone, compared by `nameKey`. A name from no plan of the reader's shows no switch.
+**A list item's sheet offers one staple switch per plan its name came from.** `stapleOrigins(list, row.key)` collects the reader's plans behind items with that key, through a linked recipe's users too; each switch acts on its plan alone, compared by `nameKey`. A name from no plan of the reader's shows no switch.
 
 ## Why it is this way
 

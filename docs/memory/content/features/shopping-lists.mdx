@@ -39,7 +39,7 @@ A signed-in person keeps any number of shopping lists, alone or shared, fills th
 
 **The basket is offered only on the signed-in recipe page.** The public share page has no basket, because an anonymous reader has no lists.
 
-**`AddToListDialog` opens at the reader's current servings.** Every ingredient is picked except the ones ticked off on the recipe page; a linked line counts as ticked with all its recipe's ingredients. The dialog can create a list inline; when the add then fails, the retry goes to the list it just created and makes no second one.
+**`AddToListDialog` opens at the reader's current servings**, or at [what recipes on the list miss of it](/features/linked-recipes-shopping-ui). Every ingredient is picked except the ones ticked off on the recipe page. A line that links a recipe opens [that recipe's own ingredients](/features/linked-recipes-shopping-ui); one linked twice, only at its first line. The dialog can create a list inline; when the add then fails, the retry goes to the list it just created and makes no second one.
 
 **`ListPicker` chooses the list, and the plan's `ToListDialog` shares it.** It picks the first list of `prefer` that it offers, else the newest.
 
@@ -65,7 +65,7 @@ A signed-in person keeps any number of shopping lists, alone or shared, fills th
 
 ### The list page
 
-**The list page groups on the client.** `frontend/src/lib/shopping/rows.ts` builds both views from the server's list. By department, items with one `nameKey` form one row; ticking it ticks every item behind it, and it shows ticked only when all are. By recipe, each entry is a block with its own menu.
+**The list page groups on the client.** `frontend/src/lib/shopping/rows.ts` builds both views from the server's list. By department, items with one `nameKey` form one row; ticking it ticks every item behind it, and it shows ticked only when all are. By recipe, each entry is a block with its own menu; every head has picture and ⋯ on the title's first line.
 
 **A recipe block leaves the list with its last item.** `ListShoppingEntries` and `ListShoppingEntryTitlesForUser` return only entries that have items or still need [a linked recipe's block](/features/linked-recipes-shopping#when-a-block-leaves), so an emptied block is gone from the recipe view, the side panel and the overview, however its items went (`TestRemovingLastItemsHidesBlock`). While an undo toast holds its last items, `ListState.shown` leaves it out as well. `RemoveItems` and `ClearChecked` delete an emptied entry without a plan link in the same transaction; a linked one stays hidden ([Shopped blocks](/features/meal-plan-shopping#shopped-blocks)).
 

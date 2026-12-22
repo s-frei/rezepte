@@ -3,6 +3,7 @@
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import type { LinkedRecipe, StepPhoto } from '#lib/api/recipes.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import DotLine from '#lib/components/ui/DotLine.svelte';
 	import { unfold } from '#lib/ui/unfold.svelte.js';
 	import LinkedHint from './LinkedHint.svelte';
 	import StepText from './StepText.svelte';
@@ -53,10 +54,12 @@
 			>{recipe.title}</span
 		>
 		<span class="block text-caption text-text-muted">
-			{[
-				m.link_own(),
-				steps.length === 1 ? m.link_steps_one() : m.link_steps({ count: steps.length })
-			].join(' · ')}
+			<DotLine
+				parts={[
+					m.link_own(),
+					steps.length === 1 ? m.link_steps_one() : m.link_steps({ count: steps.length })
+				]}
+			/>
 			{#if note && noteOpen && !still && note !== noteOpen}
 				<!-- One gives way to the other in place; the head shrinks to the shorter one's line. -->
 				<span class="grid *:[grid-area:1/1]">

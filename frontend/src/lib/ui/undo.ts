@@ -63,13 +63,9 @@ export function heldDeletes<T = void>() {
 	) {
 		flush(key);
 		const toastId: string | number = toast(message, {
-			duration: 7000,
-			action: {
-				label: m.common_undo(),
-				onClick: () => {
-					if (held.delete(key)) undo();
-				}
-			},
+			...undoable(() => {
+				if (held.delete(key)) undo();
+			}),
 			// A replaced entry's toast closes late; it must not flush its successor.
 			onAutoClose: () => ours() && flush(key),
 			onDismiss: () => ours() && flush(key)

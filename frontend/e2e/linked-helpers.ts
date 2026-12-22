@@ -74,3 +74,14 @@ export const createTart = (page: Page, token: string, dough: Recipe) =>
 			}
 		]
 	});
+
+/** Holds the requests to `url` back until the returned call. */
+export async function holdBack(page: Page, url: string) {
+	let answer = () => {};
+	const held = new Promise<void>((done) => (answer = done));
+	await page.route(url, async (route) => {
+		await held;
+		await route.continue();
+	});
+	return async () => answer();
+}

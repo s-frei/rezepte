@@ -73,6 +73,7 @@
 	import { userColorLabel } from '#lib/user/color-label.js';
 	import { firstWord } from '#lib/user/holders.js';
 	import type { PageProps } from './$types';
+	import { undoable } from '#lib/ui/undo.js';
 
 	let { data }: PageProps = $props();
 
@@ -262,9 +263,10 @@
 				}
 			);
 			if (!latest) return;
-			toast.success(m.users_role_changed({ name: updated.displayName, role: roleLabel(next) }), {
-				action: { label: m.common_undo(), onClick: () => void saveRole(updated, previous) }
-			});
+			toast.success(
+				m.users_role_changed({ name: updated.displayName, role: roleLabel(next) }),
+				undoable(() => void saveRole(updated, previous))
+			);
 		} catch (error) {
 			refused(error);
 		}
@@ -309,12 +311,7 @@
 			profileSaved(updated);
 			toast.success(
 				m.users_color_changed({ name: updated.displayName, color: userColorLabel(next) }),
-				{
-					action: {
-						label: m.common_undo(),
-						onClick: () => void saveColor(updated, previous, next, ++colorSeq).catch(() => {})
-					}
-				}
+				undoable(() => void saveColor(updated, previous, next, ++colorSeq).catch(() => {}))
 			);
 		} catch (error) {
 			if (seq !== colorSeq) return;

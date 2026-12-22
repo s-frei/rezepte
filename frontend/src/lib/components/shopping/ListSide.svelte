@@ -6,8 +6,9 @@
 	import { session } from '#lib/auth.svelte.js';
 	import { mondayOf, weekRange } from '#lib/mealplan/week.js';
 	import { groupByPlan } from '#lib/shopping/plan-ref.js';
-	import type { ShoppingEntry, ShoppingList } from '#lib/api/shopping.js';
-	import { servingsUnit } from '#lib/recipe/format.js';
+	import type { EntryLink, ShoppingEntry, ShoppingList } from '#lib/api/shopping.js';
+	import DotLine from '#lib/components/ui/DotLine.svelte';
+	import { formatServings } from '#lib/recipe/format.js';
 	import { plannedDay } from '#lib/shopping/rows.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -19,29 +20,36 @@
 	let {
 		list,
 		onservings,
+		onlink,
 		onremove,
 		onshare
 	}: {
 		list: ShoppingList;
 		onservings: (entry: ShoppingEntry, servings: number) => Promise<boolean>;
+		onlink: (entry: ShoppingEntry, link: EntryLink) => void;
 		onremove: (entry: ShoppingEntry) => void;
 		/** Given for the creator only, who alone may share. */
 		onshare?: () => void;
 	} = $props();
 
+	/** The recipes somebody put on the list; one that others link shows in the list only. */
+	const recipes = $derived(list.entries.filter((e) => !e.linked));
 	/** The recipes under a heading per plan and week ("Haushalt · 16.–22. Nov."), the ones added by hand last. */
 	const groups = $derived(
-		groupByPlan(list.entries, session.user?.id, mondayOf(today(getLocalTimeZone()).toString()))
+		groupByPlan(recipes, session.user?.id, mondayOf(today(getLocalTimeZone()).toString()))
 	);
 
-	function itemCount(entry: ShoppingEntry): string {
-		const count = list.items.filter((i) => i.entryId === entry.id).length;
-		return count === 1 ? m.list_entry_items_one() : m.list_entry_items({ count });
+	/** "4 servings · 9 ingredients", with those of the recipes it links; none left, only the servings. */
+	function facts(entry: ShoppingEntry): string[] {
+		const ids = [entry.id, ...entry.links.map((l) => l.entryId)];
+		const count = list.items.filter((i) => i.entryId && ids.includes(i.entryId)).length;
+		const items = count === 1 ? m.list_entry_items_one() : m.list_entry_items({ count });
+		return [formatServings(entry.servings), ...(count > 0 ? [items] : [])];
 	}
 </script>
 
 <div class="grid grid-cols-1 gap-4">
-	{#if list.entries.length > 0}
+	{#if recipes.length > 0}
 		<section class="rounded-2xl bg-surface px-5 py-4.5 shadow-card">
 			<h2 class="mb-1 font-display text-heading font-medium">{m.list_side_recipes()}</h2>
 			{#each groups as group, i (group.key)}
@@ -105,13 +113,13 @@
 									{entry.title}
 								</p>
 								<p class="truncate text-caption text-text-muted">
-									{entry.servings}
-									{servingsUnit(entry.servings)} · {itemCount(entry)}
+									<DotLine parts={facts(entry)} />
 								</p>
 							</div>
 							<EntryMenu
 								{entry}
 								onservings={(n) => onservings(entry, n)}
+								onlink={(link) => onlink(entry, link)}
 								onremove={() => onremove(entry)}
 							/>
 						</li>

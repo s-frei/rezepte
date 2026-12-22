@@ -21,6 +21,7 @@
 	import { narrow } from '#lib/ui/narrow.js';
 	import { phone } from '#lib/ui/phone.svelte.js';
 	import { settleHeight, STALE_ROW } from '#lib/ui/settle-height.js';
+	import { undoable } from '#lib/ui/undo.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { ingredientKey } from '#lib/recipe/key.js';
 	import { refusalAt } from '#lib/shopping/fail.js';
@@ -78,8 +79,7 @@
 			req++;
 			view = { kind: 'ready', staples };
 			toast.success(m.plan_staples_removed({ name: staple.name }), {
-				duration: 7000,
-				action: { label: m.common_undo(), onClick: () => void restore(staple.name) }
+				...undoable(() => void restore(staple.name))
 			});
 			// The keyboard stays where it was: in the search while it is open (a
 			// phone keeps its keyboard), else in the list - the row that moved up,

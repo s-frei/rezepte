@@ -33,13 +33,13 @@ This page owns every covering layer: `BaseDialog`, `ResponsiveDialog`, `ConfirmD
 
 ## Scroll lock
 
-**Every dialog except the lightbox leaves the page's scroll alone; on a touch screen `app.css` locks it.** `BaseDialog`, `BottomSheet`, `CommandPalette`, `FilterPanel` and the menus pass `preventScroll={false}`. On a coarse pointer `app.css` sets `overflow: hidden` on the root while any `aria-modal='true'` element is open, since a swipe past the end of a sheet's list scrolls the page behind it. The root layout's `MutationObserver` mirrors that as `data-modal` on `<html>`, never a `:root:has()` ([Scrolling](/architecture/design-layout#scrolling)). The mobile e2e test "the page stays put under an open sheet" covers it.
+**Every dialog except the lightbox leaves the page's scroll alone; on a touch screen `app.css` locks it.** `BaseDialog`, `BottomSheet`, `CommandPalette`, `FilterPanel` and the menus pass `preventScroll={false}`. On a coarse pointer `app.css` sets `overflow: hidden` on the root while any `aria-modal='true'` element is open, since a swipe past the end of a sheet's list scrolls the page behind it. The root layout's `MutationObserver` mirrors that as `data-modal` on `<html>`, never a `:root:has()` ([Scrolling](/architecture/design-layout#scrolling)).
 
 **Of Bits UI's floating parts only `Dialog`, `AlertDialog` and the menus lock scroll by default.** `Popover`, `Select`, `Combobox`, `Tooltip` and `LinkPreview` already default to `false`. A dialog built on `Dialog.Root` directly (`FilterPanel`, `CommandPalette`) passes `preventScroll={false}`, calls `closeOnBack` and counts itself open, which only the palette at the top skips.
 
 ## Toasts over a dialog
 
-**Toasts move to the top while a dialog or sheet is open**, off its actions. `BaseDialog`, `BottomSheet` and the filter panel count themselves open (`countWhileOpen`, `#lib/ui/open-dialogs.svelte.ts`), and the layout's `Toaster` takes `top-center` below `md`, `top-right` from there: over a dialog's empty corner, not its title.
+**Toasts move to the top while a dialog or sheet is open, and on a phone a menu**, off its actions. `BaseDialog`, `BottomSheet`, the filter panel and `MenuContent` count themselves open (`countWhileOpen`, `countMenu`, `#lib/ui/open-dialogs.svelte.ts`), and the layout's `Toaster` takes `top-center` below `md`, `top-right` from there: over a dialog's empty corner, not its title.
 
 **A press in the toaster or inside a dialog never closes one** (`keepOpen`, for `BaseDialog` and `BottomSheet`), so Undo for something the dialog shows leaves it open. Bits UI adds its outside-click listener late: after a quick tap outside, the next click in the sheet reads as outside. `keepOpen` never calls `preventDefault` on that click, which would cancel a label's tick or a form's submit. A click before that listener would close nothing, so `Overlay.svelte` repeats it 20 ms later.
 
@@ -53,7 +53,7 @@ This page owns every covering layer: `BaseDialog`, `ResponsiveDialog`, `ConfirmD
 
 **`BottomSheet` is the phone's one sheet.** It rests on the keyboard through `followVisibleArea`, sits on `background` in both themes, and its grip is the close button, named Close by default (`closeLabel`). A form sheet keeps its Cancel beside the submit (`PasteForm` too), since the grip is no visible way out. A footer's Cancel or Done already takes its own word, so two buttons named alike never reach a screen reader or `getByRole`; only a sheet without such a footer passes a more specific Close (the contents, a step photo). `fill` holds a sheet at its height whatever the content, for a search while typing, and `TypingFold` folds the parts above its field.
 
-**A sheet is as tall as its content and grows to just under the top** (`--sheet-height` in `app.css`). There is no shorter cap and no taller variant; cook mode's ingredient sheet and the filter panel take the same height. `SheetHandle` is the grip, also the login sheet's: a tap, a long enough pull or a flick runs `onclose`, and the click that ends a pull is swallowed. The e2e tests "…closes when its handle is pulled down" (`mobile-nav.test.ts`) rest the pointer two frames before letting go, so the distance decides, never how fast the machine sent the moves.
+**A sheet is as tall as its content and grows to just under the top** (`--sheet-height` in `app.css`). Cook mode's ingredient sheet and the filter panel take the same height. `SheetHandle` is the grip, also the login sheet's: a tap, a long enough pull or a flick runs `onclose`, and the click that ends a pull is swallowed.
 
 ### Inside a sheet
 

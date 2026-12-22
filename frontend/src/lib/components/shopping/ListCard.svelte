@@ -8,8 +8,8 @@
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import { getLocalTimeZone, today } from '@internationalized/date';
+	import { joinNames } from '#lib/user/holders.js';
 	import { mondayOf } from '#lib/mealplan/week.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { uniquePlans } from '#lib/shopping/plan-ref.js';
 
 	let { list }: { list: ShoppingSummary } = $props();
@@ -44,7 +44,7 @@
 	const fromLine = $derived.by(() => {
 		const plans = uniquePlans(list.recipes, meId, mondayOf(today(getLocalTimeZone()).toString()));
 		const mine = plans.filter((p) => p.member).map((p) => p.label);
-		const names = new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(mine);
+		const names = joinNames(mine);
 		return [
 			...(mine.length ? [{ text: m.link_from_names({ names }), whole: false }] : []),
 			...plans.filter((p) => !p.member).map((p) => ({ text: p.label, whole: true }))

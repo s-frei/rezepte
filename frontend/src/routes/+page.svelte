@@ -92,6 +92,7 @@
 	import { collectionsCount } from '#lib/collections/counts.js';
 	import { session } from '#lib/auth.svelte.js';
 	import type { PageProps, Snapshot } from './$types';
+	import { undoable } from '#lib/ui/undo.js';
 
 	let { data }: PageProps = $props();
 
@@ -1133,15 +1134,13 @@
 			tickRow?.querySelector<HTMLElement>('[role="group"] button')?.focus({ preventScroll: true });
 		toRow();
 		setTicks([]);
-		toast(before.length === 1 ? m.ticks_cleared_one() : m.ticks_cleared({ count: before.length }), {
-			action: {
-				label: m.common_undo(),
-				onClick: () => {
-					setTicks(before);
-					toRow();
-				}
-			}
-		});
+		toast(
+			before.length === 1 ? m.ticks_cleared_one() : m.ticks_cleared({ count: before.length }),
+			undoable(() => {
+				setTicks(before);
+				toRow();
+			})
+		);
 	}
 
 	/** The card in the list on screen: while two lists dissolve, the leaving

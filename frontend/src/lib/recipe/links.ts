@@ -7,9 +7,17 @@ import type {
 	Step
 } from '#lib/api/recipes.js';
 import { m } from '#lib/paraglide/messages.js';
-import { formatQuantity, formatServings, servingsUnit, typedQuantity } from './format';
+import {
+	formatQuantity,
+	formatServings,
+	readAs,
+	servingsUnit,
+	tidy,
+	typedQuantity
+} from './format';
 import { firstWordMatch } from './references';
 import { readFor, roundScaled, scaleQuantity } from './scale';
+import { clampServings } from './servings';
 
 /** How a line links another recipe; `recipe` is null once that recipe was deleted. */
 export type Link<T = LinkedRecipe> = { recipe: T | null; form: LinkForm };
@@ -191,6 +199,21 @@ export const servingsLabel = (amount: number, typed = false): string =>
 		? `${typedQuantity(amount, null)}\u00a0${servingsUnit(amount, true)}`
 		: formatServings(roundScaled(amount, null));
 
+/** The number `servingsLabel` reads out. */
+export const readServings = (amount: number, typed = false): number =>
+	amount === 0 ? 0 : typed ? tidy(amount, 2) : readAs(roundScaled(amount, null));
+
+/**
+ * What `asked` servings come to, read against the need as its line shows it:
+ * the servings to send, since the service counts from the exact need, and how
+ * many of those are beyond it.
+ */
+export function beyondNeed(asked: number, need: number, typed = false) {
+	const over = Math.max(0, Math.floor(asked - readServings(need, typed) + 1e-6));
+	const servings = clampServings(Math.ceil(need - 1e-6) + over);
+	return { servings, beyond: Math.max(0, Math.floor(servings - need + 1e-6)) };
+}
+
 /** Whether `neededServings` is the servings one line asks for, as somebody typed them. */
 export function needIsTyped(
 	groups: IngredientGroup[],
@@ -237,6 +260,9 @@ export function amountBeside(
  * under one serving in 99, the smallest real step (100 of 99 is two).
  */
 const SLACK = 1.01;
+
+/** Whether two amounts are one need, the same rounding aside. */
+export const sameNeed = (a: number, b: number): boolean => a <= b * SLACK && b <= a * SLACK;
 
 /** The servings of as many whole recipes as cover `need`. */
 export function wholeServings(need: number, batch: number): number {

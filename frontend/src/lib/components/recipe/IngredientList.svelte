@@ -11,6 +11,14 @@
 	import { linkOf, linkTitle, neededServings } from '#lib/recipe/links.js';
 	import { MIN_ROWS, splitColumns, type ColumnPart } from '#lib/recipe/ingredient-columns.js';
 	import { shoppingList } from '#lib/recipe/ingredient-text.js';
+	import {
+		countLines,
+		hostLines,
+		hostsOf,
+		ownKeys,
+		preselected,
+		preselectedOf
+	} from '#lib/shopping/add.js';
 	import { copyText } from '#lib/clipboard.js';
 	import AddToListDialog from '#lib/components/shopping/AddToListDialog.svelte';
 	import AddToPlanDialog from '#lib/components/mealplan/AddToPlanDialog.svelte';
@@ -142,13 +150,18 @@
 		if (child) return isChecked(tickKey(key, child.g, child.i));
 		return keysAt(g, i).every(isChecked);
 	}
-	const total = $derived(groups.reduce((sum, group) => sum + group.ingredients.length, 0));
-	const open = $derived(
-		groups.reduce(
-			(sum, group, g) => sum + group.ingredients.filter((_, i) => !checkedAt(g, i)).length,
-			0
-		)
-	);
+	/** What the slip puts on a list, as the add dialog opens with it. */
+	const { selected: open, total } = $derived.by(() => {
+		const hosts = hostsOf(groups, linked);
+		return countLines(
+			hosts.map((host) => ({
+				lines: hostLines(host),
+				picked: { size: preselectedOf(host, recipeId, isChecked).length }
+			})),
+			ownKeys(groups, hosts),
+			new Set(preselected(recipeId, groups, isChecked))
+		);
+	});
 </script>
 
 <div class={nested ? '' : 'rounded-2xl bg-surface px-6 pt-[22px] pb-2.5'}>
@@ -294,7 +307,9 @@
 						<span id="{uid}-slip" class="block text-caption text-text-muted">
 							{open === 0
 								? m.ingredients_slip_done()
-								: m.ingredients_slip_count({ open, total, servings: formatServings(servings) })}
+								: total === 1
+									? m.ingredients_slip_count_one({ open, servings: formatServings(servings) })
+									: m.ingredients_slip_count({ open, total, servings: formatServings(servings) })}
 						</span>
 					</span>
 					{#if addable || open > 0}

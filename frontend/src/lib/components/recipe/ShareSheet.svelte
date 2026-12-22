@@ -18,7 +18,7 @@
 	import Button from '#lib/components/ui/Button.svelte';
 	import SegmentedControl from '#lib/components/ui/SegmentedControl.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
-	import { formatMinutes } from '#lib/recipe/format.js';
+	import { formatMinutes, formatQuantity } from '#lib/recipe/format.js';
 	import { createServings } from '#lib/recipe/servings.svelte.js';
 	import {
 		canCopyImage,
@@ -28,6 +28,7 @@
 		shareImage
 	} from '#lib/recipe/share.svelte.js';
 	import { renderShareImage } from '#lib/recipe/share-image.js';
+	import { ingredientCount } from '#lib/shopping/add.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { load, save } from '#lib/storage.js';
 	import { narrow as phone } from '#lib/ui/narrow.js';
@@ -77,13 +78,11 @@
 	);
 	const fileName = $derived(`${recipe.slug}.png`);
 	// What the picture holds, said beside it in the dialog.
-	const ingredientCount = $derived(
-		recipe.ingredientGroups.reduce((sum, group) => sum + group.ingredients.length, 0)
-	);
+	const count = $derived(ingredientCount(recipe.ingredientGroups, recipe.linkedRecipes));
 	const facts = $derived(
 		[
-			[m.share_fact_servings(), String(servings)],
-			ingredientCount ? [m.share_fact_ingredients(), String(ingredientCount)] : null,
+			[m.share_fact_servings(), formatQuantity(servings, null)],
+			count ? [m.share_fact_ingredients(), String(count)] : null,
 			recipe.steps.length ? [m.share_fact_steps(), String(recipe.steps.length)] : null,
 			recipe.totalMinutes ? [m.share_fact_time(), formatMinutes(recipe.totalMinutes)] : null
 		].filter((fact) => fact !== null)
