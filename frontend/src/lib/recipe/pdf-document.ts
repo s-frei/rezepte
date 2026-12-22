@@ -59,6 +59,9 @@ export type Labels = {
 	/** "scaled from {n}": the template puts the recipe's own servings in for `{n}`. */
 	scaledFrom: string;
 	scaledFromShort: string;
+	/** Stand in the column of a recipe without steps or without ingredients. */
+	noMethod: string;
+	noIngredients: string;
 };
 
 export type PdfRequest = {
@@ -184,6 +187,8 @@ export function pdfLabels(): Labels {
 		openRecipe: m.pdf_label_open_recipe(),
 		// `{n}` stays a placeholder: the template fills in each recipe's servings.
 		scaledFrom: m.pdf_label_scaled_from({ n: '{n}' }),
-		scaledFromShort: m.pdf_label_scaled_from_short({ n: '{n}' })
+		scaledFromShort: m.pdf_label_scaled_from_short({ n: '{n}' }),
+		noMethod: m.pdf_label_no_method(),
+		noIngredients: m.pdf_label_no_ingredients()
 	};
 }

@@ -32,7 +32,9 @@
     "nextPage": "Weiter auf der nächsten Seite",
     "openRecipe": "Rezept öffnen",
     "scaledFrom": "umgerechnet von {n}",
-    "scaledFromShort": "von {n}"
+    "scaledFromShort": "von {n}",
+    "noMethod": "Ohne Zubereitung",
+    "noIngredients": "Ohne Zutaten"
   },
   "book": null,
   "recipes": [

@@ -404,7 +404,7 @@ func TestBrowserShapeAccepted(t *testing.T) {
 	p := newPDFHarness(t, "")
 	r := p.recipe(t, "Käsespätzle")
 	body := `{"origin":"http://localhost:8060","locale":"de",
-	"labels":{"servings":"Portionen","prep":"Vorbereitung","cook":"Kochen","total":"Gesamt","ingredients":"Zutaten","steps":"Zubereitung","source":"Quelle","addedBy":"Hinzugefügt von","contents":"Inhalt","recipeFallback":"Rezept","continued":"(Forts.)","nextPage":"Weiter auf der nächsten Seite","openRecipe":"Rezept öffnen","scaledFrom":"umgerechnet von {n}","scaledFromShort":"von {n}"},
+	"labels":{"servings":"Portionen","prep":"Vorbereitung","cook":"Kochen","total":"Gesamt","ingredients":"Zutaten","steps":"Zubereitung","source":"Quelle","addedBy":"Hinzugefügt von","contents":"Inhalt","recipeFallback":"Rezept","continued":"(Forts.)","nextPage":"Weiter auf der nächsten Seite","openRecipe":"Rezept öffnen","scaledFrom":"umgerechnet von {n}","scaledFromShort":"von {n}","noMethod":"Ohne Zubereitung","noIngredients":"Ohne Zutaten"},
 	"options":{"bundle":"single","paper":"a5","photo":true,"footer":false},
 	"book":null,
 	"recipes":[{"id":"` + r.ID + `","title":"Käsespätzle","description":"","tags":["Abendessen"],
@@ -424,6 +424,25 @@ func TestBrowserShapeAccepted(t *testing.T) {
 	}
 	if d := p.data(t); d.Options.Paper != PaperA5 || d.Recipes[0].Servings.Value != 6 || d.Recipes[0].QR != nil {
 		t.Errorf("options %+v, qr %+v", d.Options, d.Recipes[0].QR)
+	}
+}
+
+// A tab open since before a label was added does not send it.
+func TestRequestWithoutNewLabelsStillRenders(t *testing.T) {
+	p := newPDFHarness(t, "")
+	r := p.recipe(t, "Soup")
+	var body map[string]any
+	if err := json.Unmarshal(marshal(t, pdfRequest(BundleSingle, client(r.ID, "Soup"))), &body); err != nil {
+		t.Fatal(err)
+	}
+	labels := body["labels"].(map[string]any)
+	delete(labels, "noMethod")
+	delete(labels, "noIngredients")
+	if rec := p.post(t, "kim", marshal(t, body)); rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if l := p.data(t).Labels; l.NoMethod != "No method" || l.NoIngredients != "No ingredients" {
+		t.Errorf("labels = %+v, want the English defaults", l)
 	}
 }
 

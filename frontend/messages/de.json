@@ -2787,6 +2787,8 @@
 	"pdf_label_open_recipe": "Rezept öffnen",
 	"pdf_label_scaled_from": "umgerechnet von {n}",
 	"pdf_label_scaled_from_short": "von {n}",
+	"pdf_label_no_method": "Ohne Zubereitung",
+	"pdf_label_no_ingredients": "Ohne Zutaten",
 	"validation_too_long_why": "{count}\u00a0Zeichen zu lang",
 	"validation_too_long_max_why": "Höchstens {max}\u00a0Zeichen",
 	"validation_too_long_how": "Hier passen höchstens {max}\u00a0Zeichen. Kürze den markierten Teil.",

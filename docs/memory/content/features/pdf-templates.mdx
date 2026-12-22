@@ -25,6 +25,8 @@ The PDF's whole design is the Typst template tree in `service/internal/pdf/templ
 
 **Check a design change by rendering the fixtures as PNGs**, `typst compile --format png` on a directory filled by `prepare`, and look at A4 and A5, with and without photo and footer.
 
+**An empty column stays and says so.** `empty-column` puts one muted line, `labels.noMethod` or `labels.noIngredients`, where the first row would stand, so a recipe without steps or without ingredients prints in the layout of every other one. The wording is neutral, since a spice mix has no method on purpose. In Typst a `return` with a value drops what the function placed before it, so the heading above that line needs an `if`, not an early return.
+
 ### Fonts
 
 **Typst reads only the static TTFs in `service/internal/pdf/fonts/` (Literata and Karla).** It cannot read the frontend's woff2 files, and it picks weights reliably only from static faces, never from a variable font. System fonts are ignored, so a new weight is a new TTF there.

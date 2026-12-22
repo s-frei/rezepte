@@ -77,6 +77,10 @@ type Labels struct {
 	// recipe's own servings in for {n}.
 	ScaledFrom      string `json:"scaledFrom"`
 	ScaledFromShort string `json:"scaledFromShort"`
+	// Optional in a request, like every label added after the first release:
+	// a browser tab still open from before it keeps printing.
+	NoMethod      string `json:"noMethod" required:"false" default:"No method" doc:"Stands in the method's column of a recipe without steps"`
+	NoIngredients string `json:"noIngredients" required:"false" default:"No ingredients" doc:"Stands in the ingredients' column of a recipe without any"`
 }
 
 // Book is part of the data.json contract. CountDisplay is the recipe count

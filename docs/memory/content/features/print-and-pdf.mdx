@@ -25,7 +25,7 @@ A member can print a recipe or save it as a PDF, one document that the service r
 
 ### The PDF endpoint
 
-**`POST /api/v1/pdf` (`create-pdf`) takes formatted recipes and adds what only the server knows.** `pdf.Service` in `handler.go` gets `labels`, `locale`, `options`, `book` and `ClientRecipe`s; unknown keys are refused, so a client cannot send `author` or a photo. It loads every recipe with `recipe.Service.ByID` before rendering, then merges in author, URL, timestamps and the cover. huma requires every key of `pdf.Segment` (`TestBrowserShapeAccepted`).
+**`POST /api/v1/pdf` (`create-pdf`) takes formatted recipes and adds what only the server knows.** `pdf.Service` in `handler.go` gets `labels`, `locale`, `options`, `book` and `ClientRecipe`s; unknown keys are refused, so a client cannot send `author` or a photo. It loads every recipe with `recipe.Service.ByID` before rendering, then merges in author, URL, timestamps and the cover. huma requires every key of `pdf.Segment` (`TestBrowserShapeAccepted`). A label added later is optional with an English default, so a tab open since before the update still prints (`TestRequestWithoutNewLabelsStillRenders`).
 
 **`POST /api/v1/pdf/preview` (`preview-pdf`) answers page 1 as a PNG**, bundle `single` only, without `Content-Disposition`, so `/api/v1/pdf` always answers a file.
 

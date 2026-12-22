@@ -72,7 +72,7 @@
     step-gap: 7pt, group-gap: 8pt, columns: 3, long: 640)
 }
 
-// The steps' measure on A4 when nothing stands beside them, and A4's
+// The steps' measure on A4 below a list set above them, and A4's
 // ingredient rail beside the steps and the gap before it. A list that would
 // run on more than `list-first` (about six rows) below the steps beside it
 // goes above them instead, so the method has no hole under it.
@@ -205,6 +205,11 @@
 #let section-heading(v) = block(below: 5pt, sticky: true,
   text(font: display, size: 12pt, weight: 600, ..lh(1.2, f: display), v))
 
+// What a column says instead of its content when the recipe has none: one
+// muted line where the first row would stand, so a recipe without steps or
+// without ingredients keeps the layout of every other one.
+#let empty-column(label, g) = [#metadata(label)<empty-column>#block(text(size: g.list, fill: muted, ..lh(1.4), label))]
+
 // Marks where a column of recipe `ri` ends. In a block of its own: a bare
 // tag takes the position of what follows it, the reserve's spacing included.
 #let column-end(ri, label: <column-end>) = block(height: 0pt, [#metadata(ri)#label])
@@ -251,8 +256,8 @@
 }
 
 #let steps(r, ri, labels, g, card, reserve: none) = {
-  if r.steps.len() == 0 { return }
   if not card { section-heading(labels.steps) }
+  if r.steps.len() == 0 { empty-column(labels.noMethod, g) }
   // The heading (sticky) and the first step stick to the second, so a page
   // never ends on a method's start; the second-to-last step sticks to the
   // last, which holds the footer's room, so the footer's page holds at
@@ -409,16 +414,16 @@
 // heading; else A4's rail beside the steps.
 #let ingredients(r, ri, labels, g, card, above) = {
   let groups = r.ingredientGroups.enumerate().filter(((_, gr)) => gr.ingredients.len() > 0)
-  if groups.len() == 0 { return none }
   let parts = groups.map(((gi, gr)) => ("g" + str(ri) + "-" + str(gi), gr))
+  let empty = if parts.len() == 0 { empty-column(labels.noIngredients, g) }
   if above {
     if not card { section-heading(labels.ingredients) }
-    block(width: 100%, inset: (top: if card { 3mm } else { 0pt }, bottom: 3mm), list-columns(parts, labels, g))
+    block(width: 100%, inset: (top: if card { 3mm } else { 0pt }, bottom: 3mm), if empty != none { empty } else { list-columns(parts, labels, g) })
     line(length: 100%, stroke: hairline)
   } else {
     block(width: 100%, inset: (left: 5mm), stroke: (left: rail-rule), {
       section-heading(labels.ingredients)
-      stack(parts, labels, g)
+      if empty != none { empty } else { stack(parts, labels, g) }
       column-end(ri)
     })
   }
@@ -587,22 +592,19 @@
 // starts on the recipe's first page. The marker before the method makes the
 // decision independent of where the method lands.
 #let stacked-body(r, ri, labels, g, card, reserve) = {
-  let list = ingredients(r, ri, labels, g, card, true)
-  list
-  if r.steps.len() > 0 {
-    let method = steps(r, ri, labels, g, card, reserve: reserve)
-    if not card {
-      block(above: if list == none { 0pt } else { 5mm }, width: measure-alone, method)
-    } else {
-      // Space after the list is weak, so a method that moves on starts at
-      // the page's top.
-      if list != none { v(3.5mm, weak: true) }
-      column-end(ri, label: <method-start>)
-      context {
-        let at = query(<method-start>).find(m => m.value == ri).location().position()
-        let h = measure(method, width: g.width).height
-        if h <= g.margin.top + g.height - at.y or h > g.height { method } else { block(breakable: false, method) }
-      }
+  ingredients(r, ri, labels, g, card, true)
+  let method = steps(r, ri, labels, g, card, reserve: reserve)
+  if not card {
+    block(above: 5mm, width: measure-alone, method)
+  } else {
+    // Space after the list is weak, so a method that moves on starts at
+    // the page's top.
+    v(3.5mm, weak: true)
+    column-end(ri, label: <method-start>)
+    context {
+      let at = query(<method-start>).find(m => m.value == ri).location().position()
+      let h = measure(method, width: g.width).height
+      if h <= g.margin.top + g.height - at.y or h > g.height { method } else { block(breakable: false, method) }
     }
   }
 }
@@ -619,23 +621,20 @@
 // Returns the body and whether the last step kept the room it asked for.
 #let side-body(r, ri, labels, g, reserve, below) = {
   let list = ingredients(r, ri, labels, g, false, false)
-  let sw = if list == none { measure-alone } else { g.width - rail - rail-gap }
   let room = reserve
-  if room != none and list != none {
+  if room != none {
     room = if below > 0pt and r.steps.len() <= 3 { none } else { room + calc.max(0pt, below) }
   }
   let method = steps(r, ri, labels, g, false, reserve: room)
-  let body = if method == none { list } else if list == none { block(width: sw, method) } else {
-    grid(columns: (sw, rail), column-gutter: rail-gap, method, list)
-  }
-  (body: body, kept: room != none)
+  (body: grid(columns: (g.width - rail - rail-gap, rail), column-gutter: rail-gap, method, list), kept: room != none)
 }
 
 // How far A4's rail would run on below the steps beside it, both measured
-// unbroken; 0pt without a list or steps. Needs context.
+// unbroken; 0pt without steps, whose column stays however long the list.
+// Needs context.
 #let overhang(r, ri, labels, g) = {
+  if r.steps.len() == 0 { return 0pt }
   let list = ingredients(r, ri, labels, g, false, false)
-  if list == none or r.steps.len() == 0 { return 0pt }
   measure(list, width: rail).height - measure(steps(r, ri, labels, g, false), width: g.width - rail - rail-gap).height
 }
 

@@ -171,6 +171,69 @@ func TestRecipeWithoutIngredientsRenders(t *testing.T) {
 	}
 }
 
+// emptied returns the Käsespätzle without its steps, its ingredients or both.
+func emptied(t *testing.T, paper Paper, steps, ingredients bool) Data {
+	t.Helper()
+	d := fixture(t)
+	d.Options.Paper = paper
+	if steps {
+		d.Recipes[0].Steps = []PDFStep{}
+	}
+	if ingredients {
+		d.Recipes[0].IngredientGroups = []Group{}
+	}
+	return d
+}
+
+// A recipe without steps keeps its list in the rail, where it stands beside
+// a method, and says so in the method's column.
+func TestRecipeWithoutStepsKeepsTwoColumns(t *testing.T) {
+	d := emptied(t, PaperA4, true, false)
+	if got := strs(t, queryTemplate(t, d, builtin(), "empty-column")); !slices.Equal(got, []string{d.Labels.NoMethod}) {
+		t.Errorf("empty-column = %q, want %q", got, d.Labels.NoMethod)
+	}
+	const x = "query(<group-start>).map(m => m.value.x)"
+	if got, want := floats(t, d, x), floats(t, fixture(t), x); !slices.Equal(got, want) {
+		t.Errorf("ingredient groups start at %v mm, with steps at %v", got, want)
+	}
+	const y = "query(<empty-column>).map(m => m.location().position().x.mm())"
+	if got := floats(t, d, y); got[0] != 22 {
+		t.Errorf("the method's line starts at %v mm, want the left margin", got)
+	}
+}
+
+// Without ingredients the rail stays on A4, and on the card the line stands
+// where the list would, above the method.
+func TestRecipeWithoutIngredientsSaysSo(t *testing.T) {
+	for _, paper := range []Paper{PaperA4, PaperA5} {
+		d := emptied(t, paper, false, true)
+		if got := strs(t, queryTemplate(t, d, builtin(), "empty-column")); !slices.Equal(got, []string{d.Labels.NoIngredients}) {
+			t.Errorf("%s: empty-column = %q, want %q", paper, got, d.Labels.NoIngredients)
+		}
+		checkPagination(t, d, string(paper)+" without ingredients")
+
+		d = emptied(t, paper, true, true)
+		if got := queryTemplate(t, d, builtin(), "empty-column"); len(got) != 2 {
+			t.Errorf("%s: empty-column = %s, want both lines", paper, got)
+		}
+		// On A4 both stand under their headings, so on one line.
+		if y := floats(t, d, "query(<empty-column>).map(m => m.location().position().y.mm())"); paper == PaperA4 && y[0] != y[1] {
+			t.Errorf("the lines stand at %v mm", y)
+		}
+		if n := pageCount(t, d, builtin()); n != 1 {
+			t.Errorf("%s: pages = %d", paper, n)
+		}
+	}
+}
+
+func TestBookUsesThePlaceholder(t *testing.T) {
+	d := bookFixture(t)
+	d.Recipes[1].Steps = []PDFStep{}
+	if got := strs(t, queryTemplate(t, d, builtin(), "empty-column")); !slices.Equal(got, []string{d.Labels.NoMethod}) {
+		t.Errorf("empty-column = %q, want %q", got, d.Labels.NoMethod)
+	}
+}
+
 func TestMarkupIsLiteral(t *testing.T) {
 	d := loadFixture(t, "markup")
 	title := `#set text(red) $x$ *a* _b_ <c> @d \ ]`

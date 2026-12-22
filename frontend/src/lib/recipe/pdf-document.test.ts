@@ -147,4 +147,8 @@ describe('pdfLabels', () => {
 		expect(labels.scaledFrom).toContain('{n}');
 		expect(labels.scaledFromShort).toContain('{n}');
 	});
+
+	it('names an empty column', () => {
+		expect(pdfLabels()).toMatchObject({ noMethod: 'No method', noIngredients: 'No ingredients' });
+	});
 });

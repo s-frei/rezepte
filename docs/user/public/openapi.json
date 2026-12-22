@@ -3962,6 +3962,16 @@
           "nextPage": {
             "type": "string"
           },
+          "noIngredients": {
+            "default": "No ingredients",
+            "description": "Stands in the ingredients' column of a recipe without any",
+            "type": "string"
+          },
+          "noMethod": {
+            "default": "No method",
+            "description": "Stands in the method's column of a recipe without steps",
+            "type": "string"
+          },
           "openRecipe": {
             "type": "string"
           },

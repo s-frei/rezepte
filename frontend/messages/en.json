@@ -2787,6 +2787,8 @@
 	"pdf_label_open_recipe": "Open recipe",
 	"pdf_label_scaled_from": "scaled from {n}",
 	"pdf_label_scaled_from_short": "from {n}",
+	"pdf_label_no_method": "No method",
+	"pdf_label_no_ingredients": "No ingredients",
 	"validation_too_long_why": "{count}\u00a0characters too long",
 	"validation_too_long_max_why": "At most {max}\u00a0characters",
 	"validation_too_long_how": "This field holds at most {max}\u00a0characters. Shorten the marked part.",
