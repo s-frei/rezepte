@@ -516,6 +516,7 @@ var samplePhotoLinks = map[string]struct {
 	"saure-bohnen-mit-salzkartoffeln-und-rauchfleisch": {4, "das Mehl darin unter Rühren dunkelbraun rösten", 1},
 	"rote-gruetze-mit-vanillesosse":                    {0, "Beeren zugeben und kurz mitkochen", 1},
 	"zwetschgenkuchen-vom-blech":                       {1, "dachziegelartig dicht an dicht auf den Teig setzen", 1},
+	"dampfnudeln":                                      {2, "nebeneinander hineinsetzen", 1},
 	"shepherd-s-pie":                                   {4, "top with the mash", 1},
 	"full-english-breakfast":                           {2, "fry the tomatoes and eggs alongside", 1},
 	"oven-fish-and-chips":                              {3, "Dip the fish fillets in the batter", 1},
@@ -525,6 +526,7 @@ var samplePhotoLinks = map[string]struct {
 	"sausage-rolls":                                    {3, "brush the tops", 2},
 	"lemon-drizzle-cake":                               {4, "pour over the drizzle", 1},
 	"eton-mess":                                        {1, "Whip the cream to soft peaks", 1},
+	"toad-in-the-hole":                                 {2, "Pour the batter around the sausages", 1},
 }
 
 // sampleFocus is the cover focus of every photo sample, by slug, set by
@@ -532,6 +534,9 @@ var samplePhotoLinks = map[string]struct {
 // recipe page's cover and in the plan's squares. Set under the same clock
 // as the uploads, it is part of writing the sample.
 var sampleFocus = map[string]recipe.ImageFocus{
+	"onion-gravy":                   {X: 0.44, Y: 0.6},
+	"mashed-potatoes":               {X: 0.5, Y: 0.56},
+	"toad-in-the-hole":              {X: 0.5, Y: 0.6},
 	"eton-mess":                     {X: 0.46, Y: 0.64},
 	"lemon-drizzle-cake":            {X: 0.42, Y: 0.62},
 	"sausage-rolls":                 {X: 0.49, Y: 0.57},
@@ -542,6 +547,8 @@ var sampleFocus = map[string]recipe.ImageFocus{
 	"shepherd-s-pie":                {X: 0.48, Y: 0.62},
 	"oven-fish-and-chips":           {X: 0.47, Y: 0.6},
 	"full-english-breakfast":        {X: 0.5, Y: 0.6},
+	"vanillesosse":                  {X: 0.38, Y: 0.54},
+	"dampfnudeln":                   {X: 0.5, Y: 0.65},
 	"maultaschen-in-der-bruehe":     {X: 0.51, Y: 0.48},
 	"rote-gruetze-mit-vanillesosse": {X: 0.45, Y: 0.61},
 	"saure-bohnen-mit-salzkartoffeln-und-rauchfleisch": {X: 0.49, Y: 0.62},

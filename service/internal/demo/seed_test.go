@@ -57,8 +57,8 @@ func seedPhotos(t *testing.T, locale user.Locale, first, withSet string, withNon
 		t.Fatalf("Seed: %v", err)
 	}
 	// Both sets, each with its photos: 20 German and 16 English recipes.
-	if sum.Skipped || sum.Recipes != 36 || sum.Images != 59 {
-		t.Fatalf("summary = %+v, want 36 recipes, 59 images, not skipped", sum)
+	if sum.Skipped || sum.Recipes != 36 || sum.Images != 67 {
+		t.Fatalf("summary = %+v, want 36 recipes, 67 images, not skipped", sum)
 	}
 
 	recipes := recipe.NewService(conn, "")
