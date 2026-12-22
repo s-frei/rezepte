@@ -26,7 +26,7 @@ export async function assemble(root: string, dir: string, mode: Mode): Promise<{
 		if (!file) return owed++, { kind: 'missing', note: name ? `${name} is missing` : undefined };
 		const taken = statSync(file).mtime.toISOString().slice(0, 10);
 		if (!oldest || taken < oldest) oldest = taken;
-		return { kind: 'image', src: mode.picture(file, name!), taken };
+		return { kind: 'image', src: mode.picture(file, name!) };
 	};
 	const built = `${git(['rev-parse', '--abbrev-ref', 'HEAD'], root)} ${git(['rev-parse', '--short', 'HEAD'], root)}`;
 	const options: Options = { look: await look(root, DARK), resolve, built, head: mode.head };

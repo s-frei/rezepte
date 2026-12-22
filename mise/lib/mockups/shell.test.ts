@@ -59,7 +59,7 @@ test('the shell shows every variant as a tab, dropped ones marked, and carries n
 	const html = render(manifest, {
 		look: '',
 		built: 'develop abc',
-		resolve: (s, device, theme) => (s.phone?.[theme] && device === 'phone' ? { kind: 'image', src: 'data:x', taken: '2026-12-01' } : { kind: 'missing' })
+		resolve: (s, device, theme) => (s.phone?.[theme] && device === 'phone' ? { kind: 'image', src: 'data:x' } : { kind: 'missing' })
 	});
 	expect(html).not.toContain('<script');
 	expect(html).toContain('Link a recipe &lt;from&gt; a line');
@@ -68,7 +68,7 @@ test('the shell shows every variant as a tab, dropped ones marked, and carries n
 	expect(html).toContain('<label class="was"><input type="radio" name="v1" id="v1B">'); // dropped: a tab of its own
 	expect(html).toContain('<p class="why"><b>Dropped</b>Too heavy on a phone</p>');
 	expect(html).toContain('1 of 2 settled');
-	expect(html).toContain('<span class="d-light"> · taken 2026-12-01</span>');
+	expect(html).toContain('<figcaption>Phone · 360 px</figcaption>'); // no date in the shell
 	expect(html).toContain('<span data-r="A">1A</span>');
 	expect(html).toContain('<span data-r="A">2</span>'); // a single variant goes by its number
 	expect(html).toContain('nav-item settled');

@@ -7,7 +7,7 @@ description: The mockup shell - one artifact per issue, built from a folder of p
 
 <Callout type="warn" title="Traps">
 
-- A picture goes stale without a sign; the shell only prints the day it was taken ([Pictures from the app](#pictures-from-the-app)).
+- A picture goes stale without a sign; only `mockups:build` names the day the oldest one was taken ([Pictures from the app](#pictures-from-the-app)).
 - The sources are ignored by git and live in the main checkout, also when the task runs in a worktree ([Sources](#sources)).
 - An HTML mockup shows in `mockups:dev` only; the built artifact has a placeholder for it until pictures exist ([HTML mockups](#html-mockups)).
 - Without a built frontend an HTML mockup gets the tokens but none of the app's classes ([HTML mockups](#html-mockups)).
@@ -64,7 +64,7 @@ A picture that is not there yet shows as a gray box with its size and theme, so 
 
 **A screenshot from the running demo is the normal case.** Build the variant as a prototype in a worktree and capture it with a probe at 360px and 1280px, the two widths of the frames, light and dark ([Verify UI with Playwright](/howtos/verify-ui#running-a-probe)). Keep the probe's source in the mockup folder and copy it in to run it, so the pictures can be retaken after a change.
 
-**A picture shows the app as it is on `develop` today.** Before a round is shown or uploaded, rerun the probe for every screen the app has changed since its pictures were taken, baseline pictures of the current state included. Each frame's caption carries the day its picture was taken, and `mockups:build` prints the oldest day.
+**A picture shows the app as it is on `develop` today.** Before a round is shown or uploaded, rerun the probe for every screen the app has changed since its pictures were taken, baseline pictures of the current state included. `mockups:build` prints the day the oldest picture was taken.
 
 ## HTML mockups
 

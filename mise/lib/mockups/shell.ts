@@ -8,7 +8,7 @@
 import type { Manifest, Mockup, Screen, Themed, Variant } from './manifest';
 
 export type Slot =
-	| { kind: 'image'; src: string; taken?: string } // taken: the day the picture was made
+	| { kind: 'image'; src: string }
 	| { kind: 'frame'; src: string } // a live HTML mockup, dev only
 	| { kind: 'missing'; note?: string };
 export type Resolve = (screen: Screen, device: 'phone' | 'desktop', theme: 'light' | 'dark') => Slot;
@@ -21,10 +21,8 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 function slot(o: Options, s: Screen, device: 'phone' | 'desktop'): string {
 	const [w, h] = SIZE[device];
-	let taken = '';
 	const one = (theme: 'light' | 'dark') => {
 		const r = o.resolve(s, device, theme);
-		if (r.kind === 'image' && r.taken) taken += `<span class="d-${theme}"> · taken ${esc(r.taken)}</span>`;
 		const cls = `slot ${device} only-${theme}`;
 		if (r.kind === 'image') return `<div class="${cls}"><img src="${esc(r.src)}" alt="${esc(`${s.title ?? 'Mockup'}, ${device}, ${theme}`)}" loading="lazy"></div>`;
 		if (r.kind === 'frame') return `<div class="${cls} live" data-w="${w}" data-h="${h}"><iframe src="${esc(r.src)}" width="${w}" height="${h}" loading="lazy" title="${esc(`${s.title ?? 'Mockup'}, ${device}, ${theme}`)}"></iframe></div>`;
@@ -32,8 +30,8 @@ function slot(o: Options, s: Screen, device: 'phone' | 'desktop'): string {
 	};
 	const both = one('light') + one('dark');
 	return device === 'phone'
-		? `<figure class="frame phone"><div class="device">${both}</div><figcaption>Phone · 360 px${taken}</figcaption></figure>`
-		: `<figure class="frame desktop"><div class="window"><div class="bar"><u></u><u></u><u></u></div>${both}</div><figcaption>Desktop · 1280 px${taken}</figcaption></figure>`;
+		? `<figure class="frame phone"><div class="device">${both}</div><figcaption>Phone · 360 px</figcaption></figure>`
+		: `<figure class="frame desktop"><div class="window"><div class="bar"><u></u><u></u><u></u></div>${both}</div><figcaption>Desktop · 1280 px</figcaption></figure>`;
 }
 
 const screens = (o: Options, v: Variant) =>
@@ -212,7 +210,7 @@ em.off{background:none;border:1px dashed var(--color-border);color:var(--color-t
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px;margin-top:24px}
 .card{display:flex;gap:16px;padding:16px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-xl);box-shadow:var(--shadow-card);cursor:pointer}
 .card:hover{border-color:var(--color-primary)}
-.thumb{flex:none;width:96px;aspect-ratio:360/780;border:3px solid var(--bezel);border-radius:var(--radius-lg);overflow:hidden;background:color-mix(in srgb,var(--color-text) 9%,var(--color-surface));display:grid}
+.thumb{flex:none;align-self:start;width:96px;aspect-ratio:360/780;border:3px solid var(--bezel);border-radius:var(--radius-lg);overflow:hidden;background:color-mix(in srgb,var(--color-text) 9%,var(--color-surface));display:grid}
 .thumb img{width:100%;height:100%;object-fit:cover;object-position:top}
 .thumb .none{place-self:center;font:600 28px/1 var(--font-display);color:var(--color-text-muted)}
 .card-text{display:flex;flex-direction:column;gap:8px;min-width:0}
@@ -229,8 +227,6 @@ em.off{background:none;border:1px dashed var(--color-border);color:var(--color-t
 .loops ol > li.now::before{background:var(--color-primary)}
 .loops ul{margin-top:4px;padding-left:18px}
 .why b{margin-right:10px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--color-text)}
-.d-dark,${DARK} .d-light{display:none}
-${DARK} .d-dark{display:inline}
 .screen{margin-top:24px}
 .screen h3{font:600 18px/1.3 var(--font-display);margin-bottom:12px}
 .stage{display:grid;grid-template-columns:300px minmax(0,1fr);gap:32px;align-items:start}
