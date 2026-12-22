@@ -752,7 +752,7 @@ test.describe('ingredient search', () => {
 		'Done while more cards load keeps the page Load more asked for',
 		{ tag: '@desktop-only' },
 		async ({ page }) => {
-			const token = await kitchen(page, 30);
+			const token = await kitchen(page, 33);
 			await page.goto(`/?tags=${token}&ingredients=Zwiebel`);
 			const cards = page.getByRole('main').getByRole('article');
 			await expect(cards).toHaveCount(24);
@@ -796,7 +796,7 @@ test.describe('ingredient search', () => {
 		'the address names only the pages on screen while more load',
 		{ tag: '@desktop-only' },
 		async ({ page }) => {
-			const token = await kitchen(page, 30);
+			const token = await kitchen(page, 33);
 			await page.goto(`/?tags=${token}&ingredients=Zwiebel`);
 			await expect(page.getByRole('main').getByRole('article')).toHaveCount(24);
 			let fail = () => {};
@@ -1362,10 +1362,10 @@ test.describe('ingredient search', () => {
 			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel&maxMinutes=30`);
 			const pills = general(page).locator('button[aria-pressed]');
 			// What the cards up to 30 minutes miss, then what all of them miss.
-			await expect(pills).toHaveCount(19);
+			await expect(pills).toHaveCount(20);
 			await page.getByRole('button', { name: /^Filter bis 30 Min.* entfernen$/ }).click();
 			await expect(page).not.toHaveURL(/maxMinutes=/);
-			await expect(pills).toHaveCount(65);
+			await expect(pills).toHaveCount(66);
 		}
 	);
 

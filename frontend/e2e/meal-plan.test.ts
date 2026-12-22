@@ -1450,11 +1450,11 @@ test(
 		await loginFresh(page);
 		const t = uniqueToken();
 		const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
-		const mash = await createRecipe(page, { ...loadFixture(2), title: `Mash ${t}` });
+		const gravy = await createRecipe(page, { ...loadFixture(15), title: `Gravy ${t}` });
 		const fish = await createRecipe(page, { ...loadFixture(3), title: `Fish ${t}` });
 		await plan(page, { day: '2026-11-16', recipeId: fish.id });
 		await plan(page, { day: '2026-11-18', recipeId: pie.id, servings: 6 });
-		await plan(page, { day: '2026-11-21', recipeId: mash.id, servings: 3 });
+		await plan(page, { day: '2026-11-21', recipeId: gravy.id, servings: 3 });
 		const staple = await page.request.put(
 			`/api/v1/meal-plans/${await personalPlanId(page)}/staples`,
 			{
@@ -1470,7 +1470,7 @@ test(
 			'Wed Nov 18 – Sun Nov 22'
 		);
 		await expect(dialog.getByText(`Pie ${t}`)).toBeVisible();
-		await expect(dialog.getByText(`Mash ${t}`)).toBeVisible();
+		await expect(dialog.getByText(`Gravy ${t}`)).toBeVisible();
 		await expect(dialog.getByText(`Fish ${t}`)).toHaveCount(0);
 		// No list yet: a new one, named after the week.
 		await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue(
@@ -1484,16 +1484,16 @@ test(
 		).not.toBeChecked();
 		await expect(dialog.getByRole('checkbox', { name: 'onion', exact: true })).toBeChecked();
 		// Marked as always at home here, it leaves this recipe and the other one
-		// (Mash's "onions" is the same ingredient to the list).
-		const mashOnions = dialog.getByRole('checkbox', { name: 'onions', exact: true });
-		await dialog.getByRole('button', { name: `Ingredients of Mash ${t}` }).click();
-		await expect(mashOnions).toBeChecked();
+		// (Gravy's "onions" is the same ingredient to the list).
+		const gravyOnions = dialog.getByRole('checkbox', { name: 'onions', exact: true });
+		await dialog.getByRole('button', { name: `Ingredients of Gravy ${t}` }).click();
+		await expect(gravyOnions).toBeChecked();
 		await dialog.getByRole('button', { name: 'We always have onion', exact: true }).click();
 		await expect(
 			dialog.getByRole('button', { name: 'We always have onion', exact: true })
 		).toHaveAttribute('aria-pressed', 'true');
 		await expect(dialog.getByRole('checkbox', { name: 'onion', exact: true })).not.toBeChecked();
-		await expect(mashOnions).not.toBeChecked();
+		await expect(gravyOnions).not.toBeChecked();
 		// The bulk dialog never asks for a second list: the server's skip rule holds.
 		const sent = page.waitForRequest(
 			(r) => r.method() === 'POST' && /\/meal-plans\/[^/]+\/shopping\?/.test(r.url())
@@ -1505,7 +1505,7 @@ test(
 		const list = await listFromToast(page);
 		expect(list.name).toBe('Shopping Nov\u00A018–22');
 		expect(list.entries.map((e) => [e.title, e.servings]).sort()).toEqual([
-			[`Mash ${t}`, 3],
+			[`Gravy ${t}`, 3],
 			[`Pie ${t}`, 6]
 		]);
 		expect(list.items.some((i) => i.name === 'carrots')).toBe(true);
@@ -2568,6 +2568,8 @@ test(
 		await createRecipe(page, {
 			...pie,
 			title: `Soup ${t}`,
+			// Its steps would name the salt this copy renames.
+			steps: [],
 			ingredientGroups: pie.ingredientGroups.map((g) => ({
 				...g,
 				ingredients: g.ingredients.map((i) => ({
@@ -2591,27 +2593,29 @@ test(
 
 		// A name in use: Enter takes it, and the field is ready for the next.
 		await field.fill('salt');
-		await expect(sheet.getByRole('option', { name: 'salt', exact: true })).toBeVisible();
+		// The search offers a name as most recipes write it, those of other tests included.
+		const salt = /^\s*salt\s*$/i;
+		await expect(sheet.getByRole('option', { name: salt })).toBeVisible();
 		await field.press('Enter');
-		await expect(sheet.getByRole('listitem')).toHaveText(['salt']);
+		await expect(sheet.getByRole('listitem')).toHaveText([salt]);
 		await expect(field).toHaveValue('');
 		await expect(field).toBeFocused();
 		// The same key again is shown as in already, never added twice.
 		await field.fill('Salt');
-		await expect(sheet.getByRole('option', { name: /salt.*Already in/ })).toBeVisible();
+		await expect(sheet.getByRole('option', { name: /salt.*Already in/i })).toBeVisible();
 		// Enter on it says so, never takes "salt to taste" instead.
 		await field.press('Enter');
-		await expect(sheet.getByText('salt is already in')).toBeAttached();
-		await expect(sheet.getByRole('listitem')).toHaveText(['salt']);
+		await expect(sheet.getByText(/^salt is already in/i)).toBeAttached();
+		await expect(sheet.getByRole('listitem')).toHaveText([salt]);
 		// A name nobody uses yet goes in as typed.
 		const sumac = `Sumac ${t}`;
 		await field.fill(sumac);
 		await sheet.getByRole('option', { name: `Add “${sumac}”` }).click();
-		await expect(sheet.getByRole('listitem')).toHaveText(['salt', sumac]);
+		await expect(sheet.getByRole('listitem')).toHaveText([salt, sumac]);
 		await expect.poll(() => stapleKeys(page, own)).toHaveLength(2);
 		// Taking one off while searching keeps the field focused (a phone keeps its keyboard).
 		await sheet.getByRole('button', { name: `Remove ${sumac}` }).click();
-		await expect(sheet.getByRole('listitem')).toHaveText(['salt']);
+		await expect(sheet.getByRole('listitem')).toHaveText([salt]);
 		await expect(field).toBeFocused();
 
 		// Escape folds the search first, from its close button too; the sheet stays.

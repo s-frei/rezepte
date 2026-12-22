@@ -11,7 +11,7 @@ import (
 
 func TestSamplesPerLocale(t *testing.T) {
 	// German has its own set; every other language reads the English one.
-	want := map[user.Locale]int{"de": 17}
+	want := map[user.Locale]int{"de": 20}
 	for _, l := range user.Locales {
 		in, err := recipe.Samples(l)
 		if err != nil {
@@ -19,7 +19,7 @@ func TestSamplesPerLocale(t *testing.T) {
 		}
 		n, ok := want[l]
 		if !ok {
-			n = 13
+			n = 16
 		}
 		if len(in) != n {
 			t.Errorf("Samples(%q) returned %d recipes, want %d", l, len(in), n)
@@ -49,6 +49,7 @@ func TestSamplesSaveInEveryLocale(t *testing.T) {
 		}
 		refs := 0
 		for _, r := range in {
+			r.IngredientGroups = recipe.Unlinked(r.IngredientGroups)
 			if _, err := svc.Create(ctx, userID, r); err != nil {
 				t.Errorf("Samples(%q) %q: %v", l, r.Title, err)
 			}

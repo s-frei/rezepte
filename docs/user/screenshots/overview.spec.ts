@@ -3,8 +3,8 @@ import { isMobile, offerInstall, prepare, shot } from './helpers';
 
 test('overview', async ({ page }, testInfo) => {
 	await prepare(page, testInfo, { login: true });
-	// Card titles are the only level-3 headings, and the demo seeds 30
-	// recipes (13 English, then 17 German) while the list page size is 24,
+	// Card titles are the only level-3 headings, and the demo seeds 36
+	// recipes (16 English, then 20 German) while the list page size is 24,
 	// so the first page is full.
 	await expect(page.getByRole('heading', { level: 3 })).toHaveCount(24);
 	await shot(page, 'overview');
@@ -79,10 +79,10 @@ test('search', async ({ page }, testInfo) => {
 	// lie over the grid this picture is about.
 	await page.getByLabel('Search recipes').fill('potato');
 	await page.getByLabel('Search recipes').press('Enter');
-	// "potato" is in one title and three ingredient lists: two sections,
+	// "potato" is in two titles and three more ingredient lists: two sections,
 	// and each ingredient card says where it was found.
 	await expect(page.getByRole('heading', { level: 2 })).toHaveCount(2);
-	await expect(page.getByRole('heading', { level: 3 })).toHaveCount(4);
+	await expect(page.getByRole('heading', { level: 3 })).toHaveCount(5);
 	await shot(page, 'search');
 });
 

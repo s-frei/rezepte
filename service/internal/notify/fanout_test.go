@@ -161,6 +161,7 @@ func (f fanout) recipe(t *testing.T, createdBy string) recipe.Recipe {
 	if err != nil {
 		t.Fatal(err)
 	}
+	in[0].IngredientGroups = recipe.Unlinked(in[0].IngredientGroups)
 	r, err := f.recipes.Create(context.Background(), createdBy, in[0])
 	if err != nil {
 		t.Fatal(err)

@@ -31,7 +31,7 @@ A self-hosted recipe manager that keeps everyone's recipes in one app, cooks alo
 
 ## Try it
 
-Demo mode fills an empty instance with twelve sample recipes and a small household, so you can click through the real app:
+Demo mode fills an empty instance with sample recipes and a small household, so you can click through the real app:
 
 ```bash
 docker run --rm -p 8060:8060 ghcr.io/s-frei/rezepte:latest --demo

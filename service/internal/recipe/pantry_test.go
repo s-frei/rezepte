@@ -293,7 +293,7 @@ func TestListPantryTickedEcho(t *testing.T) {
 func TestListWithoutIngredientsUnchanged(t *testing.T) {
 	svc := seedAll(t)
 	p := listPantry(t, svc, recipe.ListParams{Ingredients: []string{" ", ""}})
-	if p.Pantry != nil || p.Total != 17 {
+	if p.Pantry != nil || p.Total != 20 {
 		t.Fatalf("page pantry = %+v, total %d", p.Pantry, p.Total)
 	}
 	for _, c := range p.Items {

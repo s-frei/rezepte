@@ -99,8 +99,8 @@ func TestSeedFallsBackToPlaceholders(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Seed: %v", err)
 	}
-	if sum.Recipes != 30 || sum.Images != imagedRecipes {
-		t.Fatalf("summary = %+v, want 30 recipes and %d placeholders", sum, imagedRecipes)
+	if sum.Recipes != 36 || sum.Images != imagedRecipes {
+		t.Fatalf("summary = %+v, want 36 recipes and %d placeholders", sum, imagedRecipes)
 	}
 }
 

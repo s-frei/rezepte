@@ -242,7 +242,8 @@ const fixtures: Partial<Record<'en' | 'de', RecipeInput[]>> = {};
  * suite exercises the same realistic data - ingredient groups and all.
  * English by default, like the rest of the suite; a test asks for `de` only
  * when German content is what it is about - umlauts, or German's long
- * compound words - and says so where it does.
+ * compound words - and says so where it does. A test creates it on its own,
+ * so the links to other samples are taken off: the set names them by slug.
  */
 export function loadFixture(index: number, locale: 'en' | 'de' = 'en'): RecipeInput {
 	const set = recipeSet(locale);
@@ -250,7 +251,12 @@ export function loadFixture(index: number, locale: 'en' | 'de' = 'en'): RecipeIn
 	if (!fixture) {
 		throw new Error(`no ${locale} recipe fixture at index ${index}`);
 	}
-	return structuredClone(fixture);
+	const recipe = structuredClone(fixture);
+	for (const line of recipe.ingredientGroups.flatMap((g) => g.ingredients)) {
+		delete line.linkedRecipeId;
+		delete line.linkedAs;
+	}
+	return recipe;
 }
 
 /** How many sample recipes `loadFixture` has in `locale`: the demo's set, which grows. */

@@ -97,7 +97,7 @@ test('demo', async ({ page }, testInfo) => {
 	// The recipe page names the same amounts, so the step counter says cook mode has arrived.
 	await f.land(async () => {
 		await expect(page.getByText('Step 1 of 6')).toBeVisible();
-		await expect(page.getByText(/potatoes\s*\(2\s*kg\)/)).toBeVisible();
+		await expect(page.getByText(/mashed potatoes\s*\(2\b/)).toBeVisible();
 	}, 0, 'cook');
 	// Straight on to Next: step 1 reads while the pointer travels. The steps cross-fade, which for a
 	// moment lays two paragraphs over each other: the film cuts from one step to the next instead.

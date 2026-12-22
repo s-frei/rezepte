@@ -30,6 +30,7 @@ func (f fanout) added(t *testing.T, createdBy user.User, title string, when time
 	}
 	in[0].Title = title
 	f.recipes.SetClock(func() time.Time { return when })
+	in[0].IngredientGroups = recipe.Unlinked(in[0].IngredientGroups)
 	r, err := f.recipes.CreateAnnounced(context.Background(), createdBy.ID, in[0])
 	if err != nil {
 		t.Fatal(err)

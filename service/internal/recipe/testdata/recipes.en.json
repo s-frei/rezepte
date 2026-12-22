@@ -26,19 +26,16 @@
       {
         "name": "Mash topping",
         "ingredients": [
-          { "quantity": 1, "unit": "kg", "name": "potatoes", "note": "peeled and chopped" },
-          { "quantity": 50, "unit": "g", "name": "butter", "note": null },
-          { "quantity": 100, "unit": "ml", "name": "milk", "note": null },
-          { "quantity": 1, "unit": "pinch", "name": "salt", "note": null },
+          { "quantity": 1, "unit": null, "name": "Mashed Potatoes", "note": null, "linkedRecipeId": "mashed-potatoes", "linkedAs": "recipes" },
           { "quantity": 50, "unit": "g", "name": "cheddar", "note": "grated, for the top" }
         ]
       }
     ],
     "steps": [
-      { "text": "Peel and chop the potatoes, then boil until tender.", "references": [{ "word": "potatoes", "groupName": "Mash topping", "ingredientName": "potatoes" }], "times": [] },
+      { "text": "Make the mashed potatoes and keep them warm.", "references": [{ "word": "mashed potatoes", "groupName": "Mash topping", "ingredientName": "Mashed Potatoes" }], "times": [] },
       { "text": "Fry the onion and carrots until soft, then brown the mince alongside them.", "references": [{ "word": "onion", "groupName": "Filling", "ingredientName": "onion" }, { "word": "carrots", "groupName": "Filling", "ingredientName": "carrots" }, { "word": "mince", "groupName": "Filling", "ingredientName": "minced lamb" }], "times": [] },
       { "text": "Stir in the tomato puree and flour, then pour in the stock and Worcestershire sauce and simmer for 15 minutes.", "references": [{ "word": "tomato puree", "groupName": "Filling", "ingredientName": "tomato puree" }, { "word": "flour", "groupName": "Filling", "ingredientName": "plain flour" }, { "word": "stock", "groupName": "Filling", "ingredientName": "beef stock" }, { "word": "Worcestershire sauce", "groupName": "Filling", "ingredientName": "Worcestershire sauce" }], "times": [{ "phrase": "15 minutes", "seconds": 900 }] },
-      { "text": "Drain the potatoes and mash with the butter and milk, then season.", "references": [{ "word": "potatoes", "groupName": "Mash topping", "ingredientName": "potatoes" }, { "word": "butter", "groupName": "Mash topping", "ingredientName": "butter" }, { "word": "milk", "groupName": "Mash topping", "ingredientName": "milk" }], "times": [] },
+      { "text": "Taste the filling and season it with salt and pepper.", "references": [{ "word": "salt", "groupName": "Filling", "ingredientName": "salt" }, { "word": "pepper", "groupName": "Filling", "ingredientName": "pepper" }], "times": [] },
       { "text": "Spoon the filling into a baking dish, top with the mash and scatter over the cheddar.", "references": [{ "word": "cheddar", "groupName": "Mash topping", "ingredientName": "cheddar" }], "times": [] },
       { "text": "Bake at 200°C for 20 minutes until golden and bubbling.", "references": [], "times": [{ "phrase": "20 minutes", "seconds": 1200 }] }
     ]
@@ -90,35 +87,18 @@
     "tags": ["classic", "meat"],
     "ingredientGroups": [
       {
-        "name": "Onion gravy",
-        "ingredients": [
-          { "quantity": 2, "unit": null, "name": "onions", "note": "thinly sliced" },
-          { "quantity": 1, "unit": "tbsp", "name": "butter", "note": null },
-          { "quantity": 1, "unit": "tbsp", "name": "plain flour", "note": null },
-          { "quantity": 400, "unit": "ml", "name": "beef stock", "note": null },
-          { "quantity": 1, "unit": "tsp", "name": "Worcestershire sauce", "note": null },
-          { "quantity": 1, "unit": "pinch", "name": "salt", "note": null },
-          { "quantity": 1, "unit": "pinch", "name": "pepper", "note": null }
-        ]
-      },
-      {
-        "name": "Mash",
+        "name": null,
         "ingredients": [
           { "quantity": 8, "unit": null, "name": "pork sausages", "note": null },
-          { "quantity": 1, "unit": "kg", "name": "potatoes", "note": "peeled and chopped" },
-          { "quantity": 50, "unit": "g", "name": "butter", "note": null },
-          { "quantity": 100, "unit": "ml", "name": "milk", "note": null },
-          { "quantity": 1, "unit": "pinch", "name": "salt", "note": null }
+          { "quantity": 4, "unit": null, "name": "Mashed Potatoes", "note": null, "linkedRecipeId": "mashed-potatoes", "linkedAs": "servings" },
+          { "quantity": 4, "unit": null, "name": "Onion Gravy", "note": null, "linkedRecipeId": "onion-gravy", "linkedAs": "servings" }
         ]
       }
     ],
     "steps": [
-      { "text": "Grill or fry the sausages until browned and cooked through, about 20 minutes.", "references": [{ "word": "sausages", "groupName": "Mash", "ingredientName": "pork sausages" }], "times": [{ "phrase": "20 minutes", "seconds": 1200 }] },
-      { "text": "Meanwhile, boil the potatoes until tender.", "references": [{ "word": "potatoes", "groupName": "Mash", "ingredientName": "potatoes" }], "times": [] },
-      { "text": "Melt the butter and cook the onions slowly until soft and golden, about 15 minutes.", "references": [{ "word": "butter", "groupName": "Onion gravy", "ingredientName": "butter" }, { "word": "onions", "groupName": "Onion gravy", "ingredientName": "onions" }], "times": [{ "phrase": "15 minutes", "seconds": 900 }] },
-      { "text": "Stir the flour into the onions, then gradually add the stock and Worcestershire sauce, simmering until thickened.", "references": [{ "word": "flour", "groupName": "Onion gravy", "ingredientName": "plain flour" }, { "word": "onions", "groupName": "Onion gravy", "ingredientName": "onions" }, { "word": "stock", "groupName": "Onion gravy", "ingredientName": "beef stock" }, { "word": "Worcestershire sauce", "groupName": "Onion gravy", "ingredientName": "Worcestershire sauce" }], "times": [] },
-      { "text": "Drain the potatoes and mash with the butter, milk and salt.", "references": [{ "word": "potatoes", "groupName": "Mash", "ingredientName": "potatoes" }, { "word": "butter", "groupName": "Mash", "ingredientName": "butter" }, { "word": "milk", "groupName": "Mash", "ingredientName": "milk" }], "times": [] },
-      { "text": "Serve the sausages on the mash, smothered in onion gravy.", "references": [{ "word": "sausages", "groupName": "Mash", "ingredientName": "pork sausages" }], "times": [] }
+      { "text": "Grill or fry the sausages until browned and cooked through, about 20 minutes.", "references": [{ "word": "sausages", "groupName": null, "ingredientName": "pork sausages" }], "times": [{ "phrase": "20 minutes", "seconds": 1200 }] },
+      { "text": "Meanwhile, make the mashed potatoes and the onion gravy.", "references": [{ "word": "mashed potatoes", "groupName": null, "ingredientName": "Mashed Potatoes" }, { "word": "onion gravy", "groupName": null, "ingredientName": "Onion Gravy" }], "times": [] },
+      { "text": "Serve the sausages on the mash, smothered in the gravy.", "references": [{ "word": "sausages", "groupName": null, "ingredientName": "pork sausages" }, { "word": "mash", "groupName": null, "ingredientName": "Mashed Potatoes" }, { "word": "gravy", "groupName": null, "ingredientName": "Onion Gravy" }], "times": [] }
     ]
   },
   {
@@ -252,6 +232,12 @@
           { "quantity": 100, "unit": "ml", "name": "single cream", "note": null },
           { "quantity": 1, "unit": "pinch", "name": "salt", "note": null },
           { "quantity": 1, "unit": "pinch", "name": "pepper", "note": null }
+        ]
+      },
+      {
+        "name": "To serve",
+        "ingredients": [
+          { "quantity": 4, "unit": null, "name": "Soda Bread", "note": null, "linkedAs": "servings" }
         ]
       }
     ],
@@ -488,6 +474,101 @@
       { "text": "Whip the cream to soft peaks, crush the other half of the strawberries with a fork and break the meringues into rough pieces.", "references": [{ "word": "cream", "groupName": null, "ingredientName": "double cream" }, { "word": "strawberries", "groupName": null, "ingredientName": "strawberries" }, { "word": "meringues", "groupName": null, "ingredientName": "meringue nests" }], "times": [] },
       { "text": "Gently fold the meringue, crushed strawberries and cream together, leaving ripples of red.", "references": [{ "word": "cream", "groupName": null, "ingredientName": "double cream" }], "times": [] },
       { "text": "Spoon into glasses, top with the quartered strawberries and serve at once.", "references": [{ "word": "strawberries", "groupName": null, "ingredientName": "strawberries" }], "times": [] }
+    ]
+  },
+  {
+    "title": "Toad in the Hole",
+    "description": "Pork sausages baked in a puffed-up Yorkshire pudding batter, with onion gravy to pour over.",
+    "servings": 4,
+    "prepMinutes": 45,
+    "cookMinutes": 40,
+    "sourceUrl": null,
+    "sourceName": null,
+    "tags": ["classic", "meat"],
+    "ingredientGroups": [
+      {
+        "name": "Sausages",
+        "ingredients": [
+          { "quantity": 8, "unit": null, "name": "pork sausages", "note": null },
+          { "quantity": 2, "unit": "tbsp", "name": "vegetable oil", "note": null }
+        ]
+      },
+      {
+        "name": "Batter",
+        "ingredients": [
+          { "quantity": 140, "unit": "g", "name": "plain flour", "note": null },
+          { "quantity": 4, "unit": null, "name": "eggs", "note": null },
+          { "quantity": 200, "unit": "ml", "name": "milk", "note": null },
+          { "quantity": 1, "unit": "pinch", "name": "salt", "note": null }
+        ]
+      },
+      {
+        "name": "To serve",
+        "ingredients": [
+          { "quantity": 4, "unit": null, "name": "Onion Gravy", "note": null, "linkedRecipeId": "onion-gravy", "linkedAs": "servings" }
+        ]
+      }
+    ],
+    "steps": [
+      { "text": "Whisk the flour, eggs and salt until smooth, then beat in the milk and leave the batter to rest for 30 minutes.", "references": [{ "word": "flour", "groupName": "Batter", "ingredientName": "plain flour" }, { "word": "eggs", "groupName": "Batter", "ingredientName": "eggs" }, { "word": "salt", "groupName": "Batter", "ingredientName": "salt" }, { "word": "milk", "groupName": "Batter", "ingredientName": "milk" }], "times": [{ "phrase": "30 minutes", "seconds": 1800 }] },
+      { "text": "Turn the sausages in the oil in a roasting tin and brown them at 220°C for 15 minutes.", "references": [{ "word": "sausages", "groupName": "Sausages", "ingredientName": "pork sausages" }, { "word": "oil", "groupName": "Sausages", "ingredientName": "vegetable oil" }], "times": [{ "phrase": "15 minutes", "seconds": 900 }] },
+      { "text": "Pour the batter around the sausages while the tin is still sizzling hot.", "references": [{ "word": "sausages", "groupName": "Sausages", "ingredientName": "pork sausages" }], "times": [] },
+      { "text": "Bake for 25 minutes without opening the oven, until puffed up and golden.", "references": [], "times": [{ "phrase": "25 minutes", "seconds": 1500 }] },
+      { "text": "Meanwhile, make the onion gravy and serve it alongside.", "references": [{ "word": "onion gravy", "groupName": "To serve", "ingredientName": "Onion Gravy" }], "times": [] }
+    ]
+  },
+  {
+    "title": "Mashed Potatoes",
+    "description": "Smooth, buttery mash, as a side or as the topping of a pie.",
+    "servings": 4,
+    "prepMinutes": 10,
+    "cookMinutes": 20,
+    "sourceUrl": null,
+    "sourceName": null,
+    "tags": ["vegetarian", "side"],
+    "ingredientGroups": [
+      {
+        "name": null,
+        "ingredients": [
+          { "quantity": 1, "unit": "kg", "name": "potatoes", "note": "peeled and chopped" },
+          { "quantity": 50, "unit": "g", "name": "butter", "note": null },
+          { "quantity": 100, "unit": "ml", "name": "milk", "note": null },
+          { "quantity": 1, "unit": "pinch", "name": "salt", "note": null }
+        ]
+      }
+    ],
+    "steps": [
+      { "text": "Boil the potatoes until tender.", "references": [{ "word": "potatoes", "groupName": null, "ingredientName": "potatoes" }], "times": [] },
+      { "text": "Drain the potatoes and mash with the butter, milk and salt.", "references": [{ "word": "potatoes", "groupName": null, "ingredientName": "potatoes" }, { "word": "butter", "groupName": null, "ingredientName": "butter" }, { "word": "milk", "groupName": null, "ingredientName": "milk" }], "times": [] }
+    ]
+  },
+  {
+    "title": "Onion Gravy",
+    "description": "A rich gravy of slowly softened onions, for sausages, roasts and pies.",
+    "servings": 8,
+    "prepMinutes": 5,
+    "cookMinutes": 25,
+    "sourceUrl": null,
+    "sourceName": null,
+    "tags": ["classic", "sauce"],
+    "ingredientGroups": [
+      {
+        "name": null,
+        "ingredients": [
+          { "quantity": 4, "unit": null, "name": "onions", "note": "thinly sliced" },
+          { "quantity": 2, "unit": "tbsp", "name": "butter", "note": null },
+          { "quantity": 2, "unit": "tbsp", "name": "plain flour", "note": null },
+          { "quantity": 800, "unit": "ml", "name": "beef stock", "note": null },
+          { "quantity": 2, "unit": "tsp", "name": "Worcestershire sauce", "note": null },
+          { "quantity": null, "unit": null, "name": "salt", "note": null },
+          { "quantity": null, "unit": null, "name": "pepper", "note": null }
+        ]
+      }
+    ],
+    "steps": [
+      { "text": "Melt the butter and cook the onions slowly until soft and golden, about 15 minutes.", "references": [{ "word": "butter", "groupName": null, "ingredientName": "butter" }, { "word": "onions", "groupName": null, "ingredientName": "onions" }], "times": [{ "phrase": "15 minutes", "seconds": 900 }] },
+      { "text": "Stir the flour into the onions, then gradually add the stock and Worcestershire sauce, simmering until thickened.", "references": [{ "word": "flour", "groupName": null, "ingredientName": "plain flour" }, { "word": "onions", "groupName": null, "ingredientName": "onions" }, { "word": "stock", "groupName": null, "ingredientName": "beef stock" }, { "word": "Worcestershire sauce", "groupName": null, "ingredientName": "Worcestershire sauce" }], "times": [] },
+      { "text": "Season with salt and pepper.", "references": [{ "word": "salt", "groupName": null, "ingredientName": "salt" }, { "word": "pepper", "groupName": null, "ingredientName": "pepper" }], "times": [] }
     ]
   }
 ]

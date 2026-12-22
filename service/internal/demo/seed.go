@@ -341,16 +341,26 @@ func Seed(ctx context.Context, conn *sql.DB, imageDir, owner string, members []u
 	sum := Summary{RecipeIDs: make([]string, native), Members: members, Now: now, ImageDir: imageDir}
 	// The overview sorts by updated_at desc: seeding back to front puts the
 	// first sample on top and the other set below the own.
+	// It also creates a linked sample before the ones that link it.
+	ids := map[string]string{}
 	for i := len(samples) - 1; i >= 0; i-- {
 		a := authors[i]
 		stamp := now.Add(-sampleAge - time.Duration(i)*time.Minute)
 		clock := func() time.Time { return stamp }
 		recipes.SetClock(clock)
 		images.SetClock(clock)
+		for _, g := range samples[i].IngredientGroups {
+			for n := range g.Ingredients {
+				if slug := g.Ingredients[n].LinkedRecipeID; slug != nil {
+					g.Ingredients[n].LinkedRecipeID = new(ids[*slug])
+				}
+			}
+		}
 		r, err := recipes.Create(ctx, a.ID, samples[i])
 		if err != nil {
 			return sum, fmt.Errorf("create sample %q: %w", samples[i].Title, err)
 		}
+		ids[r.Slug] = r.ID
 		sum.Recipes++
 		if i < native {
 			sum.RecipeIDs[i] = r.ID
@@ -505,7 +515,7 @@ var samplePhotoLinks = map[string]struct {
 	"flammkuchen":                                      {3, "mit dem Speck auf dem Belag verteilen", 2},
 	"saure-bohnen-mit-salzkartoffeln-und-rauchfleisch": {4, "das Mehl darin unter Rühren dunkelbraun rösten", 1},
 	"rote-gruetze-mit-vanillesosse":                    {0, "Beeren zugeben und kurz mitkochen", 1},
-	"zwetschgenkuchen-vom-blech":                       {3, "dachziegelartig dicht an dicht auf den Teig setzen", 1},
+	"zwetschgenkuchen-vom-blech":                       {1, "dachziegelartig dicht an dicht auf den Teig setzen", 1},
 	"shepherd-s-pie":                                   {4, "top with the mash", 1},
 	"full-english-breakfast":                           {2, "fry the tomatoes and eggs alongside", 1},
 	"oven-fish-and-chips":                              {3, "Dip the fish fillets in the batter", 1},

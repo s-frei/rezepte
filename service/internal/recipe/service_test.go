@@ -26,8 +26,12 @@ func loadFixtures(t *testing.T) []recipe.Input {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(in) != 17 {
-		t.Fatalf("fixtures = %d, want 17", len(in))
+	if len(in) != 20 {
+		t.Fatalf("fixtures = %d, want 20", len(in))
+	}
+	// Created on their own, the samples have nothing to link.
+	for i := range in {
+		in[i].IngredientGroups = recipe.Unlinked(in[i].IngredientGroups)
 	}
 	return in
 }

@@ -18,16 +18,16 @@ description: A flag that fills an empty instance with both sample sets, the own 
 
 ### Seeding
 
-**It seeds through the domain services, into the configured data directory.** `demo.Seed` builds the same `recipe.Service` and `image.Service` the API uses and writes into `REZEPTE_DATA_DIR`; the flag makes no temporary directory of its own. Seeding runs after the instance owner is ensured and before the server listens, so `/healthz` answers only on a fully populated instance.
+**It seeds through the domain services, into the configured data directory.** `demo.Seed` builds the same `recipe.Service` and `image.Service` the API uses and writes into `REZEPTE_DATA_DIR`. Seeding runs after the instance owner is ensured and before the server listens, so `/healthz` answers only on a fully populated instance.
 
-**Idempotence is a recipe count.** `Seed` calls `recipe.Service.Count` first; any recipe means `Summary{Skipped: true}` and nothing written. A second `--demo` run and a run against a populated directory are the same no-op.
+**Idempotence is a recipe count.** Any recipe means `Summary{Skipped: true}`; nothing is written.
 
-**The fixtures are embedded per locale.** `recipe.Samples(locale)` in `service/internal/recipe/samples.go` reads `service/internal/recipe/testdata/recipes.<locale>.json`: 17 recipes for `de`, 13 for `en`, in the overview's order.
+**The fixtures are embedded per locale.** `recipe.Samples(locale)` in `service/internal/recipe/samples.go` reads `service/internal/recipe/testdata/recipes.<locale>.json`: 20 recipes for `de`, 16 for `en`, in the overview's order.
 
 - `REZEPTE_LOCALE` picks the own set; a locale without a file gets the English one.
 - **Both sets are seeded.** Below the own set, dated older, `Seed` writes `otherSet(locale)`, untranslated, owned by its `foreignOwners` member, whose account reads that language. `Summary.RecipeIDs` holds only the own set, so everything seeded by index stays on it.
-- e2e (`loadFixture` in `frontend/e2e/helpers.ts`) and the service tests key off fixture indexes, so reordering a set moves what they test.
-- `Seed` creates back to front, so the first sample tops the overview's `updated_at` order.
+- e2e (`loadFixture`) and the service tests key off fixture indexes, so new samples go last; both take the links off.
+- `Seed` creates back to front, so the first sample tops the overview. A linked line holds its sample's slug until `Seed` puts the id there, so a linked sample stands below those linking it. `linkedAs` alone: a deleted recipe.
 - The recipes belong to the user `findOwner` resolves (`REZEPTE_ADMIN_USER`, else the first user by username, else `ErrNoUsers`), except the samples members wrote.
 
 ### Credentials and logins

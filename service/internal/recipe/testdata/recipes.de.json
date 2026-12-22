@@ -445,6 +445,12 @@
           { "quantity": 3, "unit": "EL", "name": "Kürbiskerne", "note": null },
           { "quantity": 1, "unit": "EL", "name": "Kürbiskernöl", "note": null }
         ]
+      },
+      {
+        "name": "Dazu",
+        "ingredients": [
+          { "quantity": 4, "unit": null, "name": "Bauernbrot", "note": null, "linkedAs": "servings" }
+        ]
       }
     ],
     "steps": [
@@ -477,6 +483,12 @@
           { "quantity": 1, "unit": "Prise", "name": "Pfeffer", "note": null },
           { "quantity": 2, "unit": "EL", "name": "Öl", "note": "zum Braten" }
         ]
+      },
+      {
+        "name": "Dazu",
+        "ingredients": [
+          { "quantity": 1, "unit": null, "name": "Kartoffelsalat", "note": null, "linkedRecipeId": "kartoffelsalat", "linkedAs": "recipes" }
+        ]
       }
     ],
     "steps": [
@@ -484,7 +496,7 @@
       { "text": "Zwiebel fein würfeln.", "references": [{ "word": "Zwiebel", "groupName": null, "ingredientName": "Zwiebel" }], "times": [] },
       { "text": "Hackfleisch mit Zwiebel, Ei, Brötchen, Senf, Salz und Pfeffer vermengen.", "references": [{ "word": "Hackfleisch", "groupName": null, "ingredientName": "Hackfleisch" }, { "word": "Zwiebel", "groupName": null, "ingredientName": "Zwiebel" }, { "word": "Ei", "groupName": null, "ingredientName": "Ei" }, { "word": "Brötchen", "groupName": null, "ingredientName": "Brötchen" }, { "word": "Senf", "groupName": null, "ingredientName": "Senf" }, { "word": "Salz", "groupName": null, "ingredientName": "Salz" }, { "word": "Pfeffer", "groupName": null, "ingredientName": "Pfeffer" }], "times": [] },
       { "text": "Aus der Masse mit feuchten Händen Frikadellen formen.", "references": [], "times": [] },
-      { "text": "In Öl von beiden Seiten goldbraun braten.", "references": [{ "word": "Öl", "groupName": null, "ingredientName": "Öl" }], "times": [] }
+      { "text": "In Öl von beiden Seiten goldbraun braten und mit dem Kartoffelsalat servieren.", "references": [{ "word": "Öl", "groupName": null, "ingredientName": "Öl" }, { "word": "Kartoffelsalat", "groupName": "Dazu", "ingredientName": "Kartoffelsalat" }], "times": [] }
     ]
   },
   {
@@ -624,12 +636,9 @@
         ]
       },
       {
-        "name": "Vanillesoße",
+        "name": "Dazu",
         "ingredients": [
-          { "quantity": 500, "unit": "ml", "name": "Milch", "note": null },
-          { "quantity": 1, "unit": "Stück", "name": "Vanilleschote", "note": null },
-          { "quantity": 3, "unit": "Stück", "name": "Eigelb", "note": null },
-          { "quantity": 50, "unit": "g", "name": "Zucker", "note": null }
+          { "quantity": 4, "unit": null, "name": "Vanillesoße", "note": null, "linkedRecipeId": "vanillesosse", "linkedAs": "servings" }
         ]
       }
     ],
@@ -637,8 +646,7 @@
       { "text": "Saft mit Zucker aufkochen, Beeren zugeben und kurz mitkochen.", "references": [{ "word": "Saft", "groupName": "Grütze", "ingredientName": "Traubensaft" }, { "word": "Beeren", "groupName": "Grütze", "ingredientName": "Beeren" }, { "word": "Zucker", "groupName": "Grütze", "ingredientName": "Zucker" }], "times": [] },
       { "text": "Speisestärke mit etwas kaltem Wasser anrühren und die Grütze damit binden.", "references": [{ "word": "Speisestärke", "groupName": "Grütze", "ingredientName": "Speisestärke" }], "times": [] },
       { "text": "Grütze abkühlen lassen.", "references": [], "times": [] },
-      { "text": "Milch mit dem Mark der Vanilleschote erhitzen, Eigelb mit Zucker schaumig schlagen und unterrühren.", "references": [{ "word": "Milch", "groupName": "Vanillesoße", "ingredientName": "Milch" }, { "word": "Vanilleschote", "groupName": "Vanillesoße", "ingredientName": "Vanilleschote" }, { "word": "Eigelb", "groupName": "Vanillesoße", "ingredientName": "Eigelb" }, { "word": "Zucker", "groupName": "Vanillesoße", "ingredientName": "Zucker" }], "times": [] },
-      { "text": "Vanillesoße unter Rühren bei kleiner Hitze cremig binden, ohne kochen zu lassen, und zur Grütze servieren.", "references": [], "times": [] }
+      { "text": "Vanillesoße zubereiten und zur Grütze servieren.", "references": [{ "word": "Vanillesoße", "groupName": "Dazu", "ingredientName": "Vanillesoße" }], "times": [] }
     ]
   },
   {
@@ -652,15 +660,9 @@
     "tags": ["süß", "kuchen", "herbst"],
     "ingredientGroups": [
       {
-        "name": "Hefeteig",
+        "name": "Teig",
         "ingredients": [
-          { "quantity": 500, "unit": "g", "name": "Mehl", "note": null },
-          { "quantity": 250, "unit": "ml", "name": "Milch", "note": "lauwarm" },
-          { "quantity": 42, "unit": "g", "name": "Hefe", "note": "frisch" },
-          { "quantity": 75, "unit": "g", "name": "Zucker", "note": null },
-          { "quantity": 75, "unit": "g", "name": "Butter", "note": "weich" },
-          { "quantity": 1, "unit": "Stück", "name": "Ei", "note": null },
-          { "quantity": 1, "unit": "Prise", "name": "Salz", "note": null }
+          { "quantity": 12, "unit": null, "name": "Hefeteig", "note": null, "linkedRecipeId": "hefeteig", "linkedAs": "servings" }
         ]
       },
       {
@@ -679,9 +681,7 @@
       }
     ],
     "steps": [
-      { "text": "Hefe in der lauwarmen Milch mit einem Teelöffel Zucker auflösen.", "references": [{ "word": "Hefe", "groupName": "Hefeteig", "ingredientName": "Hefe" }, { "word": "Milch", "groupName": "Hefeteig", "ingredientName": "Milch" }, { "word": "Zucker", "groupName": "Hefeteig", "ingredientName": "Zucker" }], "times": [] },
-      { "text": "Mit Mehl, dem übrigen Zucker, Butter, Ei und Salz zu einem glatten Teig kneten und zugedeckt 1 Stunde gehen lassen.", "references": [{ "word": "Mehl", "groupName": "Hefeteig", "ingredientName": "Mehl" }, { "word": "Zucker", "groupName": "Hefeteig", "ingredientName": "Zucker" }, { "word": "Butter", "groupName": "Hefeteig", "ingredientName": "Butter" }, { "word": "Ei", "groupName": "Hefeteig", "ingredientName": "Ei" }], "times": [{ "phrase": "1 Stunde", "seconds": 3600 }] },
-      { "text": "Den Teig auf einem gefetteten Blech ausrollen und noch einmal 15 Minuten gehen lassen.", "references": [], "times": [{ "phrase": "15 Minuten", "seconds": 900 }] },
+      { "text": "Den Hefeteig zubereiten, auf einem gefetteten Blech ausrollen und noch einmal 15 Minuten gehen lassen.", "references": [{ "word": "Hefeteig", "groupName": "Teig", "ingredientName": "Hefeteig" }], "times": [{ "phrase": "15 Minuten", "seconds": 900 }] },
       { "text": "Die Zwetschgen entsteinen, einschneiden und dachziegelartig dicht an dicht auf den Teig setzen.", "references": [{ "word": "Zwetschgen", "groupName": "Belag", "ingredientName": "Zwetschgen" }], "times": [] },
       { "text": "Im vorgeheizten Ofen bei 200 °C etwa 30 Minuten backen.", "references": [], "times": [{ "phrase": "30 Minuten", "seconds": 1800 }] },
       { "text": "Zucker mit Zimt mischen, über den noch warmen Kuchen streuen und mit geschlagener Sahne servieren.", "references": [{ "word": "Zucker", "groupName": "Belag", "ingredientName": "Zucker" }, { "word": "Zimt", "groupName": "Belag", "ingredientName": "Zimt" }, { "word": "Sahne", "groupName": "Dazu", "ingredientName": "Sahne" }], "times": [] }
@@ -727,6 +727,94 @@
       { "text": "Teig dünn ausrollen, mit der Füllung bestreichen und aufrollen oder zu Quadraten formen.", "references": [], "times": [] },
       { "text": "Maultaschen in siedender Brühe etwa 20 Minuten ziehen lassen.", "references": [{ "word": "Brühe", "groupName": "Füllung", "ingredientName": "Gemüsebrühe" }], "times": [{ "phrase": "20 Minuten", "seconds": 1200 }] },
       { "text": "Maultaschen in der heißen Brühe servieren.", "references": [{ "word": "Brühe", "groupName": "Füllung", "ingredientName": "Gemüsebrühe" }], "times": [] }
+    ]
+  },
+  {
+    "title": "Dampfnudeln",
+    "description": "Fluffige Hefeklöße mit karamellisierter Kruste, im geschlossenen Topf gegart und mit warmer Vanillesoße serviert.",
+    "servings": 4,
+    "prepMinutes": 30,
+    "cookMinutes": 30,
+    "sourceUrl": null,
+    "sourceName": null,
+    "tags": ["süß", "klassiker"],
+    "ingredientGroups": [
+      {
+        "name": null,
+        "ingredients": [
+          { "quantity": 1, "unit": null, "name": "Hefeteig", "note": null, "linkedRecipeId": "hefeteig", "linkedAs": "recipes" },
+          { "quantity": 200, "unit": "ml", "name": "Milch", "note": null },
+          { "quantity": 50, "unit": "g", "name": "Butter", "note": null },
+          { "quantity": 2, "unit": "EL", "name": "Zucker", "note": null },
+          { "quantity": 1, "unit": "Prise", "name": "Salz", "note": null }
+        ]
+      },
+      {
+        "name": "Dazu",
+        "ingredients": [
+          { "quantity": 4, "unit": null, "name": "Vanillesoße", "note": null, "linkedRecipeId": "vanillesosse", "linkedAs": "servings" }
+        ]
+      }
+    ],
+    "steps": [
+      { "text": "Den Hefeteig zubereiten, in acht Stücke teilen, zu Kugeln formen und zugedeckt 20 Minuten gehen lassen.", "references": [{ "word": "Hefeteig", "groupName": null, "ingredientName": "Hefeteig" }], "times": [{ "phrase": "20 Minuten", "seconds": 1200 }] },
+      { "text": "Milch, Butter, Zucker und Salz in einem breiten Topf mit gut schließendem Deckel erwärmen, bis die Butter geschmolzen ist.", "references": [{ "word": "Milch", "groupName": null, "ingredientName": "Milch" }, { "word": "Butter", "groupName": null, "ingredientName": "Butter" }, { "word": "Zucker", "groupName": null, "ingredientName": "Zucker" }, { "word": "Salz", "groupName": null, "ingredientName": "Salz" }], "times": [] },
+      { "text": "Die Teigkugeln nebeneinander hineinsetzen, den Deckel auflegen und bei kleiner Hitze 25 Minuten garen, ohne den Deckel zu öffnen.", "references": [], "times": [{ "phrase": "25 Minuten", "seconds": 1500 }] },
+      { "text": "Sobald es im Topf leise brutzelt, ist die Milch aufgesogen und die Unterseite goldbraun karamellisiert.", "references": [], "times": [] },
+      { "text": "Die Dampfnudeln vorsichtig herausheben und mit warmer Vanillesoße servieren.", "references": [{ "word": "Vanillesoße", "groupName": "Dazu", "ingredientName": "Vanillesoße" }], "times": [] }
+    ]
+  },
+  {
+    "title": "Hefeteig",
+    "description": "Süßer Grundteig mit frischer Hefe für Blechkuchen, Dampfnudeln und Hefezopf. Die Menge reicht für ein Blech.",
+    "servings": 12,
+    "prepMinutes": 20,
+    "cookMinutes": null,
+    "sourceUrl": null,
+    "sourceName": null,
+    "tags": ["süß", "grundrezept"],
+    "ingredientGroups": [
+      {
+        "name": null,
+        "ingredients": [
+          { "quantity": 500, "unit": "g", "name": "Mehl", "note": null },
+          { "quantity": 250, "unit": "ml", "name": "Milch", "note": "lauwarm" },
+          { "quantity": 42, "unit": "g", "name": "Hefe", "note": "frisch" },
+          { "quantity": 75, "unit": "g", "name": "Zucker", "note": null },
+          { "quantity": 75, "unit": "g", "name": "Butter", "note": "weich" },
+          { "quantity": 1, "unit": "Stück", "name": "Ei", "note": null },
+          { "quantity": 1, "unit": "Prise", "name": "Salz", "note": null }
+        ]
+      }
+    ],
+    "steps": [
+      { "text": "Hefe in der lauwarmen Milch mit einem Teelöffel Zucker auflösen.", "references": [{ "word": "Hefe", "groupName": null, "ingredientName": "Hefe" }, { "word": "Milch", "groupName": null, "ingredientName": "Milch" }, { "word": "Zucker", "groupName": null, "ingredientName": "Zucker" }], "times": [] },
+      { "text": "Mit Mehl, dem übrigen Zucker, Butter, Ei und Salz zu einem glatten Teig kneten und zugedeckt 1 Stunde gehen lassen.", "references": [{ "word": "Mehl", "groupName": null, "ingredientName": "Mehl" }, { "word": "Zucker", "groupName": null, "ingredientName": "Zucker" }, { "word": "Butter", "groupName": null, "ingredientName": "Butter" }, { "word": "Ei", "groupName": null, "ingredientName": "Ei" }], "times": [{ "phrase": "1 Stunde", "seconds": 3600 }] }
+    ]
+  },
+  {
+    "title": "Vanillesoße",
+    "description": "Cremige Soße aus Milch, Eigelb und echter Vanille, warm oder kalt zu Süßspeisen.",
+    "servings": 8,
+    "prepMinutes": 5,
+    "cookMinutes": 10,
+    "sourceUrl": null,
+    "sourceName": null,
+    "tags": ["süß", "grundrezept"],
+    "ingredientGroups": [
+      {
+        "name": null,
+        "ingredients": [
+          { "quantity": 1, "unit": "l", "name": "Milch", "note": null },
+          { "quantity": 2, "unit": "Stück", "name": "Vanilleschote", "note": null },
+          { "quantity": 6, "unit": "Stück", "name": "Eigelb", "note": null },
+          { "quantity": 100, "unit": "g", "name": "Zucker", "note": null }
+        ]
+      }
+    ],
+    "steps": [
+      { "text": "Milch mit dem Mark der Vanilleschoten erhitzen, Eigelb mit Zucker schaumig schlagen und unterrühren.", "references": [{ "word": "Milch", "groupName": null, "ingredientName": "Milch" }, { "word": "Vanilleschoten", "groupName": null, "ingredientName": "Vanilleschote" }, { "word": "Eigelb", "groupName": null, "ingredientName": "Eigelb" }, { "word": "Zucker", "groupName": null, "ingredientName": "Zucker" }], "times": [] },
+      { "text": "Unter Rühren bei kleiner Hitze cremig binden, ohne die Soße kochen zu lassen.", "references": [], "times": [] }
     ]
   }
 ]

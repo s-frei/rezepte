@@ -56,9 +56,9 @@ func seedPhotos(t *testing.T, locale user.Locale, first, withSet string, withNon
 	if err != nil {
 		t.Fatalf("Seed: %v", err)
 	}
-	// Both sets, each with its photos: 17 German and 13 English recipes.
-	if sum.Skipped || sum.Recipes != 30 || sum.Images != 59 {
-		t.Fatalf("summary = %+v, want 30 recipes, 59 images, not skipped", sum)
+	// Both sets, each with its photos: 20 German and 16 English recipes.
+	if sum.Skipped || sum.Recipes != 36 || sum.Images != 59 {
+		t.Fatalf("summary = %+v, want 36 recipes, 59 images, not skipped", sum)
 	}
 
 	recipes := recipe.NewService(conn, "")
@@ -100,12 +100,12 @@ func seedPhotos(t *testing.T, locale user.Locale, first, withSet string, withNon
 		}
 	}
 
-	page, err := recipes.List(ctx, recipe.ListParams{Page: 1, Limit: 30})
+	page, err := recipes.List(ctx, recipe.ListParams{Page: 1, Limit: 36})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page.Total != 30 || page.Items[0].Title != first {
-		t.Fatalf("overview: total %d, first %q; want 30 and %q first", page.Total, page.Items[0].Title, first)
+	if page.Total != 36 || page.Items[0].Title != first {
+		t.Fatalf("overview: total %d, first %q; want 36 and %q first", page.Total, page.Items[0].Title, first)
 	}
 	// The other language's set follows the whole own one.
 	if n := len(sum.RecipeIDs); page.Items[n-1].ID != sum.RecipeIDs[n-1] || slices.Contains(sum.RecipeIDs, page.Items[n].ID) {
@@ -131,8 +131,8 @@ func TestSeedIsIdempotent(t *testing.T) {
 	if !sum.Skipped || sum.Recipes != 0 || sum.Images != 0 {
 		t.Fatalf("second summary = %+v, want skipped and zero counts", sum)
 	}
-	if n, _ := recipe.NewService(conn, "").Count(ctx); n != 30 {
-		t.Fatalf("recipes after second seed = %d, want 30", n)
+	if n, _ := recipe.NewService(conn, "").Count(ctx); n != 36 {
+		t.Fatalf("recipes after second seed = %d, want 36", n)
 	}
 }
 
@@ -417,10 +417,10 @@ func TestMembersWriteSomeSamples(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	// Of the 13 English samples Jonas and Mila wrote two each; Mila also owns
-	// the 17 German ones the English demo shows below them.
-	if perAuthor["demo"] != 9 || perAuthor["jonas"] != 2 || perAuthor["mila"] != 19 {
-		t.Fatalf("recipes per author = %v, want demo 9, jonas 2, mila 19", perAuthor)
+	// Of the 16 English samples Jonas and Mila wrote two each; Mila also owns
+	// the 20 German ones the English demo shows below them.
+	if perAuthor["demo"] != 12 || perAuthor["jonas"] != 2 || perAuthor["mila"] != 22 {
+		t.Fatalf("recipes per author = %v, want demo 12, jonas 2, mila 22", perAuthor)
 	}
 	var ownMarks int
 	if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasty t JOIN recipes r ON r.id = t.recipe_id WHERE r.created_by = t.user_id`).Scan(&ownMarks); err != nil {
@@ -1136,5 +1136,49 @@ func TestSeedCollections(t *testing.T) {
 	cols, _, admin = seedFor(t, "en")
 	if page, err = cols.List(ctx, admin, collection.ListParams{}); err != nil || page.Items[0].Title != "British classics" {
 		t.Fatalf("English demo leads with %q, %v; want British classics", page.Items[0].Title, err)
+	}
+}
+
+// TestSeedLinksSamples: each sample's links reach the recipe they name, in
+// both sets, and every recipe made to be linked is used by two.
+func TestSeedLinksSamples(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	_, recipes, _ := seedFor(t, "de")
+	for slug, want := range map[string][]string{
+		"hefeteig":        {"dampfnudeln", "zwetschgenkuchen-vom-blech"},
+		"vanillesosse":    {"dampfnudeln", "rote-gruetze-mit-vanillesosse"},
+		"kartoffelsalat":  {"frikadellen"},
+		"mashed-potatoes": {"bangers-and-mash", "shepherd-s-pie"},
+		"onion-gravy":     {"bangers-and-mash", "toad-in-the-hole"},
+	} {
+		r, err := recipes.BySlug(ctx, slug)
+		if err != nil {
+			t.Errorf("%s: %v", slug, err)
+			continue
+		}
+		var got []string
+		for _, u := range r.UsedIn {
+			got = append(got, u.Slug)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s is used in %v, want %v", slug, got, want)
+		}
+	}
+	// One recipe per set shows a line whose recipe is gone.
+	for slug, want := range map[string]string{
+		"kuerbissuppe":         "Bauernbrot",
+		"leek-and-potato-soup": "Soda Bread",
+	} {
+		r, err := recipes.BySlug(ctx, slug)
+		if err != nil {
+			t.Errorf("%s: %v", slug, err)
+			continue
+		}
+		last := r.IngredientGroups[len(r.IngredientGroups)-1].Ingredients[0]
+		if last.Name != want || last.LinkedAs != recipe.LinkServings || last.LinkedRecipeID != nil {
+			t.Errorf("%s: last line = %+v, want %s linked to a recipe that is gone", slug, last, want)
+		}
 	}
 }

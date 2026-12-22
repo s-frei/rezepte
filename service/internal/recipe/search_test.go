@@ -35,7 +35,7 @@ func TestListPaginates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Total != 17 || len(p.Items) != 5 || p.Page != 2 {
+	if p.Total != 20 || len(p.Items) != 5 || p.Page != 2 {
 		t.Fatalf("page = %+v", p)
 	}
 	if p.Items[0].Tags == nil {

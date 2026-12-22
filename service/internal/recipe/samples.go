@@ -22,13 +22,17 @@ import (
 //go:embed testdata/recipes.*.json
 var samples embed.FS
 
-// Samples returns the sample recipes of one language (17 German, 13
+// Samples returns the sample recipes of one language (20 German, 16
 // English), in the demo overview's order from the top, shared by the
 // recipe tests, the frontend e2e suite and demo mode, falling back to the
 // base locale (user.BaseLocale) when locale has no set of its own. The sets
 // are different recipes rather than translations of each other: a demo
 // instance shows what someone would actually cook, and nothing in the app
-// translates recipe content. Every call parses the embedded JSON afresh, so
+// translates recipe content. A linked line's LinkedRecipeID holds the slug of
+// another sample of the set, further down than its own recipe: whoever
+// creates the samples puts the id there, or takes the links off with
+// Unlinked. One recipe per set holds a line with LinkedAs alone: it linked a
+// recipe that is gone. Every call parses the embedded JSON afresh, so
 // callers may modify the result.
 func Samples(locale user.Locale) ([]Input, error) {
 	raw, err := samples.ReadFile(sampleFile(locale))

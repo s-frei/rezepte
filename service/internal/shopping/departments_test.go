@@ -47,7 +47,9 @@ func TestCommonIngredientDepartments(t *testing.T) {
 }
 
 // Ingredients of the demo recipes that stay in Other, with the reason.
-var demoOther = map[string]string{}
+var demoOther = map[string]string{
+	"Onion Gravy": "links another sample, nothing one buys",
+}
 
 func TestDemoIngredientsAreSorted(t *testing.T) {
 	for _, l := range []user.Locale{"en", "de"} {
