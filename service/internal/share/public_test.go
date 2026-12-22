@@ -563,3 +563,39 @@ func TestPublicRecipeCarriesStepPhotoLinksByPublicImageID(t *testing.T) {
 		t.Fatalf("photos = %+v, images = %+v", p, body.Images)
 	}
 }
+
+// TestPublicRecipeCarriesNoRecipeIDs: a stranger learns the linked line's
+// name, never which recipe of the instance it names.
+func TestPublicRecipeCarriesNoRecipeIDs(t *testing.T) {
+	s := newStack(t)
+	ctx := context.Background()
+	in := s.recipe.Input
+	in.Title = "Hidden dough"
+	dough, err := s.recipes.Create(ctx, s.member.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Title = "Tarte"
+	in.IngredientGroups = []recipe.IngredientGroup{{Ingredients: []recipe.Ingredient{
+		{Quantity: new(1.0), Name: "Base", LinkedRecipeID: &dough.ID, LinkedAs: recipe.LinkRecipes},
+	}}}
+	in.Steps = nil
+	tarte, err := s.recipes.Create(ctx, s.member.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh := s.create(t, s.login(t, s.member), tarte.ID, `{"days":null}`)
+	rec := s.do(http.MethodGet, "/api/v1/public/shares/"+tokenOf(sh), "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("public recipe: %d %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `"Base"`) {
+		t.Errorf("the line's name is missing: %s", body)
+	}
+	for _, secret := range []string{dough.ID, dough.Slug, "linkedRecipeId", "linkedAs"} {
+		if strings.Contains(body, secret) {
+			t.Errorf("the public answer holds %q: %s", secret, body)
+		}
+	}
+}

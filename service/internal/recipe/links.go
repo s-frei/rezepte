@@ -46,6 +46,20 @@ func (e *LinkError) Location() string {
 	return fmt.Sprintf("body.ingredientGroups[%d].ingredients[%d].%s", e.Group, e.Ingredient, e.Field)
 }
 
+// Unlinked returns groups with every line's link taken off, for a reader who
+// must not learn of the linked recipes. groups is left as it was.
+func Unlinked(groups []IngredientGroup) []IngredientGroup {
+	out := slices.Clone(groups)
+	for g := range out {
+		out[g].Ingredients = slices.Clone(out[g].Ingredients)
+		for i := range out[g].Ingredients {
+			out[g].Ingredients[i].LinkedRecipeID = nil
+			out[g].Ingredients[i].LinkedAs = ""
+		}
+	}
+	return out
+}
+
 // ValidateLinks checks what every linked line must look like whatever recipe
 // it names: a form, a quantity above 0 and no unit, on at most MaxLinks
 // lines. A form without a recipe is a line whose recipe was deleted, held to

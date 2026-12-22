@@ -333,3 +333,96 @@ func TestTastyRefusesTheAuthor(t *testing.T) {
 		t.Fatalf("error = %+v", res.Content)
 	}
 }
+
+// linkedLine is a recipe document whose only line links the recipe id.
+func linkedLine(title, name, id string) map[string]any {
+	rec := validRecipe()
+	rec["title"] = title
+	rec["ingredientGroups"] = []any{map[string]any{"name": nil, "ingredients": []any{
+		map[string]any{"quantity": 1, "unit": nil, "name": name, "note": nil, "linkedRecipeId": id, "linkedAs": "recipes"},
+	}}}
+	rec["steps"] = []any{}
+	return rec
+}
+
+func TestCreateRecipeLinksOverMCP(t *testing.T) {
+	e := newEnv(t)
+	dough := e.seed(t, "Dough")
+	cs := e.connect(t, full...)
+	got := structured[recipe.Recipe](t, call(t, cs, "create_recipe", map[string]any{"recipe": linkedLine("Tarte", "Dough", dough.ID)}))
+	line := got.IngredientGroups[0].Ingredients[0]
+	if line.LinkedRecipeID == nil || *line.LinkedRecipeID != dough.ID || line.LinkedAs != recipe.LinkRecipes {
+		t.Errorf("line = %+v, want a link to %s", line, dough.ID)
+	}
+	if len(got.LinkedRecipes) != 1 || got.LinkedRecipes[0].ID != dough.ID {
+		t.Errorf("linkedRecipes = %+v, want the dough", got.LinkedRecipes)
+	}
+}
+
+// TestUpdateRecipeWithoutLinkUnlinksOverMCP pins what the tool descriptions
+// promise: a client that knows nothing of links and sends a line back without
+// the two fields unlinks it.
+func TestUpdateRecipeWithoutLinkUnlinksOverMCP(t *testing.T) {
+	e := newEnv(t)
+	dough := e.seed(t, "Dough")
+	cs := e.connect(t, full...)
+	rec := linkedLine("Tarte", "Dough", dough.ID)
+	tarte := structured[recipe.Recipe](t, call(t, cs, "create_recipe", map[string]any{"recipe": rec}))
+	line := rec["ingredientGroups"].([]any)[0].(map[string]any)["ingredients"].([]any)[0].(map[string]any)
+	delete(line, "linkedRecipeId")
+	delete(line, "linkedAs")
+	if res := call(t, cs, "update_recipe", map[string]any{"id": tarte.ID, "recipe": rec}); res.IsError {
+		t.Fatal(text(res))
+	}
+	got, err := e.svc.ByID(t.Context(), tarte.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := got.IngredientGroups[0].Ingredients[0]; l.LinkedRecipeID != nil || l.LinkedAs != "" || l.Name != "Dough" {
+		t.Errorf("line = %+v, want a plain Dough line", l)
+	}
+	if len(got.LinkedRecipes) != 0 {
+		t.Errorf("linkedRecipes = %+v, want none", got.LinkedRecipes)
+	}
+}
+
+func TestUpdateRecipeCircleOverMCP(t *testing.T) {
+	e := newEnv(t)
+	dough := e.seed(t, "Dough")
+	cs := e.connect(t, full...)
+	tarte := structured[recipe.Recipe](t, call(t, cs, "create_recipe", map[string]any{"recipe": linkedLine("Tarte", "Dough", dough.ID)}))
+	res := call(t, cs, "update_recipe", map[string]any{"id": dough.ID, "recipe": linkedLine("Dough", "Tarte", tarte.ID)})
+	if !res.IsError || !strings.Contains(text(res), "ingredientGroups[0].ingredients[0].linkedRecipeId") {
+		t.Fatalf("got %q, want a tool error naming the line", text(res))
+	}
+}
+
+func TestToolDescriptionsNameTheLink(t *testing.T) {
+	cs := newEnv(t).connect(t, full...)
+	res, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, tool := range res.Tools {
+		if tool.Name == "get_recipe" {
+			for _, want := range []string{"linkedRecipes", "usedIn", "cannotLink"} {
+				if !strings.Contains(tool.Description, want) {
+					t.Errorf("get_recipe: the description does not say %q", want)
+				}
+			}
+		}
+		if tool.Name != "create_recipe" && tool.Name != "update_recipe" {
+			continue
+		}
+		seen++
+		for _, want := range []string{"linkedRecipeId", "linkedAs", "unlinked"} {
+			if !strings.Contains(tool.Description, want) {
+				t.Errorf("%s: the description does not say %q", tool.Name, want)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("found %d of the two write tools", seen)
+	}
+}

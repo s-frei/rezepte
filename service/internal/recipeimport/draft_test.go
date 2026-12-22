@@ -232,3 +232,19 @@ func TestClampKeepsInputAtEveryMaximum(t *testing.T) {
 		t.Fatalf("clampInput changed an input at the maxima (cut = %v)", cut)
 	}
 }
+
+// TestBuildLinksNothing: a page knows no recipe of this instance.
+func TestBuildLinksNothing(t *testing.T) {
+	d := recipeimport.Build(recipeimport.Page{
+		Title:  "Tarte",
+		Groups: []recipeimport.PageGroup{{Lines: []string{"1 Mürbeteig", "500 g Äpfel"}}},
+		Steps:  []string{"Backen."},
+	}, nil)
+	raw, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "linked") {
+		t.Fatalf("draft carries a link key: %s", raw)
+	}
+}

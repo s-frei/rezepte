@@ -118,6 +118,8 @@ func (s *Service) writeZip(ctx context.Context, w io.Writer, recipes []recipe.Re
 		}
 		in := r.Input
 		in.EditPolicy = "" // omitempty: the target's default applies
+		// A link's id names a recipe of this instance only.
+		in.IngredientGroups = recipe.Unlinked(in.IngredientGroups)
 		file := File{Format: Format, Version: Version, Input: in, Images: []string{}}
 		// Image id -> file name; r.Images is ordered by position.
 		names := make(map[string]string, len(r.Images))

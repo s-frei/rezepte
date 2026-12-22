@@ -82,7 +82,7 @@ func toPublic(r recipe.Recipe) PublicRecipe {
 	if tags == nil {
 		tags = []string{}
 	}
-	groups := r.IngredientGroups
+	groups := recipe.Unlinked(r.IngredientGroups)
 	if groups == nil {
 		groups = []recipe.IngredientGroup{}
 	}

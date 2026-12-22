@@ -33,6 +33,9 @@ const documentHelp = " recipe is a JSON object, passed as is and not as a quoted
 	"ingredient's quantity, unit and note take null when unset; description is a string (\"\" when empty) and " +
 	"tags, steps and each group's ingredients are arrays ([] when empty), never null; ingredientGroups is never " +
 	"null either and holds at least one group (one with name null when the recipe has no sections)." +
+	" An ingredient line may link another recipe with linkedRecipeId and linkedAs; copy an existing recipe's id " +
+	"instead of repeating its ingredients. Such a line carries both fields and a quantity, with unit null; leave both fields out, " +
+	"never null, on a plain line. A line sent back without them is unlinked." +
 	" Every step lists its ingredient references; send [] when it has none. " +
 	"A reference ties a word of the step's text to one ingredient: word must occur in the text as a whole word, " +
 	"ingredientName is the ingredient's name and groupName its group's name (null for the unnamed group). " +
@@ -101,7 +104,7 @@ type idIn struct {
 func addDeleteRecipe(s *mcp.Server, c caller) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "delete_recipe",
-		Description: "Delete a recipe with its photos. This cannot be undone.",
+		Description: "Delete a recipe with its photos. This cannot be undone. The recipes in its usedIn keep the line, with its amount and this recipe's current title (its own name where two lines of a group would then be called the same), but lose the link, so check usedIn with get_recipe first.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), IdempotentHint: true, OpenWorldHint: new(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, any, error) {
 		if err := c.svc.Delete(ctx, in.ID, c.user); err != nil {

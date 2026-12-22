@@ -111,7 +111,7 @@ type getIn struct {
 func addGetRecipe(s *mcp.Server, c caller) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_recipe",
-		Description: "Read one recipe completely: ingredient groups, steps with their ingredient references, times and photo links (a step's photos name phrases of its text and the image ids they open), tags, the collections it is in, authors, whether the token owner starred it and whether they may edit or delete it, and its photos (images, in display order, and coverImageId; look at one with get_photo). Pass exactly one of id or slug.",
+		Description: "Read one recipe completely: ingredient groups, steps with their ingredient references, times and photo links (a step's photos name phrases of its text and the image ids they open), tags, the collections it is in, authors, whether the token owner starred it and whether they may edit or delete it, and its photos (images, in display order, and coverImageId; look at one with get_photo). linkedRecipes holds the recipes its ingredient lines link, usedIn names those that link it, cannotLink the ids it may not link because they lead back to it. Pass exactly one of id or slug.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in getIn) (*mcp.CallToolResult, any, error) {
 		if (in.ID == "") == (in.Slug == "") {
@@ -160,6 +160,7 @@ func toolError(ctx context.Context, err error) error {
 	}
 	var (
 		ref   *recipe.RefError
+		link  *recipe.LinkError
 		blank *recipe.BlankError
 	)
 	switch {
@@ -175,6 +176,8 @@ func toolError(ctx context.Context, err error) error {
 		return recipe.ErrInvalidComment
 	case errors.As(err, &ref):
 		return errors.New(ref.Error())
+	case errors.As(err, &link):
+		return errors.New(link.Error())
 	case errors.As(err, &blank):
 		return errors.New(blank.Error())
 	case errors.Is(err, image.ErrNotFound):

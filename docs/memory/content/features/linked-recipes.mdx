@@ -1,0 +1,69 @@
+---
+title: Linked recipes
+description: An ingredient line that names another recipe of the instance, the refusals that keep links sound, and what a recipe's answer says about them
+---
+
+An ingredient line can name another recipe instead of something one buys: the plum cake links its yeast dough, the meatballs their potato salad. The rules are in `service/internal/recipe/links.go`; the line itself stays part of the recipe's document ([Recipes](/features/recipes)).
+
+<Callout type="warn" title="Traps">
+
+- A whole-document write that leaves out `linkedRecipeId` unlinks the line, so every client sends both fields back ([what a line stores](#what-a-line-stores)).
+- A new surface that hands a recipe to a stranger runs its groups through `Unlinked` first ([outside the instance](#outside-the-instance)).
+
+</Callout>
+
+## How it works
+
+### What a line stores
+
+**A linked line is an ordinary ingredient line plus `linkedRecipeId` and `linkedAs`.** Its name, group and position work as on any other line, so step references, search and shopping lists read it unchanged. Both fields are left out of the JSON when unset, and a `PUT` without them makes the line plain again. `TestUpdateRecipeWithoutLinkUnlinksOverMCP` pins that, because the MCP tool descriptions and the user docs promise it.
+
+**`linkedAs` says what the quantity counts.** With `recipes` it counts whole batches of the linked recipe, "1 ×"; with `servings` it counts servings, to be read against the linked recipe's own `servings`. A linked line has no unit, since the form is one. Migration 0043 adds the links.
+
+### The refusals
+
+**A link is refused at the line it stands on, as a `*LinkError`.** The handler turns it into a `422` whose location ends in the refused field ([API errors](/architecture/api-errors)); MCP says the same path in a sentence.
+
+| Refused | Code | Checked by |
+| --- | --- | --- |
+| A line missing its form or an amount above 0, or carrying a unit | `required`, `not_above_min`, `invalid` | `ValidateLinks` |
+| More than `MaxLinks` linked lines | `too_many` | `ValidateLinks` |
+| A recipe that does not exist | `not_found` | `checkLinks` |
+| A recipe that already leads back to this one, or is this one | `circular_link` | `checkLinks` |
+
+**`ValidateLinks` needs no database and runs before the transaction; `checkLinks` runs inside it.** The transaction holds the write lock from its `BEGIN` ([Data model](/architecture/data-model#storage)), so two saves cannot close a circle between them. A new recipe skips the check: nothing can lead to it yet.
+
+### Deleted recipes
+
+**Deleting a linked recipe leaves the line readable, under the title it last had.** `keepTitle` writes that into the lines first, since a line stores the title of when it was saved; one that would then be called like another line of its group keeps its own name. The foreign key sets `linked_recipe_id` to NULL, while the quantity and `linkedAs` stay. A `linkedAs` without an id therefore means "linked a recipe that is gone", and it saves again as it is.
+
+### What a recipe's answer says
+
+**Three read-only fields spare a client the follow-up requests.** `load` fills them on every full recipe; the overview's cards do not have them.
+
+- `linkedRecipes` holds each linked recipe once, in the order of first use, with its servings, ingredients, steps and photos. Its own links are only named, in `links`.
+- `usedIn` names the recipes with a line that links this one, by title.
+- `cannotLink` holds the ids of every recipe that leads here through any chain, so a picker can leave them out before the service refuses them.
+
+### Outside the instance
+
+**A public link never says which recipe a line links.** `toPublic` in `service/internal/share/public.go` passes the groups through `recipe.Unlinked`, so a stranger reads the line's name and no id ([Public shares](/features/public-shares)).
+
+## Why it is this way
+
+**The line stores a name of its own beside the link.** It is all that is left once the linked recipe is deleted, and what tells apart two lines of a group that link the same recipe ("base" and "lid"), so that a step can reference one of them.
+
+**The circle check asks who leads here, not where each line leads.** `ListRecipesLeadingTo` finds every recipe that leads to the saved one in one recursive statement, and any line that links it or one of them closes a circle. The same statement fills `cannotLink`, so the picker and the refusal cannot disagree.
+
+**Embedding stops after one level.** Deeper levels would make one read as large as the chain.
+
+## Rejected
+
+- **Its own kind of row, or a "component" concept beside recipes.** Groups, positions, step references and the editor would learn a second shape.
+- **Refusing to delete a recipe that others link.** Its author would depend on people they cannot make edit their recipes.
+- **Copying the linked ingredients on save.** The copy is stale after the original's first edit.
+
+## Limits
+
+- A recipe links at most `MaxLinks` lines, since each distinct link is one more recipe to load on every read.
+- An archive carries no links, since an id means nothing on another instance: `writeZip` passes the groups through `Unlinked`, so a linked line arrives as a plain one with its name and amount.
