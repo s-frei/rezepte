@@ -17,7 +17,12 @@
 	import { Announcement } from '#lib/announcement.svelte.js';
 	import { objectFocus } from '#lib/images/focus.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { app, type FormRef } from '#lib/recipe/form.js';
+	import {
+		brokenProblem,
+		duplicateProblem,
+		type FormGroup,
+		type FormRef
+	} from '#lib/recipe/form.js';
 	import FieldBubble from '../ui/FieldBubble.svelte';
 	import type { PhotoTile } from '#lib/recipe/step-photos.js';
 	import {
@@ -44,6 +49,7 @@
 	 */
 	let {
 		stepId,
+		groups,
 		links,
 		pending,
 		choices,
@@ -65,6 +71,8 @@
 		flagged = false
 	}: {
 		stepId: string;
+		/** The recipe's ingredient groups, which tell why a link is broken. */
+		groups: FormGroup[];
 		/** The step's own bubble already says a link here is broken. */
 		flagged?: boolean;
 		/** The step's links whose word is in the text, in the order they appear there. */
@@ -145,6 +153,11 @@
 	};
 
 	const broken = $derived(links.filter((ref) => !refView(ref, entries).resolved));
+	/** The broken links the bubble is about: those whose ingredient is gone first, else those named twice. */
+	const blamed = $derived.by(() => {
+		const gone = broken.filter((ref) => !duplicateProblem(groups, [ref]));
+		return gone.length > 0 ? gone : broken;
+	});
 	const working = $derived(links.filter((ref) => refView(ref, entries).resolved));
 	/** A choice with a guess is a proposal like any other; one without waits for a pick. */
 	const waiting = $derived(choices.filter((choice) => choice.guess === null).length);
@@ -318,8 +331,8 @@
 			<FieldBubble
 				id="step-broken-{stepId}"
 				arrow="none"
-				name={broken.map((ref) => refView(ref, entries).name).join(', ')}
-				problem={app(m.editor_reference_unresolved(), m.editor_reference_unresolved_how())}
+				name={blamed.map((ref) => refView(ref, entries).name).join(', ')}
+				problem={brokenProblem(groups, blamed)}
 			/>
 		</div>
 	{/if}

@@ -32,6 +32,7 @@
 		isDirty,
 		minutesOrNull,
 		newId,
+		passLinksOn,
 		photoErrors,
 		sectionsWithErrors,
 		toInput,
@@ -94,7 +95,16 @@
 		/** Set when editing: lets the images section talk to the API for this recipe. */
 		existing?: Pick<
 			Recipe,
-			'id' | 'slug' | 'images' | 'createdBy' | 'updatedBy' | 'favorite' | 'tasty' | 'tastyCount'
+			| 'id'
+			| 'slug'
+			| 'images'
+			| 'createdBy'
+			| 'updatedBy'
+			| 'favorite'
+			| 'tasty'
+			| 'tastyCount'
+			| 'linkedRecipes'
+			| 'cannotLink'
 		>;
 		/** Set when editing an existing recipe; absent means the caller is creating it and is its author. */
 		access?: {
@@ -896,7 +906,15 @@
 						<FieldBubble id="ingredients-error" problem={ingredientsProblem} arrow="none" />
 					</div>
 				{/if}
-				<IngredientGroupEditor bind:groups={form.ingredientGroups} {problem} changed={isChanged} />
+				<IngredientGroupEditor
+					bind:groups={form.ingredientGroups}
+					{problem}
+					changed={isChanged}
+					recipeId={existing?.id}
+					linked={existing?.linkedRecipes}
+					cannotLink={existing?.cannotLink}
+					ondrop={(group, row) => passLinksOn(form.steps, group, row)}
+				/>
 			</SectionCard>
 
 			<SectionCard id="editor-section-steps" class={sectionCard} title={m.editor_section_steps()}>

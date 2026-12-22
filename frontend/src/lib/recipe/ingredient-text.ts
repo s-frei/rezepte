@@ -1,6 +1,6 @@
 import type { Ingredient, IngredientGroup, LinkedRecipe, RecipeRef } from '#lib/api/recipes.js';
 import { hasIngredients } from './fill';
-import { linkAmount, linkedServings, linkOf, linkTitle } from './links';
+import { lineAmount, linkedServings, linkOf, linkTitle } from './links';
 
 /**
  * The ingredient list as plain text for the clipboard, at the chosen
@@ -17,9 +17,7 @@ function line(
 	linked: RecipeRef[] = []
 ): string {
 	const title = linkTitle(ingredient, linkOf(ingredient, linked));
-	// A unit without a number still says something here: "Prise Salz".
-	const amount = linkAmount(ingredient, from, to) || ingredient.unit;
-	const text = [amount, title].filter(Boolean).join(' ');
+	const text = [lineAmount(ingredient, from, to), title].filter(Boolean).join(' ');
 	return withNote && ingredient.note ? `${text} (${ingredient.note})` : text;
 }
 

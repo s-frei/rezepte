@@ -43,6 +43,14 @@ describe('changedFields', () => {
 		);
 	});
 
+	it('marks a link on the name and its form on the unit', () => {
+		const form = copy();
+		const row = form.ingredientGroups[0].ingredients[1];
+		row.linkedRecipeId = 'dough';
+		row.linkedAs = 'servings';
+		expect(changedFields(form, saved)).toEqual(new Set([`name:${row.id}`, `unit:${row.id}`]));
+	});
+
 	it('marks the filled fields of a new row, never a removed one', () => {
 		const form = copy();
 		const row = { ...newIngredient(), name: 'Zwiebel', quantity: '2' };

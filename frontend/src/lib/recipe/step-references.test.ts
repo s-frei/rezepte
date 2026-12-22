@@ -175,6 +175,12 @@ describe('findDuplicates', () => {
 });
 
 describe('pickerEntries', () => {
+	it('writes how much of a recipe a linked row takes', () => {
+		const dough = group('Base', ['2', '', 'Dough']);
+		Object.assign(dough.ingredients[0], { linkedRecipeId: 'dough', linkedAs: 'servings' });
+		expect(pickerEntries([dough])[0].amount).toBe('2 servings');
+	});
+
 	it('offers the same name once per group, so the two can be told apart', () => {
 		expect(pickerEntries(AMBIGUOUS).map(entryLabel)).toEqual([
 			'Zucker · 100 g · Grütze',

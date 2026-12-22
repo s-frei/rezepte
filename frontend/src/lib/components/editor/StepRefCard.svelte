@@ -11,8 +11,7 @@
 	import X from '@lucide/svelte/icons/x';
 	import type { StepTime } from '#lib/api/recipes.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { app, type FormRef } from '#lib/recipe/form.js';
+	import { brokenProblem, type FormGroup, type FormRef } from '#lib/recipe/form.js';
 	import {
 		guessFirst,
 		refLabel,
@@ -22,12 +21,14 @@
 	} from '#lib/recipe/step-references.js';
 	import { formatDuration } from '#lib/recipe/times.js';
 	import { phone } from '#lib/ui/phone.svelte.js';
+	import { joinNames } from '#lib/user/holders.js';
 	import FieldBubble from '../ui/FieldBubble.svelte';
 	import ActionBar from './ActionBar.svelte';
 	import type { Placement } from './popup-position';
 
 	let {
 		stepId,
+		groups,
 		entries,
 		label,
 		heading,
@@ -54,6 +55,8 @@
 		onopen
 	}: {
 		stepId: string;
+		/** The recipe's ingredient groups, which tell why a link is broken. */
+		groups: FormGroup[];
 		entries: PickerEntry[];
 		/** The card's accessible name. */
 		label: string;
@@ -105,7 +108,7 @@
 			});
 		}
 		return m.editor_reference_choice_because({
-			words: new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(words)
+			words: joinNames(words)
 		});
 	}
 </script>
@@ -210,8 +213,8 @@
 			share one - and the other name is the line under it when it differs.
 		-->
 		{@const named = new Set(current.options.map((option) => option.ingredientName)).size > 1}
-		{@const groups = new Set(current.options.map((option) => option.groupName)).size}
-		{@const sameGroup = groups === 1}
+		{@const groupCount = new Set(current.options.map((option) => option.groupName)).size}
+		{@const sameGroup = groupCount === 1}
 		<!-- A pick of a row that is gone counts for nothing: the guess stands. -->
 		{@const chosen =
 			current.options.find(
@@ -225,7 +228,7 @@
 			<p class="text-body-sm font-medium text-accent-foreground">{current.word}</p>
 			{#if current.options.length > 1}
 				<p class="text-caption text-text-muted">
-					{groups === current.options.length
+					{groupCount === current.options.length
 						? m.editor_reference_choice_groups({ count: current.options.length })
 						: m.editor_reference_choice_options({ count: current.options.length })}
 				</p>
@@ -320,7 +323,7 @@
 				<FieldBubble
 					id="step-unresolved-{stepId}"
 					arrow="none"
-					problem={app(m.editor_reference_unresolved(), m.editor_reference_unresolved_how())}
+					problem={brokenProblem(groups, [ref])}
 				/>
 			</div>
 		{/if}

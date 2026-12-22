@@ -7,7 +7,7 @@
 	 * same string, so its names stay over the fields.
 	 */
 	export const wideColumns =
-		'@xl:grid-cols-[1.25rem_minmax(0,1.5fr)_5rem_6.25rem_minmax(8rem,1fr)_1.75rem] @xl:gap-x-2';
+		'@xl:grid-cols-[1.25rem_minmax(0,1.5fr)_5rem_7.25rem_minmax(8rem,1fr)_1.75rem] @xl:gap-x-2';
 
 	/**
 	 * The same columns without the grip and the × (the review's edit row and
@@ -16,24 +16,43 @@
 	 * `wideColumns`, and change together with it.
 	 */
 	export const wideFieldsLead =
-		'@xl:grid-cols-[1.25rem_minmax(0,1.5fr)_5rem_6.25rem_minmax(8rem,1fr)]';
-	export const wideFields = '@xl:grid-cols-[minmax(0,1.5fr)_5rem_6.25rem_minmax(8rem,1fr)]';
+		'@xl:grid-cols-[1.25rem_minmax(0,1.5fr)_5rem_7.25rem_minmax(8rem,1fr)]';
+	export const wideFields = '@xl:grid-cols-[minmax(0,1.5fr)_5rem_7.25rem_minmax(8rem,1fr)]';
 </script>
 
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
+	import { toast } from 'svelte-sonner';
 	import Unlink from '@lucide/svelte/icons/unlink';
 	import X from '@lucide/svelte/icons/x';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import { DropdownMenu } from 'bits-ui';
 	import { m } from '#lib/paraglide/messages.js';
-	import { isBlank, type FormIngredient } from '#lib/recipe/form.js';
+	import type { LinkedRecipe, LinkForm } from '#lib/api/recipes.js';
+	import {
+		isBlank,
+		isLinkedRow,
+		parseNumber,
+		switchForm,
+		unlinkRow,
+		type FormIngredient
+	} from '#lib/recipe/form.js';
+	import { formatServings, servingsUnit } from '#lib/recipe/format.js';
+	import { servingsLabel } from '#lib/recipe/links.js';
+	import { undoable } from '#lib/ui/undo.js';
+	import LinkGone from '#lib/components/recipe/LinkGone.svelte';
 	import CheckMark from '#lib/components/ui/CheckMark.svelte';
 	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
+	import MenuContent from '#lib/components/ui/MenuContent.svelte';
 	import LimitEdge from '#lib/components/ui/LimitEdge.svelte';
 	import { rules } from '#lib/validation/fields.js';
 	import type { Problem } from '#lib/validation/rule.js';
+	import AmountForm, { tightUnit } from './AmountForm.svelte';
 	import DragHandle from './DragHandle.svelte';
 	import FieldBox, { fieldControl } from './FieldBox.svelte';
 	import NoteToggle from './NoteToggle.svelte';
+	import LinkMenuItems from './LinkMenuItems.svelte';
+	import RecipeChip from './RecipeChip.svelte';
 	import UnitInput from './UnitInput.svelte';
 
 	let {
@@ -42,6 +61,9 @@
 		changed = () => false,
 		missing = false,
 		duplicate = false,
+		linked,
+		linksFull = false,
+		onother = () => {},
 		onenter,
 		onbackspace,
 		onremove
@@ -56,6 +78,12 @@
 		missing?: boolean;
 		/** The name occurs again in this group, so no step can link to the row. */
 		duplicate?: boolean;
+		/** The recipe the row links; undefined on a plain row. */
+		linked?: Pick<LinkedRecipe, 'id' | 'slug' | 'title' | 'servings' | 'coverImageId' | 'images'>;
+		/** The recipe links as many others as it may. */
+		linksFull?: boolean;
+		/** Asks for another recipe in place of the linked one, or of a deleted one. */
+		onother?: () => void;
 		/** Enter in the name or note field: add a row below and focus it. */
 		onenter: () => void;
 		/** Backspace in an otherwise empty row: remove it. */
@@ -106,7 +134,9 @@
 			const next: typeof arrows = {};
 			for (const field of ['name', 'quantity', 'unit', 'note'] as const) {
 				const bubble = node.querySelector(`#ingredient-${field}-error-${row.id}`);
-				const box = node.querySelector(`#ingredient-${field}-${row.id}`)?.closest('fieldset');
+				const box = node
+					.querySelector(`#ingredient-${field}-${row.id}`)
+					?.closest('fieldset, [data-chip]');
 				if (bubble && box) {
 					const left = box.getBoundingClientRect().left - bubble.getBoundingClientRect().left;
 					next[field] = `${Math.max(12, Math.round(left + 16))}px`;
@@ -145,6 +175,57 @@
 			.filter(Boolean)
 			.join(' ') || undefined
 	);
+
+	/** The recipe this row linked was deleted, and nobody rewrote the row since. */
+	const orphaned = $derived(row.linkedRecipeId === null && isLinkedRow(row));
+
+	/** Something stands on a line of its own under the name, over the amount's. */
+	const underName = $derived(!!problems.name || orphaned);
+
+	/**
+	 * What the unit's field reads. Of a deleted recipe the amount's form
+	 * ("servings", "×"), as the page has it, until somebody writes a unit.
+	 */
+	const unitText = $derived(
+		!orphaned
+			? row.unit
+			: row.linkedAs === 'recipes'
+				? '×'
+				: servingsUnit(parseNumber(row.quantity) ?? 0, true)
+	);
+	function writeUnit(text: string) {
+		if (text === unitText) return;
+		if (orphaned) row.linkedAs = '';
+		row.unit = text;
+	}
+
+	/** The row as unlinking left it, while the toast still offers the link back. */
+	let unlinked = $state.raw<{ toast: string | number; row: string }>();
+	function dropUndo() {
+		if (unlinked) toast.dismiss(unlinked.toast);
+		unlinked = undefined;
+	}
+	onDestroy(dropUndo);
+	// What was written since stands, and so does a link that took the last place.
+	$effect(() => {
+		if (unlinked && (linksFull || JSON.stringify(row) !== unlinked.row)) dropUndo();
+	});
+	async function unlink() {
+		const { name, unit, linkedRecipeId, linkedAs } = row;
+		const title = linked?.title ?? name;
+		unlinkRow(row, title);
+		unlinked = {
+			row: JSON.stringify(row),
+			toast: toast(
+				m.editor_link_unlinked({ title }),
+				undoable(() => {
+					if (unlinked) Object.assign(row, { name, unit, linkedRecipeId, linkedAs });
+				})
+			)
+		};
+		await tick();
+		document.getElementById(`ingredient-name-${row.id}`)?.focus();
+	}
 
 	/** An edit is the member's answer to an import's "please check". */
 	function clearHint() {
@@ -257,54 +338,101 @@
 		>
 			<DragHandle
 				label={m.editor_ingredient_reorder()}
-				class="col-1 row-1 @xl:col-auto @xl:row-auto"
+				class="col-1 row-1 @xl:col-auto @xl:row-auto {linked ? 'mt-1.5 self-start @xl:mt-0' : ''}"
 			/>
 
-			<FieldBox
-				for="ingredient-name-{row.id}"
-				label={m.editor_ingredient_name()}
-				filled={row.name !== ''}
-				error={nameError || missing}
-				data-limit-box
-				data-changed={changed(`name:${row.id}`) || undefined}
-				class="{counted} col-2 row-1 @xl:col-auto @xl:row-auto"
-			>
-				<input
-					id="ingredient-name-{row.id}"
-					bind:value={row.name}
-					oninput={clearHint}
-					onkeydown={(event) => handleKeydown(event, 'quantity')}
-					type="text"
-					autocomplete="off"
-					enterkeyhint="next"
-					aria-invalid={nameError || missing ? 'true' : undefined}
-					data-error-key="name:{row.id} ingredientGroups"
-					aria-describedby={describedBy}
-					data-name-of={row.id}
-					class={fieldControl()}
-				/>
-				<LimitEdge value={row.name} rule={rules.recipe.name} quiet id="ingredient-name-{row.id}" />
-			</FieldBox>
+			{#if linked}
+				<!-- On one line it keeps the room under it that a counted field keeps. -->
+				<div data-chip class="col-2 row-1 min-w-0 @xl:mb-2.5">
+					<RecipeChip
+						id="ingredient-name-{row.id}"
+						recipe={linked}
+						error={nameError}
+						changed={changed(`name:${row.id}`)}
+						describedby={describedBy}
+						errorKey="name:{row.id} ingredientGroups"
+						{onother}
+						onunlink={unlink}
+					/>
+				</div>
+			{:else}
+				<FieldBox
+					for="ingredient-name-{row.id}"
+					label={m.editor_ingredient_name()}
+					filled={row.name !== ''}
+					error={nameError || missing}
+					data-limit-box
+					data-changed={changed(`name:${row.id}`) || undefined}
+					class="{counted} col-2 row-1"
+				>
+					<input
+						id="ingredient-name-{row.id}"
+						bind:value={row.name}
+						oninput={() => {
+							clearHint();
+							// Another ingredient is written in the deleted recipe's place.
+							if (orphaned) row.linkedAs = '';
+						}}
+						onkeydown={(event) => handleKeydown(event, 'quantity')}
+						type="text"
+						autocomplete="off"
+						enterkeyhint="next"
+						aria-invalid={nameError || missing ? 'true' : undefined}
+						data-error-key="name:{row.id} ingredientGroups"
+						aria-describedby={describedBy}
+						data-name-of={row.id}
+						class={fieldControl()}
+					/>
+					<LimitEdge
+						value={row.name}
+						rule={rules.recipe.name}
+						quiet
+						id="ingredient-name-{row.id}"
+					/>
+				</FieldBox>
+			{/if}
 			<!-- The name's bubble right under the name: on two lines between
 			     line 1 and the amount's line (which moves down a line), on one
 			     line under the row's fields, before the other fields' bubbles.
 			     It spans the fields, never the × column on one line; on two
 			     lines it ends with the row, as the note field does. -->
-			{#if problems.name}
-				<div class="col-[2/4] row-2 @xl:col-[2/6] @xl:row-2">
-					<FieldBubble
-						id="ingredient-name-error-{row.id}"
-						problem={problems.name}
-						arrow={arrows.name}
-						name={labels.name}
-					/>
+			{#if underName}
+				<div class="col-[2/4] row-2 flex flex-col gap-2 @xl:col-[2/6] @xl:row-2">
+					<!-- 6px under the field and 14px above what follows, as a linked row's
+					     caption; a bubble takes its place. -->
+					{#if orphaned && !problems.name}
+						<div class="-mt-2.5 flex @xl:mb-2">
+							<DropdownMenu.Root>
+								<DropdownMenu.Trigger
+									class="group/gone relative flex items-center gap-1 rounded-xs leading-none before:absolute before:-inset-x-2 before:-top-2 before:-bottom-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+								>
+									<LinkGone />
+									<ChevronDown
+										class="size-3 shrink-0 text-text-muted transition-transform group-data-[state=open]/gone:rotate-180 motion-reduce:transition-none"
+										aria-hidden="true"
+									/>
+								</DropdownMenu.Trigger>
+								<MenuContent align="start" sideOffset={6} collisionPadding={16} class="min-w-48">
+									<LinkMenuItems {onother} onunlink={unlink} />
+								</MenuContent>
+							</DropdownMenu.Root>
+						</div>
+					{:else if problems.name}
+						<!-- A refused link's words name the recipe themselves. -->
+						<FieldBubble
+							id="ingredient-name-error-{row.id}"
+							problem={problems.name}
+							arrow={arrows.name}
+							name={linked ? undefined : labels.name}
+						/>
+					{/if}
 				</div>
 			{/if}
 			<!-- Amount fits a typical value and its label; the unit takes the rest. -->
 			<div
-				class="col-2 {problems.name
+				class="col-2 {underName
 					? 'row-3'
-					: 'row-2'} grid grid-cols-[4.375rem_minmax(0,1fr)] gap-1.5 @xl:contents"
+					: 'row-2'} grid grid-cols-[4.75rem_minmax(0,1fr)] gap-1.5 @xl:contents"
 			>
 				<FieldBox
 					for="ingredient-quantity-{row.id}"
@@ -312,7 +440,7 @@
 					filled={row.quantity !== ''}
 					error={quantityError}
 					data-changed={changed(`quantity:${row.id}`) || undefined}
-					class="@xl:col-auto @xl:row-auto"
+					class="@xl:col-3 @xl:row-1"
 				>
 					<input
 						id="ingredient-quantity-{row.id}"
@@ -327,37 +455,51 @@
 						aria-invalid={quantityError ? 'true' : undefined}
 						data-error-key="quantity:{row.id}"
 						aria-describedby={quantityError ? `ingredient-quantity-error-${row.id}` : undefined}
-						class="{fieldControl()} font-semibold"
+						class="{fieldControl()} pr-1 font-semibold"
 					/>
 				</FieldBox>
-				<FieldBox
-					for="ingredient-unit-{row.id}"
-					label={m.editor_ingredient_unit()}
-					filled={row.unit !== ''}
-					error={!!problems.unit}
-					data-limit-box
-					data-changed={changed(`unit:${row.id}`) || undefined}
-					data-error-key="unit:{row.id}"
-					class={counted}
-				>
-					<UnitInput
+				{#if linked && row.linkedAs !== ''}
+					<AmountForm
 						id="ingredient-unit-{row.id}"
-						bind:value={row.unit}
-						oninput={clearHint}
-						onkeydown={(event) => handleKeydown(event)}
-						class={fieldControl()}
-						labeled
-						enterkeyhint="next"
-						aria-invalid={problems.unit ? 'true' : undefined}
-						aria-describedby={problems.unit ? `ingredient-unit-error-${row.id}` : undefined}
+						value={row.linkedAs}
+						count={parseNumber(row.quantity)}
+						error={!!problems.unit}
+						changed={changed(`unit:${row.id}`)}
+						describedby={problems.unit ? `ingredient-unit-error-${row.id}` : undefined}
+						errorKey="unit:{row.id}"
+						class="@xl:col-4 @xl:row-1"
+						onchange={(form: LinkForm) => switchForm(row, form, linked.servings)}
 					/>
-					<LimitEdge
-						value={row.unit}
-						rule={rules.recipe.unit}
-						quiet
-						id="ingredient-unit-{row.id}"
-					/>
-				</FieldBox>
+				{:else}
+					<FieldBox
+						for="ingredient-unit-{row.id}"
+						label={m.editor_ingredient_unit()}
+						filled={unitText !== ''}
+						error={!!problems.unit}
+						data-limit-box
+						data-changed={changed(`unit:${row.id}`) || undefined}
+						data-error-key="unit:{row.id}"
+						class="{counted} @xl:col-4 @xl:row-1"
+					>
+						<UnitInput
+							id="ingredient-unit-{row.id}"
+							bind:value={() => unitText, writeUnit}
+							oninput={clearHint}
+							onkeydown={(event) => handleKeydown(event)}
+							class="{fieldControl()} {tightUnit}"
+							labeled
+							enterkeyhint="next"
+							aria-invalid={problems.unit ? 'true' : undefined}
+							aria-describedby={problems.unit ? `ingredient-unit-error-${row.id}` : undefined}
+						/>
+						<LimitEdge
+							value={unitText}
+							rule={rules.recipe.unit}
+							quiet
+							id="ingredient-unit-{row.id}"
+						/>
+					</FieldBox>
+				{/if}
 			</div>
 			<!-- A tap opens the note field and focuses it. -->
 			<NoteToggle
@@ -365,8 +507,24 @@
 				expanded={showNote}
 				controls="ingredient-note-{row.id}"
 				onclick={openNote}
-				class="col-3 {problems.name ? 'row-3' : 'row-2'} @xl:hidden"
+				class="col-3 {underName ? 'row-3' : 'row-2'} @xl:hidden"
 			/>
+			{#if linked && row.linkedAs !== '' && firstBelow < 0 && !problems.name}
+				{@const times = parseNumber(row.quantity) || 1}
+				<!-- What the amount stands for, right under it: "×" in servings, servings of how many;
+				     on one line it shares the row, 6px below the fields, however tall
+				     the name beside them. A bubble there takes its place. -->
+				<p
+					class="col-[2/4] -mt-2.5 text-micro leading-none text-text-muted @xl:col-[3/6] @xl:row-1 @xl:mt-11.5 @xl:mb-2"
+				>
+					{row.linkedAs === 'servings'
+						? m.editor_link_whole({ servings: formatServings(linked.servings) })
+						: m.editor_link_makes({
+								count: parseNumber(row.quantity) ? row.quantity.trim() : '1',
+								servings: servingsLabel(times * linked.servings)
+							})}
+				</p>
+			{/if}
 			<!-- Under line 2 on phones, only while shown; on one line always there. -->
 			<FieldBox
 				for="ingredient-note-{row.id}"
@@ -376,7 +534,7 @@
 				data-limit-box
 				data-changed={changed(`note:${row.id}`) || undefined}
 				data-error-key="note:{row.id}"
-				class="{counted} col-[2/4] @xl:col-auto @xl:row-auto {showNote ? '' : '@max-xl:hidden'}"
+				class="{counted} col-[2/4] @xl:col-5 @xl:row-1 {showNote ? '' : '@max-xl:hidden'}"
 			>
 				<input
 					id="ingredient-note-{row.id}"
@@ -401,7 +559,9 @@
 				type="button"
 				onclick={onremove}
 				aria-label={m.editor_ingredient_remove()}
-				class="relative col-3 row-1 flex size-11 items-center justify-center text-text-muted transition hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary @xl:col-auto @xl:row-auto @xl:h-10 @xl:w-auto @xl:before:absolute @xl:before:inset-y-0 @xl:before:-right-2 @xl:before:-left-2"
+				class="relative col-3 row-1 flex size-11 {linked
+					? 'mt-1.5 self-start @xl:mt-0'
+					: ''} items-center justify-center text-text-muted transition hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary @xl:col-6 @xl:row-1 @xl:h-10 @xl:w-auto @xl:before:absolute @xl:before:inset-y-0 @xl:before:-right-2 @xl:before:-left-2"
 			>
 				<X class="size-4" aria-hidden="true" />
 			</button>

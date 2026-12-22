@@ -182,7 +182,7 @@
 			: undefined}
 		aria-label={labeled ? undefined : m.editor_ingredient_unit()}
 		placeholder={labeled ? undefined : m.editor_ingredient_unit()}
-		class="{fieldClass} {labeled ? 'pr-5.5 @xl:pr-9' : 'pr-9 max-md:pr-11'}"
+		class="{fieldClass} {labeled ? 'pr-5 @xl:pr-6.5' : 'pr-9 max-md:pr-11'}"
 		{...aria}
 	/>
 	<button

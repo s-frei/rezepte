@@ -1199,8 +1199,8 @@
 	   the box's border box (`--limit-border` out, `--changed-top` down for a
 	   fieldset's legend), over a positioned control (the step's editor) and
 	   under the length line and its count, which come later at the same
-	   z-index (LimitEdge). Focus and an error own the border. */
-	[data-changed]:not(:focus-within, :has([aria-invalid='true']))::before {
+	   z-index (LimitEdge). Focus, an open menu and an error own the border. */
+	[data-changed]:not(:focus-within, :has([aria-invalid='true'], [data-state='open']))::before {
 		content: '';
 		position: absolute;
 		inset: calc(-1 * round(down, var(--limit-border, 0px), 1px));

@@ -16,6 +16,8 @@ import { rules } from '#lib/validation/fields.js';
 import { clampFix, httpsFix, minutesFix } from '#lib/validation/fixes.js';
 import type { Problem, Rule } from '#lib/validation/rule.js';
 import { hasCode, serverProblems } from '#lib/validation/server-errors.js';
+import { servingsUnit } from './format';
+import { MAX_LINKS } from './links';
 import { wordPattern } from './references';
 import { photoBlocker, presentPhotos, resolvePhotos } from './step-photos';
 import { findDuplicates } from './step-references';
@@ -252,8 +254,53 @@ export function isLinkedRow(row: FormIngredient): boolean {
 	return row.linkedAs !== '' && isBlank(row.unit) && (parseNumber(row.quantity) ?? 0) > 0;
 }
 
+/** A recipe's title as a row's name, which is shorter than a title may be. */
+const nameOf = (title: string): string =>
+	[...title].slice(0, rules.recipe.name.maxLength).join('').trim();
+
+/** Makes the row link `recipe`, once whole; its note stays. */
+export function linkRow(row: FormIngredient, recipe: { id: string; title: string }): void {
+	Object.assign(row, {
+		name: nameOf(recipe.title),
+		quantity: '1',
+		unit: '',
+		linkedRecipeId: recipe.id,
+		linkedAs: 'recipes'
+	});
+	delete row.source;
+	delete row.invented;
+}
+
+/** Makes a linked row a plain one, under the title it showed; servings stay as its unit. */
+export function unlinkRow(row: FormIngredient, title: string): void {
+	const unit =
+		row.linkedAs === 'servings' ? servingsUnit(parseNumber(row.quantity) ?? 0, true) : '';
+	Object.assign(row, { name: nameOf(title), unit, linkedRecipeId: null, linkedAs: '' });
+}
+
+/**
+ * Switches what a linked row's amount counts and converts it: 1 × a recipe
+ * for 3 is 3 servings. An amount that is no number stays as typed.
+ */
+export function switchForm(row: FormIngredient, form: LinkForm, servings: number): void {
+	if (row.linkedAs === form) return;
+	row.linkedAs = form;
+	const amount = parseNumber(row.quantity);
+	if (amount === null) return;
+	const exact = form === 'servings' ? amount * servings : amount / servings;
+	// The field holds three decimals (0.833 of 3 servings), so the way back is a
+	// little off: the shortest amount within that error is the one meant (2.5).
+	const meant =
+		form === 'servings'
+			? [1, 10, 100]
+					.map((places) => Math.round(exact * places) / places)
+					.find((short) => Math.abs(exact - short) <= 0.0005 * servings + 1e-9)
+			: undefined;
+	row.quantity = quantityToText(meant ?? exact);
+}
+
 /** A row as `toInput` sends it. */
-function rowInput(row: FormIngredient): Ingredient {
+export function rowInput(row: FormIngredient): Ingredient {
 	const plain = rowIngredient(row);
 	if (row.linkedAs === '' || !isLinkedRow(row)) return plain;
 	return {
@@ -384,6 +431,20 @@ function rowById(
  */
 function pointsAtDeletedRow(groups: FormGroup[], ref: FormRef): boolean {
 	return ref.ingredientId !== null && rowById(groups, ref.ingredientId) === null;
+}
+
+/**
+ * The step links of a row being deleted go over to the one row of its group
+ * left with the same name: what they say stays true. Else they stay, and
+ * `validate` stops the save.
+ */
+export function passLinksOn(steps: FormStep[], group: FormGroup, gone: FormIngredient): void {
+	const same = group.ingredients.filter(
+		(row) => row.id !== gone.id && !isBlank(row.name) && row.name.trim() === gone.name.trim()
+	);
+	if (same.length !== 1) return;
+	for (const ref of steps.flatMap((step) => step.references))
+		if (ref.ingredientId === gone.id) ref.ingredientId = same[0].id;
 }
 
 /**
@@ -701,7 +762,8 @@ export function validate(form: RecipeForm): FieldProblems {
 	// The same name twice inside one group does not: an import flattens
 	// "for the dough" and "for the crumble" into one group, and the editor
 	// only points those rows out.
-	const clashes = findDuplicates(form.ingredientGroups).groups;
+	const duplicates = findDuplicates(form.ingredientGroups);
+	const clashes = duplicates.groups;
 	const groups = checkCount(form.ingredientGroups.length, r.ingredientGroups);
 	if (groups?.severity === 'error') {
 		add('ingredientGroups', { ...groups, why: m.editor_groups_limit({ count: groups.limit! }) });
@@ -744,7 +806,9 @@ export function validate(form: RecipeForm): FieldProblems {
 		// A blank step is not sent, so nothing in it can stop a save.
 		if (!isBlank(step.text)) add(`step:${step.id}`, check(step.text.trim(), r.stepText));
 	}
-	Object.entries(referenceErrors(form)).forEach(([key, problem]) => add(key, problem));
+	Object.entries(referenceErrors(form, duplicates.rows)).forEach(([key, problem]) =>
+		add(key, problem)
+	);
 
 	return problems;
 }
@@ -793,9 +857,38 @@ function nameMissing(row: RowFields): Problem {
 }
 
 /**
- * The step errors `validate` raises over links, keyed `step:<id>`.
+ * What is wrong with links into rows whose name their group holds twice; null
+ * when none does. `rows` is `findDuplicates(groups).rows`, for a caller that
+ * asks about many links and has searched already.
  */
-function referenceErrors(form: RecipeForm): FieldProblems {
+export function duplicateProblem(
+	groups: FormGroup[],
+	refs: FormRef[],
+	rows = findDuplicates(groups).rows
+): Problem | null {
+	const twice = refs.map((ref) => ref.ingredientId ?? '').filter((id) => rows.has(id));
+	if (twice.length === 0) return null;
+	// A linked row is called what its recipe is.
+	const linked = twice.some((id) => rowById(groups, id)?.row.linkedRecipeId);
+	return app(
+		m.editor_validation_reference_duplicate(),
+		linked
+			? m.editor_validation_reference_duplicate_move()
+			: m.editor_validation_reference_duplicate_how(),
+		'referenceDuplicate'
+	);
+}
+
+/** What is wrong with links that lead to no ingredient: named twice, else gone. */
+export const brokenProblem = (groups: FormGroup[], refs: FormRef[]): Problem =>
+	duplicateProblem(groups, refs) ??
+	app(m.editor_reference_unresolved(), m.editor_reference_unresolved_how());
+
+/**
+ * The step errors `validate` raises over links, keyed `step:<id>`. `repeated`
+ * is the rows named twice in their group, searched once for all steps.
+ */
+function referenceErrors(form: RecipeForm, repeated: Set<string>): FieldProblems {
 	// A link whose row was deleted while the recipe was open is the one case
 	// that must stop a save rather than degrade. Its remembered names may since
 	// have come to describe another row, so sending them could re-point the
@@ -812,12 +905,12 @@ function referenceErrors(form: RecipeForm): FieldProblems {
 	// same way: the server could not tell the two apart and would refuse the
 	// whole save.
 	const errors: FieldProblems = {};
-	const repeated = findDuplicates(form.ingredientGroups).rows;
 	for (const step of form.steps) {
 		if (isBlank(step.text)) {
 			continue;
 		}
 		const present = presentReferences(step.references, step.text);
+		const twice = duplicateProblem(form.ingredientGroups, present, repeated);
 		const deleted = (ref: FormRef) => pointsAtDeletedRow(form.ingredientGroups, ref);
 		if (present.some(deleted)) {
 			errors[`step:${step.id}`] = {
@@ -832,12 +925,7 @@ function referenceErrors(form: RecipeForm): FieldProblems {
 					apply: () => (step.references = step.references.filter((ref) => !deleted(ref)))
 				}
 			};
-		} else if (present.some((ref) => ref.ingredientId !== null && repeated.has(ref.ingredientId))) {
-			errors[`step:${step.id}`] = app(
-				m.editor_validation_reference_duplicate(),
-				m.editor_validation_reference_duplicate_how()
-			);
-		}
+		} else if (twice) errors[`step:${step.id}`] = twice;
 	}
 
 	return errors;
@@ -868,7 +956,9 @@ export function serverFieldKey(location: string, form: RecipeForm): string | nul
 		if (match[2] === undefined) return `group:${group.id}`;
 		const row = group.ingredients[Number(match[2])];
 		if (!row) return `group:${group.id}`;
-		const field = ['quantity', 'unit', 'name', 'note'].includes(match[3]) ? match[3] : 'name';
+		// A link's form stands in the unit's cell, the linked recipe in the name's.
+		const at = match[3] === 'linkedAs' ? 'unit' : match[3];
+		const field = ['quantity', 'unit', 'name', 'note'].includes(at) ? at : 'name';
 		return `${field}:${row.id}`;
 	}
 	match = /^steps\[(\d+)\]/.exec(path);
@@ -893,6 +983,17 @@ const TOP_FIELDS = [
 	'steps'
 ];
 
+/** A refused link in words that name its recipe. */
+function linkProblem(p: Problem, row: FormIngredient): Problem {
+	if (hasCode(p, 'circular_link'))
+		return { ...p, why: m.editor_link_refused({ title: row.name }), how: '' };
+	if (row.linkedRecipeId && hasCode(p, 'not_found'))
+		return { ...p, why: m.link_deleted(), how: '' };
+	if (row.linkedRecipeId && hasCode(p, 'too_many'))
+		return { ...p, why: m.editor_links_limit({ count: p.limit ?? MAX_LINKS }), how: '' };
+	return p;
+}
+
 /**
  * The API's RFC 9457 field errors as problems on the exact fields they name
  * (`serverFieldKey`), in the words the editor's own check would use. The
@@ -911,6 +1012,10 @@ export function applyServerErrors(errors: ErrorDetail[], form: RecipeForm): Fiel
 	// The fields with words of their own keep them for a server refusal.
 	if (problems.title) problems.title = titleProblem(problems.title)!;
 	if (problems.sourceUrl) problems.sourceUrl = sourceUrlProblem(problems.sourceUrl, form)!;
+	for (const row of form.ingredientGroups.flatMap((group) => group.ingredients)) {
+		const key = `name:${row.id}`;
+		if (problems[key]) problems[key] = linkProblem(problems[key], row);
+	}
 	return problems;
 }
 

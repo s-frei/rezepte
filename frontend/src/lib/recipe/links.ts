@@ -66,6 +66,10 @@ export function linkAmount(ing: Ingredient, from: number, to: number): string {
 	return amount ? `${amount}${gap}${lineUnit(ing, from, to)}`.trim() : '';
 }
 
+/** `linkAmount`, or the bare unit of a line without a number: "pinch". */
+export const lineAmount = (ing: Ingredient, from: number, to: number): string =>
+	linkAmount(ing, from, to) || (ing.unit ?? '');
+
 type Group = Pick<IngredientGroup, 'name'>;
 
 /** The words of a step that reference the line, by group and name. */

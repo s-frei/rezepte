@@ -1,4 +1,4 @@
-import { parseNumber, type RecipeForm } from './form';
+import { newIngredient, parseNumber, type RecipeForm } from './form';
 import { scaledAmount } from './refine-apply';
 
 const FIELDS = [
@@ -32,9 +32,12 @@ export function changedFields(form: RecipeForm, saved: RecipeForm): Set<string> 
 	for (const group of form.ingredientGroups) {
 		if (group.name !== (groups.get(group.id)?.name ?? '')) changed.add(`group:${group.id}`);
 		for (const row of group.ingredients) {
-			const was = rows.get(row.id) ?? { quantity: '', unit: '', name: '', note: '' };
+			const was = rows.get(row.id) ?? newIngredient();
 			for (const key of ['name', 'unit', 'note'] as const)
 				if (row[key] !== was[key]) changed.add(`${key}:${row.id}`);
+			// The link stands in the name's cell, its form in the unit's.
+			if (row.linkedRecipeId !== was.linkedRecipeId) changed.add(`name:${row.id}`);
+			if (row.linkedAs !== was.linkedAs) changed.add(`unit:${row.id}`);
 			const rescaled =
 				from && to && from !== to ? scaledAmount(was.quantity, was.unit, from, to) : was.quantity;
 			if (row.quantity !== was.quantity && row.quantity !== rescaled)

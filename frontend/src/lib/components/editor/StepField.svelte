@@ -1131,6 +1131,7 @@
 	{/if}
 
 	<StepLinks
+		{groups}
 		stepId={step.id}
 		links={byPosition(shown, (ref) => ref.word)}
 		pending={byPosition(
@@ -1156,7 +1157,7 @@
 		onlinkphoto={openPhotoLink}
 		onchangephoto={openPhotoPicker}
 		onremovephoto={(phrase) => (step.photos = removePhoto(step.photos, phrase))}
-		flagged={problem?.code === 'referenceDeleted'}
+		flagged={problem?.code === 'referenceDeleted' || problem?.code === 'referenceDuplicate'}
 	/>
 
 	<!-- In the step's own box, so focus in the desktop popup still counts as editing it. -->
@@ -1199,6 +1200,7 @@
 
 {#if cardMeta !== null}
 	<StepRefCard
+		{groups}
 		stepId={step.id}
 		{entries}
 		label={cardMeta.label}

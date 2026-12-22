@@ -43,7 +43,7 @@ This page owns how a field looks and speaks: `Input`, `Textarea`, `LimitEdge`, `
 
 ## The changed frame
 
-**A field that differs from the saved recipe wears the changed frame, whoever changed it.** `RecipeForm` passes `changed` from `changedFields` ([Applying a refine](/features/recipe-refine-apply#marks-in-the-editor)) to `Input`, `Textarea`, `TagInput` and `StepField`; `IngredientRow` and the group tab set `data-changed` on their box. One rule in `app.css` draws the box's `::before`: a 2px left edge in `--color-changed` along the radius, the top and bottom border fading over 16px, a 5% shimmer over 20px.
+**A field that differs from the saved recipe wears the changed frame, whoever changed it.** `RecipeForm` passes `changed` from `changedFields` ([Applying a refine](/features/recipe-refine-apply#marks-in-the-editor)) to `Input`, `Textarea`, `TagInput` and `StepField`; `IngredientRow`, its recipe chip and the group tab set `data-changed` on their box. One rule in `app.css` draws the box's `::before`: a 2px left edge in `--color-changed` along the radius, the top and bottom border fading over 16px, a 5% shimmer over 20px.
 
 **The frame lies on the box's own border and under its length line.** It reads `--limit-border` and `--limit-radius` as `LimitEdge` does; `FieldBox` moves it onto the line its legend cuts (`--changed-top`) and ends the top fade 2px before the label's gap (`--changed-fade`). At z-index 2 it covers a positioned control (the step's editor) and a box's `scroll-fades`; under `[data-changed]` `LimitEdge`'s line rises to 3. `Textarea` carries the frame on a borderless wrapper, since `scroll-fades` owns its box's `::before`. Focus and an error own the border, so the frame goes while either holds.
 

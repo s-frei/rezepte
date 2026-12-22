@@ -7,6 +7,7 @@ description: Runes, Bits UI, Tailwind, i18n
 
 - A keyed photo grid on `svelte-dnd-action` deletes a tile on every drop ([Reorderable lists](#reorderable-lists)).
 - An `await` before `navigator.share`, a clipboard write or a permission prompt spends the tap and Safari refuses ([User activation](#user-activation)).
+- Never write `x = [...x, await f()]`: `x` is read before the wait, so answers that arrive together overwrite each other. Await into a constant, then append.
 - After `replaceState`, `page.url` still holds the loaded address ([Navigation](#navigation)).
 - Canceling only `pointerdown` under a listbox lets iOS Safari blur the field on a tap, so the list closes before the pick ([Touch and iOS](#touch-and-ios)).
 

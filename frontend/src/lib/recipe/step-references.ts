@@ -1,15 +1,15 @@
-import type { IngredientGroup } from '#lib/api/recipes.js';
+import type { Ingredient, IngredientGroup } from '#lib/api/recipes.js';
 import { rules } from '#lib/validation/fields.js';
 import {
 	blankToNull,
-	parseNumber,
 	presentReferences,
+	rowInput,
 	type FormGroup,
 	type FormRef,
 	type FormStep
 } from './form';
 import { firstWordMatch, inWord, laterWordMatches, matchStep } from './references';
-import { formatQuantity } from './format';
+import { lineAmount } from './links';
 import { withShownPhotos, type PhotoTile } from './step-photos';
 import { addTime, pendingTimes } from './step-times';
 
@@ -34,14 +34,8 @@ export type PickerEntry = {
 	amount: string;
 };
 
-/** One ingredient row, shaped the way the API will see it, id still attached. */
-type ShapedRow = {
-	/** `FormIngredient.id`, which is what a reference is anchored to. */
-	id: string;
-	quantity: number | null;
-	unit: string | null;
-	name: string;
-};
+/** A row as it is saved, with its `FormIngredient.id`, which is what a reference is anchored to. */
+type ShapedRow = Ingredient & { id: string };
 
 type ShapedGroup = { id: string; name: string | null; rows: ShapedRow[] };
 
@@ -66,12 +60,7 @@ function shapeGroups(groups: FormGroup[]): ShapedGroup[] {
 			name: blankToNull(group.name),
 			rows: group.ingredients
 				.filter((row) => row.name.trim() !== '')
-				.map((row) => ({
-					id: row.id,
-					quantity: parseNumber(row.quantity),
-					unit: blankToNull(row.unit),
-					name: row.name.trim()
-				}))
+				.map((row) => ({ id: row.id, ...rowInput(row) }))
 		}))
 		.filter((group) => group.name !== null || group.rows.length > 0);
 }
@@ -83,10 +72,10 @@ function shapeGroups(groups: FormGroup[]): ShapedGroup[] {
 export function toIngredientGroups(groups: FormGroup[]): IngredientGroup[] {
 	return shapeGroups(groups).map((group) => ({
 		name: group.name,
-		ingredients: group.rows.map(({ quantity, unit, name }) => ({
-			quantity,
-			unit,
-			name,
+		ingredients: group.rows.map((row) => ({
+			quantity: row.quantity,
+			unit: row.unit,
+			name: row.name,
 			note: null
 		}))
 	}));
@@ -114,7 +103,7 @@ export function pickerEntries(groups: FormGroup[]): PickerEntry[] {
 				ingredientId: row.id,
 				group: group.name,
 				name: row.name,
-				amount: [formatQuantity(row.quantity, row.unit), row.unit ?? ''].join(' ').trim()
+				amount: lineAmount(row, 1, 1)
 			});
 		}
 	}

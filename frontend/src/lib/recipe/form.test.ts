@@ -10,9 +10,11 @@ import {
 	isBlank,
 	isDirty,
 	keptRows,
+	linkRow,
 	newGroup,
 	newId,
 	newIngredient,
+	passLinksOn,
 	newStep,
 	normalizeTag,
 	parseNumber,
@@ -21,7 +23,9 @@ import {
 	sectionOfError,
 	sectionsWithErrors,
 	serverFieldKey,
+	switchForm,
 	toInput,
+	unlinkRow,
 	validate,
 	type RecipeForm
 } from './form';
@@ -623,6 +627,31 @@ describe('a reference into a row whose name its group holds twice', () => {
 		expect(validate(form)[`step:${form.steps[0].id}`].why).toBe(
 			'This link points at an ingredient named twice in its group'
 		);
+	});
+
+	it('is searched for once per check, however many steps there are', () => {
+		let reads = 0;
+		/** How often one `validate` reads an ingredient's name with this many linking steps. */
+		function nameReads(steps: number): number {
+			const form = fromRecipe(ambiguousInput());
+			for (const group of form.ingredientGroups) {
+				group.ingredients = group.ingredients.map(
+					(row) =>
+						new Proxy(row, {
+							get: (target, key, self) => {
+								if (key === 'name') reads++;
+								return Reflect.get(target, key, self);
+							}
+						})
+				);
+			}
+			form.steps = Array.from({ length: steps }, () => ({ ...form.steps[0], id: newStep().id }));
+			reads = 0;
+			validate(form);
+			return reads;
+		}
+		// A further step reads the one row it links, never the whole list again.
+		expect(nameReads(20)).toBe(nameReads(1) + 19);
 	});
 });
 
@@ -1346,6 +1375,106 @@ describe('a line that links a recipe', () => {
 		expect(isDirty(form, initial)).toBe(true);
 	});
 
+	it('links once whole, under the title, as long as a name may be', () => {
+		const line = { ...newIngredient(), quantity: '3', unit: 'g', note: 'kalt' };
+		linkRow(line, { id: 'dough', title: `${'Teig '.repeat(24)}extra` });
+		expect(line).toMatchObject({
+			name: 'Teig '.repeat(24).trim(),
+			quantity: '1',
+			unit: '',
+			note: 'kalt',
+			linkedRecipeId: 'dough',
+			linkedAs: 'recipes'
+		});
+	});
+
+	it('leaves a plain line under the title when unlinked', () => {
+		const line = row(fromRecipe(linked()));
+		unlinkRow(line, 'Omas Hefeteig');
+		expect(line).toMatchObject({ name: 'Omas Hefeteig', linkedRecipeId: null, linkedAs: '' });
+	});
+
+	it('keeps the servings of an unlinked row as its unit', () => {
+		const [line] = fromRecipe(linked()).ingredientGroups[0].ingredients;
+		Object.assign(line, { quantity: '5', linkedAs: 'servings' });
+		unlinkRow(line, 'Hefeteig');
+		expect(line).toMatchObject({ quantity: '5', unit: 'servings', linkedAs: '' });
+		Object.assign(line, { quantity: '2', unit: '', linkedAs: 'recipes' });
+		unlinkRow(line, 'Hefeteig');
+		expect(line).toMatchObject({ quantity: '2', unit: '', linkedAs: '' });
+	});
+
+	it('says to move one of two linked rows of one name, which nobody can rename', () => {
+		const form = fromRecipe(linked());
+		const [group] = form.ingredientGroups;
+		group.ingredients.push({ ...group.ingredients[0], id: 'twin' });
+		form.steps = [
+			{
+				...newStep(),
+				text: 'Den Teig ausrollen.',
+				references: [
+					{
+						word: 'Teig',
+						ingredientId: group.ingredients[0].id,
+						groupName: null,
+						ingredientName: group.ingredients[0].name
+					}
+				]
+			}
+		];
+		const how = () => validate(form)[`step:${form.steps[0].id}`].how;
+		expect(how()).toBe('Move one of the two rows to another group, then link the word again.');
+		for (const row of group.ingredients) row.linkedRecipeId = null;
+		expect(how()).toBe('Rename one of the two rows, then link the word again.');
+	});
+
+	it('converts the amount when its form changes, there and back', () => {
+		const line = { ...row(fromRecipe(linked())), quantity: '1' };
+		switchForm(line, 'recipes', 3);
+		expect(line.quantity).toBe('0.333');
+		switchForm(line, 'servings', 3);
+		expect(line.quantity).toBe('1');
+		switchForm(line, 'servings', 3);
+		expect(line.quantity).toBe('1');
+		// 2.5 of 3 is 0.833 recipes, which is 2.499 again.
+		for (const quantity of ['2.5', '0.25', '1.75', '7']) {
+			Object.assign(line, { quantity, linkedAs: 'servings' });
+			switchForm(line, 'recipes', 3);
+			switchForm(line, 'servings', 3);
+			expect(line.quantity).toBe(quantity);
+		}
+		line.quantity = 'some';
+		switchForm(line, 'recipes', 3);
+		expect(line).toMatchObject({ quantity: 'some', linkedAs: 'recipes' });
+	});
+
+	it('words a refused link with the name of its recipe', () => {
+		const form = fromRecipe(linked());
+		const refused = (code: string, limit?: number) =>
+			applyServerErrors(
+				[
+					{
+						location: 'body.ingredientGroups[0].ingredients[0].linkedRecipeId',
+						code,
+						limit
+					}
+				],
+				form
+			)[`name:${row(form).id}`];
+		expect(refused('circular_link').why).toBe(
+			'Hefeteig already uses this recipe, so it cannot be linked here.'
+		);
+		expect(refused('not_found').why).toBe('Recipe deleted');
+		expect(describeProblem(refused('too_many', 20)).why).toBe('No more than 20 linked lines');
+	});
+
+	it('puts a refused form on the unit cell', () => {
+		const form = fromRecipe(linked());
+		expect(serverFieldKey('body.ingredientGroups[0].ingredients[0].linkedAs', form)).toBe(
+			`unit:${row(form).id}`
+		);
+	});
+
 	it('needs an amount above 0', () => {
 		for (const [quantity, kind] of [
 			['', 'required'],
@@ -1355,5 +1484,31 @@ describe('a line that links a recipe', () => {
 			row(form).quantity = quantity;
 			expect(validate(form)[`quantity:${row(form).id}`]?.kind).toBe(kind);
 		}
+	});
+});
+
+describe('a deleted row a step links', () => {
+	const twins = () => {
+		const form = fromRecipe(ambiguousInput());
+		const group = form.ingredientGroups[1];
+		const twin = { ...newIngredient(), quantity: '1', unit: 'EL', name: 'Zucker' };
+		group.ingredients.push(twin);
+		return { form, group, gone: group.ingredients[0], twin };
+	};
+
+	it('hands the link to the one row of its group left with its name', () => {
+		const { form, group, gone, twin } = twins();
+		passLinksOn(form.steps, group, gone);
+		expect(form.steps[0].references[0].ingredientId).toBe(twin.id);
+	});
+
+	it('hands it to none when two are left, or only another group has the name', () => {
+		const { form, group, gone } = twins();
+		group.ingredients.push({ ...newIngredient(), name: 'Zucker' });
+		passLinksOn(form.steps, group, gone);
+		expect(form.steps[0].references[0].ingredientId).toBe(gone.id);
+		group.ingredients.splice(1);
+		passLinksOn(form.steps, group, gone);
+		expect(form.steps[0].references[0].ingredientId).toBe(gone.id);
 	});
 });

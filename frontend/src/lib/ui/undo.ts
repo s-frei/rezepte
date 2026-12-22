@@ -3,6 +3,15 @@ import { toast } from 'svelte-sonner';
 import { beforeNavigate } from '$app/navigation';
 import { m } from '#lib/paraglide/messages.js';
 
+/**
+ * What a toast with Undo carries: the button, and more time than a toast that
+ * only tells. Resting the pointer on it holds it.
+ */
+export const undoable = (undo: () => void) => ({
+	duration: 8000,
+	action: { label: m.common_undo(), onClick: undo }
+});
+
 type Held<T> = { commit: (unloading: boolean) => T; toastId: string | number };
 
 /**

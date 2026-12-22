@@ -1,3 +1,9 @@
+<script lang="ts" module>
+	/** The filled dot behind an add button's plus, `AddIngredient`'s too. */
+	export const addDot =
+		'flex size-6 shrink-0 items-center justify-center rounded-pill bg-primary text-primary-foreground';
+</script>
+
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { HTMLButtonAttributes } from 'svelte/elements';
@@ -33,9 +39,7 @@
 		: 'bg-accent/55 hover:bg-accent/80 active:bg-accent/80'} {className}"
 	{...rest}
 >
-	<span
-		class="flex size-6 shrink-0 items-center justify-center rounded-pill bg-primary text-primary-foreground"
-	>
+	<span class={addDot}>
 		<Plus class="size-3.5" strokeWidth={3} aria-hidden="true" />
 	</span>
 	{@render children()}

@@ -43,7 +43,15 @@ An ingredient line can name another recipe instead of something one buys: the pl
 
 - `linkedRecipes` holds each linked recipe once, in the order of first use, with its servings, ingredients, steps and photos. Its own links are only named, in `links`.
 - `usedIn` names the recipes with a line that links this one, by title.
-- `cannotLink` holds the ids of every recipe that leads here through any chain, so a picker can leave them out before the service refuses them.
+- `cannotLink` holds the ids of every recipe that leads here through any chain, for the picker to bar.
+
+### The browser's words for a link
+
+**`frontend/src/lib/recipe/links.ts` is the one place that scales and words a linked line.** `linkOf` finds its recipe, `linkTitle` names it by its current title, `linkedServings` says how much of it is needed, and `linkAmount` writes "1 ×" or "2 servings". A recipe that is only missing from the list a caller was given reads as a plain line, never as deleted.
+
+### The editor
+
+**A linked row is an ordinary row whose name field is a chip.** `AddIngredient.svelte` splits a group's add control into "Recipe" and "Add ingredient"; the first opens `RecipePicker.svelte`, which searches through `RecipeSearch`, shared with the meal plan's add sheet. Picking loads the whole recipe first: a card has no servings, and the caption ("1 × = 8 servings") and the switch between "×" and servings need them.
 
 ### Outside the instance
 

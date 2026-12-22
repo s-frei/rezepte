@@ -215,7 +215,7 @@
 			<div
 				class="{lead ? 'col-2' : 'col-1'} {nameProblem
 					? 'row-3'
-					: 'row-2'} grid grid-cols-[4.375rem_minmax(0,1fr)] gap-1.5 @xl:contents"
+					: 'row-2'} grid grid-cols-[4.75rem_minmax(0,1fr)] gap-1.5 @xl:contents"
 			>
 				<FieldBox
 					for="{id}-quantity"

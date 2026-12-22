@@ -4,13 +4,14 @@
 	import { Dialog } from 'bits-ui';
 	import { tick } from 'svelte';
 	import type { RecipeCard } from '#lib/api/recipes.js';
-	import RecipeThumb, { coverOf } from '#lib/components/recipe/RecipeThumb.svelte';
+	import RecipeOptions from '#lib/components/editor/RecipeOptions.svelte';
 	import { RecipeSearch } from '#lib/recipe/recipe-search.svelte.js';
 	import Input from '#lib/components/ui/Input.svelte';
 	import ResponsiveDialog from '#lib/components/ui/ResponsiveDialog.svelte';
 	import TypingFold from '#lib/components/ui/TypingFold.svelte';
 	import { addRows, TRAY } from '#lib/mealplan/entries.js';
 	import { dayNames } from '#lib/mealplan/week.js';
+	import { optionKeys } from '#lib/ui/option-keys.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { refuseOn, type Refuse } from '#lib/shopping/fail.js';
 	import { check } from '#lib/validation/check.js';
@@ -20,7 +21,6 @@
 	import { keepFocus } from '#lib/ui/keep-focus.js';
 	import { narrow } from '#lib/ui/narrow.js';
 	import { phone } from '#lib/ui/phone.svelte.js';
-	import { settleHeight, STALE_ROW } from '#lib/ui/settle-height.js';
 	import { softKeyboard } from '#lib/visible-area.js';
 
 	/**
@@ -95,8 +95,7 @@
 
 	const rows = $derived(addRows(query, found));
 	type Row = (typeof rows)[number];
-	/** A keystroke whose answer is not in. */
-	const pending = $derived(found?.query !== query.trim());
+	const pending = $derived(search.pending);
 	/**
 	 * What the list shows: `rows`, and until the answer for this text is in,
 	 * the last answer's recipes that still hold the text above them, dimmed
@@ -130,16 +129,14 @@
 	}
 
 	function keydown(event: KeyboardEvent) {
-		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-			event.preventDefault();
-			if (rows.length === 0) return;
-			active = (current + (event.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length;
-			document.getElementById(rows[active].id)?.scrollIntoView({ block: 'nearest' });
-		} else if (event.key === 'Enter') {
-			event.preventDefault();
+		optionKeys(
+			event,
+			rows.map((row) => row.id),
+			current,
+			(next) => (active = next),
 			// An empty field lists recent recipes to pick by hand; Enter there plans nothing.
-			if (query.trim()) void take(rows[current]);
-		}
+			() => query.trim() && void take(rows[current])
+		);
 	}
 
 	// A phone's (or a touch screen's) sheet opens on the recipes: a focused field would raise the
@@ -183,8 +180,6 @@
 
 	const chip =
 		'flex h-11 cursor-pointer items-center justify-center gap-1 rounded-pill border border-border bg-surface-elevated px-2 text-body-sm whitespace-nowrap text-text transition peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary md:h-10';
-	const row =
-		'flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-left text-body-sm text-text';
 </script>
 
 {#snippet body()}
@@ -267,78 +262,34 @@
 			{/snippet}
 		</Input>
 	</div>
-	<!-- The box settles: it grows with the rows right away and shrinks only once they rest. -->
-	<div
-		{@attach settleHeight(
-			() => pending,
-			() => query
-		)}
-		class="overflow-y-clip transition-[height] duration-200 ease-out motion-reduce:transition-none"
+	<RecipeOptions
+		id="plan-add-list"
+		options={shown.map((row) => ({
+			...row,
+			stale: !rows.includes(row),
+			blocked: !row.recipe && noteBlocked,
+			describedby: !row.recipe && noteBlocked ? 'plan-add-field-error' : undefined
+		}))}
+		current={rows[current]?.id}
+		{query}
+		answered={!!found?.query}
+		{pending}
+		ontake={take}
+		onpoint={({ id }) => (active = rows.findIndex((row) => row.id === id))}
 	>
-		<div>
-			{#if shown.some((r) => r.recipe)}
-				<p class="mt-4 mb-1 text-caption font-semibold text-text-muted" aria-hidden="true">
-					{found?.query ? m.plan_add_results() : m.plan_add_recent()}
-				</p>
-			{/if}
-			<!-- A press keeps the field's focus: a blur would unfold the sheet's
-			     top under the finger and move the row away before the click. -->
-			<ul
-				id="plan-add-list"
-				role="listbox"
-				aria-label={m.plan_add_results()}
-				aria-busy={pending}
-				{@attach keepFocus()}
-				class="-mx-2 pb-1 {shown.some((r) => r.recipe) ? '' : 'mt-3'}"
+		{#snippet other({ note })}
+			<span
+				aria-hidden="true"
+				class="flex size-11 shrink-0 items-center justify-center rounded-md border-[1.5px] border-dashed border-handle text-text-muted"
 			>
-				{#each shown as option (option.id)}
-					{@const i = rows.indexOf(option)}
-					{@const blocked = !option.recipe && noteBlocked}
-					<!-- The keys are the field's (arrows, Enter): an option of a combobox takes no focus. -->
-					<!-- svelte-ignore a11y_click_events_have_key_events -->
-					<li
-						id={option.id}
-						role="option"
-						aria-selected={i === current}
-						aria-disabled={i < 0 || blocked}
-						aria-describedby={blocked ? 'plan-add-field-error' : undefined}
-						onclick={() => take(option)}
-						onpointermove={() => (active = i)}
-						style:animation-fill-mode="backwards"
-						class="{row} transition-opacity {option.recipe ? 'animate-fade-in' : ''} {i < 0
-							? STALE_ROW
-							: ''} {blocked ? 'cursor-default opacity-50' : ''} {i === current && !blocked
-							? 'bg-background'
-							: ''}"
-					>
-						{#if option.recipe}
-							{@const recipe = option.recipe}
-							<RecipeThumb
-								recipeId={recipe.id}
-								title={recipe.title}
-								image={coverOf(recipe)}
-								letter="text-card font-medium"
-								class="size-10 shrink-0 rounded-md"
-							/>
-							<span class="min-w-0 font-semibold [hyphens:none]">{recipe.title}</span>
-						{:else}
-							<span
-								aria-hidden="true"
-								class="flex size-10 shrink-0 items-center justify-center rounded-md border-[1.5px] border-dashed border-handle text-text-muted"
-							>
-								<NotebookPen class="size-4" />
-							</span>
-							<span class="min-w-0 break-words">{m.plan_add_note({ text: option.note ?? '' })}</span
-							>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-			{#if query.trim() && found?.query === query.trim() && results.length === 0 && !noteBlocked}
-				<p class="pt-1 text-caption text-text-muted">{m.plan_add_none()}</p>
-			{/if}
-		</div>
-	</div>
+				<NotebookPen class="size-4" />
+			</span>
+			<span class="min-w-0 break-words">{m.plan_add_note({ text: note ?? '' })}</span>
+		{/snippet}
+		{#if query.trim() && found?.query === query.trim() && results.length === 0 && !noteBlocked}
+			<p class="pt-1 text-caption text-text-muted">{m.plan_add_none()}</p>
+		{/if}
+	</RecipeOptions>
 {/snippet}
 
 <ResponsiveDialog bind:open onOpenAutoFocus={focusField} bodyClass="pb-6" fill={held} top {body} />

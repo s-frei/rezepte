@@ -11,37 +11,59 @@
 	import MenuContent from '#lib/components/ui/MenuContent.svelte';
 	import MenuItem from '#lib/components/ui/MenuItem.svelte';
 	import { dragHandleZone, type DndEvent } from 'svelte-dnd-action';
+	import { toast } from 'svelte-sonner';
 	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
 	import LimitEdge from '#lib/components/ui/LimitEdge.svelte';
 	import { Announcement } from '#lib/announcement.svelte.js';
+	import { ApiError } from '#lib/api/client.js';
+	import { getRecipe, type LinkedRecipe, type Recipe, type RecipeCard } from '#lib/api/recipes.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { applyDrag, isShadow, slotHeight, zoneOptions } from '#lib/recipe/dnd.js';
 	import {
+		isFilledRow,
+		linkRow,
 		newGroup,
 		newIngredient,
+		unlinkRow,
 		type FormGroup,
 		type FormIngredient
 	} from '#lib/recipe/form.js';
+	import { MAX_LINKS } from '#lib/recipe/links.js';
 	import { checkCount } from '#lib/validation/check.js';
 	import { rules } from '#lib/validation/fields.js';
 	import { describe } from '#lib/validation/messages.js';
 	import type { Problem } from '#lib/validation/rule.js';
+	import { refusalOr } from '#lib/recipe/access.js';
 	import { findDuplicates } from '#lib/recipe/step-references.js';
 	import AddButton from './AddButton.svelte';
+	import AddIngredient from './AddIngredient.svelte';
 	import DropSlot from './DropSlot.svelte';
 	import IngredientRow, { wideColumns } from './IngredientRow.svelte';
 	import { collapse, fresh, reveal } from './motion';
+	import RecipePicker from './RecipePicker.svelte';
 
 	let {
 		groups = $bindable([]),
 		problem,
-		changed = () => false
+		changed = () => false,
+		recipeId,
+		linked = [],
+		cannotLink = [],
+		ondrop = () => {}
 	}: {
 		groups?: FormGroup[];
 		/** What the form shows on a field now, by its key (`FormValidation.problem`). */
 		problem: (key: string) => Problem | null;
 		/** Whether a field differs from the saved recipe, by its key (`changedFields`). */
 		changed?: (key: string) => boolean;
+		/** The recipe being edited, which cannot link itself; undefined while it is new. */
+		recipeId?: string;
+		/** The recipes its lines link, as it was loaded. */
+		linked?: LinkedRecipe[];
+		/** Ids of the recipes that lead to it, so linking one would close a circle. */
+		cannotLink?: string[];
+		/** A row is about to go; the steps may link it. */
+		ondrop?: (group: FormGroup, row: FormIngredient) => void;
 	} = $props();
 
 	// A full list keeps its add button, disabled, with a note saying why.
@@ -53,6 +75,11 @@
 		const full = checkCount(group.ingredients.length, rules.recipe.ingredients);
 		return full && { ...full, why: m.editor_ingredients_limit({ count: full.limit! }) };
 	}
+	const linksFull = $derived.by((): Problem | null => {
+		const links = groups.flatMap((g) => g.ingredients.filter((i) => i.linkedRecipeId)).length;
+		const full = checkCount(links, { maxItems: MAX_LINKS });
+		return full && { ...full, why: m.editor_links_limit({ count: MAX_LINKS }) };
+	});
 
 	const FLIP_DURATION = $derived(prefersReducedMotion.current ? 0 : 150);
 
@@ -117,6 +144,108 @@
 		fresh.delete(row.id);
 	}
 
+	/** Where the picked recipe goes: a new row of a group, or the row whose link it replaces. */
+	let target = $state<{ group: string; row?: string }>({ group: '' });
+	let picking = $state(false);
+	/** The recipes linked since the editor opened. */
+	let picked = $state.raw<Recipe[]>([]);
+	const linkedBy = (row: FormIngredient) =>
+		[...picked, ...linked].find((recipe) => recipe.id === row.linkedRecipeId);
+
+	// A form seeded from a refine's sent recipe links recipes nobody loaded
+	// here: without them a linked row would pass for a plain one.
+	const unloaded = $derived([
+		...new Set(
+			groups
+				.flatMap((g) => g.ingredients)
+				.filter((row) => row.linkedRecipeId && !linkedBy(row))
+				.map((row) => row.linkedRecipeId!)
+		)
+	]);
+	let loading: string[] = [];
+	$effect(() => {
+		for (const id of unloaded) if (!loading.includes(id)) void loadLinked(id);
+	});
+	async function loadLinked(id: string) {
+		loading.push(id);
+		try {
+			// Awaited first: `picked` read before it would drop what answered meanwhile.
+			const recipe = await getRecipe(id);
+			picked = [...picked, recipe];
+		} catch (error) {
+			// Deleted since, the row says so; else it is plain, and the toast says why.
+			const gone = error instanceof ApiError && error.status === 404;
+			for (const row of groups.flatMap((g) => g.ingredients)) {
+				if (row.linkedRecipeId !== id) continue;
+				if (gone) row.linkedRecipeId = null;
+				else unlinkRow(row, row.name);
+			}
+			if (!gone) toast.error(refusalOr(error, m.editor_link_failed()));
+		} finally {
+			loading = loading.filter((other) => other !== id);
+		}
+	}
+	/** The row whose amount takes the focus once the picker has closed. */
+	let landed: string | null = null;
+
+	function pick(group: string, row?: string) {
+		target = { group, row };
+		landed = null;
+		picking = true;
+	}
+
+	function whyBlocked(recipe: RecipeCard): string | null {
+		if (recipe.id === recipeId) return m.editor_link_self();
+		return cannotLink.includes(recipe.id) ? m.editor_link_circular() : null;
+	}
+
+	/**
+	 * Links the picked recipe: in the target row, or in a new one at the
+	 * group's end, taking a blank last row's place. Its servings are not on
+	 * the card, and both the caption and the switch between "×" and servings
+	 * need them, so the whole recipe is loaded first.
+	 */
+	async function link(card: RecipeCard): Promise<boolean> {
+		const at = target;
+		// Closed or opened for another row meanwhile: the answer is nobody's.
+		const late = () => !picking || target !== at;
+		let recipe: Recipe;
+		try {
+			recipe = await getRecipe(card.id);
+		} catch (error) {
+			if (!late()) toast.error(refusalOr(error, m.editor_link_failed()));
+			return false;
+		}
+		if (late()) return false;
+		const group = groups.find((g) => g.id === at.group);
+		if (!group) return true;
+		let row = group.ingredients.find((r) => r.id === at.row);
+		if (!row) {
+			const last = group.ingredients.at(-1);
+			if (last && !isFilledRow(last)) row = last;
+			else if (!rowsFull(group)) {
+				group.ingredients.push(newIngredient());
+				// Read back: the pushed object is not the reactive one.
+				row = group.ingredients.at(-1);
+			}
+		}
+		if (!row) return true;
+		picked = [recipe, ...picked];
+		linkRow(row, recipe);
+		landed = row.id;
+		return true;
+	}
+
+	/** The picker is gone: the new link's amount is what is left to say. */
+	function placeFocus(): boolean {
+		const field = landed && document.getElementById(`ingredient-quantity-${landed}`);
+		landed = null;
+		if (!(field instanceof HTMLInputElement)) return false;
+		field.focus();
+		field.select();
+		return true;
+	}
+
 	/** What the live region says. */
 	const said = new Announcement();
 
@@ -135,7 +264,9 @@
 		await collapse(document.getElementById(`ingredient-name-${row.id}`)?.closest('li'));
 		removing.delete(row.id);
 		const current = group.ingredients.findIndex((r) => r.id === row.id);
-		if (current !== -1) group.ingredients.splice(current, 1);
+		if (current === -1) return;
+		ondrop(group, group.ingredients[current]);
+		group.ingredients.splice(current, 1);
 	}
 
 	/**
@@ -261,6 +392,7 @@
 		{@const groupError = groupProblem !== null}
 		{@const named = group.name.trim() !== ''}
 		{@const full = rowsFull(group)}
+		{@const why = full ?? linksFull}
 		{@const filled = group.ingredients.filter((row) => row.name.trim() !== '').length}
 		<!--
 			Every group is a card, a single unnamed one too, with its name as a
@@ -467,6 +599,9 @@
 										groupIndex === 0 &&
 										rowIndex === 0}
 									duplicate={duplicates.rows.has(row.id)}
+									linked={linkedBy(row)}
+									linksFull={linksFull !== null}
+									onother={() => pick(group.id, row.id)}
 									onenter={() => addRow(group, rowIndex + 1)}
 									onbackspace={() => collapseRow(group, rowIndex)}
 									onremove={() => removeRow(group, rowIndex)}
@@ -480,18 +615,17 @@
 				     own container so it switches with the rows; outside the dnd zone. -->
 				<div class="@container mt-1.5 @xl:mt-0.75">
 					<div class="pl-6.5 @xl:pl-7">
-						<AddButton
-							id="ingredient-add-{group.id}"
-							onclick={() => addRow(group)}
+						<AddIngredient
+							groupId={group.id}
 							disabled={full !== null}
-							aria-describedby={full ? `ingredient-add-${group.id}-error` : undefined}
-							class="h-11 @xl:h-10 @xl:pl-3.25"
-						>
-							{m.editor_ingredient_add_ghost()}
-						</AddButton>
-						{#if full}
+							linksFull={linksFull !== null}
+							describedby={why ? `ingredient-add-${group.id}-error` : undefined}
+							oningredient={() => addRow(group)}
+							onrecipe={() => pick(group.id)}
+						/>
+						{#if why}
 							<div class="pt-2">
-								<FieldBubble id="ingredient-add-{group.id}-error" problem={full} />
+								<FieldBubble id="ingredient-add-{group.id}-error" problem={why} />
 							</div>
 						{/if}
 					</div>
@@ -519,6 +653,13 @@
 			</div>
 		{/if}
 	</div>
+	<RecipePicker
+		bind:open={picking}
+		replacing={target.row !== undefined}
+		blocked={whyBlocked}
+		onpick={link}
+		onclosed={placeFocus}
+	/>
 	<!-- Last, so the stack's spacing never counts it. -->
 	<p class="sr-only" aria-live="polite">{said.text}</p>
 </div>
