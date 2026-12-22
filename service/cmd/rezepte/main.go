@@ -278,6 +278,7 @@ func run() error {
 	recipes := recipe.NewService(conn, imageDir)
 	recipes.SetCommentNotifier(notifications)
 	recipes.SetTastyNotifier(notifications)
+	recipes.SetPublicLookup(shares.Serving)
 	collections := collection.NewService(conn, filepath.Join(imageDir, collection.DirName), images)
 	imports := recipeimport.NewService(recipes, version, recipeimport.PublicOnly)
 	aiClient := ai.NewClient()

@@ -445,6 +445,10 @@ test('a member creates, shares, re-times and revokes a public link', async ({ pa
 
 		const sheet = await openLinkTab(page);
 		await expect(sheet.getByRole('radio', { name: 'Just for us' })).toBeChecked();
+		let reads = 0;
+		page.on('request', (request) => {
+			if (request.url().includes('/api/v1/recipes/by-slug/')) reads++;
+		});
 		// The just-for-us row unfolds its own detail: who opens it, and the way
 		// to the people; picking the public row folds it away.
 		const usDetail = sheet.getByText('Opens for anyone with an account here. Never expires.');
@@ -497,6 +501,8 @@ test('a member creates, shares, re-times and revokes a public link', async ({ pa
 		await page.keyboard.press('Escape');
 		await expect(sheet).toBeHidden();
 		await expect(page.getByRole('button', { name: 'Shared publicly' })).toBeVisible();
+		// The reader's own active link says the recipe is public: nothing to ask.
+		expect(reads).toBe(0);
 
 		// Revoking lives in the row, behind the existing confirmation.
 		await page.getByRole('button', { name: 'Shared publicly' }).click();
@@ -567,6 +573,50 @@ test('the marker and the colophon open the Link tab', async ({ page }) => {
 		await page.getByRole('button', { name: 'Pass on' }).click();
 		await expect(sheet.getByRole('radio', { name: 'Image', exact: true })).toBeChecked();
 	} finally {
+		await setPublicShares(page, false);
+	}
+});
+
+test('another member sees that the recipe is shared publicly, without a way to the link', async ({
+	page,
+	browser
+}) => {
+	await signIn(page);
+	const title = `Seen by all ${uniqueToken()}`;
+	const recipe = await createRecipe(page, { ...loadFixture(0), title });
+	const memberContext = await browser.newContext();
+	try {
+		await setPublicShares(page, true);
+		const share = await createPublicShare(page, recipe.id);
+		const member = await memberContext.newPage();
+		await signIn(member, await createFreshUser(member));
+		await member.goto(`/recipes/${recipe.slug}`);
+		await expect(member.getByText('Shared publicly', { exact: true })).toBeVisible();
+		await expect(member.getByRole('button', { name: 'Shared publicly' })).toHaveCount(0);
+		await expect(member.getByRole('button', { name: 'Manage link' })).toHaveCount(0);
+		const answer = await member.request.get(`/api/v1/recipes/${recipe.id}`);
+		expect(await answer.text()).not.toContain(share.path.replace('/s/', ''));
+		// Their own list of links stays their own.
+		await member.goto('/settings/shares');
+		await expect(member.getByRole('heading', { name: 'Shared links' }).first()).toBeVisible();
+		await expect(member.getByText(title)).toHaveCount(0);
+
+		// Revoking takes it from the sharer's own page at once, but a second
+		// member's link keeps the recipe public, now as a bare fact for them too.
+		await createPublicShare(member, recipe.id);
+		await page.goto(`/recipes/${recipe.slug}`);
+		await page.getByRole('button', { name: 'Shared publicly' }).click();
+		const sheet = page.getByRole('dialog', { name: 'Pass on recipe' });
+		await sheet.getByRole('button', { name: 'Revoke' }).click();
+		await page
+			.getByRole('dialog', { name: 'Revoke public link?' })
+			.getByRole('button', { name: 'Revoke' })
+			.click();
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('button', { name: 'Shared publicly' })).toHaveCount(0);
+		await expect(page.getByText('Shared publicly', { exact: true })).toBeVisible();
+	} finally {
+		await memberContext.close();
 		await setPublicShares(page, false);
 	}
 });

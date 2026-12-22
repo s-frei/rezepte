@@ -10,7 +10,6 @@
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ChefHat from '@lucide/svelte/icons/chef-hat';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
-	import Globe from '@lucide/svelte/icons/globe';
 	import LibraryBig from '@lucide/svelte/icons/library-big';
 	import Link from '@lucide/svelte/icons/link';
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
@@ -40,6 +39,7 @@
 	import RecipeColophon from '#lib/components/recipe/RecipeColophon.svelte';
 	import RecipeByline from '#lib/components/recipe/RecipeByline.svelte';
 	import { HIT44 } from '#lib/components/recipe/TastyButton.svelte';
+	import PublicMarkers from '#lib/components/recipe/PublicMarkers.svelte';
 	import RecipeListDialog from '#lib/components/recipe/RecipeListDialog.svelte';
 	import RecipeView from '#lib/components/recipe/RecipeView.svelte';
 	import ShareSheet from '#lib/components/recipe/ShareSheet.svelte';
@@ -148,6 +148,23 @@
 	// exactly what lets the tag-row marker and the colophon line below update
 	// without a reload.
 	let share: PublicShare | null = $derived(data.share);
+	// Whether any link serves the recipe, as every member sees it. The reader's
+	// own link changes that, but only the service knows of somebody else's.
+	let served = $derived(recipe?.public ?? false);
+	async function setShare(next: PublicShare | null) {
+		share = next;
+		const { id, slug } = recipe;
+		// What the change alone says, until the service has answered.
+		served = next?.status === 'active';
+		// An active link of the reader's own settles it; only without one does somebody else's count.
+		if (served) return;
+		try {
+			const fresh = await getRecipeBySlug(slug);
+			if (recipe?.id === id && share === next) served = fresh.public;
+		} catch {
+			// The next visit tells.
+		}
+	}
 	let passOnOpen = $state(false);
 	// The sheet's tab on opening; unset, it opens on the tab this device used last.
 	let passOnTab = $state<'image' | 'link' | 'pdf'>();
@@ -626,24 +643,9 @@
 				/>
 			{/snippet}
 			{#snippet kicker()}
-				<!-- The viewer's own public link, at a glance: in the tag row rather
-				     than beside the title, so it wraps with the tags instead of
-				     pushing the title into the photo. Outlined, so it never reads as
-				     one more tag; the colophon below carries the details. -->
-				{#if share}
-					<!-- eslint-disable-next-line design/raw-button-look -- a share-state chip that sits in the tag row at tag size, with its own status border -->
-					<button
-						type="button"
-						onclick={manageShare}
-						class="{HIT44} inline-flex items-center gap-1.5 rounded-pill border px-3 py-0.5 text-caption font-semibold transition hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary {share.status ===
-						'active'
-							? 'border-primary text-accent-foreground dark:text-primary'
-							: 'border-border text-text-muted'}"
-					>
-						<Globe class="size-3.5" aria-hidden="true" />
-						{m.public_share_marker()}
-					</button>
-				{/if}
+				<!-- In the tag row rather than beside the title, so it wraps with the
+				     tags instead of pushing the title into the photo. -->
+				<PublicMarkers {share} isPublic={served} onmanage={manageShare} />
 			{/snippet}
 			{#snippet belowSource()}
 				{#if recipe.collections.length || recipe.usedIn.length}
@@ -715,7 +717,7 @@
 		attribution={settings?.publicShareAttribution ?? true}
 		{settings}
 		linkUrl={() => shareable?.url ?? location.href}
-		bind:share
+		bind:share={() => share, setShare}
 		{canCreateShare}
 		sharingOff={settings?.publicShares === false}
 		defaultDays={settings?.publicShareDefaultDays ?? null}

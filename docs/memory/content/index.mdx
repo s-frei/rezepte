@@ -15,7 +15,7 @@ description: How to use this documentation when working on Rezepte
 
 A self-hosted recipe manager for the people you cook with: a Go service serving a bundled SvelteKit SPA, SQLite for storage, sessions for login. The UI is English or German, per account; everything in the repository is American English ([Language](/conventions/language)). [Architecture overview](/architecture/overview) shows how `service/`, `frontend/` and `docs/` fit together.
 
-**An instance serves whoever its admins invite: one household, friends, several households at once.** Everyone on it sees the recipes with their comments and tasty marks, the people list and the instance settings. What a person makes for themselves (a favorite, a shopping list, a meal plan) is theirs and reaches others only by invitation, as [shopping lists](/features/shopping-list-sharing) do. API tokens and public links belong to their issuer, though admins can list and revoke them. A new feature that stores personal data gets its sharing decided explicitly with the project's owner, never inferred as "everyone" from how recipes work.
+**An instance serves whoever its admins invite: a household, friends or several households.** Everyone on it sees the recipes with their comments and tasty marks, the people list and the instance settings. What a person makes for themselves (a favorite, a shopping list, a meal plan) is theirs and reaches others only by invitation, as [shopping lists](/features/shopping-list-sharing) do. API tokens and public links belong to their issuer, though admins can list and revoke them; everyone sees that a recipe is public. A new feature that stores personal data gets its sharing decided with the project's owner, never inferred from how recipes work.
 
 ## Where to look
 
@@ -26,16 +26,17 @@ Read the page for the thing you change first, and leave it saying the new thing 
 | A feature's behavior | its page under `features/`, then the architecture page it links |
 | An API endpoint, a refusal code | [HTTP API](/architecture/api), [API errors](/architecture/api-errors), [Add an API endpoint](/howtos/add-endpoint) |
 | A mail or a push Rezepte sends | [Email](/features/email), [Mail templates](/features/email-templates), [Notifications](/features/notifications), [Add a notification kind](/howtos/add-a-notification-kind), [Push](/features/push), [New-recipes digest](/features/recipe-digest), [Account links](/features/account-links) for setup, reset and confirmation mails |
-| A new recipe or step field | [Add a field to a recipe or step](/howtos/add-a-recipe-field), [Linked recipes](/features/linked-recipes) |
+| A new recipe or step field | [Add a field to a recipe or step](/howtos/add-a-recipe-field) |
+| A recipe linked in another | [Linked recipes](/features/linked-recipes) and its siblings |
 | Search, overview, ingredient search | [Recipe search](/features/recipe-search), [Search plate](/features/search-plate), [Ingredient search](/features/ingredient-search), [Focusing a card in the tick row](/features/ingredient-search-page) |
 | Collections | [Collections](/features/collections) and its siblings |
 | Shopping lists, meal plans, live updates | [Shopping lists](/features/shopping-lists), [Importing a list from text](/features/shopping-list-import), [Meal plan](/features/meal-plan), [The plan page](/features/meal-plan-week), [Plan to shopping list](/features/meal-plan-shopping), [Live updates](/features/live-updates) |
 | A table, a migration, a query | [Data model](/architecture/data-model), [Add a database migration](/howtos/add-migration), [Add a sqlc query](/howtos/add-query) |
-| A component, a page, a layout | [Design system](/architecture/design-system), [Controls](/architecture/design-controls), [Choices](/architecture/design-choices), [Layout](/architecture/design-layout), [Dialogs and sheets](/architecture/design-dialogs-and-sheets), [Svelte conventions](/conventions/svelte), [Drag and drop](/conventions/drag-and-drop), [Add a UI component](/howtos/add-component), [Add a route](/howtos/add-route) (also for a page that opens without signing in) |
+| A component, a page, a layout | [Design system](/architecture/design-system), [Controls](/architecture/design-controls), [Choices](/architecture/design-choices), [Layout](/architecture/design-layout), [Dialogs and sheets](/architecture/design-dialogs-and-sheets), [Svelte conventions](/conventions/svelte), [Drag and drop](/conventions/drag-and-drop), [Add a UI component](/howtos/add-component), [Add a route](/howtos/add-route) (public too) |
 | A form field's limit, message or error | [Add a validated field](/howtos/add-a-validated-field), [Forms](/architecture/design-forms) |
 | Sign-in, sessions, the people list, roles, who may do what to whom | [Users and authentication](/features/users-and-auth), [Roles](/features/roles), [People](/features/people), [Editing rights](/features/editing-rights) |
 | API tokens, MCP, public links, single sign-on | [API tokens](/features/api-tokens), [MCP](/features/mcp), [Public shares](/features/public-shares), [OIDC](/features/oidc) |
-| Navigation, page changes, back and forth | [Leaving a finished page](/architecture/design-app-shell#leaving-a-finished-page) (`leaveTo`), [Back closes the top layer](/architecture/design-dialogs-and-sheets#back-and-focus), [View transitions](/architecture/design-motion#view-transitions), [Page change](/architecture/design-motion#page-change) (a navigation during a running one is `held`), [Overlapping requests](/conventions/svelte#overlapping-requests) |
+| Navigation, page changes, back and forth | [Leaving a finished page](/architecture/design-app-shell#leaving-a-finished-page) (`leaveTo`), [Back closes the top layer](/architecture/design-dialogs-and-sheets#back-and-focus), [View transitions](/architecture/design-motion#view-transitions), [Page change](/architecture/design-motion#page-change), [Overlapping requests](/conventions/svelte#overlapping-requests) |
 | Checking a UI change, handing over a demo | [Verify UI with Playwright](/howtos/verify-ui), [Run the end-to-end tests](/howtos/run-e2e), [Hand a running demo to the owner](/howtos/hand-over-a-demo), [Keep the user docs in step with the UI](/howtos/update-user-docs) |
 | UI copy, languages | [Add a translation](/howtos/add-translation), [Add a language](/howtos/add-language), [Languages](/features/languages) |
 | Importing recipes from links, text or photos | [Recipe import](/features/recipe-import), [Recipe text format](/features/recipe-text-format), [Photo scan](/features/photo-scan), [A scan run](/features/photo-scan-run), [Scan jobs](/features/scan-jobs), [Add an import language](/howtos/add-an-import-language) |
@@ -57,7 +58,7 @@ Every how-to is listed in [How-tos](/howtos).
 
 ## Repository map
 
-Each folder's owner:
+Folder owners:
 
 - `service/`, `frontend/`, `docs/` – [Architecture overview](/architecture/overview#packages)
 - `mise/` and `mise.toml` – [Toolchain](/architecture/toolchain)

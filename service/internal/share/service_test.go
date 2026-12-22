@@ -62,6 +62,7 @@ func setup(t *testing.T) *env {
 	}
 	e.shares = share.NewService(conn, st, users)
 	e.shares.SetClock(func() time.Time { return e.clock })
+	recipes.SetPublicLookup(e.shares.Serving)
 	return e
 }
 
@@ -540,5 +541,144 @@ func TestRetimeOfAnothersShare(t *testing.T) {
 	e.clock = e.clock.Add(8 * 24 * time.Hour)
 	if _, err := e.shares.Retime(ctx, e.member, theirs.ID, new(7)); !errors.Is(err, share.ErrNotFound) {
 		t.Errorf("own-expired: err = %v, want ErrNotFound", err)
+	}
+}
+
+// isPublic is what every reader's copy of the recipe says.
+func (e *env) isPublic(t *testing.T, id string) bool {
+	t.Helper()
+	r, err := e.recipes.ByID(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r.Public
+}
+
+// TestPublicFlagFollowsServing: a recipe is public exactly while a link
+// serves it, so a dormant or ended link never claims it.
+func TestPublicFlagFollowsServing(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	admin := e.admin(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(what string, public bool) {
+		t.Helper()
+		if got := e.isPublic(t, e.recipe.ID); got != public {
+			t.Errorf("%s: public = %v, want %v", what, got, public)
+		}
+	}
+	want("before any link", false)
+	sh, err := e.shares.Create(ctx, e.member, e.recipe.ID, nil)
+	must(err)
+	want("shared", true)
+
+	must(e.settings.SetPublicShares(ctx, e.owner, false))
+	want("sharing off", false)
+	must(e.settings.SetPublicShares(ctx, e.owner, true))
+	want("sharing on again", true)
+
+	_, err = e.users.SetCanSharePublicly(ctx, admin, e.member.ID, false)
+	must(err)
+	want("the right withdrawn", false)
+	_, err = e.users.SetCanSharePublicly(ctx, admin, e.member.ID, true)
+	must(err)
+
+	must(e.settings.SetShareLifetimes(ctx, e.owner, nil, new(1)))
+	e.clock = e.clock.Add(48 * time.Hour)
+	want("past the maximum", false)
+	_, err = e.shares.Retime(ctx, e.member, sh.ID, new(1))
+	must(err)
+	want("re-timed", true)
+	e.clock = e.clock.Add(48 * time.Hour)
+	want("expired", false)
+
+	must(e.settings.SetShareLifetimes(ctx, e.owner, nil, nil))
+	sh, err = e.shares.Create(ctx, e.member, e.recipe.ID, nil)
+	must(err)
+	want("shared anew", true)
+	// A second member's link keeps the recipe public after the first one goes.
+	_, err = e.shares.Create(ctx, admin, e.recipe.ID, nil)
+	must(err)
+	must(e.shares.Revoke(ctx, e.member, sh.ID))
+	want("one of two links revoked", true)
+	must(e.shares.RevokeAll(ctx, admin))
+	want("all revoked", false)
+}
+
+func TestServingBatches(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	ids := []string{e.recipe.ID}
+	for _, title := range []string{"Harissa", "Hefeteig"} {
+		r, err := e.recipes.Create(ctx, e.member.ID, recipe.Input{Title: title, Servings: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, r.ID)
+	}
+	if _, err := e.shares.Create(ctx, e.member, ids[1], nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.shares.Serving(ctx, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !got[ids[1]] {
+		t.Errorf("serving = %v, want only %s", got, ids[1])
+	}
+}
+
+// TestServingWithADormantLinkBeside: one link that serves makes the recipe
+// public, whichever of two members' links is read first.
+func TestServingWithADormantLinkBeside(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	admin := e.admin(t)
+	other, err := e.users.Create(ctx, user.CreateParams{Username: "ben", Password: "pw", Role: user.RoleUser})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := e.recipes.Create(ctx, e.member.ID, recipe.Input{Title: "Harissa", Servings: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{e.recipe.ID, second.ID}
+	for id, order := range map[string][]user.User{ids[0]: {e.member, other}, ids[1]: {other, e.member}} {
+		for _, u := range order {
+			if _, err := e.shares.Create(ctx, u, id, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, dormant := range []user.User{e.member, other} {
+		if _, err := e.users.SetCanSharePublicly(ctx, admin, dormant.ID, false); err != nil {
+			t.Fatal(err)
+		}
+		got, err := e.shares.Serving(ctx, ids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !got[ids[0]] || !got[ids[1]] {
+			t.Errorf("%s's links dormant: serving = %v, want both recipes", dormant.Username, got)
+		}
+		if _, err := e.users.SetCanSharePublicly(ctx, admin, dormant.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestPublicLookupFailureIsNotPrivate: a recipe never claims to be private
+// because the question could not be answered.
+func TestPublicLookupFailureIsNotPrivate(t *testing.T) {
+	e := setup(t)
+	broken := errors.New("broken")
+	e.recipes.SetPublicLookup(func(context.Context, []string) (map[string]bool, error) { return nil, broken })
+	if _, err := e.recipes.ByID(context.Background(), e.recipe.ID); !errors.Is(err, broken) {
+		t.Errorf("err = %v, want the lookup's", err)
 	}
 }

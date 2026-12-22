@@ -29,6 +29,7 @@ type Service struct {
 	imageDir string // "" disables image directory cleanup on Delete
 	notifier CommentNotifier
 	tasty    TastyNotifier
+	public   PublicLookup
 }
 
 // NewService returns a Service backed by conn. imageDir tells Delete where
@@ -54,6 +55,26 @@ type TastyNotifier interface {
 
 // SetTastyNotifier hands every new tasty mark to n; nil (the default) is off.
 func (s *Service) SetTastyNotifier(n TastyNotifier) { s.tasty = n }
+
+// PublicLookup reports which of the recipes a public link serves right now,
+// so not by one that is paused, limited or expired.
+type PublicLookup func(ctx context.Context, recipeIDs []string) (map[string]bool, error)
+
+// SetPublicLookup tells recipes whether they are public; with nil (the
+// default) none is.
+func (s *Service) SetPublicLookup(f PublicLookup) { s.public = f }
+
+// publicOf is the lookup's answer for ids; empty without one.
+func (s *Service) publicOf(ctx context.Context, ids ...string) (map[string]bool, error) {
+	if s.public == nil {
+		return nil, nil
+	}
+	public, err := s.public(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("look up public recipes: %w", err)
+	}
+	return public, nil
+}
 
 // SetClock overrides the time source. Intended for tests and the demo seed.
 func (s *Service) SetClock(now func() time.Time) { s.now = now }
@@ -560,6 +581,10 @@ func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 	if err != nil {
 		return Recipe{}, err
 	}
+	public, err := s.publicOf(ctx, row.ID)
+	if err != nil {
+		return Recipe{}, err
+	}
 	tagNames, err := s.q.ListTagNamesByRecipe(ctx, row.ID)
 	if err != nil {
 		return Recipe{}, fmt.Errorf("list tags: %w", err)
@@ -630,6 +655,7 @@ func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 		LinkedRecipes: linked,
 		UsedIn:        usedIn,
 		CannotLink:    cannotLink,
+		Public:        public[row.ID],
 	}, nil
 }
 

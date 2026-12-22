@@ -8,6 +8,7 @@ A member shares a recipe with people outside the instance through a link that op
 <Callout type="warn" title="Traps">
 
 - Never return `recipe.Recipe` to a stranger; the public API answers its own `PublicRecipe` ([The public API](#the-public-api)).
+- A new field on a recipe's answer must not name who shared it ([Who sees that a recipe is public](#who-sees-that-a-recipe-is-public)).
 - Every token that serves nothing must answer the identical `404` ([The public API](#the-public-api)).
 - On create, the existing-link `409` is checked before `days` ([Creating a link](#creating-a-link)).
 
@@ -50,6 +51,10 @@ A member shares a recipe with people outside the instance through a link that op
 - `GET /api/v1/shares` lists the caller's links; `?all=true` (admin) everyone's.
 - `PATCH /api/v1/shares/{id}` (retime-share) restarts the lifetime from now (`Service.Retime` sets `starts_at`). It checks in `Create`'s order: a paused link gets the same `403`, and an unknown, foreign or own-expired id a `404`.
 - `DELETE /api/v1/shares/{id}` revokes one's own link or, as an admin, anybody's; `DELETE /api/v1/shares` (admin) revokes all.
+
+### Who sees that a recipe is public
+
+**Every signed-in member learns that a recipe is public, and only the link's creator and admins learn whose link it is.** `Recipe.public` says that some link serves the recipe right now; the address, the expiry and the sharer stay on the management routes. `recipe.Service` asks through `SetPublicLookup`, which `main.go` points at `Service.Serving`, so a paused, limited or expired link does not count. Without a lookup nothing is public, as in the demo seed.
 
 ### The public API
 

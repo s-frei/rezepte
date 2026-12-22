@@ -196,6 +196,9 @@ type Recipe struct {
 	LinkedRecipes []LinkedRecipe `json:"linkedRecipes" nullable:"false" doc:"The recipes its lines link, each once in the order of first use; a link of theirs is not followed"`
 	UsedIn        []Ref          `json:"usedIn" nullable:"false" doc:"The recipes with a line that links this one, by title"`
 	CannotLink    []string       `json:"cannotLink" nullable:"false" doc:"Ids of every recipe that links this one, directly or through others; linking one of them from here would close a circle"`
+	// Public is the same for every caller, so that everyone learns what a
+	// stranger may read; it never says who shared it.
+	Public bool `json:"public" doc:"Whether a public link serves this recipe right now. Says nothing about who shared it."`
 }
 
 // Ref names another recipe: enough to show it and link to it. Not RecipeRef:

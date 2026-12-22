@@ -210,6 +210,8 @@ export type Recipe = RecipeInput & {
 	usedIn: RecipeRef[];
 	/** Ids of every recipe that leads here through any chain: linking one would close a circle. */
 	cannotLink: string[];
+	/** Whether a public link serves this recipe right now, whoever made it. */
+	public: boolean;
 };
 
 /** A collection a recipe sits in, as the recipe page lists it. */

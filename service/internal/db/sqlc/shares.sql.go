@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"strings"
 )
 
 const createShare = `-- name: CreateShare :one
@@ -211,6 +212,60 @@ func (q *Queries) ListAllShares(ctx context.Context) ([]ListAllSharesRow, error)
 			&i.RecipeTitle,
 			&i.CreatorDisplayName,
 			&i.CreatorColor,
+			&i.CreatorCanSharePublicly,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listShareTermsForRecipes = `-- name: ListShareTermsForRecipes :many
+SELECT s.recipe_id, s.starts_at, s.expires_at, u.can_share_publicly AS creator_can_share_publicly
+FROM shares s
+JOIN users u ON u.id = s.created_by
+WHERE s.recipe_id IN (/*SLICE:recipe_ids*/?)
+`
+
+type ListShareTermsForRecipesRow struct {
+	RecipeID                string
+	StartsAt                string
+	ExpiresAt               *string
+	CreatorCanSharePublicly bool
+}
+
+// What decides whether a link to one of these recipes serves it right now;
+// covered by the unique index on (recipe_id, created_by).
+func (q *Queries) ListShareTermsForRecipes(ctx context.Context, recipeIds []string) ([]ListShareTermsForRecipesRow, error) {
+	query := listShareTermsForRecipes
+	var queryParams []interface{}
+	if len(recipeIds) > 0 {
+		for _, v := range recipeIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", strings.Repeat(",?", len(recipeIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListShareTermsForRecipesRow{}
+	for rows.Next() {
+		var i ListShareTermsForRecipesRow
+		if err := rows.Scan(
+			&i.RecipeID,
+			&i.StartsAt,
+			&i.ExpiresAt,
 			&i.CreatorCanSharePublicly,
 		); err != nil {
 			return nil, err

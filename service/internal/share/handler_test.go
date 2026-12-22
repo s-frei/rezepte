@@ -85,6 +85,7 @@ func newStack(t *testing.T) *stack {
 	s.images = image.NewService(conn, imageDir)
 	s.shares = share.NewService(conn, s.settings, users)
 	s.shares.SetClock(func() time.Time { return s.clock })
+	s.recipes.SetPublicLookup(s.shares.Serving)
 	s.recipe = s.newRecipe(t, "Asiatischer Gurkensalat")
 
 	cfg, _ := config.LoadFrom(map[string]string{})
@@ -97,6 +98,7 @@ func newStack(t *testing.T) *stack {
 		ShellHeaders:    share.ShellHeaders,
 	})
 	auth.Register(srv.API(), sessions, auth.NewDevice(make([]byte, 32)), false)
+	recipe.Register(srv.API(), s.recipes)
 	share.Register(srv.API(), s.shares)
 	s.avatars = avatar.NewService(conn, filepath.Join(t.TempDir(), "avatars"), s.images)
 	share.RegisterPublic(srv.API(), s.shares, s.recipes, s.images, s.avatars)
@@ -456,5 +458,32 @@ func TestRetimeShare(t *testing.T) {
 	rec = s.do(http.MethodPatch, path, `{"days":7}`, mia)
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"reason":"not-allowed"`) {
 		t.Errorf("withdrawn right: %d %s, want 403 not-allowed", rec.Code, rec.Body.String())
+	}
+}
+
+// TestPublicFlagIsForEveryone: every signed-in reader learns that the recipe
+// is public, and nobody but its sharer learns who shared it or the address.
+func TestPublicFlagIsForEveryone(t *testing.T) {
+	s := newStack(t)
+	jonas, err := s.users.Create(context.Background(), user.CreateParams{Username: "jonas", Password: "pw", Role: user.RoleUser})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The admin shares mia's recipe, so the answer names the sharer nowhere else.
+	sh := s.create(t, s.login(t, s.admin), s.recipe.ID, `{"days":null}`)
+	for _, u := range []user.User{jonas, s.member, s.admin, s.owner} {
+		rec := s.do(http.MethodGet, "/api/v1/recipes/"+s.recipe.ID, "", s.login(t, u))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", u.Username, rec.Code, rec.Body.String())
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, `"public":true`) {
+			t.Errorf("%s does not learn that the recipe is public: %s", u.Username, body)
+		}
+		for _, secret := range []string{s.admin.ID, s.admin.Username, tokenOf(sh), sh.ID} {
+			if strings.Contains(body, secret) {
+				t.Errorf("%s reads %q: %s", u.Username, secret, body)
+			}
+		}
 	}
 }

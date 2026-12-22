@@ -290,6 +290,7 @@ describe('fromRecipe', () => {
 			linkedRecipes: [],
 			usedIn: [],
 			cannotLink: [],
+			public: false,
 			tastyBy: [],
 			tasty: false,
 			locked: false,

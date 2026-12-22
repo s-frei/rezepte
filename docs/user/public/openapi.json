@@ -6588,6 +6588,10 @@
               "null"
             ]
           },
+          "public": {
+            "description": "Whether a public link serves this recipe right now. Says nothing about who shared it.",
+            "type": "boolean"
+          },
           "servings": {
             "format": "int64",
             "maximum": 99,
@@ -6693,6 +6697,7 @@
           "linkedRecipes",
           "usedIn",
           "cannotLink",
+          "public",
           "title",
           "description",
           "servings",

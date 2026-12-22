@@ -11,6 +11,14 @@ FROM shares s
 JOIN users u ON u.id = s.created_by
 WHERE s.token = ?;
 
+-- What decides whether a link to one of these recipes serves it right now;
+-- covered by the unique index on (recipe_id, created_by).
+-- name: ListShareTermsForRecipes :many
+SELECT s.recipe_id, s.starts_at, s.expires_at, u.can_share_publicly AS creator_can_share_publicly
+FROM shares s
+JOIN users u ON u.id = s.created_by
+WHERE s.recipe_id IN (sqlc.slice(recipe_ids));
+
 -- name: GetShareByRecipeAndCreator :one
 SELECT * FROM shares WHERE recipe_id = ? AND created_by = ?;
 

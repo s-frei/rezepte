@@ -35,7 +35,7 @@ The public link is created and managed in one place: the **Link** tab of the rec
 
 **The ticket (`ShareTicket.svelte`) previews what is passed on and is decorative (`aria-hidden`).** The choice rows and a chip under it state its audience and time, and an `sr-only` line beside it the title and the address.
 
-**The "Shared publicly" marker in the tag row and the colophon line open the sheet straight on its Link tab.** Both describe the viewer's own link and nobody else's: the page asks `get-my-public-share`, so another member's link to the same recipe shows only under Shared links.
+**The "Shared publicly" marker in the tag row and the colophon line open the sheet straight on its Link tab.** Both describe the viewer's own link, from `get-my-public-share`. Under somebody else's link the marker is the same words and no button. `PublicMarkers.svelte` draws both. After a create or revoke the page reads `public` again, since only the service knows whether another member's link still serves.
 
 ### Fitting a phone sheet
 
@@ -61,4 +61,4 @@ The public link is created and managed in one place: the **Link** tab of the rec
 ## Limits
 
 - The audience choice is not remembered between openings of the sheet.
-- The recipe page never shows somebody else's public link to the recipe ([The ticket and the entry points](#the-ticket-and-the-entry-points)).
+- The recipe page says that somebody else shared the recipe, never who or at which address ([Who sees it](/features/public-shares#who-sees-that-a-recipe-is-public)).

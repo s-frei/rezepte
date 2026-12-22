@@ -368,15 +368,52 @@ func (s *Service) Resolve(ctx context.Context, token string) (string, bool, erro
 	if err != nil {
 		return "", false, fmt.Errorf("get settings: %w", err)
 	}
-	_, startsAt, expiresAt, err := parseTimes(row.CreatedAt, row.StartsAt, row.ExpiresAt)
-	if err != nil {
+	serving, err := serves(row.StartsAt, row.ExpiresAt, row.CreatorCanSharePublicly, st, s.now())
+	if err != nil || !serving {
 		return "", false, err
 	}
-	_, _, serving := evaluate(startsAt, expiresAt, st.PublicShares, row.CreatorCanSharePublicly, st.PublicShareMaxDays, s.now())
-	if !serving {
-		return "", false, nil
-	}
 	return row.RecipeID, true, nil
+}
+
+// Serving reports which of the recipes ids a link serves right now, whoever
+// made it; it is the recipe service's PublicLookup.
+func (s *Service) Serving(ctx context.Context, ids []string) (map[string]bool, error) {
+	serving := map[string]bool{}
+	if len(ids) == 0 {
+		return serving, nil
+	}
+	rows, err := s.q.ListShareTermsForRecipes(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list share terms: %w", err)
+	}
+	if len(rows) == 0 {
+		return serving, nil
+	}
+	st, err := s.settings.Get(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get settings: %w", err)
+	}
+	now := s.now()
+	for _, row := range rows {
+		ok, err := serves(row.StartsAt, row.ExpiresAt, row.CreatorCanSharePublicly, st, now)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			serving[row.RecipeID] = true
+		}
+	}
+	return serving, nil
+}
+
+// serves reports whether a stored link serves its recipe at now.
+func serves(startsAt string, expiresAt *string, creatorAllowed bool, st settings.Settings, now time.Time) (bool, error) {
+	_, starts, expires, err := parseTimes(startsAt, startsAt, expiresAt)
+	if err != nil {
+		return false, err
+	}
+	_, _, serving := evaluate(starts, expires, st.PublicShares, creatorAllowed, st.PublicShareMaxDays, now)
+	return serving, nil
 }
 
 // Sweep deletes shares whose own expiry has passed. A link dormant only
