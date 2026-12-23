@@ -32,7 +32,7 @@ Go tests use the standard library only and run against the real database and the
 
 ## Cache and temporary files
 
-**`GOFLAGS=-trimpath` in the root `mise.toml` keeps the checkout's path out of Go's cache keys**, so every worktree reuses the build and test results of the others. Without the flag each checkout adds its own copy of every package, and Go's cache has no size limit. So start `go` through `mise run` or `mise exec`, never bare. A debugger needs a path mapping, because the binary then holds module paths.
+**`GOFLAGS=-trimpath` in the root `mise.toml` keeps the checkout's path out of Go's cache keys**, so every worktree reuses the build and test results of the others. Without the flag each checkout adds its own copy of every package, and Go's cache has no size limit: `//service:test` warns above 30 GB and names the command that empties it. So start `go` through `mise run` or `mise exec`, never bare. A debugger needs a path mapping, because the binary then holds module paths.
 
 **`GOTMPDIR` is `.gotmp/` in the checkout, and `//service:test` points `TMPDIR` there too.** Go deletes its work directory only when it exits by itself: a killed `go test` leaves it behind, with every `t.TempDir` and the upload files of the handler tests. `//service:test` first deletes whatever is older than two hours. Only `.gotmp/.gitignore` is tracked, so the directory exists in every checkout and on CI.
 

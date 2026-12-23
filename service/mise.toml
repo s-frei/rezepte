@@ -26,9 +26,14 @@ description = "Run Go tests"
 # work directory only when it exits by itself, and a run that was killed keeps
 # hundreds of megabytes. Two hours spares every run still going. TMPDIR sends
 # t.TempDir and the server's upload spooling to the same place.
+#
+# The second only warns: Go's build cache has no size limit and Go deletes
+# just what went unused for five days. Emptying it makes every worktree
+# rebuild, so that stays a person's call.
 usage = 'arg "[args]..." var=#true help="Appended to go test ./...: -run TestName, -v, -count=1 or other test flags"'
 run = [
     """find "$GOTMPDIR" -mindepth 1 -maxdepth 1 ! -name .gitignore -mmin +120 -exec rm -rf {} +""",
+    """kb="$(du -sk "$(go env GOCACHE)" 2>/dev/null | cut -f1)"; [ "${kb:-0}" -lt 31457280 ] || echo "//service:test: Go's build cache holds $((kb / 1048576)) GB; while no other build runs, empty it with: mise exec -- go clean -cache" >&2""",
     """TMPDIR="$GOTMPDIR" go test ./...{% for a in usage.args %} {{ a | quote }}{% endfor %}""",
 ]
 
