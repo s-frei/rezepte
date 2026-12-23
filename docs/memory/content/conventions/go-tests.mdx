@@ -9,6 +9,7 @@ Go tests use the standard library only and run against the real database and the
 
 - Go's test cache does not see a file a test opens outside `service/` ([Inputs outside the module](#inputs-outside-the-module)).
 - `httptest.ResponseRecorder` shows a streaming handler nothing ([Streaming responses](#streaming-responses)).
+- A killed `go test` deletes none of its files, and a `go` command outside mise fills the cache for itself alone ([Cache and temporary files](#cache-and-temporary-files)).
 
 </Callout>
 
@@ -18,7 +19,7 @@ Go tests use the standard library only and run against the real database and the
 - **Database tests run against a real migrated database** from `dbtest.Open(t)` in `service/internal/db/dbtest/`, never a mock or a hand-built schema. [Data model](/architecture/data-model) owns what it opens.
 - **Handler tests build the real server**: `httpserver.New` with `auth.Middleware`, the package's `Register` and a `dbtest.Open(t)` database, driven through `srv.Handler()` with `net/http/httptest`, so every request passes the production middleware. `humatest` skips the middleware; only a test of a schema, validator or middleware on its own uses it.
 - **A test that costs seconds calls `t.Parallel()`**; one that swaps package-level state stays serial.
-- **`//service:test` runs `go test -trimpath`**, so a new worktree reuses the main checkout's results.
+- **Every `go` command under mise shares one cache across the worktrees and keeps its work files in the checkout** ([Cache and temporary files](#cache-and-temporary-files)).
 - **`check` runs without `-race`.** Run `go test -race` on the packages with real concurrency that you touched: `internal/oidc`, `internal/auth`, `internal/user` and `internal/userapi`. Never run it on `./...`, where argon2 and the demo's image rendering crawl.
 
 ## Streaming responses
@@ -28,3 +29,11 @@ Go tests use the standard library only and run against the real database and the
 ## Inputs outside the module
 
 **A Go test reads a file outside `service/` through a relative symlink in its package's `testdata/`.** Go keys the test cache only on files inside the module, so a direct read answers `ok (cached)` after the file changed. Under `testdata/` Go stats the link's target. After a Go upgrade, check it still works: run `mise run //service:test` twice, `touch frontend/messages/en.json`, run again; `mail`, `ai`, `recipeimport` and `i18n` must rerun.
+
+## Cache and temporary files
+
+**`GOFLAGS=-trimpath` in the root `mise.toml` keeps the checkout's path out of Go's cache keys**, so every worktree reuses the build and test results of the others. Without the flag each checkout adds its own copy of every package, and Go's cache has no size limit. So start `go` through `mise run` or `mise exec`, never bare. A debugger needs a path mapping, because the binary then holds module paths.
+
+**`GOTMPDIR` is `.gotmp/` in the checkout, and `//service:test` points `TMPDIR` there too.** Go deletes its work directory only when it exits by itself: a killed `go test` leaves it behind, with every `t.TempDir` and the upload files of the handler tests. `//service:test` first deletes whatever is older than two hours. Only `.gotmp/.gitignore` is tracked, so the directory exists in every checkout and on CI.
+
+**While working, test the package you touched** with `mise exec -- go test ./internal/<package>/` in `service/`; the whole suite runs once, in `mise run check` before the commit.

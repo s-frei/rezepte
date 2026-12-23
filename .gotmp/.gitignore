@@ -1,0 +1,3 @@
+# Go's work directory (GOTMPDIR in mise.toml); only this file is tracked.
+*
+!.gitignore

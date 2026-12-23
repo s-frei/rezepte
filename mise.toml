@@ -57,6 +57,14 @@ RZP_MAILPIT_UI_PORT   = "{{ 8025 + (vars.REZEPTE_PORT_OFFSET | default(value='0'
 RZP_AI_URL   = "http://localhost:11434/v1"
 RZP_AI_MODEL = "gemma4:e4b"
 RZP_AI_NAME  = "Gemma"
+# -trimpath keeps the checkout's directory out of Go's build and test cache
+# keys, so every worktree shares one set of cache entries instead of adding
+# its own. GOTMPDIR keeps what a killed `go test` or `go run` leaves behind
+# inside the checkout, where //service:test deletes it, instead of in the
+# system temp directory, where nothing does -
+# docs/memory/content/conventions/go-tests.mdx#cache-and-temporary-files.
+GOFLAGS  = "-trimpath"
+GOTMPDIR = "{{ config_root }}/.gotmp"
 
 [tasks.setup]
 description = "Install all dependencies and the Playwright browsers"

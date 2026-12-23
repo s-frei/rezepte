@@ -22,11 +22,15 @@ watchexec --restart --exts go --ignore 'internal/web/dist/**' -- go run ./cmd/re
 
 [tasks.test]
 description = "Run Go tests"
-# -trimpath keeps the checkout's directory out of the test cache key, so a
-# new worktree reuses the results the main checkout already has instead of
-# rerunning every package.
-usage = 'arg "[args]..." var=#true help="Appended to go test -trimpath ./...: -run TestName, -v, -count=1 or other test flags"'
-run = "go test -trimpath ./...{% for a in usage.args %} {{ a | quote }}{% endfor %}"
+# The first command deletes what earlier runs left in GOTMPDIR: Go removes its
+# work directory only when it exits by itself, and a run that was killed keeps
+# hundreds of megabytes. Two hours spares every run still going. TMPDIR sends
+# t.TempDir and the server's upload spooling to the same place.
+usage = 'arg "[args]..." var=#true help="Appended to go test ./...: -run TestName, -v, -count=1 or other test flags"'
+run = [
+    """find "$GOTMPDIR" -mindepth 1 -maxdepth 1 ! -name .gitignore -mmin +120 -exec rm -rf {} +""",
+    """TMPDIR="$GOTMPDIR" go test ./...{% for a in usage.args %} {{ a | quote }}{% endfor %}""",
+]
 
 [tasks.lint]
 description = "Run golangci-lint"
