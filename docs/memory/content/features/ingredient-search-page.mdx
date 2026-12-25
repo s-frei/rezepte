@@ -18,7 +18,7 @@ A reader taps a card's pantry stamp to tick only that card's missing ingredients
 
 ### The focus
 
-**A card's stamp focuses the tick row on that card.** `focusedId` is view state, never in the URL. A phone glides the card (`glideScroll`) under the plate's sticky foot, on until its missing line clears the bottom bar (`data-bottom-nav`). The stamp sits before the card's link in the document, so Tab meets it where the eye does. Activating it focuses the row's first pill (or "Done") and announces `ticks_focus_announce`.
+**A card's stamp focuses the tick row on that card.** `focusedId` is view state, never in the URL. A phone glides the card (`glideScroll`) under the plate's sticky foot, on until its missing line clears the bottom bar (`data-bottom-nav`). Elsewhere it stays put, or at the page's top the results glide (`lag`). The stamp sits before the card's link in the document, so Tab meets it first. Activating it focuses the row's first pill (or "Done") and announces `ticks_focus_announce`.
 
 **Escape is "Done", and both hand focus back to the stamp** (`data-stamp`). `focusCard` reads the focus before the row changes, since "Done" leaves the document with the focused row.
 
@@ -26,7 +26,7 @@ A reader taps a card's pantry stamp to tick only that card's missing ingredients
 
 **A focused row keeps the phone layout up to `lg`, and folds after two rows.** Below 1024px the header is a quiet line: "Missing for" with the title truncated on one line, and "Done" as the orange text action at its right, 44px under a finger. The pills take the full width underneath. The fold is `FoldRow` with `cap="sheet"`, shared with the phone's chosen filters: [Layout](/architecture/design-layout). Opening is kept per card title, so ticking never folds it again.
 
-**A focused card's row is the plate's foot.** It leaves the plate's slot and hangs under the plate as a sibling after it, since only there can it stick to the top while the cards scroll; `attached` squares the plate's bottom to meet it. The foot keeps its own full border, its top edge over the plate's bottom one, so it keeps an edge once the plate has scrolled away. While it sticks (`stuck`, read on scroll and resize, as the bottom nav reads its dock) it casts the card shadow. The row's opened state lives in `TickRow`'s module, so it survives the move to the foot and back.
+**A focused card's row is the plate's foot.** It leaves the plate's slot and hangs under the plate as a sibling after it, since only there can it stick to the top while the cards scroll; `attached` squares the plate's bottom to meet it. The foot keeps its own full border, its top edge over the plate's bottom one, for an edge without the plate. While it sticks (`stuck`, read on scroll and resize, as the bottom nav reads its dock) it casts the card shadow. The row's opened state lives in `TickRow`'s module, so it survives the move to the foot and back.
 
 ### The frozen layout
 

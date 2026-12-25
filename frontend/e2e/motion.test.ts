@@ -2623,6 +2623,33 @@ test.describe('ingredient search', () => {
 		expect(await moved).toBeLessThanOrEqual(2);
 	});
 
+	// The row gets shorter as a card takes it, and at the top of the page there
+	// is nothing to scroll up by: the whole list hopped.
+	test('a stamp at the top of the page glides the list up', async ({ page }) => {
+		const token = await kitchen(page);
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto(`/?tags=${token}&ingredients=Zwiebel`);
+		await expect(page.locator('main [data-stamp]').first()).toBeVisible();
+		await atRest(page);
+		const seen = await page
+			.locator('main [data-card]:has([data-stamp])')
+			.first()
+			.evaluate(async (card) => {
+				const top = () => card.getBoundingClientRect().top;
+				const stood = top();
+				card.querySelector<HTMLElement>('[data-stamp]')!.click();
+				await new Promise(requestAnimationFrame);
+				const [glide] = card.closest('[data-results]')!.getAnimations();
+				const [from] = (glide?.effect as KeyframeEffect | undefined)?.getKeyframes() ?? [];
+				await glide?.finished;
+				return { from: from?.translate, way: stood - top(), scrolled: window.scrollY };
+			});
+		expect(seen.scrolled, 'nothing to scroll').toBe(0);
+		expect(seen.way, 'the row got shorter').toBeGreaterThan(20);
+		// From where the list stood to where it ends.
+		near(parseFloat(String(seen.from).split(' ')[1]), seen.way, 'the glide');
+	});
+
 	// The row folding open under the plate was handed to the card's foot by
 	// folding shut again: after a hitch, from its full height.
 	test('a stamp takes the row from a plate that still opens for it', async ({ page }) => {

@@ -68,7 +68,7 @@
 	import { missingAfterTicks } from '#lib/recipe/finds.js';
 	import { TypingRoom } from '#lib/recipe/typing-room.svelte.js';
 	import { coverMotifs, listedMotifs } from '#lib/recipe/motif.js';
-	import { glidePace } from '#lib/ui/ease.js';
+	import { glidePace, glideTiming } from '#lib/ui/ease.js';
 	import { appendPage, isLastPage } from '#lib/recipe/paging.js';
 	import { formatDay } from '#lib/recipe/format.js';
 	import { overviewViewState } from '#lib/recipe/overview-state.js';
@@ -1149,10 +1149,19 @@
 	const cardEl = (id: string) =>
 		document.querySelector<HTMLElement>(`main [data-layer]:not([inert]) [data-card="${id}"]`);
 
-	/** Where a card's top is on the page, which a scroll does not change. */
+	/** How far the results still are below their place, on their way there
+	 * (`focusCard`). */
+	const lag = () =>
+		results && lagging?.playState === 'running'
+			? parseFloat(getComputedStyle(results).translate.split(' ')[1] ?? '0')
+			: 0;
+	let lagging: Animation | undefined;
+
+	/** Where a card's top is on the page, or is going (`lag`), which a scroll
+	 * does not change. */
 	function cardY(id: string): number | null {
 		const el = cardEl(id);
-		return el ? el.getBoundingClientRect().top + window.scrollY : null;
+		return el ? el.getBoundingClientRect().top + window.scrollY - lag() : null;
 	}
 
 	/**
@@ -1176,6 +1185,8 @@
 		for (const way of onTheirWay) way.finish();
 		cancelAnimationFrame(scrollFrame);
 		const before = cardY(pinned);
+		let rest = lag();
+		lagging?.cancel();
 		reserve = Math.max(reserve, roomBelow(320));
 		if (id !== null) {
 			// The card holds still from here: a re-sort the last ticks
@@ -1187,7 +1198,9 @@
 		await tick();
 		const after = cardY(pinned);
 		if (before !== null && after !== null) {
+			const { scrollY } = window;
 			window.scrollBy(0, after - before);
+			rest += before - after + window.scrollY - scrollY;
 		}
 		if (id !== null) {
 			// The keyboard follows the row: its first pill, or "Done" when
@@ -1232,6 +1245,12 @@
 				cardEl(was)?.querySelector<HTMLElement>('[data-stamp]')?.focus({ preventScroll: true });
 			}
 			void fetchPage(pageNum, false, true, { quiet: true, anchor: was });
+		}
+		// At the top of the page there is nothing to scroll up by when the
+		// row gets shorter: the cards glide what the scroll left, or the
+		// whole list hopped up.
+		if (results && Math.abs(rest) >= 1 && !prefersReducedMotion.current) {
+			lagging = results.animate({ translate: [`0 ${rest}px`, '0 0'] }, glideTiming(results));
 		}
 	}
 
@@ -1556,7 +1575,7 @@
 			...(plateBox?.querySelectorAll(
 				'[data-tray], [data-deck], [data-slot], [data-tools], [data-glides]'
 			) ?? []),
-			...(results?.querySelectorAll('[data-layer]') ?? []),
+			...(results ? [results, ...results.querySelectorAll('[data-layer]')] : []),
 			...document.querySelectorAll('[data-tick-row]')
 		].flatMap((el) => el.getAnimations());
 	/** Resolves once no fold of the plate is under way, nor a dissolve of the
