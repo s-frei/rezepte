@@ -40,13 +40,14 @@
 	import { FormValidation } from '#lib/validation/form-state.svelte.js';
 	import type { Problem } from '#lib/validation/rule.js';
 	import { reveal } from '#lib/validation/reveal.js';
-	import { recipePolicyCopy, refusalOr } from '#lib/recipe/access.js';
+	import { failureHint, recipePolicyCopy, refusalOr } from '#lib/recipe/access.js';
 	import { photoIds, type PhotoTile, type QueuedPhoto } from '#lib/recipe/step-photos.js';
 	import { applyDndAriaStrings } from '#lib/recipe/dnd.js';
 	import type { ImportedDraft } from '#lib/recipe/draft.js';
 	import { SectionTracker } from '#lib/recipe/section-tracker.svelte.js';
 	import { shell } from '#lib/shell.svelte.js';
 	import { Save } from '#lib/ui/save.svelte.js';
+	import { dismissErrors } from '#lib/ui/toast.js';
 	import { leaveGuard, proceed, type Blocked } from '#lib/ui/leave-guard.js';
 	import { leaveTo } from '#lib/history.js';
 	import BasicsSection from './BasicsSection.svelte';
@@ -412,6 +413,7 @@
 		if (!saving.idle || flushing) {
 			return null;
 		}
+		dismissErrors();
 		// A refusal of the last save is checked again by this one.
 		v.server({});
 		const open = v.submit();
@@ -469,7 +471,7 @@
 			} else if (!(error instanceof ApiError && error.status === 401)) {
 				// A 401 already sends the browser to the login page (see
 				// `#lib/api/client`), so a toast would only flash on the way out.
-				toast.error(refusalOr(error, m.editor_save_error()));
+				toast.error(refusalOr(error, m.editor_save_error()), { description: failureHint(error) });
 			}
 			return null;
 		}

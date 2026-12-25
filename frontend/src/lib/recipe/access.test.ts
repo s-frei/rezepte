@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '#lib/api/client.js';
 import {
 	collectionPolicyCopy,
+	failureHint,
 	lockNotice,
 	policyHint,
 	recipePolicyCopy,
@@ -98,4 +99,13 @@ describe('refusalOr', () => {
 			'Cover could not be set.'
 		);
 	});
+});
+
+it('failureHint tells a lost network from a server failure and a refusal', () => {
+	const network = 'Check your connection, then try again.';
+	expect(failureHint(new TypeError('Failed to fetch'))).toBe(network);
+	// How an upload tells it.
+	expect(failureHint(new ApiError(0, {}))).toBe(network);
+	expect(failureHint(new ApiError(502, {}))).toBe('The server had a problem. Try again later.');
+	expect(failureHint(new ApiError(403, {}))).toBeUndefined();
 });

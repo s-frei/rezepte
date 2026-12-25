@@ -1,4 +1,5 @@
 import { refusedWith } from '#lib/validation/server-errors.js';
+import { ApiError } from '#lib/api/client.js';
 import type { EditPolicy, Recipe } from '#lib/api/recipes.js';
 import { m } from '#lib/paraglide/messages.js';
 
@@ -96,4 +97,17 @@ export function refusalOr(
 	forbidden: string = m.editor_forbidden()
 ): string {
 	return refusedWith(error, 'locked') ? forbidden : fallback;
+}
+
+/** A write that failed, told in place: what happened, and what to do about it. */
+export type Failure = { title: string; text?: string };
+
+/**
+ * The second line under "could not be saved": why, as far as it is known,
+ * and what to do. Nothing for a refusal, which has a sentence of its own.
+ */
+export function failureHint(error: unknown): string | undefined {
+	// An upload tells a lost network by status 0 (`uploadWithProgress`).
+	if (!(error instanceof ApiError) || error.status === 0) return m.overview_load_error_text();
+	return error.status >= 500 ? m.error_server_hint() : undefined;
 }

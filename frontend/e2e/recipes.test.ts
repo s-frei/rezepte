@@ -4,6 +4,8 @@ import {
 	cards,
 	createRecipe,
 	createUser,
+	expectNoToast,
+	liveToasts,
 	loadFixture,
 	login,
 	loginFresh,
@@ -3029,6 +3031,33 @@ test(
 		await expect(page.getByText('validation failed')).toHaveCount(0);
 	}
 );
+
+test('a new save takes the error of the one before', { tag: '@desktop-only' }, async ({ page }) => {
+	const recipe = await createRecipe(page, {
+		...loadFixture(0),
+		title: `Zweimal ${uniqueToken()}`
+	});
+	let release = () => {};
+	const held = new Promise<void>((done) => (release = done));
+	let tries = 0;
+	await page.route(`**/api/v1/recipes/${recipe.id}`, async (route) => {
+		if (route.request().method() !== 'PUT') return route.fallback();
+		if (++tries === 1) return route.abort();
+		await held;
+		await route.continue();
+	});
+	await page.goto(`/recipes/${recipe.slug}/edit`);
+	const save = page.getByRole('button', { name: 'Save', exact: true });
+	await save.click();
+	await expect(liveToasts(page, 'The recipe could not be saved.')).toContainText(
+		'Your changes are still here. Check your connection, then try again.'
+	);
+	await save.click();
+	await expect(page.getByRole('button', { name: 'Saving' })).toBeVisible();
+	await expectNoToast(page, 'The recipe could not be saved.');
+	release();
+	await expect(page).toHaveURL(`/recipes/${recipe.slug}`);
+});
 
 test('removing a link clears the refusal it drew', { tag: '@desktop-only' }, async ({ page }) => {
 	const recipe = await createRecipe(page, {
