@@ -31,6 +31,8 @@ This page owns how `RecipeCard` measures itself; what the card looks like is [Ov
 
 **Nothing observes the results' height either**, which follows the cards: what holds a focused card (`holdPlace`) wakes on the window's `resize`.
 
+**Safari draws the zoomed photo as if its box did not clip it.** The box is `isolate`, or a photo fading in has square corners. While a glide names the card the photo has a layer of its own (`will-change`, app.css), or the card's picture stands as far below its place as the photo reaches above its box. Only a video of Playwright's WebKit shows either, never a screenshot.
+
 **A title that may shrink (`CutText`'s `fit`) observes a ruler, not itself**: an empty line as wide as the title, since the size the pass writes changes the title's height. `fitWords` finds the size on the cut's copy, by its min-content width, before the cut is looked for.
 
 **The facts' marks move between two lines, so no measure observes those lines.** `fitMarks` and `fitTags` observe the title, which is as wide, and the marks; a move attaches both afresh. Reading a card's style as it mounts instead cost a layout per card. A new card starts on the line the last one of its kind used (`tagLine`): moved after the first measure, every card built its marks twice, and Back to 100 cards stood still for 200ms in Safari. Text cards sit one level above photo cards, and only WebKit reports a loop between their lines: the masonry's own observers hide it in Chromium.

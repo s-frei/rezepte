@@ -893,7 +893,7 @@
 		>
 			<div
 				data-cover={recipe.slug}
-				class="relative col-start-1 row-span-2 row-start-1 max-h-[calc(100cqw/var(--tile)*1.5)] min-h-[calc(100cqw/var(--tile))] overflow-hidden bg-skeleton transition-[scale] duration-500 ease-out data-fade:[mask-image:linear-gradient(to_bottom,var(--color-lightbox)_calc(100%-3rem),transparent)] motion-reduce:transition-none motion-safe:card-hover:scale-[1.04]"
+				class="relative isolate col-start-1 row-span-2 row-start-1 max-h-[calc(100cqw/var(--tile)*1.5)] min-h-[calc(100cqw/var(--tile))] overflow-hidden bg-skeleton transition-[scale] duration-500 ease-out data-fade:[mask-image:linear-gradient(to_bottom,var(--color-lightbox)_calc(100%-3rem),transparent)] motion-reduce:transition-none motion-safe:card-hover:scale-[1.04]"
 			>
 				<img
 					src={src ?? imageUrl(recipe.id, recipe.coverImageId!, 'thumb')}
@@ -915,7 +915,9 @@
 				     keeps the dish's contrast and colors, where a veil laid over
 				     it read milky. It lives in the photo's own box: a blend mode
 				     only mixes within its stacking context, and the text's box
-				     (`z-1`) is one of its own. -->
+				     (`z-1`) is one of its own. The photo's box is isolated, or
+				     Safari does not clip a photo that fades in to the card's round
+				     corners. -->
 				<div
 					data-shade
 					aria-hidden="true"

@@ -1390,6 +1390,15 @@
 	animation-delay: 140ms;
 }
 
+/* Safari counts the zoomed photo (`placeCover`) into the picture of its card,
+   or of its box on a page change, as if nothing clipped it, and drew that
+   picture too low, by 40px on a phone. It leaves out what has a layer of
+   its own. */
+[data-card][style*='view-transition-name'] [data-cover] > img,
+[data-cover][style*='view-transition-name'] > img {
+	will-change: transform;
+}
+
 /* A new card size gives the card another shape: the new picture never covers
    the old one, whose foot hung out under it, so that goes early. */
 [data-card-transition='size']::view-transition-old(.card) {
