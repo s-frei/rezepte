@@ -41,7 +41,7 @@ This page owns every covering layer: `BaseDialog`, `ResponsiveDialog`, `ConfirmD
 
 **Toasts move to the top while a dialog or sheet is open**, off its actions. `BaseDialog`, `BottomSheet` and the filter panel count themselves open (`countWhileOpen`, `#lib/ui/open-dialogs.svelte.ts`), and the layout's `Toaster` takes `top-center` below `md`, `top-right` from there: over a dialog's empty corner, not its title.
 
-**A press in the toaster or inside a dialog never closes one** (`keepOpen`, for `BaseDialog` and `BottomSheet`), so Undo for something the dialog shows leaves it open. Bits UI adds its outside-click listener late: after a quick tap outside, the next click in the sheet reads as outside. `keepOpen` never calls `preventDefault` on that click, which would cancel a label's tick or a form's submit.
+**A press in the toaster or inside a dialog never closes one** (`keepOpen`, for `BaseDialog` and `BottomSheet`), so Undo for something the dialog shows leaves it open. Bits UI adds its outside-click listener late: after a quick tap outside, the next click in the sheet reads as outside. `keepOpen` never calls `preventDefault` on that click, which would cancel a label's tick or a form's submit. A click before that listener would close nothing, so `Overlay.svelte` repeats it 20 ms later.
 
 ## Sheets
 

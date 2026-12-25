@@ -340,6 +340,17 @@ test('a long sheet grows to just under the top', { tag: '@mobile-only' }, async 
 		.toEqual([16, 664]);
 });
 
+test('a quick tap beside a sheet closes it', { tag: '@mobile-only' }, async ({ page }) => {
+	await login(page);
+	await page.getByRole('button', { name: 'New', exact: true }).click();
+	const sheet = page.getByRole('dialog');
+	await expect(sheet).toBeVisible();
+	const box = (await sheet.boundingBox())!;
+	// Down and up at once: the click is there before Bits UI listens for it.
+	await page.touchscreen.tap(box.x + box.width / 2, box.y / 2);
+	await expect(sheet).toHaveCount(0);
+});
+
 test('a sheet closes when its handle is pulled down', { tag: '@mobile-only' }, async ({ page }) => {
 	await login(page);
 	await expect(page.getByRole('heading', { name: 'What are we cooking today?' })).toBeVisible();
