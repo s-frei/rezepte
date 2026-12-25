@@ -1343,11 +1343,12 @@
 	animation-timing-function: var(--ease-glide);
 }
 
-/* A dialog or menu open over the gliding cards (`glide`, when the
+/* A dialog, menu or toast open over the gliding cards (`glide`, when the
    transition covers the whole document) stays above them and holds still.
-   Above every card's own z-index, which `glide` counts up from 1. */
+   Above every card's own z-index, which `glide` counts up from 1, and
+   above the bars, which the open layer dims or covers. */
 ::view-transition-group(.layer) {
-	z-index: 1000;
+	z-index: 1001;
 	animation: none;
 }
 
@@ -1368,23 +1369,41 @@
 ::view-transition-group(timers),
 ::view-transition-group(scan-capsule),
 ::view-transition-group(recipe-bar) {
-	z-index: 1001;
+	z-index: 1000;
 }
 
-/* The old and the new picture of a card cross over in the first 140ms
+/* The new picture of a card comes in over the old one in the first 140ms
    only: crossed over the whole glide, a card whose title rewraps showed
-   both versions of it, one over the other, all the way. */
+   both versions of it, one over the other, all the way. The old one stays
+   whole under it until it is covered, and only then goes: fading both let
+   the ground through, and the browser's own `plus-lighter` flashed the
+   cards white on a frame that drew both pictures whole. */
 ::view-transition-old(.card),
 ::view-transition-new(.card) {
+	/* The browser animates the blend mode, over which only this wins. */
+	mix-blend-mode: normal !important;
 	animation-duration: 140ms;
 }
 
-/* A card that leaves a new list (a filter, an order) fades out at its
-   place before one that joins fades in at its own, as a page change does:
-   crossed over, a card leaving a slot and one arriving in it showed both
-   titles, one through the other. */
-::view-transition-old(.card):only-child {
+::view-transition-old(.card) {
 	animation-duration: 80ms;
+	animation-delay: 140ms;
+}
+
+/* A new card size gives the card another shape: the new picture never covers
+   the old one, whose foot hung out under it, so that goes early. */
+[data-card-transition='size']::view-transition-old(.card) {
+	animation-delay: 60ms;
+}
+
+/* A card that leaves a new list (a filter, an order) fades out at its
+   place ahead of one that joins, which fades in later and starts slowly:
+   crossed over evenly, a card leaving a slot and one arriving in it showed
+   both titles, one through the other, and gone before the first one came,
+   the leaving cards left the grid empty for a moment. */
+::view-transition-old(.card):only-child {
+	animation-duration: 160ms;
+	animation-delay: 0s;
 	animation-timing-function: ease-out;
 }
 
@@ -1402,12 +1421,27 @@
  * once moving. The attribute sits on the transition's scope: the results
  * where the browser scopes view transitions, the document elsewhere.
  */
-[data-card-transition]::view-transition-old(root) {
+[data-card-transition]:not([data-card-transition='turned'])::view-transition-old(root) {
 	display: none;
 }
 
-[data-card-transition]::view-transition-new(root) {
+[data-card-transition]:not([data-card-transition='turned'])::view-transition-new(root) {
 	animation: none;
+}
+
+/* A card let go of whose place the page could not keep, or only by a scroll:
+   the heading and the plate showed at once behind the cards that still
+   crossed them. The old page goes first, the new one comes in once most
+   cards are past. */
+[data-card-transition='turned']::view-transition-old(root) {
+	animation-duration: 80ms;
+	animation-timing-function: ease-out;
+}
+
+[data-card-transition='turned']::view-transition-new(root) {
+	animation-duration: 200ms;
+	animation-delay: 200ms;
+	animation-timing-function: var(--ease-glide);
 }
 
 /*
@@ -1423,6 +1457,15 @@
    page with a nav and one without hold it at different heights, and its
    own picture glided down to the edge on every way into a recipe. */
 html[data-page-transition] [data-timer-indicator] {
+	view-transition-name: none;
+}
+
+/* A sheet or dialog left by one of its links fades with the page, and the
+   bars it covers go with it, under it: with pictures of their own they
+   showed over it, bright, for as long as it faded. The value comes from
+   page-transition.ts, never from a `:has()` on the root (see
+   `:root[data-bare]`): Back to a long list stood still for a second. */
+html[data-page-transition='covered'] * {
 	view-transition-name: none;
 }
 
@@ -1476,6 +1519,11 @@ html[data-page-transition]::view-transition-old(top-bar) {
 
 html[data-page-transition]::view-transition-new(top-bar) {
 	animation: none;
+}
+
+/* Out from under a dialog it comes in with the page (above). */
+html[data-page-transition]::view-transition-new(top-bar):only-child {
+	animation: fade-in 160ms var(--ease-glide) 60ms both;
 }
 
 /*
@@ -1560,6 +1608,16 @@ html[data-theme-transition]::view-transition-new(root) {
 	height: 100%;
 	object-fit: cover;
 	animation-duration: 200ms;
+}
+
+/* A cover with no card to glide to (the logo, to a list whose first screen
+   lacks the recipe) goes with the old page: held for the glide it lay over
+   the new heading and vanished in one frame. An attribute, not
+   `:only-child`, which crashed Chromium on the way back to a list. */
+html[data-cover-leaves]::view-transition-old(recipe-cover),
+html[data-cover-leaves]::view-transition-old(recipe-cloth),
+html[data-cover-leaves]::view-transition-old(recipe-art) {
+	animation: -ua-view-transition-fade-out 80ms ease-out both;
 }
 
 /* The card's scrim and text (`over` in page-transition.ts) are gone the

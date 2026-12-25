@@ -72,11 +72,11 @@ The overview at `/` shows the recipe list as a grid and keeps the search, the fi
 
 ### Card size
 
-**The reader sets the card size per device, in the plate's last cell.** `frontend/src/lib/recipe/card-size.svelte.ts` keeps it in `localStorage`: two or one cards per row on a phone, `small`, `medium` or `large` from `md` up. There a size is the minimum width of `auto-fill` tracks in `RecipeGrid.svelte`, so the window decides the column count; `large` never drops below two columns. One card per row on a phone sets `data-wide` on the grid, and that is what switches the card's `desk:` look on below `md` ([Recipe card](/architecture/design-overview-card)).
+**The reader sets the card size per device.** `frontend/src/lib/recipe/card-size.svelte.ts` keeps it in `localStorage`: two or one cards per row on a phone, `small`, `medium` or `large` from `md` up. There a size is the minimum width of `auto-fill` tracks in `RecipeGrid.svelte`; `large` never drops below two columns. A new size keeps the first card on screen in place, the next size that same card (`atSize`). One per row on a phone sets `data-wide` on the grid, which switches the card's `desk:` look on below `md` ([Recipe card](/architecture/design-overview-card)).
 
 ### Back lands where the reader left
 
-**The overview restores its own scroll position.** The router restores it as the page mounts, or over the list being left when Back stays on the page, and the browser clamps it to what is there. The page's `snapshot` therefore keeps `scrollY` with the history entry, and `showAtOnce` scrolls back to it (`restoreY`) once the entry's list is laid out. The masonry moves cards for one more frame, in which the results take no scroll anchoring (`placing`). Any later request drops it, or "Load more" would jump there.
+**The overview restores its own scroll position.** The router restores it as the page mounts, or over the list being left when Back stays on the page, and the browser clamps it. The page's `snapshot` therefore keeps `scrollY` with the history entry, and `showAtOnce` scrolls back to it (`restoreY`) once the entry's list is laid out. The masonry moves cards for one more frame, in which the results take no scroll anchoring (`placing`). Any later request drops it, or "Load more" would jump there.
 
 **The recipe's back button steps back to the overview or collection rather than pushing a fresh `/`**, which would drop the filters; that is `leaveTo` ([Interaction rules](/architecture/design-app-shell#leaving-a-finished-page)).
 

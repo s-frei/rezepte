@@ -48,8 +48,8 @@
 	// the just-for-us address.
 	//
 	// On a phone it is one column in the sheet's tab cell, with its own
-	// button row; from 768px it is the dialog's two columns, the switch and
-	// the heading lent by the sheet, drawn only while the tab shows.
+	// button row; from 768px it is the dialog's two columns, the heading
+	// lent by the sheet, drawn only while the tab shows.
 	let {
 		recipe,
 		linkUrl,
@@ -60,7 +60,6 @@
 		maxDays,
 		phone,
 		shown,
-		switcher,
 		heading
 	}: {
 		recipe: Recipe;
@@ -77,8 +76,6 @@
 		phone: boolean;
 		/** The Link tab is the one showing. */
 		shown: boolean;
-		/** The dialog's tab switch, at the top of its left column. */
-		switcher: Snippet;
 		/** The dialog's label and title, at the top of its right column. */
 		heading: Snippet;
 	} = $props();
@@ -605,17 +602,17 @@
 		</div>
 	</div>
 {:else if shown}
-	<div class="-my-7 -ml-7 flex min-h-[480px] flex-col bg-background">
-		<div class="px-5.5 pt-7 pb-1.5">{@render switcher()}</div>
-		<div class="flex flex-1 flex-col items-center justify-center gap-3.5 px-5 pb-7">
-			{@render preview()}
-			{@render spoken()}
-		</div>
+	<!-- The stage, under the dialog's tab switch. -->
+	<div
+		class="col-start-1 row-start-2 -mb-7 -ml-7 flex flex-col items-center justify-center gap-3.5 bg-background px-5 pb-7"
+	>
+		{@render preview()}
+		{@render spoken()}
 	</div>
 	<!-- Heading at the top, the choice or the just-for-us card centered
 	     in the room between, level with the ticket, the actions on the
 	     stage's bottom edge. -->
-	<div class="flex flex-col py-1">
+	<div class="row-span-2 row-start-1 flex flex-col py-1">
 		{@render heading()}
 		<p class="mt-1 text-body-sm text-text-muted">
 			{offered ? m.share_link_dialog_hint() : m.share_link_dialog_hint_us()}

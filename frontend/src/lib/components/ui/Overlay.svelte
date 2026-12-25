@@ -8,6 +8,11 @@
 	// confirmation over a sheet) dims and blocks the one below: they stack
 	// by DOM order. Below them it left the sheet under it live and bright.
 	let { clipPath }: { clipPath?: string } = $props();
+
+	// The pictures of a glide under way lie over the page, this layer
+	// included: a dialog opened by its shortcut meanwhile came up under the
+	// bars and the cards. The new page is already there, so the glide ends.
+	const endGlide = () => document.activeViewTransition?.skipTransition();
 </script>
 
 <Dialog.Overlay forceMount>
@@ -15,6 +20,7 @@
 		{#if open}
 			<div
 				{...props}
+				{@attach endGlide}
 				class="fixed inset-0 z-50 bg-overlay"
 				style:clip-path={clipPath}
 				transition:fade={{ duration: prefersReducedMotion.current ? 0 : 200 }}

@@ -116,14 +116,20 @@ export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve,
  * Waits for the new page's photo to be there and painted: the overview
  * fetches its cards after it mounts, and a cover still decoding would glide
  * in as an empty box. The old page stays on screen meanwhile, so the wait
- * is capped at what still reads as an answer to the tap. Polled with timers:
+ * is capped at what still reads as an answer to the tap, and over once the
+ * cards are there without the recipe's. Only a back or forward (`returns`)
+ * scrolls to its place after that, which may bring one in. Polled with timers:
  * the browser does not render, and so runs no animation frames, while a
  * view transition's update is pending.
  */
-async function arrived(route: string, slug: string): Promise<HTMLElement | null> {
+async function arrived(route: string, slug: string, returns: boolean): Promise<HTMLElement | null> {
+	const missing = () =>
+		route === OVERVIEW &&
+		document.querySelector('main [data-card]') !== null &&
+		!(returns && document.querySelector(`[data-cover="${CSS.escape(slug)}"]`));
 	const deadline = performance.now() + 400;
 	let el = cover(route, slug);
-	while (!el && performance.now() < deadline) {
+	while (!el && !missing() && performance.now() < deadline) {
 		await wait(16);
 		el = cover(route, slug);
 	}
@@ -132,6 +138,17 @@ async function arrived(route: string, slug: string): Promise<HTMLElement | null>
 		await Promise.race([img.decode().catch(() => {}), wait(deadline - performance.now())]);
 	}
 	return el;
+}
+
+/**
+ * Marks the root for app.css, and whether an open dialog covers the page: read
+ * before each of the two pictures the browser takes, the only times it asks
+ * for names. A dialog that opens later ends the transition (Overlay.svelte).
+ */
+function markPageTransition(): void {
+	document.documentElement.dataset.pageTransition = document.querySelector('[data-dialog-overlay]')
+		? 'covered'
+		: '';
 }
 
 /**
@@ -287,18 +304,20 @@ function transitionFor(navigation: OnNavigate, tapped: boolean): Promise<void> |
 			over(el);
 			lip('old', el);
 		}
-		root.dataset.pageTransition = '';
+		markPageTransition();
 		const transition = document.startViewTransition(async () => {
 			resolve();
 			await navigation.complete;
 			// Only a pair the old page started can be finished on the new one.
 			if (named.length) {
 				unglide();
-				const target = await arrived(to.route.id!, slug!);
+				const target = await arrived(to.route.id!, slug!, navigation.type === 'popstate');
+				root.toggleAttribute('data-cover-leaves', !target);
 				name('new', target);
 				over(target);
 				lip('new', target);
 			}
+			markPageTransition();
 		});
 		current = transition;
 		// An aborted navigation rejects the update (`navigation.complete`), and
@@ -316,6 +335,7 @@ function transitionFor(navigation: OnNavigate, tapped: boolean): Promise<void> |
 				// A transition that skipped this one has set the root up for itself.
 				if (current === transition) {
 					delete root.dataset.pageTransition;
+					delete root.dataset.coverLeaves;
 					root.style.removeProperty('--cover-lip-old');
 					root.style.removeProperty('--cover-lip-new');
 					root.style.removeProperty('--cover-over-radius');

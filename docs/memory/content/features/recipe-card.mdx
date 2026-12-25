@@ -18,7 +18,7 @@ A member can pass a recipe on as a picture: one long PNG with the cover, title, 
 
 **One entry, three tabs.** "Pass on" on the detail page opens `ShareSheet.svelte` with an **Image | Link | PDF** switch: a `BottomSheet` on a phone, a `wide` `BaseDialog` from `md`. On a phone all tabs share one grid cell, so the sheet keeps the tallest tab's height and nothing moves on a switch. The UI says "image", never "card", which reads as a greeting card.
 
-**The tab is remembered per device** (`localStorage` key `rezepte-share-tab` through `#lib/storage.js`, defaulting to Image) unless the opener names one: the "Shared publicly" marker and the colophon line open it on Link. From `md` each tab draws its own switch, so `pickTab` moves focus to the new tab's switch when the old one held it; otherwise Enter would land on Close.
+**The tab is remembered per device** (`localStorage` key `rezepte-share-tab` through `#lib/storage.js`, defaulting to Image) unless the opener names one: the "Shared publicly" marker and the colophon line open it on Link. From `md` the dialog draws one switch above every tab's stage: with one per tab, its pill jumped and the focus fell to Close.
 
 **Image** shows the drawn PNG itself as the preview, beside an "In the picture" card (servings, ingredients, steps, and the service's `totalMinutes` when the recipe has one). Its primary says what this browser will do:
 

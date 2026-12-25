@@ -31,7 +31,6 @@
 		servings,
 		phone,
 		shown,
-		switcher,
 		heading
 	}: {
 		recipe: Recipe;
@@ -40,8 +39,6 @@
 		phone: boolean;
 		/** The PDF tab is the one showing. */
 		shown: boolean;
-		/** The dialog's tab switch, at the top of its left column. */
-		switcher: Snippet;
 		/** The dialog's label and title, at the top of its right column. */
 		heading: Snippet;
 	} = $props();
@@ -301,13 +298,13 @@
 		</div>
 	</div>
 {:else if shown}
-	<div class="-my-7 -ml-7 flex min-h-[480px] flex-col bg-background">
-		<div class="px-5.5 pt-7 pb-1.5">{@render switcher()}</div>
-		<div class="relative flex-1">{@render preview('absolute inset-0', 240)}</div>
+	<!-- The stage, under the dialog's tab switch. -->
+	<div class="relative col-start-1 row-start-2 -mb-7 -ml-7 bg-background">
+		{@render preview('absolute inset-0', 240)}
 	</div>
 	<!-- Heading at the top, the options in the room between, the actions on
 	     the stage's bottom edge, as on the other tabs. -->
-	<div class="flex flex-col py-1">
+	<div class="row-span-2 row-start-1 flex flex-col py-1">
 		{@render heading()}
 		<p class="mt-1 text-body-sm text-text-muted">
 			{servings === 1

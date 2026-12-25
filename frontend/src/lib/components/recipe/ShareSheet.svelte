@@ -7,7 +7,7 @@
 	import Link from '@lucide/svelte/icons/link';
 	import Share from '@lucide/svelte/icons/share';
 	import X from '@lucide/svelte/icons/x';
-	import { tick, untrack, type ComponentProps } from 'svelte';
+	import { untrack, type ComponentProps } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { fade } from 'svelte/transition';
@@ -114,17 +114,9 @@
 		return onScreen;
 	});
 
-	// From 768px each tab draws its own switch, so the one a key or a click
-	// just focused goes with its tab: focus follows to the new tab's switch,
-	// or it fell to the dialog's Close and the next Enter closed the dialog.
-	async function pickTab(next: Tab) {
-		const group = `[aria-label="${m.share_tabs_label()}"]`;
-		const held = Boolean(document.activeElement?.closest(group));
+	function pickTab(next: Tab) {
 		onScreen = next;
 		save(TAB_KEY, next);
-		if (!held) return;
-		await tick();
-		document.querySelector<HTMLElement>(`[role=dialog] ${group} [aria-checked="true"]`)?.focus();
 	}
 
 	let blob = $state<Blob | null>(null);
@@ -241,17 +233,9 @@
 {/snippet}
 
 {#snippet panel(onPhone: boolean)}
-	<ShareLinkPanel
-		{...link}
-		{recipe}
-		bind:share
-		phone={onPhone}
-		shown={tab === 'link'}
-		{switcher}
-		{heading}
-	/>
+	<ShareLinkPanel {...link} {recipe} bind:share phone={onPhone} shown={tab === 'link'} {heading} />
 	{#if pdf}
-		<SharePdfPanel {recipe} {servings} phone={onPhone} shown={tab === 'pdf'} {switcher} {heading} />
+		<SharePdfPanel {recipe} {servings} phone={onPhone} shown={tab === 'pdf'} {heading} />
 	{/if}
 {/snippet}
 
@@ -334,15 +318,17 @@
 		>
 			<X class="size-5" aria-hidden="true" />
 		</Dialog.Close>
-		<div class="grid grid-cols-[300px_1fr] gap-7">
+		<!-- At least as tall as the card's frame was alone, so switching tabs
+		     keeps the dialog's size under a one-line title (a longer one
+		     grows the Link tab's column a little); the card scrolls in what
+		     is left. -->
+		<div class="grid min-h-106 grid-cols-[300px_1fr] grid-rows-[auto_1fr] gap-x-7">
+			<!-- One switch over the stages of all tabs: drawn by each tab, its pill
+			     jumped, and the focus went with the tab it left. -->
+			<div class="-mt-7 -ml-7 bg-background px-5.5 pt-7 pb-1.5">{@render switcher()}</div>
 			{#if tab === 'image'}
-				<!-- At least as tall as the card's frame was alone, so switching tabs
-				     keeps the dialog's size under a one-line title (a longer one
-				     grows the Link tab's column a little); the card scrolls in what
-				     is left. -->
-				<div class="-my-7 -ml-7 flex min-h-[480px] flex-col bg-background">
-					<div class="px-5.5 pt-7 pb-1.5">{@render switcher()}</div>
-					<div class="relative flex-1">{@render card('absolute inset-0')}</div>
+				<div class="relative col-start-1 row-start-2 -mb-7 -ml-7 bg-background">
+					{@render card('absolute inset-0')}
 				</div>
 				<!-- Heading at the top, what the picture holds in the room between,
 				     the actions on the stage's bottom edge. The room is a size
@@ -350,7 +336,7 @@
 				     stage - the dialog keeps its size on a switch to Link. Where a
 				     long title leaves it too little room, one line says the same.
 				     10.47rem is the card's height with all four facts. -->
-				<div class="flex flex-col py-1">
+				<div class="row-span-2 row-start-1 flex flex-col py-1">
 					{@render heading()}
 					<p class="mt-1 text-body-sm text-text-muted">{m.share_image_dialog_hint()}</p>
 					<div class="@container-size flex min-h-0 flex-1 flex-col justify-center py-5">

@@ -33,7 +33,14 @@ const phone = { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch };
 /** A rectangle in the viewport. */
 type Rect = { x: number; y: number; width: number; height: number };
 /** One animation of a view transition, as `ready` found it. */
-type Picture = { pseudo: string; first: Rect | null; duration: number; zIndex: string };
+type Picture = {
+	pseudo: string;
+	first: Rect | null;
+	delay: number;
+	duration: number;
+	zIndex: string;
+	blend: string;
+};
 /** One view transition: what was named as it started, and its animations once ready. */
 type Glide = {
 	named: { name: string; rect: Rect }[];
@@ -43,6 +50,8 @@ type Glide = {
 	/** Where each card stands as the glide starts to play: where its new
 	 * picture ends. */
 	cards: Record<string, number[]>;
+	/** Where an open layer's and the bottom nav's pictures lie, animated or not. */
+	z: Record<string, number>;
 	/** Each named element's old and new picture: shown or not, and the strip it leaves out. */
 	sides: Record<
 		string,
@@ -92,6 +101,7 @@ async function watchGlides(page: Page) {
 					aborted: false,
 					pictures: [] as unknown[],
 					cards: {},
+					z: {},
 					sides: {}
 				};
 				w.glides.push(glide);
@@ -135,8 +145,10 @@ async function watchGlides(page: Page) {
 							return {
 								pseudo: effect.pseudoElement,
 								first: first && { ...first, x: first.x + corner.x, y: first.y + corner.y },
+								delay: effect.getComputedTiming().delay,
 								duration: Number(effect.getComputedTiming().duration),
-								zIndex: getComputedStyle(root, effect.pseudoElement!).zIndex
+								zIndex: getComputedStyle(root, effect.pseudoElement!).zIndex,
+								blend: getComputedStyle(root, effect.pseudoElement!).mixBlendMode
 							};
 						});
 						const names = new Set(
@@ -152,6 +164,12 @@ async function watchGlides(page: Page) {
 									old: side(`::view-transition-old(${name})`),
 									new: side(`::view-transition-new(${name})`)
 								}
+							])
+						);
+						glide.z = Object.fromEntries(
+							['layer-0', 'bottom-nav'].map((name) => [
+								name,
+								Number(getComputedStyle(root, `::view-transition-group(${name})`).zIndex)
 							])
 						);
 						glide.cards = Object.fromEntries(
@@ -356,6 +374,45 @@ test.describe('the overview', () => {
 		await expectSizeGlide(page, token, ['Large cards', 'Small cards'], [3, 5]);
 	});
 
+	// The browser adds a card's two pictures up (`plus-lighter`): a frame that
+	// drew both whole flashed white, and fading both let the ground through.
+	test('a card that stays never flashes or pales while it glides', async ({ page }) => {
+		const token = await recipes(page, 4, 'Whole');
+		await page.goto(`/?q=${token}`);
+		await expect(cards(page)).toHaveCount(4);
+		const n = await glideCount(page);
+		await page.getByRole('button', { name: /^Sort by/ }).click();
+		await page.getByRole('option', { name: 'A–Z' }).click();
+		const { pictures } = await readyGlide(page, n);
+		const sides = (side: string) =>
+			pictures.filter((p) => p.pseudo.startsWith(`::view-transition-${side}(card-`));
+		expect(sides('new').length).toBeGreaterThan(0);
+		for (const p of [...sides('old'), ...sides('new')]) expect(p.blend).toBe('normal');
+		const covered = Math.max(...sides('new').map((p) => p.delay + p.duration));
+		for (const p of sides('old')) expect(p.delay).toBeGreaterThanOrEqual(covered);
+	});
+
+	// In another size a card has another shape, and its new picture never
+	// covers the old one: kept until then, every card stood on two feet.
+	test('a new card size takes the old pictures away as the new ones come', async ({ page }) => {
+		const token = await recipes(page, 4, 'Feet');
+		await page.goto(`/?q=${token}`);
+		await expect(cards(page)).toHaveCount(4);
+		const n = await glideCount(page);
+		await page.getByRole('radio', { name: 'Large cards' }).click();
+		const { pictures } = await readyGlide(page, n);
+		const sides = (side: string) =>
+			pictures.filter((p) => p.pseudo.startsWith(`::view-transition-${side}(card-`));
+		expect(sides('old').length).toBeGreaterThan(0);
+		for (const p of [...sides('old'), ...sides('new')]) expect(p.blend).toBe('normal');
+		const come = Math.max(...sides('new').map((p) => p.delay + p.duration));
+		for (const p of sides('old')) {
+			// Not before the new one is half there, or the ground shows through.
+			expect(p.delay).toBeGreaterThan(0);
+			expect(p.delay + p.duration).toBeLessThanOrEqual(come);
+		}
+	});
+
 	// A running view transition took every click on the page for its length:
 	// the next size, clicked during the glide, did nothing. Clicked by the
 	// mouse at the spot, since Playwright's own click waits until the radio
@@ -441,6 +498,52 @@ test.describe('the overview', () => {
 		await expectNoNames(page);
 	});
 
+	// Ended by the browser alone, the cards jumped to their places, and a tag
+	// taken back at once showed its list before they turned round.
+	test('a glide taken back turns round from where it is', async ({ page }) => {
+		const token = await recipes(page, 12, 'Turn');
+		await page.goto(`/?tags=${token}&sort=title`);
+		await expect(cards(page)).toHaveCount(12);
+		await page.addStyleTag({
+			content: '::view-transition-group(.card) { animation-duration: 60s !important; }'
+		});
+		const n = await glideCount(page);
+		const sizes = page.getByRole('radio', { name: /cards$/ });
+		await sizes.last().click();
+		await readyGlide(page, n);
+		const way = await page.evaluate(() => {
+			for (const a of document.getAnimations())
+				if ((a.effect as KeyframeEffect).pseudoElement?.includes('group(card-')) {
+					a.pause();
+					a.currentTime = 30_000;
+				}
+			return Object.fromEntries(
+				[...document.querySelectorAll<HTMLElement>('main [data-card]')].map((el) => {
+					const { transform } = getComputedStyle(
+						document.documentElement,
+						`::view-transition-group(card-${el.dataset.card})`
+					);
+					const at = transform.startsWith('matrix') ? new DOMMatrix(transform) : null;
+					return [`card-${el.dataset.card}`, at && [at.e, at.f]];
+				})
+			);
+		});
+		// Scripted, as a key press is: no pointer ends the first glide.
+		await sizes.first().evaluate((el: HTMLElement) => el.click());
+		const back = await readyGlide(page, n + 1);
+		// A picture off the screen is not picked up.
+		const height = page.viewportSize()!.height;
+		const from = back.named.filter(({ name }) => way[name] && way[name][1] < height);
+		expect(from.length).toBeGreaterThan(2);
+		for (const { name, rect } of from) {
+			const [x, y] = way[name]!;
+			// A few frames may have gone by on the way.
+			expect(Math.hypot(rect.x - x, rect.y - y), name).toBeLessThan(60);
+		}
+		await page.evaluate(() => document.activeViewTransition?.skipTransition());
+		await glidesFinished(page, n + 1);
+	});
+
 	// The photo leaves a hole in its card while it glides home.
 	test('the card a photo glides home to waits in the light tint', async ({ page }) => {
 		const token = uniqueToken();
@@ -465,6 +568,108 @@ test.describe('the overview', () => {
 		await expect(tile).toHaveCSS('background-image', /gradient/);
 	});
 
+	// The logo leads to a list whose first screen lacks the recipe: its cover,
+	// drawn or a photo, has nothing to glide to and goes with the old page. The
+	// cloth stood over the new heading until the glide was over.
+	test('a cover without its card on the new page leaves with the old one', async ({ page }) => {
+		const token = uniqueToken();
+		const drawn = await createRecipe(page, { ...loadFixture(0), title: `Alone ${token}` });
+		const photo = await createRecipe(page, { ...loadFixture(0), title: `Alone photo ${token}` });
+		await uploadImage(page, photo.id, tinyPng([200, 120, 40], 400, 300));
+		// Newer ones, enough to fill the first screen.
+		await recipes(page, 16, 'Newer');
+		await page.setViewportSize({ width: 1280, height: 700 });
+		for (const [slug, parts] of [
+			[drawn.slug, ['recipe-cloth', 'recipe-art']],
+			[photo.slug, ['recipe-cover']]
+		] as const) {
+			await page.goto(`/recipes/${slug}`);
+			await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+			const n = await glideCount(page);
+			await page.getByRole('banner').getByRole('link', { name: 'Rezepte' }).first().click();
+			const glide = await readyGlide(page, n);
+			const pictures = glide.pictures.map((p) => p.pseudo);
+			for (const part of parts) {
+				expect(pictures).not.toContain(`::view-transition-new(${part})`);
+				expect(
+					glide.pictures.find((p) => p.pseudo === `::view-transition-old(${part})`)?.duration,
+					`${part} fades with the page`
+				).toBe(80);
+			}
+			await glidesFinished(page, n);
+		}
+	});
+
+	// Waiting for a card that is not on the list held the old page for 400ms
+	// more. The page's clock stands still meanwhile, so a wait would not end.
+	test('a list without the recipe is not waited on for its card', async ({ page }) => {
+		const { slug } = await createRecipe(page, {
+			...loadFixture(0),
+			title: `Older ${uniqueToken()}`
+		});
+		await recipes(page, 25, 'Newer');
+		await page.goto(`/recipes/${slug}`);
+		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+		const n = await glideCount(page);
+		await page.evaluate(() => {
+			const now = performance.now();
+			performance.now = () => now;
+		});
+		await page.getByRole('banner').getByRole('link', { name: 'Rezepte' }).first().click();
+		expect((await readyGlide(page, n)).aborted).toBe(false);
+	});
+
+	// Every card measures its title on a copy it puts into the page and takes
+	// out again. A selector that looks from the root into the whole page
+	// (`:has()` on html) restyled everything for each copy, and Back stood
+	// still for a second. Counted in elements, not in time, which measures the
+	// machine.
+	test('back to a long list does not restyle the whole page for each card', async ({
+		page,
+		browser
+	}) => {
+		const token = await recipes(page, 60, 'Styled');
+		await page.goto(`/?tags=${token}&page=3`);
+		await expect(cards(page)).toHaveCount(60);
+		const elements = await page.evaluate(() => document.querySelectorAll('*').length);
+		const n = await glideCount(page);
+		await cards(page).first().click();
+		await readyGlide(page, n);
+		await glidesFinished(page, n);
+
+		await browser.startTracing(page, { categories: ['devtools.timeline'] });
+		await page.goBack();
+		await readyGlide(page, n + 1);
+		await glidesFinished(page, n + 1);
+		await expect(cards(page)).toHaveCount(60);
+		const trace = JSON.parse((await browser.stopTracing()).toString()) as {
+			traceEvents: { name: string; args: { elementCount?: number } }[];
+		};
+		const styled = trace.traceEvents
+			.filter((event) => event.name === 'UpdateLayoutTree')
+			.reduce((sum, event) => sum + (event.args.elementCount ?? 0), 0);
+		expect(styled).toBeGreaterThan(0);
+		expect(styled / elements, 'times the whole page was styled').toBeLessThan(15);
+	});
+
+	// The glide's pictures lie over the page: opened under them by its
+	// shortcut, a dialog came up below the bars.
+	test('a dialog opened during a page change ends its glide', async ({ page }) => {
+		const token = await recipes(page, 1, 'Shortcut');
+		await page.goto(`/?tags=${token}`);
+		await expect(cards(page)).toHaveCount(1);
+		// Long enough for the shortcut to fall into it.
+		await page.addStyleTag({
+			content: '::view-transition-group(*) { animation-duration: 60s !important; }'
+		});
+		const n = await glideCount(page);
+		await cards(page).click();
+		await readyGlide(page, n);
+		await page.keyboard.press('ControlOrMeta+k');
+		await expect(page.getByRole('dialog')).toBeVisible();
+		await expect(page.locator('html[data-page-transition]')).toHaveCount(0);
+	});
+
 	test.describe('on a phone', () => {
 		test.use(phone);
 
@@ -474,6 +679,27 @@ test.describe('the overview', () => {
 		}) => {
 			const token = await recipes(page, 12, 'Way');
 			await expectSizeGlide(page, token, ['One per row', 'Two per row'], [1, 2]);
+		});
+
+		// Pictures of a glide over the whole document lie as their groups do,
+		// not as the page did: the bottom nav lay over the sheet's foot.
+		test('the bars stay under a sheet that is open while the cards glide', async ({ page }) => {
+			// Taller than the results may be to glide in a scope of their own.
+			const token = await recipes(page, 12, 'Under');
+			await page.goto(`/?tags=${token}`);
+			await expect(cards(page)).toHaveCount(12);
+			await page.getByRole('button', { name: /^Filters/ }).click();
+			const sheet = page.getByRole('dialog', { name: 'Filters' });
+			await expect(sheet).toBeVisible();
+			const n = await glideCount(page);
+			await sheet.getByRole('button', { name: 'Sort by' }).click();
+			await page.getByRole('option', { name: 'A–Z' }).click();
+			const glide = await readyGlide(page, n);
+			const z = (name: string) => glide.z[name] ?? NaN;
+			expect(glide.named.map(({ name }) => name)).toContain('layer-0');
+			expect(z('layer-0')).toBeGreaterThan(z('bottom-nav'));
+			expect(z('bottom-nav')).toBeGreaterThan(12);
+			await glidesFinished(page, n);
 		});
 
 		// The held card comes to sit under the stuck row: scrolled there in one
@@ -553,6 +779,25 @@ test.describe('the overview', () => {
 			const left = await scrolls();
 			await frames(page, 5);
 			expect(await scrolls()).toBe(left);
+		});
+
+		// Left by a link in it, a sheet fades with the page, and the bar it
+		// covers with it: named, the bar's picture lay over the sheet.
+		test('the bars get no picture of their own when a sheet leaves the page', async ({ page }) => {
+			await page.goto('/');
+			await page.getByRole('button', { name: 'New', exact: true }).click();
+			const n = await glideCount(page);
+			await page
+				.getByRole('dialog')
+				.getByRole('button', { name: /^Write it yourself/ })
+				.click();
+			const glide = await readyGlide(page, n);
+			expect(glide.pictures.length).toBeGreaterThan(0);
+			expect(glide.pictures.map((p) => p.pseudo)).not.toContain(
+				'::view-transition-old(bottom-nav)'
+			);
+			await glidesFinished(page, n);
+			await expect(page).toHaveURL('/recipes/new');
 		});
 
 		// A back on a touch screen gets no glide, as its swipe draws its own
@@ -1651,7 +1896,7 @@ test.describe('the search plate', () => {
 		}
 		await createRecipe(page, { ...recipe, title: `Rows ${token}`, tags: [token] });
 		await page.setViewportSize({ width: 1280, height: 900 });
-		await page.goto(`/?tags=${token}&maxMinutes=600&ingredients=${token} pantry 0`);
+		await page.goto(`/?tags=${token}&maxMinutes=120&ingredients=${token} pantry 0`);
 		const toggle = page.locator('[data-tick-row] button[aria-expanded]:not([data-lead])');
 		await expect(toggle).toHaveText(/more/);
 		const small = await plateHeight(page);
@@ -1684,7 +1929,7 @@ test.describe('the search plate', () => {
 		await createCollection(page, { title: `${uniqueToken()} Da` });
 		await page.setViewportSize({ width: 390, height: 844 });
 		await page.goto(
-			'/?maxMinutes=600&' +
+			'/?maxMinutes=120&' +
 				['egg', 'oil', 'milk', 'rice', 'corn', 'salt', 'leek', 'beef']
 					.map((n) => `ingredients=${n}`)
 					.join('&')
@@ -2459,6 +2704,41 @@ test.describe('ingredient search', () => {
 			() => document.activeElement?.closest('[data-layer]:not([inert]) [data-card]')?.textContent
 		);
 		expect(held, 'the card with the focus').toContain(`Last ${token}`);
+	});
+
+	// The longest way lies lowest, and the card let go of, ticked to the top
+	// of the list, goes the longest: the others covered it all the way.
+	test('a card let go of with Done lies over the others on its way up', async ({ page }) => {
+		const token = await kitchen(page);
+		await page.goto(`/?tags=${token}&ingredients=Zwiebel`);
+		const box = card(page, 'Maultaschen in der Brühe');
+		await box.scrollIntoViewIfNeeded();
+		await page.evaluate(() => window.scrollBy(0, 150));
+		await box.getByRole('button', { name: /fehl/ }).click();
+		const missing = page
+			.getByRole('group', { name: 'Fehlt bei Maultaschen in der Brühe' })
+			.getByRole('button');
+		for (const pill of await missing.all()) await pill.click();
+		const n = await glideCount(page);
+		await done(page, box);
+		await atRest(page);
+		const id = await box.getAttribute('data-card');
+		const all = await page.evaluate(
+			(n) => (window as unknown as { glides: Glide[] }).glides.slice(n),
+			n
+		);
+		let moved = 0;
+		for (const { named, pictures, cards: at } of all) {
+			const z = pictures
+				.filter((p) => p.pseudo.startsWith('::view-transition-group(card-'))
+				.map((p) => ({ own: p.pseudo === group(`card-${id}`), z: Number(p.zIndex) }))
+				.sort((a, b) => b.z - a.z);
+			if (!z.some((p) => p.own)) continue;
+			expect(z[0].own, 'the card let go of lies on top').toBe(true);
+			const from = named.find(({ name }) => name === `card-${id}`)!.rect;
+			moved = Math.max(moved, Math.hypot(at[id!][0] - from.x, at[id!][1] - from.y));
+		}
+		expect(moved, 'it goes a long way').toBeGreaterThan(100);
 	});
 });
 

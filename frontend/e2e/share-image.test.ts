@@ -405,8 +405,9 @@ test(
 	}
 );
 
-// From 768px each tab draws its own switch: an arrow key that switches the
-// tab keeps focus on the switch, not on Close, where Enter would close it.
+// One switch stands over every tab's stage: an arrow key that switches the
+// tab keeps the focus on it, not on Close, where Enter would close the
+// dialog, and its pill glides.
 test(
 	'the tab switch keeps focus across tabs',
 	{ tag: '@desktop-only' },
@@ -417,8 +418,10 @@ test(
 
 		const sheet = await openSheet(page, testInfo);
 		await sheet.getByRole('radio', { name: 'Image', exact: true }).focus();
+		const switcher = await sheet.getByRole('radiogroup').elementHandle();
 		await page.keyboard.press('ArrowRight');
 		await expect(sheet.getByRole('radio', { name: 'Link', exact: true })).toBeFocused();
+		await expect.poll(() => switcher!.evaluate((el) => el.isConnected)).toBe(true);
 		await page.keyboard.press('ArrowLeft');
 		await expect(sheet.getByRole('radio', { name: 'Image', exact: true })).toBeFocused();
 	}

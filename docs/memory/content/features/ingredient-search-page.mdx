@@ -42,7 +42,7 @@ A reader taps a card's pantry stamp to tick only that card's missing ingredients
 
 **"Load more" continues the ranking on screen.** It sends `rankedHave`, the ticks the shown cards were ranked by, never the newest ticks, so the next page fits under the cards already there.
 
-**"Done" re-fetches with the released card as the glide's anchor**, so that card stays where it is while the others move.
+**"Done" re-fetches with the released card as the glide's anchor**, so that card stays where it is while the others move, and lies over them. The stuck row fades first (`leaveRow`), out of the flow through `inert:` classes; it carries no transition name, since a named element that leaves mid-way makes the browser skip the glide. Where the page had to scroll to follow the card (`data-card-transition="turned"`), the heading and the plate come in only once most cards are past them.
 
 **A re-sort aborts a loading "Load more" and fetches its page along.** `loadMore` notes the asked page in `asking`, while `pageNum`, which the URL names, counts only pages shown. Raising `pageNum` early would put a page into the URL that has not arrived.
 

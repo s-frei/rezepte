@@ -974,6 +974,12 @@
 				`opacity: ${Math.min(1, Math.max(0, 2.5 * t - 0.75))}; mix-blend-mode: plus-lighter`
 		};
 	}
+	/** The held card's row fades where it is stuck, out of the flow by its
+	 * `inert:` classes. Under the plate its pills are back in the slot at once. */
+	const leaveRow = (_row: HTMLElement, stuck: boolean): TransitionConfig => ({
+		duration: stuck && !prefersReducedMotion.current ? 120 : 0,
+		css: (t) => `opacity: ${t}`
+	});
 	/** The list on screen, or the skeleton that stands in for the other
 	 * scope's: each change dissolves. The first ingredient and the last one
 	 * gone turn the list too, its order and its headings: gliding, the cards
@@ -1158,6 +1164,8 @@
 		const fromRow = toStamp || !!tickRow?.contains(document.activeElement);
 		const pinned = id ?? was;
 		if (pinned === null) return;
+		// Its place is where it is going, not where a broken-off glide has it.
+		for (const way of onTheirWay) way.finish();
 		cancelAnimationFrame(scrollFrame);
 		const before = cardY(pinned);
 		reserve = Math.max(reserve, roomBelow(320));
@@ -1513,9 +1521,25 @@
 	// Whether a list has been shown yet: the first one arrives without a
 	// glide, as nothing moves on page load.
 	let listed = false;
-	// The glide under way: a second one started in it would cut it off, so
-	// it switches at once, unless a click ends this one first (`takeClick`).
-	let running: { transition: ViewTransition; scope: HTMLElement; end: () => void } | undefined;
+	// The glide under way, which a second one or a click ends (`breakOff`).
+	// `stays` are the cards it moves, `cards` also those it brings in.
+	let running:
+		| {
+				transition: ViewTransition;
+				scope: HTMLElement;
+				cards: HTMLElement[];
+				stays: Map<HTMLElement, unknown>;
+				end: () => void;
+		  }
+		| undefined;
+	/** The cards a glide broken off left on their way. */
+	let onTheirWay: Animation[] = [];
+	/** The card the last size change kept in place: its top before that and
+	 * since. */
+	let atSize: { card: HTMLElement; top: number; now: number } | undefined;
+	/** A card's top at rest, also while a glide broken off still moves it. */
+	const restingTop = (el: HTMLElement) =>
+		el.getBoundingClientRect().top - new DOMMatrix(getComputedStyle(el).transform).f;
 	let results: HTMLElement | undefined;
 
 	const nextFrame = () => new Promise(requestAnimationFrame);
@@ -1524,12 +1548,13 @@
 			...(plateBox?.querySelectorAll(
 				'[data-tray], [data-deck], [data-slot], [data-tools], [data-glides]'
 			) ?? []),
-			...(results?.querySelectorAll('[data-layer]') ?? [])
+			...(results?.querySelectorAll('[data-layer]') ?? []),
+			...document.querySelectorAll('[data-tick-row]')
 		].flatMap((el) => el.getAnimations());
 	/** Resolves once no fold of the plate is under way, nor a dissolve of the
-	 * scopes' lists: a picture would hold both. Svelte starts each
-	 * from a placeholder animation, the real one a task later: the wait looks
-	 * again until none is left. */
+	 * scopes' lists, nor the held card's row fading: a picture would hold
+	 * them. Svelte starts each from a placeholder animation, the real one a
+	 * task later: the wait looks again until none is left. */
 	async function plateRest() {
 		for (let folding = plateFolds(); folding.length; folding = plateFolds()) {
 			await Promise.all(folding.map((a) => a.finished.catch(() => {})));
@@ -1558,15 +1583,18 @@
 	 *
 	 * `keepPlace`, for a size change: the first card that starts on screen
 	 * stays where it was - every card moves when the columns change, and a
-	 * reader far down the list would otherwise lose their place. A new list
-	 * holds other cards, so there is no place to keep.
+	 * reader far down the list would otherwise lose their place. The next
+	 * size keeps the same card where it was, as long as nobody scrolled: the
+	 * first one is another in each size, and every change moved the page. A
+	 * new list holds other cards, so there is no place to keep.
 	 *
 	 * Reduced motion, a browser without view transitions and a transition
-	 * already under way (a page change, a theme change, an earlier glide)
-	 * get the new state at once.
+	 * already under way (a page change, a theme change) get the new state at
+	 * once; an earlier glide turns round from where it is (`breakOff`).
 	 */
 	async function glide(change: () => void, keepPlace: boolean | HTMLElement = false) {
 		const root = document.documentElement;
+		if (running) await breakOff();
 		// The plate folds its tray by height (a tag picked, the last chip
 		// gone): the cards are pictured where the plate leaves them, so the
 		// glide starts once a fold under way has ended.
@@ -1590,16 +1618,20 @@
 			el.style.removeProperty('view-transition-class');
 		};
 		const before = shown();
-		// A card cut off at the top is one the reader has already passed.
-		const anchor =
-			keepPlace instanceof HTMLElement
-				? keepPlace
-				: keepPlace
-					? before
-							.filter((el) => el.dataset.card && el.getBoundingClientRect().top >= 0)
-							.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0]
-					: undefined;
-		const top = anchor?.getBoundingClientRect().top;
+		let anchor = keepPlace instanceof HTMLElement ? keepPlace : undefined;
+		let top = anchor?.getBoundingClientRect().top;
+		if (keepPlace === true) {
+			if (atSize?.card.isConnected && Math.abs(restingTop(atSize.card) - atSize.now) < 1) {
+				({ card: anchor, top } = atSize);
+			} else {
+				// A card cut off at the top is one the reader has already passed.
+				for (const el of before) {
+					const at = restingTop(el);
+					if (el.dataset.card && at >= 0 && at < (top ?? Infinity)) [anchor, top] = [el, at];
+				}
+			}
+		}
+		const scrolledFrom = window.scrollY;
 		const animate =
 			'startViewTransition' in document &&
 			!prefersReducedMotion.current &&
@@ -1624,6 +1656,7 @@
 		);
 		const order = document.createElement('style');
 		const update = async () => {
+			for (const way of onTheirWay) way.cancel();
 			change();
 			await tick();
 			if (anchor && top !== undefined && window.scrollY > 0) {
@@ -1634,9 +1667,15 @@
 				const end = document.documentElement.scrollHeight - window.innerHeight;
 				const y = window.scrollY + anchor.getBoundingClientRect().top - top;
 				window.scrollTo(0, Math.max(0, Math.min(y, end)));
+				if (keepPlace === true) atSize = { card: anchor, top, now: restingTop(anchor) };
 			}
 			if (!animate) {
 				return;
+			}
+			// The page turned under the card let go of: what stands behind the
+			// cards comes in once they are past it (app.css).
+			if (anchor === keepPlace && Math.abs(window.scrollY - scrolledFrom) > 1) {
+				marked.dataset.cardTransition = 'turned';
 			}
 			for (const el of shown()) {
 				if (!named.includes(el) && onScreen(el)) {
@@ -1661,9 +1700,12 @@
 				const box = el.getBoundingClientRect();
 				return Math.hypot(box.left - start.left, box.top + window.scrollY - start.top);
 			};
+			// The card let go of lies over them all, whatever its way: the reader
+			// is looking at it.
+			const lies = (el: HTMLElement) => (el === keepPlace ? -1 : way(el));
 			order.textContent = named
 				.filter((el) => el.isConnected && el.style.getPropertyValue('view-transition-name'))
-				.sort((a, b) => way(b) - way(a))
+				.sort((a, b) => lies(b) - lies(a))
 				.map(
 					(el, i) =>
 						`::view-transition-group(${el.style.getPropertyValue('view-transition-name')}) { z-index: ${i + 1}; }`
@@ -1700,10 +1742,10 @@
 				? results
 				: null;
 		const marked = scoped ?? root;
-		marked.dataset.cardTransition = '';
+		marked.dataset.cardTransition = keepPlace === true ? 'size' : '';
 		named.forEach(name);
 		// Over the whole document the cards' pictures lie above the page, and
-		// so above a dialog or menu still open on it - the phone's filter
+		// so above a dialog, menu or toast open on it - the phone's filter
 		// panel changes the order and stays open - and glided across it. A
 		// named layer's picture is lifted over theirs (`.layer` in app.css):
 		// the order of the pictures does not follow the document's.
@@ -1712,7 +1754,7 @@
 			? []
 			: [
 					...document.querySelectorAll<HTMLElement>(
-						'[data-dialog-overlay], [role="dialog"], [role="listbox"], [role="menu"]'
+						'[data-dialog-overlay], [role="dialog"], [role="listbox"], [role="menu"], [data-sonner-toast]'
 					)
 				].filter((el) => el.getClientRects().length > 0);
 		layers.forEach((el, i) => {
@@ -1741,7 +1783,7 @@
 				el.style.removeProperty('view-transition-class');
 			});
 		};
-		running = { transition, scope: marked, end };
+		running = { transition, scope: marked, cards: named, stays: from, end };
 		// A transition the browser aborts (its layout check failed while the
 		// list changed) rejects `ready` as well as `finished`; the list still
 		// updates, only without the glide, so neither is an error.
@@ -1751,24 +1793,64 @@
 	}
 
 	/**
+	 * Ends the glide under way with every card where its picture stands: from
+	 * there it goes on to its place by itself, and the next glide takes it up
+	 * on that way. Ended by the browser alone, the cards jumped to the end of
+	 * the glide, and a tag taken back at once showed its list in between.
+	 */
+	async function breakOff() {
+		if (!running) return;
+		const { transition, scope, cards, stays, end } = running;
+		const part = (kind: string, el: HTMLElement) =>
+			getComputedStyle(
+				scope,
+				`::view-transition-${kind}(${el.style.getPropertyValue('view-transition-name')})`
+			);
+		// A scoped glide counts from its scope, the document's from the window.
+		const { left, top } = scope === results ? scope.getBoundingClientRect() : { left: 0, top: 0 };
+		const stood = cards.flatMap((el) => {
+			const { transform, width } = part('group', el);
+			// No picture: the glide has not begun, or the card is not in it.
+			if (!transform.startsWith('matrix')) return [];
+			const { e, f } = new DOMMatrix(transform);
+			const opacity = stays.has(el) ? 1 : Number(part('new', el).opacity);
+			return [{ el, x: left + e, y: top + f, width: parseFloat(width), opacity }];
+		});
+		transition.skipTransition();
+		end();
+		await transition.updateCallbackDone.catch(() => {});
+		onTheirWay = stood
+			.filter(({ el }) => el.isConnected)
+			.map(({ el, x, y, width, opacity }) => {
+				const box = el.getBoundingClientRect();
+				const transform = `translate(${x - box.left}px, ${y - box.top}px) scale(${width / box.width})`;
+				return el.animate(
+					[
+						{ transform, opacity, transformOrigin: '0 0' },
+						{ transform: 'none', opacity: 1, transformOrigin: '0 0' }
+					],
+					{ duration: 240, easing: 'ease-out' }
+				);
+			});
+	}
+
+	/**
 	 * A running view transition takes every click inside its scope: the hit
 	 * lands on the scope itself (`pointer-events: none` on the pseudo-elements
 	 * does not pass it on), so a size clicked during a size's glide, or a
 	 * pill of the tick row tapped right after "Done", did nothing until the
-	 * glide had ended. Such a click ends the glide where it is and goes on
-	 * to what lies under it, once the glide's update has run, so the newer
-	 * change comes after the older one and glides on its own.
+	 * glide had ended. Such a click breaks the glide off and goes on to what
+	 * lies under it, once the glide's update has run, so the newer change
+	 * comes after the older one.
 	 */
 	async function takeClick(event: MouseEvent) {
-		const glide = running;
-		if (!glide || event.target !== glide.scope) {
+		const scope = running?.scope;
+		if (!scope || event.target !== scope) {
 			return;
 		}
-		glide.transition.skipTransition();
-		glide.end();
-		await glide.transition.updateCallbackDone.catch(() => {});
+		await breakOff();
 		const hit = document.elementFromPoint(event.clientX, event.clientY);
-		if (hit && hit !== glide.scope) {
+		if (hit && hit !== scope) {
 			hit.dispatchEvent(new MouseEvent('click', event));
 		}
 	}
@@ -2090,7 +2172,12 @@
 	     sticks to the top while the cards scroll, keeping that border as
 	     its edge. Stuck, it casts the card shadow over the cards. -->
 	{#if showTicks && focus}
-		<div bind:this={tickRow} data-tick-row class="sticky top-0 z-20 -mt-px">
+		<div
+			bind:this={tickRow}
+			data-tick-row
+			out:leaveRow={stuck}
+			class="sticky top-0 z-20 -mt-px inert:mt-0 inert:h-0"
+		>
 			<div
 				class="rounded-b-3xl border border-border bg-background px-3 py-2.5 transition-shadow duration-200 ease-glide motion-reduce:transition-none {stuck
 					? 'shadow-card'

@@ -243,6 +243,65 @@ test(
 // A running view transition took every click on the page for its length: the
 // next size, clicked during the glide, did nothing. Here the last of quick
 // clicks wins; the click during a glide is the `motion` project's.
+// The card kept in place was picked among cards still on their way, and the
+// page scrolled to where that one flew by. Chromium alone: a Linux WebKit
+// takes seconds for each picture of a glide.
+test(
+	'a card size taken back mid-glide keeps the place far down the list',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		const token = uniqueToken();
+		await Promise.all(
+			Array.from({ length: 36 }, (_, i) =>
+				createRecipe(page, { ...loadFixture((i % 5) + 1), title: `Place ${i} ${token}` })
+			)
+		);
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await page.goto(`/?q=${token}&sort=title&page=2`);
+		await expect(cards(page)).toHaveCount(36);
+		await page.evaluate(() => document.fonts.ready);
+		await expect(page.locator('[data-tray]')).toBeVisible();
+		await expect
+			.poll(() => plate(page).evaluate((el) => el.getAnimations({ subtree: true }).length))
+			.toBe(0);
+		// Long enough to be taken back on the way.
+		await page.addStyleTag({
+			content: '::view-transition-group(.card) { animation-duration: 60s !important; }'
+		});
+		/** Presses a size as a key does, with no pointer that ends the glide. */
+		const press = (name: string) =>
+			page.getByRole('radio', { name }).evaluate((el: HTMLElement) => el.click());
+		/** Sets the glide well on its way, once it plays. */
+		const onItsWay = () =>
+			expect
+				.poll(() =>
+					page.evaluate(() => {
+						const way = document
+							.getAnimations()
+							.filter((a) => (a.effect as KeyframeEffect).pseudoElement?.includes('group(card-'));
+						for (const a of way) a.currentTime = 40_000;
+						return way.length;
+					})
+				)
+				.toBeGreaterThan(0);
+		const places = () =>
+			cards(page).evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().top)));
+		for (const down of [500, 900, 1500]) {
+			await page.evaluate((y) => window.scrollTo(0, y), down);
+			const before = await places();
+			await press('Large cards');
+			await onItsWay();
+			await press('Medium cards');
+			await expect.poll(() => columnCount(page)).toBe(4);
+			await onItsWay();
+			await page.evaluate(() => document.activeViewTransition?.skipTransition());
+			await expect(page.locator('html')).not.toHaveAttribute('data-card-transition');
+			expect(await places(), `${down}px down`).toEqual(before);
+		}
+	}
+);
+
 test(
 	'the card size takes clicks in quick succession',
 	{ tag: ['@desktop-only', '@webkit-desktop'] },
