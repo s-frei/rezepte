@@ -27,7 +27,7 @@ description: One worktree per feature, one port offset per worktree
     cd .worktrees/<name> && mise run setup
     ```
 
-    **`worktree:new` branches `feat/<name>` (or the given branch) off `develop` and assigns the lowest free port offset.** Run `mise run setup` in it before anything else: a fresh worktree has no `node_modules`. Its first `check` reuses the main checkout's Go test results but lints and builds the frontend and docs cold.
+    **`worktree:new` branches `feat/<name>` (or the given branch) off `develop` and assigns the lowest free port offset.** Run `mise run setup` in it before anything else: a fresh worktree has no `node_modules`. Its first `check` reuses what the other checkouts compiled ([Go tests](/conventions/go-tests#cache-and-temporary-files)) but lints and builds the frontend and docs cold.
 
     **Pass `--open` only when the owner asked for the worktree.** With it, `worktree:new` runs the main checkout's `worktree:after-new` task last, if its `mise.local.toml` defines one, with `WORKTREE_DIR` and `WORKTREE_NAME` set. Where a worktree opens is each developer's choice, so the repository defines no such task. A worktree an agent makes for its own work (a subagent's, a parallel bundle's) stays out of the owner's workspace. `release:start` passes `--open`, because a release worktree is the owner's.
 

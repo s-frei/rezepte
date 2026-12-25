@@ -17,7 +17,6 @@ import (
 	"net/mail"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -90,19 +89,21 @@ func main() {
 }
 
 func run() error {
-	_, self, _, _ := runtime.Caller(0)
-	out := filepath.Join(filepath.Dir(self), "out")
+	// Relative to service/, where //service:mail-preview runs it: the build
+	// is -trimpath, so runtime.Caller names no directory on this disk.
+	const internal = "internal"
+	out := filepath.Join(internal, "mail", "preview", "out")
 	if err := os.RemoveAll(out); err != nil {
 		return fmt.Errorf("clear %s: %w", out, err)
 	}
 	// The comment sample shows a demo person's picture.
-	picture, err := os.ReadFile(filepath.Join(filepath.Dir(self), "..", "..", "demo", "avatars", "mila.jpg"))
+	picture, err := os.ReadFile(filepath.Join(internal, "demo", "avatars", "mila.jpg"))
 	if err != nil {
 		return fmt.Errorf("read sample picture: %w", err)
 	}
 	// The digest samples show the first photo of the English demo recipes,
 	// in directory order, made into mail photos as a real digest does.
-	dirs, err := filepath.Glob(filepath.Join(filepath.Dir(self), "..", "..", "demo", "photos", "en", "*", "1.jpg"))
+	dirs, err := filepath.Glob(filepath.Join(internal, "demo", "photos", "en", "*", "1.jpg"))
 	if err != nil {
 		return fmt.Errorf("find sample photos: %w", err)
 	}
