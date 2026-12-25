@@ -58,7 +58,6 @@
 	"welcome_reset_lead": "Gleich wieder am Herd.",
 	"welcome_reset_submit": "Passwort speichern",
 	"logout": "Abmelden",
-
 	"nav_recipes": "Rezepte",
 	"nav_search": "Suche",
 	"nav_new": "Neu",
@@ -81,7 +80,6 @@
 	"new_sheet_list_write": "Selbst anlegen",
 	"new_sheet_list_write_hint": "Leere Liste anlegen",
 	"new_sheet_list_import_hint": "Aus kopiertem Text oder einer KI",
-
 	"settings_title": "Einstellungen",
 	"settings_sections_label": "Bereiche",
 	"settings_nav_profile": "Profil",
@@ -369,7 +367,6 @@
 	"setup_link_dialog_hint": "Schick diesen Link selbst weiter. Er funktioniert einmal; ein neuer Link ersetzt diesen.",
 	"setup_link_dialog_expiry": "Gültig bis {date}",
 	"setup_link_copied": "Link kopiert",
-
 	"palette_title": "Befehlspalette",
 	"palette_description": "Rezept suchen oder Aktion wählen",
 	"palette_open": "Befehlspalette öffnen",
@@ -380,7 +377,6 @@
 	"palette_no_recipes": "Keine Rezepte gefunden",
 	"palette_all_results": "Alle Treffer für „{query}“",
 	"palette_import": "Rezept importieren",
-
 	"overview_headline": "Was kochen wir heute?",
 	"overview_search_placeholder": "Suchen … Titel, Zutaten, Tags",
 	"overview_search_label": "Rezepte durchsuchen",
@@ -451,7 +447,6 @@
 	"overview_sort_tasty": "Am leckersten",
 	"overview_sort_relevance": "Beste Treffer",
 	"overview_sort_reset": "Zurück zu „{order}“",
-
 	"recipe_servings": "Portionen",
 	"recipe_ingredients": "Zutaten",
 	"recipe_description_more": "Mehr anzeigen",
@@ -478,7 +473,6 @@
 	"recipe_tasty_count": "{count} Personen finden das lecker",
 	"recipe_tasty_none": "Noch niemand findet das lecker",
 	"recipe_tasty_by": "Lecker für",
-
 	"servings_unit_one": "Portion",
 	"servings_unit_other": "Portionen",
 	"servings_decrease": "Weniger Portionen",
@@ -496,13 +490,11 @@
 	"ingredients_copy": "Kopieren",
 	"ingredients_copy_all": "Ganze Liste kopieren",
 	"ingredients_copied": "Zutaten kopiert",
-
 	"duration_seconds": "{count} Sek",
 	"duration_minutes": "{count} Min",
 	"duration_hours": "{count} Std",
 	"duration_hours_minutes": "{hours} Std {minutes} Min",
 	"duration_hours_minutes_compact": "{hours}:{minutes} Std",
-
 	"detail_edit": "Bearbeiten",
 	"detail_cook_mode": "Kochmodus",
 	"detail_cook_mode_start": "Kochmodus starten",
@@ -543,7 +535,6 @@
 	"person_card_recipes_by": "Rezepte von {name}",
 	"person_card_open": "Über {name}",
 	"card_new_entries": "{label}, neue Kommentare",
-
 	"diary_title": "Kommentare",
 	"diary_count_none": "Noch keine Kommentare",
 	"diary_count_one": "1 Kommentar",
@@ -586,7 +577,6 @@
 	"comments_photo_failed_mouse": "Foto {number} konnte nicht hochgeladen werden. Klicke darauf, um es nochmal zu versuchen.",
 	"comments_photo_uploaded": "Hochgeladen",
 	"comments_photo_moved": "Foto an Stelle {position} von {count} verschoben",
-
 	"cook_back": "Zurück zum Rezept",
 	"cook_step_counter": "Schritt {number} von {count}",
 	"cook_progress": "Fortschritt",
@@ -621,7 +611,6 @@
 	"timer_notify_title": "{recipe} · fertig",
 	"timer_push_unavailable": "Benachrichtigung nur, solange Rezepte offen ist",
 	"push_toast_open": "Öffnen",
-
 	"images_cover_alt": "Titelbild von {title}",
 	"images_open": "Bild {number} von {count} öffnen",
 	"images_show": "Bild {number} anzeigen",
@@ -688,7 +677,6 @@
 	"images_focus_pixels": "{width} × {height} px",
 	"images_focus_added": "hinzugefügt am {date}",
 	"images_focus_unsaved": "noch nicht hochgeladen",
-
 	"lightbox_title": "Bilder von {title}",
 	"lightbox_counter": "{number} / {count}",
 	"lightbox_close": "Schließen",
@@ -696,7 +684,6 @@
 	"lightbox_next": "Nächstes Bild",
 	"lightbox_download": "Original herunterladen",
 	"lightbox_thumbnail": "Bild {number}",
-
 	"common_delete": "Löschen",
 	"common_cancel": "Abbrechen",
 	"common_save": "Speichern",
@@ -705,7 +692,6 @@
 	"common_remove": "Entfernen",
 	"common_retry": "Erneut versuchen",
 	"common_undo": "Rückgängig",
-
 	"editor_section_basics": "Grunddaten",
 	"editor_section_tags": "Tags",
 	"editor_field_title": "Titel",
@@ -890,7 +876,6 @@
 	"editor_photo_upload_failed": "Das verknüpfte Foto konnte nicht hochgeladen werden. Lade es unter Bilder erneut hoch oder entferne es.",
 	"editor_photo_link_dropped": "Das Foto ließ sich nicht löschen und bleibt, aber seine Verknüpfung im Schritt wurde entfernt. Verknüpfe es im Editor erneut.",
 	"editor_photo_links_failed": "Gespeichert, aber die Fotoverknüpfungen in den Schritten ließen sich nicht setzen. Verknüpfe sie im Editor erneut.",
-
 	"dnd_drag_started": "„{item}“ wird verschoben. Mit den Pfeiltasten innerhalb der Liste {zone} bewegen.",
 	"dnd_drag_started_multi": "„{item}“ wird verschoben. Mit den Pfeiltasten innerhalb der Liste {zone} bewegen oder mit Tab in eine andere Liste wechseln.",
 	"dnd_moved_to_position": "„{item}“ auf Position {position} von {count} in der Liste {zone} verschoben.",
@@ -902,7 +887,6 @@
 	"dnd_key_space": "die Leertaste",
 	"dnd_key_enter": "die Eingabetaste",
 	"dnd_key_space_or_enter": "die Leertaste oder die Eingabetaste",
-
 	"settings_nav_api": "API",
 	"access_title": "Zugang für Programme",
 	"access_intro": "Claude Code, Cursor oder eigene Skripte erreichen deine Rezepte über die API.",
@@ -1005,7 +989,6 @@
 	"tokens_revoke_text": "„{name}“ funktioniert danach sofort nicht mehr. Das lässt sich nicht rückgängig machen.",
 	"tokens_revoked": "Token „{name}“ widerrufen",
 	"tokens_revoke_error": "Token konnte nicht widerrufen werden.",
-
 	"public_share_footer": "Geführt mit Rezepte – einer Rezeptverwaltung zum Selbst-Hosten.",
 	"public_share_footer_title": "Ein Kochbuch wie dieses?",
 	"public_share_get": "Rezepte ansehen",
@@ -1015,7 +998,6 @@
 	"public_share_what_is": "Was ist Rezepte?",
 	"public_share_theme_dark": "Zum dunklen Farbschema wechseln",
 	"public_share_theme_light": "Zum hellen Farbschema wechseln",
-
 	"detail_public_share_until": "Von dir öffentlich geteilt bis {date}",
 	"detail_public_share_permanent": "Von dir öffentlich geteilt, unbegrenzt",
 	"detail_public_share_paused": "Dein öffentlicher Link ist pausiert",
@@ -1037,7 +1019,6 @@
 	"public_share_status_active": "Aktiv",
 	"public_share_status_paused": "Pausiert",
 	"public_share_status_limited": "Begrenzt",
-
 	"settings_shares_everyone": "Links von allen",
 	"settings_shares_person_heading": "Erstellt von",
 	"settings_shares_status_heading": "Status",
@@ -1302,7 +1283,6 @@
 	"mail_push_list_invite_body": "{name} lädt dich zu „{list}“ ein",
 	"mail_push_plan_invite_title": "Wochenplan",
 	"mail_push_plan_invite_body": "{name} lädt dich zu „{plan}“ ein",
-
 	"settings_nav_mail": "E-Mail",
 	"settings_mail_line_sender": "Absender",
 	"settings_mail_line_via": "Über",
@@ -1354,7 +1334,6 @@
 	"settings_mail_from_refused_how": "Gib nur die Adresse an, etwa rezepte@example.org, ohne Namen, Anführungszeichen oder Klammern.",
 	"settings_mail_password_required": "Ein anderer Server oder Benutzername braucht sein Passwort.",
 	"settings_mail_password_required_how": "Gib das Passwort noch einmal ein.",
-
 	"settings_nav_notifications": "Benachrichtigungen",
 	"settings_notifications_mail_off": "Auf dieser Instanz ist kein Mailversand eingerichtet, es geht also noch nichts raus.",
 	"settings_notifications_mail_title": "Per Mail",
@@ -1415,7 +1394,6 @@
 	"settings_notifications_digest_label": "Tägliche neue Rezepte um",
 	"settings_notifications_digest_hint": "Per Mail und Push, in der Zeitzone des Servers.",
 	"settings_notifications_digest_saved": "Uhrzeit gespeichert",
-
 	"unsubscribe_title": "Mails abbestellen",
 	"unsubscribe_for": "Für das Konto {username} ({email}).",
 	"unsubscribe_kind_comment": "Keine Mails zu neuen Kommentaren mehr",
@@ -1443,7 +1421,6 @@
 	"unsubscribe_gone": "Dieser Link funktioniert nicht mehr",
 	"unsubscribe_gone_hint": "Melde dich an, um auszuwählen, welche Mails du bekommst.",
 	"unsubscribe_error": "Das hat nicht geklappt. Bitte versuch es noch einmal.",
-
 	"users_field_email": "E-Mail",
 	"users_field_optional": "optional",
 	"users_field_email_hint": "Dorthin geht der Einrichtungslink. Die Person kann sie später selbst ändern.",
@@ -1562,7 +1539,6 @@
 	"settings_sign_in_accounts_hint_with": "Das Passwort funktioniert weiter.",
 	"settings_sign_in_connections_stay": "Die Verbindungen bleiben gespeichert und gelten wieder, sobald {name} wieder eingerichtet ist.",
 	"settings_sign_in_intro": "Lass Benutzer sich über einen Anbieter wie Google, Pocket ID, Authentik oder Keycloak anmelden, per OpenID Connect (Single Sign-on).",
-
 	"settings_nav_ai": "KI",
 	"settings_ai_text_title": "Text-Modell",
 	"settings_ai_image_title": "Bild-Modell",
@@ -1654,7 +1630,6 @@
 	"scan_model_local": "lokal",
 	"scan_model_cloud": "Cloud",
 	"scan_where_it_goes": "Wohin dein Scan geht",
-
 	"import_title": "Rezept importieren",
 	"import_lead": "Von einer Website, aus einem Text oder von einem Foto.",
 	"import_field_label": "Link oder Rezepttext",
@@ -1867,7 +1842,6 @@
 	"app_shortcut_import": "Importieren",
 	"app_shortcut_new": "Neues Rezept",
 	"app_shortcut_favorites": "Favoriten",
-
 	"install_banner_label": "Tipp",
 	"install_banner_title": "Rezepte als App",
 	"install_banner_lead": "Immer griffbereit.",
@@ -2089,7 +2063,6 @@
 	"lists_new_create": "Liste anlegen",
 	"lists_load_error": "Die Listen konnten nicht geladen werden.",
 	"lists_create_error": "Die Liste konnte nicht angelegt werden. Bitte versuch es noch einmal.",
-
 	"list_breadcrumb": "{lists} · {name}",
 	"list_counts": "{open} offen · {done} erledigt",
 	"list_open": "{open} offen",
@@ -2361,7 +2334,6 @@
 	"step_photo_position": "Foto {number} von {count}",
 	"step_photo_enlarge": "Groß ansehen",
 	"step_photo_close": "Foto schließen",
-
 	"update_note_label": "Update",
 	"update_note_title": "Neue Version verfügbar",
 	"update_note_installed": "Installiert",
@@ -2397,7 +2369,6 @@
 	"plan_calendar_end_text": "Der Link geht ab sofort nicht mehr. Entferne das Abo auch in deiner Kalender-App.",
 	"plan_calendar_ended": "Abo beendet",
 	"plan_calendar_error": "Das hat nicht geklappt. Versuch es noch einmal.",
-
 	"search_find_tag": "Tag",
 	"search_find_tags": "Tags",
 	"search_find_ingredient": "Zutat",
@@ -2422,7 +2393,6 @@
 	"pantry_missing_label": "Fehlt",
 	"pantry_nothing_missing": "nichts",
 	"pantry_more": "+{count}",
-
 	"ticks_heading": "Schon zu Hause",
 	"ticks_count": "{count} abgehakt",
 	"ticks_clear": "Haken entfernen",
@@ -2440,7 +2410,6 @@
 	"ticks_cleared": "{count} Haken entfernt",
 	"ticks_scroll_previous": "Vorherige Zutaten",
 	"ticks_scroll_next": "Weitere Zutaten",
-
 	"plans_title": "Wochenpläne",
 	"plans_mine": "Deine Pläne",
 	"plans_card_from": "Von {owner}",
@@ -2605,7 +2574,6 @@
 	"validation_bad_crop_how": "Wähl einen größeren Ausschnitt innerhalb des Fotos.",
 	"validation_needs_tls_why": "Die Anmeldung braucht eine verschlüsselte Verbindung",
 	"validation_needs_tls_how": "Wähl STARTTLS oder TLS.",
-
 	"refine_review_title": "Vorschläge prüfen",
 	"refine_review_taken_of": "von {total} ausgewählt",
 	"refine_review_take_all": "Alle auswählen",

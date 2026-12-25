@@ -417,7 +417,7 @@ test(
 		// The scan's stage: the note is the sheet the AI's reading light passes over.
 		await expect(d.locator('[data-sheet]')).toHaveText('Six rolls and parsley.');
 		// On a computer the card heads its status; the phone's card is the recipe alone.
-		await expect(d).toContainText('Reading recipe and note …');
+		await expect(d).toContainText('Reading recipe and note…');
 		// On a computer the note's halo fades out before the dialog clips it, as in the scan.
 		await expect.poll(() => haloRoom(d.locator('.ai-glow').first())).toBeGreaterThanOrEqual(34);
 		await expect.poll(() => seen.held.length).toBe(1);

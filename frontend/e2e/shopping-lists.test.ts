@@ -1323,14 +1323,14 @@ test.describe('the list preview', () => {
 		await field.fill(RAMBLE);
 		await page.getByRole('switch', { name: 'AI writes the items' }).check();
 		await page.getByRole('button', { name: 'Get suggestions' }).click();
-		await expect(page.getByText('Writing the suggestions …')).toBeVisible();
+		await expect(page.getByText('Writing the suggestions…')).toBeVisible();
 		// The quote's halo fades out before the dialog clips it.
 		const quote = page.getByRole('dialog').locator('.ai-glow');
 		await expect.poll(() => haloRoom(quote)).toBeGreaterThanOrEqual(34);
 		await page.keyboard.press('Escape');
 		await expect(field).toBeVisible();
 		await expect(field).toHaveValue(RAMBLE);
-		await expect(page.getByText('Writing the suggestions …')).toHaveCount(0);
+		await expect(page.getByText('Writing the suggestions…')).toHaveCount(0);
 	});
 
 	test('merge caption sums onto an existing row', { tag: '@desktop-only' }, async ({ page }) => {
@@ -1589,7 +1589,7 @@ test('a new list waits on the AI; leaving the wait sends nothing on', async ({ p
 	const request = await writing;
 	// The add path's wait: the text quoted, the clock, the local line.
 	await expect(dialog.getByText('In a moment you see what the AI would add.')).toBeVisible();
-	await expect(dialog.getByText('Writing the list …')).toBeVisible();
+	await expect(dialog.getByText('Writing the list…')).toBeVisible();
 	await expect(dialog.getByText(`“${RAMBLE}”`)).toBeVisible();
 	await expect(dialog.getByText('A local model can take longer', { exact: false })).toBeVisible();
 	// Where the text goes is the quote's chip alone, on phone and computer: no line.
@@ -1604,7 +1604,7 @@ test('a new list waits on the AI; leaving the wait sends nothing on', async ({ p
 	await failed;
 	const field = dialog.getByRole('textbox', { name: 'Shopping list as text' });
 	await expect(field).toHaveValue(RAMBLE);
-	await expect(dialog.getByText('Writing the list …')).toHaveCount(0);
+	await expect(dialog.getByText('Writing the list…')).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await expect(dialog).toBeHidden();
 });
@@ -1705,7 +1705,7 @@ test(
 		// Before the verdict the submit still reads Import: pressed, it waits.
 		await dialog.getByRole('button', { name: 'Import', exact: true }).click();
 		release();
-		await expect(dialog.getByText('Writing the list …')).toBeVisible();
+		await expect(dialog.getByText('Writing the list…')).toBeVisible();
 		await expect.poll(() => written).toEqual([true]);
 		expect(imported).toEqual([]);
 	}

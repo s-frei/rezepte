@@ -1431,7 +1431,7 @@ test.describe('the device reads the page', { tag: '@ocr' }, () => {
 			await expect
 				.poll(() => d.locator('[data-word]').count(), { timeout: OCR })
 				.toBeGreaterThan(10);
-			await expect(d.getByText('Waiting for the recognized text …')).toBeHidden({ timeout: OCR });
+			await expect(d.getByText('Waiting for the recognized text…')).toBeHidden({ timeout: OCR });
 			// Each page's sweep before the job starts: readPages in recognize.test.ts.
 			await expect.poll(() => held.held.length, { timeout: OCR }).toBe(1);
 
@@ -1623,7 +1623,7 @@ test.describe('the device reads the page', { tag: '@ocr' }, () => {
 		await scanPages(page, [pageJpg]);
 		const d = dialog(page);
 		await d.getByRole('button', { name: 'Scan', exact: true }).click();
-		await expect(d.getByText('Waiting for the recognized text …')).toBeVisible();
+		await expect(d.getByText('Waiting for the recognized text…')).toBeVisible();
 		await expect(d.locator('[data-sheen]')).toHaveCount(0);
 		await expect.poll(() => d.locator('[data-word]').count(), { timeout: OCR }).toBeGreaterThan(10);
 		await expect(d.locator('[data-sheen]')).toHaveCount(0);
@@ -1802,7 +1802,7 @@ test.describe('the device reads the page', { tag: '@ocr' }, () => {
 		// The failure shows at once; the offer waits for the text, in its own room.
 		const send = d.locator('[data-send-text]');
 		await expect(send).toBeDisabled({ timeout: OCR });
-		await expect(send).toHaveAccessibleName('Still reading the text …');
+		await expect(send).toHaveAccessibleName('Still reading the text…');
 		// Under reduced motion nothing moves in: the boxes as they rest while reading.
 		const boxes = async () => ({
 			alert: await d.getByRole('alert').boundingBox(),
