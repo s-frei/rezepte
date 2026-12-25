@@ -655,3 +655,32 @@ test('a share into a dirty editor asks first', { tag: '@desktop-only' }, async (
 	await expect(titleField).toHaveValue(typed);
 	await expect(dialog(page)).toHaveCount(0);
 });
+
+test(
+	'an import given up in the collection editor does not wait for a new recipe',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		await stubSoup(page);
+		// From inside the app: leaving then stays in one document, which holds the import.
+		await page.goto('/?scope=collections');
+		await page.getByRole('banner').getByRole('link', { name: 'New collection' }).click();
+		const titleField = page.getByRole('textbox', { name: 'Title', exact: true });
+		await titleField.fill('Half a collection');
+		await page.keyboard.press('ControlOrMeta+k');
+		await page.getByRole('option', { name: 'Import recipe' }).click();
+		await field(page).fill(sharedSoup);
+		await submit(page);
+		const discard = page.getByRole('dialog', { name: 'Discard changes?' });
+		await discard.getByRole('button', { name: 'Cancel' }).click();
+		await expect(discard).toHaveCount(0);
+		await expect(titleField).toHaveValue('Half a collection');
+
+		await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+		await discard.getByRole('button', { name: 'Discard' }).click();
+		await expect(page).toHaveURL('/?scope=collections');
+		await page.getByRole('radio', { name: 'Recipes' }).click();
+		await page.getByRole('banner').getByRole('link', { name: 'New recipe' }).click();
+		await expect(page.getByRole('heading', { level: 1, name: 'New recipe' })).toBeVisible();
+		await expect(titleField).toHaveValue('');
+	}
+);

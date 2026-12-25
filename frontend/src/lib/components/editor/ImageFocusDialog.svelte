@@ -1,14 +1,7 @@
 <script lang="ts" module>
 	import type { ImageFocus } from '#lib/images/focus.js';
-	import type { RecipeCard as RecipeCardData } from '#lib/api/recipes.js';
 
-	/** The recipe's overview card without its cover, which the dialog sets. */
-	export type CardDraft = Omit<
-		RecipeCardData,
-		'coverImageId' | 'coverWidth' | 'coverHeight' | 'coverFocus'
-	>;
-
-	/** One photo of the recipe, as the dialog shows and sets it. */
+	/** One photo, as the dialog shows and sets it. */
 	export type FocusPhoto = {
 		key: string;
 		/** The large rendition the point is set on. */
@@ -20,23 +13,39 @@
 		height: number;
 		/** The saved point. */
 		focus: ImageFocus;
-		/** The disk space it takes, or a local file's size. */
-		bytes: number;
-		/** When it was added, as an ISO date; none while not uploaded yet. */
-		added?: string;
+		/** The disk space it takes, or a local file's size; left out, the dialog does not name it. */
+		bytes?: number;
+		/** When it was added, as an ISO date; none while not uploaded yet, null for an unknown day. */
+		added?: string | null;
 	};
+
+	/**
+	 * What the caller's previews get: the current photo, its point as it
+	 * moves (a getter, so a preview re-places its photo and nothing else lays
+	 * out again), `pos(box)` (its `object-position` in a box of that ratio),
+	 * `hover(box)` (the handlers that draw that crop onto the stage) and
+	 * whether they render in the phone's sheet, under the stage, or beside it.
+	 */
+	export type FocusView = {
+		src: string;
+		photo: FocusPhoto;
+		focus: ImageFocus;
+		pos: (box: number) => string;
+		hover: (box: number) => Record<string, (e: PointerEvent) => void>;
+		phone: boolean;
+	};
+
+	/** A preview's caption line, the same under every caller's previews. */
+	export const FOCUS_CAPTION =
+		'mt-1.5 flex items-center gap-1.5 text-micro font-semibold text-text-muted';
 </script>
 
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { innerWidth } from 'svelte/reactivity/window';
+	import { untrack, type Snippet } from 'svelte';
 	import { Dialog } from 'bits-ui';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import Pointer from '@lucide/svelte/icons/pointer';
 	import Move from '@lucide/svelte/icons/move';
-	import BookOpen from '@lucide/svelte/icons/book-open';
-	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
-	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Check from '@lucide/svelte/icons/check';
@@ -47,19 +56,13 @@
 	import { Save } from '#lib/ui/save.svelte.js';
 	import DialogActions from '#lib/components/ui/DialogActions.svelte';
 	import { narrow } from '#lib/ui/narrow.js';
-	import RecipeCard from '#lib/components/recipe/RecipeCard.svelte';
-	import RecipeGrid from '#lib/components/recipe/RecipeGrid.svelte';
-	import { PAGE_COLUMN } from '#lib/components/shell/AppShell.svelte';
-	import { cardSize } from '#lib/recipe/card-size.svelte.js';
 	import {
 		alwaysVisible,
 		CENTER,
 		cropRect,
 		focusPosition,
 		isCentered,
-		sameFocus,
-		TILE_MAX,
-		tileRatio
+		sameFocus
 	} from '#lib/images/focus.js';
 	import { formatDate } from '#lib/recipe/format.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -69,16 +72,31 @@
 		open = $bindable(false),
 		photos,
 		start,
-		card,
+		shapes: shapesOf,
+		badge,
+		copy,
+		previews,
 		onsave
 	}: {
 		open?: boolean;
-		/** Every photo of the recipe that has a size, in its order. */
+		/** Every photo that has a size, in its order. */
 		photos: FocusPhoto[];
 		/** The key of the photo the dialog opens on. */
 		start: string;
-		/** The recipe's overview card, which the card preview shows with the photo. */
-		card: CardDraft;
+		/**
+		 * The shapes the photo is shown in, for a photo of `ratio`: the stage
+		 * keeps the part every one of them shows clear.
+		 */
+		shapes: (ratio: number) => number[];
+		/** A word that marks the photo at `index`, such as the recipe's cover. */
+		badge?: (index: number) => string | undefined;
+		/** What the dialog says of the photo: its title, how to set the point,
+		 * and that in a few words on the stage. `apply` is the word on its
+		 * button when the point only goes into the caller's draft: nothing is
+		 * saved then, so the dialog closes at once, without the "Saved" check. */
+		copy: { title: string; help: string; hint: string; apply?: string };
+		/** Where the current photo shows in the app, in small: beside the stage, or under it on a phone. */
+		previews: Snippet<[FocusView]>;
 		/**
 		 * Called on Save with the photos whose point changed; resolves to
 		 * whether every one was stored, which closes the dialog after the
@@ -91,10 +109,6 @@
 	const saving = new Save();
 	const busy = $derived(saving.status === 'saving');
 
-	// The recipe page's cover at both ends of its stretch (4:3 up to 2:3),
-	// the card's tile and the meal plan's square, for a photo of `ratio`: the
-	// tile keeps some of the photo's own shape.
-	const shapesOf = (ratio: number) => [4 / 3, 2 / 3, tileRatio(ratio), 1];
 	const ratioOf = (p: FocusPhoto) => p.width / p.height;
 
 	// The points chosen in this opening, by photo key: a photo not touched yet
@@ -168,37 +182,21 @@
 		onpointerleave: () => (shown = null)
 	});
 
-	// The card preview is the overview's own card with this photo as its
-	// cover, laid out as wide as a card on "/" is on this device: the
-	// overview's grid, out of sight and as wide as the window, gives that
-	// width in its first cell. Where it does not fit the preview's slot the
-	// whole card is scaled down, so it is the same picture, only smaller.
-	// The point is a getter: the card re-places its photo as it moves, and
-	// nothing else on it lays out again.
-	const preview = $derived({
-		...card,
-		coverImageId: photo.key,
-		coverWidth: photo.width,
-		coverHeight: photo.height,
-		get coverFocus() {
+	// The previews' view of the current photo; the point is a getter.
+	const view = (phone: boolean): FocusView => ({
+		get src() {
+			return photo.src;
+		},
+		get photo() {
+			return photo;
+		},
+		get focus() {
 			return point;
-		}
+		},
+		pos,
+		hover,
+		phone
 	});
-	let cell = $state<DOMRectReadOnly>();
-	let slotW = $state(0);
-	let slotH = $state(0);
-	let cardH = $state(0);
-	// On a phone the card's slot holds the tallest the card can grow to: its
-	// height without the room it grew (`onheight`, measured with that room
-	// in one read) plus the most that room can be, a third of the flattest
-	// tile. The card hangs from the slot's top, so moving the point never
-	// resizes the slot, and the stage above, which takes what the slot
-	// leaves, stays put under the finger.
-	let baseH = $state(0);
-	const tallest = $derived(baseH && cell?.width ? baseH + cell.width / TILE_MAX / 3 : 0);
-	const zoom = $derived(
-		cell?.width ? Math.min(1, slotW / cell.width, !narrow.current && cardH ? slotH / cardH : 1) : 0
-	);
 
 	// The stage: a dark band of fixed size, so nothing around it moves from
 	// photo to photo. The current photo is fitted into it; its neighbors sit
@@ -399,16 +397,20 @@
 		m.images_focus_pixels({ width: number(photo.width), height: number(photo.height) })
 	);
 	const weight = $derived(
-		new Intl.NumberFormat(getLocale(), {
-			style: 'unit',
-			unit: 'megabyte',
-			maximumFractionDigits: 1
-		}).format(photo.bytes / 1e6)
+		photo.bytes !== undefined &&
+			new Intl.NumberFormat(getLocale(), {
+				style: 'unit',
+				unit: 'megabyte',
+				maximumFractionDigits: 1
+			}).format(photo.bytes / 1e6)
 	);
 	const added = $derived(
-		photo.added ? m.images_focus_added({ date: formatDate(photo.added) }) : m.images_focus_unsaved()
+		photo.added
+			? m.images_focus_added({ date: formatDate(photo.added) })
+			: photo.added === undefined && m.images_focus_unsaved()
 	);
-	const cover = $derived(index === 0);
+	const facts = (...parts: (string | false)[]) => parts.filter(Boolean).join(' · ');
+	const marked = $derived(badge?.(index));
 	// The glyph: the photo's own outline, its long side 18px.
 	const glyph = $derived({
 		w: (18 * Math.min(1, ratio)).toFixed(1),
@@ -425,7 +427,8 @@
 	};
 
 	const saveLabel = $derived(
-		changes.length > 1 ? m.images_focus_save_count({ count: changes.length }) : m.common_save()
+		copy.apply ??
+			(changes.length > 1 ? m.images_focus_save_count({ count: changes.length }) : m.common_save())
 	);
 
 	async function save() {
@@ -434,14 +437,13 @@
 			open = false;
 			return;
 		}
-		if (await saving.run(() => onsave(changes))) open = false;
+		if (await (copy.apply ? onsave(changes) : saving.run(() => onsave(changes)))) open = false;
 	}
 
 	const chip =
 		'inline-flex h-[30px] items-center gap-1.5 rounded-pill bg-lightbox/60 pr-3 pl-2.5 text-micro font-semibold whitespace-nowrap text-lightbox-foreground backdrop-blur-md transition';
 	const navButton =
 		'absolute top-1/2 z-20 grid -translate-y-1/2 place-items-center rounded-full bg-lightbox-foreground/12 text-lightbox-foreground backdrop-blur-md transition hover:bg-lightbox-foreground/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lightbox-primary aria-disabled:cursor-default aria-disabled:opacity-25 aria-disabled:hover:bg-lightbox-foreground/12';
-	const captionClass = 'mt-1.5 flex items-center gap-1.5 text-micro font-semibold text-text-muted';
 </script>
 
 <!-- On a phone the count sits beside the title, so the help keeps the
@@ -460,20 +462,18 @@
 	{/snippet}
 	<div class="flex justify-between gap-5 {phone ? 'items-baseline' : 'items-end'}">
 		<div class="min-w-0">
-			<Dialog.Title class="font-display text-heading font-medium"
-				>{m.images_focus_title()}</Dialog.Title
-			>
+			<Dialog.Title class="font-display text-heading font-medium">{copy.title}</Dialog.Title>
 			{#if !phone}
-				<Dialog.Description id="{uid}-help" class="mt-1 text-caption text-text-muted">
-					{m.images_focus_help()}
+				<Dialog.Description id="{uid}-help" class="mt-1 text-caption text-balance text-text-muted">
+					{copy.help}
 				</Dialog.Description>
 			{/if}
 		</div>
 		{@render count()}
 	</div>
 	{#if phone}
-		<Dialog.Description id="{uid}-help" class="mt-1 text-caption text-text-muted">
-			{m.images_focus_help()}
+		<Dialog.Description id="{uid}-help" class="mt-1 text-caption text-balance text-text-muted">
+			{copy.help}
 		</Dialog.Description>
 	{/if}
 {/snippet}
@@ -590,7 +590,7 @@
 		{#if !touched && isCentered(photo.focus)}
 			<span aria-hidden="true" class="pointer-events-none absolute top-3.5 left-3.5 z-20 {chip}">
 				<Pointer class="size-3.5" aria-hidden="true" />
-				{m.images_focus_hint()}
+				{copy.hint}
 			</span>
 		{/if}
 		<button
@@ -681,90 +681,6 @@
 	<p class="sr-only" aria-live="polite">{announcement}</p>
 {/snippet}
 
-<!-- Each preview is the place itself in small: the recipe page's cover, the
-     overview's own card, a meal plan entry. Pointing at the cover or the
-     plan entry draws its crop onto the photo. -->
-{#snippet previews(phone: boolean)}
-	{@const long = !phone}
-	<figure class="m-0" {...hover(4 / 3)}>
-		<img
-			src={photo.src}
-			alt=""
-			class="block aspect-[4/3] w-full rounded-xl object-cover shadow-cover transition-[object-position] duration-200 motion-reduce:transition-none"
-			style:object-position={pos(4 / 3)}
-		/>
-		<figcaption class={captionClass}>
-			<BookOpen class="size-3.5 shrink-0" aria-hidden="true" />
-			{long ? m.images_focus_page() : m.images_focus_page_short()}
-		</figcaption>
-	</figure>
-	<!-- `min-w-0`: the card's own width must not widen the phone's column.
-	     Beside the stage the card takes the column's height the other two
-	     leave, and is scaled to fit it as well. -->
-	<figure class="m-0 min-w-0 {long ? 'flex min-h-0 flex-1 flex-col' : ''}">
-		<!-- The overview's grid, measured out of sight (see `preview`). -->
-		<div aria-hidden="true" inert class="relative h-0 overflow-hidden">
-			<div class="invisible absolute top-0 left-0" style:width="{innerWidth.current}px">
-				<div class={PAGE_COLUMN}>
-					<RecipeGrid><div bind:contentRect={cell}></div></RecipeGrid>
-				</div>
-			</div>
-		</div>
-		<!-- Not a link here: a tap stays in the dialog. The size and the
-		     columns the reader chose give the card its look, as RecipeGrid's
-		     attributes do on "/". -->
-		<div
-			bind:clientWidth={slotW}
-			bind:clientHeight={slotH}
-			class="relative {long ? 'min-h-0 flex-1' : ''}"
-			style:height={long ? undefined : `${tallest * zoom}px`}
-		>
-			{#if cell?.width}
-				<div
-					inert
-					data-size={cardSize.desktop}
-					data-wide={cardSize.phone === 1 || undefined}
-					bind:offsetHeight={cardH}
-					class="absolute {long ? 'bottom-0 origin-bottom-left' : 'top-0 origin-top-left'}"
-					style:left="{(slotW - cell.width * zoom) / 2}px"
-					style:width="{cell.width}px"
-					style:scale={zoom}
-				>
-					<RecipeCard recipe={preview} src={photo.thumb} onheight={(px) => (baseH = px)} />
-				</div>
-			{/if}
-		</div>
-		<figcaption class="{captionClass} flex-wrap">
-			<LayoutGrid class="size-3.5 shrink-0" aria-hidden="true" />
-			{long ? m.images_focus_card() : m.images_focus_card_short()}
-			{#if long}
-				<span class="basis-full font-normal">{m.images_focus_card_note()}</span>
-			{/if}
-		</figcaption>
-	</figure>
-	<figure class="m-0" {...hover(1)}>
-		<div class="flex items-center gap-2 rounded-xl bg-surface p-1 shadow-card {long ? 'pr-2' : ''}">
-			<img
-				src={photo.src}
-				alt=""
-				class="block aspect-square shrink-0 rounded-lg object-cover transition-[object-position] duration-200 motion-reduce:transition-none {long
-					? 'size-10'
-					: 'w-full'}"
-				style:object-position={pos(1)}
-			/>
-			{#if long}
-				<span class="line-clamp-2 min-w-0 text-micro leading-tight font-semibold text-text"
-					>{card.title}</span
-				>
-			{/if}
-		</div>
-		<figcaption class={captionClass}>
-			<CalendarDays class="size-3.5 shrink-0" aria-hidden="true" />
-			{long ? m.images_focus_plan() : m.images_focus_plan_short()}
-		</figcaption>
-	</figure>
-{/snippet}
-
 {#if narrow.current}
 	<!-- As tall as a sheet goes: the stage takes what the rest leaves. -->
 	<BottomSheet bind:open={guarded.get, guarded.set} fill>
@@ -777,11 +693,11 @@
 				data-focus-facts
 				class="mt-2 shrink-0 truncate text-center text-micro font-semibold text-text-muted tabular-nums"
 			>
-				{#if cover}<b class="text-text">{m.images_cover_badge()}</b> ·
-				{/if}{shapeName} · {pixels} · {weight}
+				{#if marked}<b class="text-text">{marked}</b> ·
+				{/if}{facts(shapeName, pixels, weight)}
 			</p>
-			<div class="mt-2.5 grid shrink-0 grid-cols-[4fr_3fr_3fr] items-end gap-3">
-				{@render previews(true)}
+			<div class="mt-2.5 shrink-0">
+				{@render previews(view(true))}
 			</div>
 		</div>
 		<!-- Cancel takes what its word needs and Save the rest: "Save 3 photos"
@@ -816,7 +732,7 @@
 		>
 			{@render stage('h-full')}
 			<div class="flex min-h-0 flex-col gap-4 overflow-hidden bg-background p-4">
-				{@render previews(false)}
+				{@render previews(view(false))}
 			</div>
 		</div>
 		<div class="-mx-7 mt-5 -mb-2 flex items-center gap-4 border-t border-border px-7 pt-5">
@@ -834,15 +750,15 @@
 				<span class="min-w-0">
 					<span class="block truncate text-caption font-semibold text-text">
 						{shapeName}
-						{#if cover}
+						{#if marked}
 							<span
 								class="ml-1.5 inline-block rounded-pill bg-accent px-2 text-micro text-accent-foreground"
-								>{m.images_cover_badge()}</span
+								>{marked}</span
 							>
 						{/if}
 					</span>
 					<span class="block truncate text-micro font-semibold text-text-muted tabular-nums">
-						{pixels} · {weight} · {added}
+						{facts(pixels, weight, added)}
 					</span>
 				</span>
 			</div>

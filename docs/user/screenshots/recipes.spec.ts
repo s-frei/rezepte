@@ -100,7 +100,7 @@ test('editor-editing', async ({ page }, testInfo) => {
 	await page.goto(`${DETAIL}/edit`);
 	// The hint names what Default means once the general setting has
 	// loaded; before that it only says that it follows it.
-	await expect(page.getByText('right now everyone may edit this recipe')).toBeVisible();
+	await expect(page.getByText('right now everyone may edit')).toBeVisible();
 	await page.getByRole('radiogroup', { name: 'Who may edit this recipe' }).scrollIntoViewIfNeeded();
 	await shot(page, 'editor-editing');
 });

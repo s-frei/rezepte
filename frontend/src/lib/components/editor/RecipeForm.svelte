@@ -1,19 +1,18 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
-	import { beforeNavigate, replaceState } from '$app/navigation';
+	import { replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { resolvePath } from '#lib/paths.js';
-	import type { Path, ResolvedPathname } from '$app/types';
+	import type { ResolvedPathname } from '$app/types';
 	import Focus from '@lucide/svelte/icons/focus';
 	import ListPlus from '@lucide/svelte/icons/list-plus';
 	import AiHints from '#lib/components/scan/AiHints.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
 	import ProblemBar from '#lib/components/ui/ProblemBar.svelte';
+	import RequiredLegend from './RequiredLegend.svelte';
 	import SectionCard from '#lib/components/ui/SectionCard.svelte';
-	import ErrorDot from '#lib/components/ui/ErrorDot.svelte';
 	import { toast } from 'svelte-sonner';
 	import { ApiError } from '#lib/api/client.js';
 	import { MAX_IMAGES, type EditPolicy, type Recipe, type RecipeInput } from '#lib/api/recipes.js';
@@ -21,7 +20,6 @@
 	import ContentsSheet from '#lib/components/nav/ContentsSheet.svelte';
 	import type { ContentsEntry } from '#lib/components/nav/contents.js';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
-	import RequiredMark from '#lib/components/ui/RequiredMark.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import {
 		anchorId,
@@ -42,20 +40,21 @@
 	import { FormValidation } from '#lib/validation/form-state.svelte.js';
 	import type { Problem } from '#lib/validation/rule.js';
 	import { reveal } from '#lib/validation/reveal.js';
-	import { refusalOr } from '#lib/recipe/access.js';
+	import { recipePolicyCopy, refusalOr } from '#lib/recipe/access.js';
 	import { photoIds, type PhotoTile, type QueuedPhoto } from '#lib/recipe/step-photos.js';
 	import { applyDndAriaStrings } from '#lib/recipe/dnd.js';
-	import { takeDraft, type ImportedDraft } from '#lib/recipe/draft.js';
-	import { currentSection, isAtBottom, nextBand, stillPinned } from '#lib/recipe/section-spy.js';
+	import type { ImportedDraft } from '#lib/recipe/draft.js';
+	import { SectionTracker } from '#lib/recipe/section-tracker.svelte.js';
 	import { shell } from '#lib/shell.svelte.js';
 	import { Save } from '#lib/ui/save.svelte.js';
+	import { leaveGuard, proceed, type Blocked } from '#lib/ui/leave-guard.js';
 	import { leaveTo } from '#lib/history.js';
-	import { back } from '#lib/page-transition.js';
 	import BasicsSection from './BasicsSection.svelte';
 	import EditorBar from './EditorBar.svelte';
+	import EditorRail from './EditorRail.svelte';
 	import EditingSection from './EditingSection.svelte';
 	import ImagesSection from './ImagesSection.svelte';
-	import type { CardDraft } from './ImageFocusDialog.svelte';
+	import type { CardDraft } from './RecipeFocusPreviews.svelte';
 	import IngredientGroupEditor from './IngredientGroupEditor.svelte';
 	import SaveBar from './SaveBar.svelte';
 	import { appliedCount, appliedCounts } from '#lib/refine/applied.js';
@@ -160,13 +159,20 @@
 	// What the AI noticed about an import's answer, until "Looks right".
 	let hints = $state(untrack(() => imported?.draft.hints ?? []));
 
-	// Not `$state`: they steer a navigation that is already under way, and
-	// nothing renders from them.
-	let bypassGuard = false;
-	let pendingUrl: URL | null = null;
-	// How far a Back the guard held back went (negative), so "Discard" takes
-	// the same steps instead of pushing its target; null for anything else.
-	let pendingDelta: number | null = null;
+	// Not `$state`: it steers a navigation that is already under way, and
+	// nothing renders from it. A Back keeps how far it went, so "Discard"
+	// takes the same steps instead of pushing its target.
+	let pending: Blocked | null = null;
+	const guard = leaveGuard(
+		() => dirty,
+		(to) => {
+			pending = to;
+			discardForShare = to?.routeId === '/import';
+			discardOpen = true;
+		},
+		// A refine's way back to this same page keeps the form: its review opens over it.
+		(to) => to.pathname === page.url.pathname && to.searchParams.has('refine')
+	);
 
 	// svelte-dnd-action announces drags to screen readers in English unless it
 	// is handed other strings; this is the only screen that drags anything.
@@ -206,17 +212,19 @@
 		{ id: 'editor-section-images', label: m.editor_section_images() },
 		{ id: 'editor-section-ingredients', label: m.recipe_ingredients() },
 		{ id: 'editor-section-steps', label: m.editor_section_steps() },
-		{ id: 'editor-section-editing', label: m.editor_section_editing() }
+		{
+			id: 'editor-section-editing',
+			label: m.editor_section_editing(),
+			short: m.editor_section_editing_short()
+		}
 	];
-	let activeSection = $state(sections[0].id);
+	// Which section the reader is in, and how far through it.
+	const spy = new SectionTracker(sections.map((section) => section.id));
 
-	// The phone's navigation: `EditorBar` naming `activeSection`, and the
+	// The phone's navigation: `EditorBar` naming `spy.active`, and the
 	// contents sheet it opens. The sheet's summaries read the live form, so
 	// it says what the recipe holds right now, not what it held on load.
 	let contentsOpen = $state(false);
-	// How far the reader is through `activeSection`, 0 to 1 - the segments
-	// under the name in `EditorBar`. See `measureProgress`.
-	let sectionProgress = $state(0);
 	// Out of the images section, which owns the photos of a stored recipe.
 	let photoCount = $state(0);
 	// Its pending deletes are sent before leaving, or the next page still shows them.
@@ -295,154 +303,9 @@
 
 	// Room for what is pinned over a section once it has been jumped to: on a
 	// phone the 60px `EditorBar` (its `scroll-padding-top` on the page) plus
-	// this breath, `PINNED` together. Tighter cards on a phone, where every
+	// this breath, `PINNED` in `SectionTracker` together. Tighter cards on a phone, where every
 	// pixel of width is a pixel of field.
 	const sectionCard = 'scroll-mt-4 md:scroll-mt-24';
-	// The bar's 60px and `scroll-mt-4`: where a section counts as read past on a phone.
-	const PINNED = 76;
-
-	// True while a smooth scroll started by a nav click is running. The
-	// sections it passes on the way would otherwise take the highlight away
-	// from the one that was clicked. Not `$state`: nothing renders from it.
-	let steering = false;
-	let steeringTimer: ReturnType<typeof setTimeout> | undefined;
-	// Where the window came to rest after that scroll: the clicked section
-	// keeps the highlight until the reader scrolls away from here (see
-	// `stillPinned`). Not `$state` either.
-	let pinnedAt: number | null = null;
-
-	/**
-	 * Hands the nav back to the scroll position once the page has been quiet
-	 * for `ms`. `scrollend` normally does that first; this covers a click on
-	 * the section already in place (no scroll, so no `scrollend`) and
-	 * browsers without the event.
-	 */
-	function releaseSteeringAfter(ms: number) {
-		clearTimeout(steeringTimer);
-		steeringTimer = setTimeout(endSteering, ms);
-	}
-
-	function endSteering() {
-		clearTimeout(steeringTimer);
-		if (steering) {
-			steering = false;
-			pinnedAt = window.scrollY;
-		}
-	}
-
-	/**
-	 * Names section `id` in the nav now and holds it there while a scroll
-	 * started by the app carries the page to it, so the sections passed on
-	 * the way - or one that only ends up in the spy band - do not take over.
-	 */
-	function steer(id: string) {
-		activeSection = id;
-		steering = true;
-		pinnedAt = null;
-		releaseSteeringAfter(300);
-	}
-
-	function scrollToSection(id: string) {
-		steer(id);
-		document.getElementById(id)?.scrollIntoView({
-			behavior: prefersReducedMotion.current ? 'auto' : 'smooth',
-			block: 'start'
-		});
-		// Also for a pick with nothing to scroll, which fires no scroll events.
-		measureProgress();
-	}
-
-	/**
-	 * Sets `sectionProgress`: how much of the current section has passed
-	 * under `EditorBar`'s bottom edge (`PINNED`, see `sectionCard`).
-	 * At the foot of the page every section is as read as it will get.
-	 */
-	function measureProgress() {
-		const section = document.getElementById(activeSection);
-		if (!section) {
-			return;
-		}
-		const atBottom = isAtBottom({
-			innerHeight: window.innerHeight,
-			scrollY: window.scrollY,
-			scrollHeight: document.documentElement.scrollHeight
-		});
-		const passed = PINNED - section.getBoundingClientRect().top;
-		sectionProgress = atBottom ? 1 : Math.min(1, Math.max(0, passed / section.offsetHeight));
-	}
-
-	/** Keeps the section nav in step with what the user has scrolled to. */
-	function trackSections(node: HTMLElement) {
-		const order = sections.map((section) => section.id);
-		// Every section inside the band right now, carried across callbacks
-		// (see `nextBand`).
-		let inBand: ReadonlySet<string> = new Set();
-		// Read once: crossing the breakpoint mid-edit is rare enough not to
-		// rebuild the observer for.
-		const phone = !window.matchMedia('(min-width: 768px)').matches;
-
-		const update = () => {
-			if (steering) {
-				return;
-			}
-			if (stillPinned(pinnedAt, window.scrollY)) {
-				return;
-			}
-			pinnedAt = null;
-			activeSection = currentSection(
-				order,
-				inBand,
-				isAtBottom({
-					innerHeight: window.innerHeight,
-					scrollY: window.scrollY,
-					scrollHeight: document.documentElement.scrollHeight
-				}),
-				activeSection
-			);
-		};
-
-		const observer = new IntersectionObserver(
-			(entries) => {
-				inBand = nextBand(
-					inBand,
-					entries.map((entry) => ({ id: entry.target.id, isIntersecting: entry.isIntersecting }))
-				);
-				update();
-			},
-			// Only the band just under the top bar counts as "current", so the
-			// section the user is reading wins over the ones below it. On a
-			// phone that band starts under `EditorBar`, or the last strip of a
-			// card hidden behind it would still name the bar.
-			{ rootMargin: `-${phone ? PINNED : 80}px 0px -60% 0px` }
-		);
-		for (const section of node.querySelectorAll('section[id]')) {
-			observer.observe(section);
-		}
-
-		let frame = 0;
-		// The observer alone never sees the page reach its end, which is the
-		// only way the short last section can become current.
-		const onScroll = () => {
-			cancelAnimationFrame(frame);
-			frame = requestAnimationFrame(measureProgress);
-			if (steering) {
-				releaseSteeringAfter(150);
-				return;
-			}
-			update();
-		};
-		const onScrollEnd = () => endSteering();
-		window.addEventListener('scroll', onScroll, { passive: true });
-		window.addEventListener('scrollend', onScrollEnd);
-
-		return () => {
-			observer.disconnect();
-			window.removeEventListener('scroll', onScroll);
-			window.removeEventListener('scrollend', onScrollEnd);
-			clearTimeout(steeringTimer);
-			cancelAnimationFrame(frame);
-		};
-	}
 
 	// The anchor the last reveal went to, so "Next" in the problem bar goes
 	// on from there. Not `$state`: nothing renders from it.
@@ -465,10 +328,10 @@
 		}
 		const section = target.closest<HTMLElement>('section[id]');
 		if (section) {
-			steer(section.id);
+			spy.steer(section.id);
 		}
 		if (target !== section) {
-			reveal(target, () => section && steer(section.id));
+			reveal(target, () => section && spy.steer(section.id));
 			return;
 		}
 		section.scrollIntoView({
@@ -584,7 +447,7 @@
 					return false;
 				}
 				answer.recipe = await save(toInput(form, ids), pendingFiles);
-				bypassGuard = true;
+				guard.bypass();
 				dropUndo();
 				refinedPhotos = [];
 				// A removed photo's link was left out of the save; a delete that
@@ -614,8 +477,9 @@
 
 	async function handleCancel() {
 		// A dirty form asks first: `discardChanges` flushes on the way out. The
-		// flag may be left from an earlier import's "Keep editing".
+		// flag and the navigation may be left from an earlier "Keep editing".
 		if (dirty) {
+			pending = null;
 			discardForShare = false;
 			discardOpen = true;
 			return;
@@ -638,21 +502,11 @@
 	}
 
 	async function discardChanges() {
-		bypassGuard = true;
-		const target = pendingUrl;
-		const delta = pendingDelta;
-		pendingUrl = null;
-		pendingDelta = null;
-		// `target` is the URL SvelteKit itself was navigating to, so it is
-		// already an internal path - the cast only says so to `resolve`, the
-		// same way the login page treats its `next` param.
-		const href = target
-			? resolvePath(`${target.pathname.slice(1)}${target.search}${target.hash}` as Path)
-			: cancelHref;
+		guard.bypass();
+		const to = pending;
+		pending = null;
 		await flushImages();
-		// A Back takes its own steps; a forward step or a link replaces the editor.
-		if (delta !== null && delta < 0) back(-delta);
-		else void leaveTo(href);
+		proceed(to, cancelHref);
 	}
 
 	// The recipe's refine with the AI: one job at a time per editor, followed
@@ -784,7 +638,7 @@
 				: null;
 		if (first) {
 			const section = first.closest<HTMLElement>('section[id]');
-			if (section) steer(section.id);
+			if (section) spy.steer(section.id);
 			// On a phone right under the bar (the page's `scroll-padding-top`), label and field in view.
 			(first.closest('li') ?? first).scrollIntoView({
 				block: narrow.current ? 'start' : 'center',
@@ -816,7 +670,7 @@
 	/** Goes to a section the apply changed, as the contents sheet's entries do. */
 	function jumpTo(id: string) {
 		contentsOpen = false;
-		scrollToSection(id);
+		spy.scrollTo(id);
 	}
 	/** Closes the contents sheet, if open, before `then`. */
 	const fromSheet = (then: () => void) => () => {
@@ -865,54 +719,6 @@
 		});
 	});
 
-	beforeNavigate((navigation) => {
-		// A 401 anywhere in the app clears `session.user` and then sends the
-		// browser to the login page (see `#lib/api/client`). Holding that
-		// navigation back with the discard dialog would strand the user on a
-		// form that cannot be saved any more, so the guard steps aside.
-		if (session.user === null) {
-			return;
-		}
-		// A refine's way back to this same page keeps the form: its review opens over it.
-		const to = navigation.to?.url;
-		if (to?.pathname === page.url.pathname && to.searchParams.has('refine')) {
-			return;
-		}
-		if (!dirty || bypassGuard) {
-			return;
-		}
-		// Leaving the app entirely (reload, closing the tab, an external link)
-		// is the `beforeunload` handler's job below - a dialog we render would
-		// never be seen.
-		if (navigation.type === 'leave') {
-			return;
-		}
-		navigation.cancel();
-		pendingUrl = navigation.to?.url ?? null;
-		pendingDelta = navigation.type === 'popstate' ? navigation.delta : null;
-		discardForShare = navigation.to?.route.id === '/import';
-		discardOpen = true;
-	});
-
-	// The discard dialog closed without "Discard" (which clears `pendingUrl`
-	// first): the navigation is given up, and an import riding on it with it.
-	$effect(() => {
-		if (discardOpen || pendingUrl === null) {
-			return;
-		}
-		pendingUrl = pendingDelta = null;
-		takeDraft(); // drops it
-	});
-
-	$effect(() => {
-		if (!dirty) {
-			return;
-		}
-		const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-		window.addEventListener('beforeunload', warn);
-		return () => window.removeEventListener('beforeunload', warn);
-	});
-
 	// The editor owns the whole screen, so the top bar's "Importieren" /
 	// "+ Neues Rezept" give way to the editor's own action, the refine,
 	// top right where a page carries its actions.
@@ -940,6 +746,24 @@
 	</Button>
 {/snippet}
 
+{#snippet legend()}<RequiredLegend />{/snippet}
+
+<!-- The focus button sits by the heading, where it stays put however many
+     photos there are, and opens on the cover to walk them all. -->
+{#snippet photoActions()}
+	<div class="flex items-center gap-3">
+		{#if images?.canFocus()}
+			<Button variant="accent" size="sm" class="gap-1.5" onclick={() => images?.focusAll()}>
+				<Focus class="size-4" aria-hidden="true" />
+				{m.images_focus_open()}
+			</Button>
+		{/if}
+		<span class="text-caption whitespace-nowrap text-text-muted tabular-nums">
+			{photoCounter[0]}<b class="font-semibold text-text">{photoCount}</b>{photoCounter[1]}
+		</span>
+	</div>
+{/snippet}
+
 <!-- A phone's top is `EditorBar`, pinned and 60px high; the page starts under it. -->
 <div class="pt-15 md:pt-10 md:pb-0" inert={saved}>
 	<!-- No visible headline: on a phone the bar and the first card say where
@@ -951,12 +775,11 @@
 
 	<EditorBar
 		entries={contents}
-		current={activeSection}
-		progress={sectionProgress}
+		current={spy.active}
+		progress={spy.progress}
 		dirty={dirty && !saved}
 		refined={saved ? 0 : (refined?.changed ?? 0)}
-		kept={reviewWaiting}
-		{refineLabel}
+		refine={{ label: refineLabel, onclick: openRefine, kept: reviewWaiting }}
 		status={flushing ? 'saving' : saving.status}
 		{errorIds}
 		expanded={contentsOpen}
@@ -968,7 +791,6 @@
 		}}
 		oncancel={handleCancel}
 		onsave={handleSave}
-		onrefine={openRefine}
 	/>
 	<!-- The apply's lines, the rail's on a computer and the sheet's head on a phone. -->
 	{#snippet refineStatus()}
@@ -988,44 +810,16 @@
 	<ContentsSheet
 		bind:open={contentsOpen}
 		entries={contents}
-		current={activeSection}
+		current={spy.active}
 		lead={refined && !saved ? refineStatus : undefined}
 		actions={[
 			{ id: 'refine', label: m.refine_entry(), icon: AiSparkle, onselect: () => void openRefine() }
 		]}
-		onselect={scrollToSection}
+		onselect={spy.scrollTo}
 	/>
 
 	<div class="mt-3 md:mt-5 md:grid md:grid-cols-[200px_minmax(0,720px)] md:items-start md:gap-14">
-		<!--
-			Desktop: the rail is one sticky block, the section entries and,
-			under them, the save actions. Keeping the actions here rather than
-			over the form is what stops them covering anything - see `SaveBar`.
-		-->
-		<div class="hidden md:sticky md:top-6 md:flex md:flex-col md:gap-5">
-			<nav
-				aria-label={m.editor_sections_label()}
-				class="flex flex-col gap-1.5 text-body-sm font-medium text-text-muted"
-			>
-				{#each sections as section (section.id)}
-					<!-- eslint-disable-next-line design/raw-button-look -- a section nav item, selected by fill like a tab, not an action -->
-					<button
-						type="button"
-						onclick={() => scrollToSection(section.id)}
-						aria-current={activeSection === section.id ? 'true' : undefined}
-						class="flex items-center gap-2 rounded-pill px-3.5 py-2 text-left transition {activeSection ===
-						section.id
-							? 'bg-accent font-semibold text-accent-foreground'
-							: 'hover:text-text'}"
-					>
-						{section.label}
-						{#if errorIds.has(section.id)}
-							<ErrorDot />
-						{/if}
-					</button>
-				{/each}
-			</nav>
-
+		<EditorRail {sections} active={spy.active} {errorIds} onselect={spy.scrollTo}>
 			<SaveBar
 				dirty={dirty && !saved && !refined}
 				status={flushing ? 'saving' : saving.status}
@@ -1033,28 +827,21 @@
 				onsave={handleSave}
 				refine={refined && !saved ? refineStatus : undefined}
 			/>
-		</div>
+		</EditorRail>
 
 		<form
-			{@attach trackSections}
+			{@attach spy.track}
 			onsubmit={(event) => event.preventDefault()}
 			oninput={(event) => keysOf(event).forEach((key) => v.input(key))}
 			onfocusout={(event) => keysOf(event).forEach((key) => v.blur(key))}
 			class="flex flex-col gap-5 max-md:-mx-2 md:gap-8"
 		>
-			<SectionCard id="editor-section-basics" class={sectionCard}>
-				<!-- The legend sits once, by the first section, where the first
-				     star is, and keeps its star when the fields have turned to
-				     checks: it explains the star. Hidden from assistive tech,
-				     which hears `aria-required` on each field and has no star to
-				     decode. -->
-				<div class="mb-3 flex items-baseline justify-between gap-3 md:mb-4">
-					<h2 class="font-display text-heading font-medium">{m.editor_section_basics()}</h2>
-					<p aria-hidden="true" class="text-micro text-text-muted">
-						<RequiredMark state="empty" />
-						{m.editor_required_legend()}
-					</p>
-				</div>
+			<SectionCard
+				id="editor-section-basics"
+				class={sectionCard}
+				title={m.editor_section_basics()}
+				aside={legend}
+			>
 				<AiHints {hints} ondismiss={() => (hints = [])} class="mb-4" />
 				<!-- A phone's way to fill an empty recipe from a photo or a text: the
 				     top bar's pill, which the phone bar only has room for as an icon. -->
@@ -1077,23 +864,9 @@
 			<SectionCard
 				id="editor-section-images"
 				class="{sectionCard} data-dropping:bg-accent/45 data-dropping:outline-2 data-dropping:-outline-offset-2 data-dropping:outline-primary data-dropping:outline-dashed"
+				title={m.editor_section_images()}
+				aside={photoActions}
 			>
-				<!-- The focus button sits by the heading, where it stays put however
-				     many photos there are, and opens on the cover to walk them all. -->
-				<div class="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 md:mb-4">
-					<h2 class="font-display text-heading font-medium">{m.editor_section_images()}</h2>
-					<div class="flex items-center gap-3">
-						{#if images?.canFocus()}
-							<Button variant="accent" size="sm" class="gap-1.5" onclick={() => images?.focusAll()}>
-								<Focus class="size-4" aria-hidden="true" />
-								{m.images_focus_open()}
-							</Button>
-						{/if}
-						<span class="text-caption whitespace-nowrap text-text-muted tabular-nums">
-							{photoCounter[0]}<b class="font-semibold text-text">{photoCount}</b>{photoCounter[1]}
-						</span>
-					</div>
-				</div>
 				<ImagesSection
 					bind:this={images}
 					recipeId={existing?.id}
@@ -1144,6 +917,8 @@
 					canChange={access?.canChangePolicy ?? true}
 					isAuthor={access?.isAuthor ?? true}
 					authorName={access?.authorName ?? ''}
+					setting="recipesLockedByDefault"
+					copy={recipePolicyCopy()}
 				/>
 			</SectionCard>
 

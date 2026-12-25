@@ -19,24 +19,19 @@
 	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { beforeNavigate } from '$app/navigation';
 	import { scale } from 'svelte/transition';
-	import { DropdownMenu } from 'bits-ui';
-	import MenuContent from '#lib/components/ui/MenuContent.svelte';
+	import TileMenu from '#lib/components/ui/TileMenu.svelte';
 	import MenuItem from '#lib/components/ui/MenuItem.svelte';
 	import MenuSeparator from '#lib/components/ui/MenuSeparator.svelte';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import Crosshair from '@lucide/svelte/icons/crosshair';
-	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import Eye from '@lucide/svelte/icons/eye';
-	import Plus from '@lucide/svelte/icons/plus';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import Star from '@lucide/svelte/icons/star';
 	import Trash from '@lucide/svelte/icons/trash';
-	import Upload from '@lucide/svelte/icons/upload';
 	import { toast } from 'svelte-sonner';
 	import {
-		ACCEPTED_IMAGE_TYPES,
 		MAX_IMAGES,
 		deleteImage,
 		getRecipe,
@@ -58,8 +53,15 @@
 	import { flip } from '#lib/sortable/flip.js';
 	import { moveItem } from '#lib/sortable/order.js';
 	import { sortable } from '#lib/sortable/sortable.svelte.js';
-	import ImageFocusDialog, { type CardDraft } from './ImageFocusDialog.svelte';
+	import ImageFocusDialog from './ImageFocusDialog.svelte';
+	import RecipeFocusPreviews, {
+		recipeFocusShapes,
+		type CardDraft
+	} from './RecipeFocusPreviews.svelte';
 	import { fresh } from './motion';
+	import AddPhotoTile from './AddPhotoTile.svelte';
+	import DropPill from './DropPill.svelte';
+	import { dropTarget } from '#lib/images/drop-target.js';
 	import { heldDeletes } from '#lib/ui/undo.js';
 
 	let {
@@ -596,45 +598,6 @@
 		viewing = true;
 	}
 
-	function onchange(event: Event) {
-		const input = event.currentTarget as HTMLInputElement;
-		if (input.files) {
-			addFiles(input.files);
-		}
-		input.value = '';
-	}
-
-	/** The whole section card takes dropped files; it carries `data-dropping` while they hover. */
-	function dropTarget(node: HTMLElement) {
-		const section = node.closest('section') ?? node;
-		const set = (on: boolean) => {
-			dropping = on;
-			section.toggleAttribute('data-dropping', on);
-		};
-		const over = (event: DragEvent) => {
-			if (!event.dataTransfer?.types.includes('Files')) return;
-			event.preventDefault();
-			set(true);
-		};
-		const leave = (event: DragEvent) => {
-			if (!section.contains(event.relatedTarget as Node | null)) set(false);
-		};
-		const drop = (event: DragEvent) => {
-			if (!dropping) return;
-			event.preventDefault();
-			set(false);
-			if (event.dataTransfer?.files) addFiles(event.dataTransfer.files);
-		};
-		section.addEventListener('dragover', over);
-		section.addEventListener('dragleave', leave);
-		section.addEventListener('drop', drop);
-		return () => {
-			section.removeEventListener('dragover', over);
-			section.removeEventListener('dragleave', leave);
-			section.removeEventListener('drop', drop);
-		};
-	}
-
 	/**
 	 * Pasted image files land here wherever the editor has the focus, except
 	 * in a text field: Safari focuses no button on click, so the focus is
@@ -665,7 +628,7 @@
 
 <svelte:window {onpaste} />
 
-<div {@attach dropTarget}>
+<div {@attach dropTarget({ onfiles: addFiles, setDropping: (on) => (dropping = on) })}>
 	<p class="mb-3.5 text-caption text-pretty text-text-muted">
 		{hint}
 		{#if note}<br />{note}{/if}
@@ -773,108 +736,73 @@
 						{/if}
 						<!-- An uploading photo may be looked at and get its focus, but not
 							     move or go: the queue owns it until it lands. -->
-						<DropdownMenu.Root>
-							<DropdownMenu.Trigger
-								data-sortable-ignore
-								aria-label={m.images_actions({ number: index + 1 })}
-								class="group/more absolute top-0 right-0 grid size-10 place-items-center text-text outline-none group-data-resizing:opacity-0"
-							>
-								<span
-									class="grid size-6 place-items-center rounded-pill bg-surface/90 shadow-card group-focus-visible/more:outline-2 group-focus-visible/more:outline-offset-2 group-focus-visible/more:outline-primary group-data-[state=open]/more:bg-surface group-data-[state=open]/more:outline-2 group-data-[state=open]/more:outline-offset-1 group-data-[state=open]/more:outline-primary"
-								>
-									<Ellipsis class="size-3.5" aria-hidden="true" />
-								</span>
-							</DropdownMenu.Trigger>
-							<MenuContent sideOffset={2} align="end" class="min-w-46">
-								{#if tile.state === 'failed'}
-									<MenuItem onSelect={() => retry(tile.key)}>
-										<RotateCcw class="size-4" aria-hidden="true" />
-										{m.images_retry()}
+						<TileMenu
+							label={m.images_actions({ number: index + 1 })}
+							class="group-data-resizing:opacity-0"
+						>
+							{#if tile.state === 'failed'}
+								<MenuItem onSelect={() => retry(tile.key)}>
+									<RotateCcw class="size-4" aria-hidden="true" />
+									{m.images_retry()}
+								</MenuItem>
+							{:else}
+								<MenuItem onSelect={() => view(index)}>
+									<Eye class="size-4" aria-hidden="true" />
+									{m.images_view()}
+								</MenuItem>
+								<MenuItem disabled={tile.width === 0} onSelect={() => editFocus(tile.key)}>
+									<Crosshair class="size-4" aria-hidden="true" />
+									{m.images_focus()}
+								</MenuItem>
+								{#if tile.state === 'stored'}
+									<MenuItem
+										disabled={index === 0}
+										onSelect={() => move(index, 0, m.images_cover_error())}
+									>
+										<Star class="size-4" aria-hidden="true" />
+										{m.images_set_cover()}
 									</MenuItem>
-								{:else}
-									<MenuItem onSelect={() => view(index)}>
-										<Eye class="size-4" aria-hidden="true" />
-										{m.images_view()}
+									<MenuItem disabled={index === 0} onSelect={() => move(index, index - 1)}>
+										<ArrowLeft class="size-4" aria-hidden="true" />
+										{m.images_move_earlier()}
 									</MenuItem>
-									<MenuItem disabled={tile.width === 0} onSelect={() => editFocus(tile.key)}>
-										<Crosshair class="size-4" aria-hidden="true" />
-										{m.images_focus()}
-									</MenuItem>
-									{#if tile.state === 'stored'}
-										<MenuItem
-											disabled={index === 0}
-											onSelect={() => move(index, 0, m.images_cover_error())}
-										>
-											<Star class="size-4" aria-hidden="true" />
-											{m.images_set_cover()}
-										</MenuItem>
-										<MenuItem disabled={index === 0} onSelect={() => move(index, index - 1)}>
-											<ArrowLeft class="size-4" aria-hidden="true" />
-											{m.images_move_earlier()}
-										</MenuItem>
-										<MenuItem
-											disabled={index >= lastStored}
-											onSelect={() => move(index, index + 1)}
-										>
-											<ArrowRight class="size-4" aria-hidden="true" />
-											{m.images_move_later()}
-										</MenuItem>
-									{/if}
-								{/if}
-								{#if tile.state !== 'uploading'}
-									<MenuSeparator />
-									<MenuItem onSelect={() => remove(index)} variant="destructive">
-										<Trash class="size-4" aria-hidden="true" />
-										{m.common_remove()}
+									<MenuItem disabled={index >= lastStored} onSelect={() => move(index, index + 1)}>
+										<ArrowRight class="size-4" aria-hidden="true" />
+										{m.images_move_later()}
 									</MenuItem>
 								{/if}
-							</MenuContent>
-						</DropdownMenu.Root>
+							{/if}
+							{#if tile.state !== 'uploading'}
+								<MenuSeparator />
+								<MenuItem onSelect={() => remove(index)} variant="destructive">
+									<Trash class="size-4" aria-hidden="true" />
+									{m.common_remove()}
+								</MenuItem>
+							{/if}
+						</TileMenu>
 					</div>
 				</li>
 			{/each}
 
 			{#if !full}
 				<li class={tiles.length === 0 ? 'col-span-2 row-span-2' : ''}>
-					<label
-						class="flex aspect-square size-full cursor-pointer flex-col items-center justify-center border-2 border-dashed bg-background p-1 text-center font-semibold transition focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary hover:border-primary {dropping
-							? 'border-primary text-primary'
-							: 'border-border text-text-muted'} {tiles.length === 0
+					<AddPhotoTile
+						label={tiles.length === 0 ? m.images_add_first() : m.images_add()}
+						hint={tiles.length === 0 ? m.images_add_drop() : undefined}
+						name={m.images_dropzone_label()}
+						multiple
+						{dropping}
+						onfiles={addFiles}
+						class="aspect-square size-full p-1 {tiles.length === 0
 							? 'gap-2 rounded-lg text-body'
 							: 'gap-1.5 rounded-md text-caption'}"
-					>
-						<Plus
-							class="text-handle {tiles.length === 0 ? 'size-7' : 'size-[22px]'}"
-							aria-hidden="true"
-						/>
-						{#if tiles.length === 0}
-							<span>{m.images_add_first()}</span>
-							<span class="text-caption font-normal text-text-muted">{m.images_add_drop()}</span>
-						{:else}
-							<span>{m.images_add()}</span>
-						{/if}
-						<input
-							type="file"
-							multiple
-							accept={ACCEPTED_IMAGE_TYPES.join(',')}
-							aria-label={m.images_dropzone_label()}
-							{onchange}
-							class="sr-only"
-						/>
-					</label>
+					/>
 				</li>
 			{/if}
 		</ul>
 
 		{#if dropping}
-			<div class="pointer-events-none absolute inset-0 z-20 grid place-items-center">
-				<span
-					class="inline-flex items-center gap-2 rounded-pill bg-primary px-4 py-2.5 text-body-sm font-semibold text-primary-foreground shadow-cta"
-				>
-					<Upload class="size-4" aria-hidden="true" />
-					{m.images_drop_release()}
-				</span>
-			</div>
+			<DropPill label={m.images_drop_release()} />
 		{/if}
 	</div>
 
@@ -902,7 +830,17 @@
 		bind:open={focusOpen}
 		photos={focusPhotos}
 		start={focusStart}
-		{card}
+		shapes={recipeFocusShapes}
+		badge={(index) => (index === 0 ? m.images_cover_badge() : undefined)}
+		copy={{
+			title: m.images_focus_title(),
+			help: m.images_focus_help(),
+			hint: m.images_focus_hint()
+		}}
 		onsave={saveFocus}
-	/>
+	>
+		{#snippet previews(view)}
+			<RecipeFocusPreviews {card} {view} />
+		{/snippet}
+	</ImageFocusDialog>
 {/if}

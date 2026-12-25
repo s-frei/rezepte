@@ -6,7 +6,7 @@
 	import type { PublicShare } from '#lib/api/shares.js';
 	import { session } from '#lib/auth.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { lockNotice } from '#lib/recipe/access.js';
+	import { lockNotice, recipePolicyCopy } from '#lib/recipe/access.js';
 	import { hasBeenEdited, split, WHEN, WHO } from '#lib/recipe/authorship.js';
 	import { formatDate } from '#lib/recipe/format.js';
 	import PersonCard from '#lib/components/ui/PersonCard.svelte';
@@ -56,7 +56,7 @@
 	// word anywhere.
 	const triggerClass =
 		'relative rounded-sm after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 text-left font-medium wrap-anywhere text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
-	const notice = $derived(lockNotice(recipe, session.user?.id));
+	const notice = $derived(lockNotice(recipe, session.user?.id, recipePolicyCopy()));
 	const shareLine = $derived.by(() => {
 		if (!share) return '';
 		if (share.status === 'paused') return m.detail_public_share_paused();

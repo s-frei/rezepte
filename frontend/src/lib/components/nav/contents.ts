@@ -13,6 +13,8 @@ export type IconComponent = typeof UserRound;
 export type ContentsEntry = {
 	id: string;
 	label: string;
+	/** What the editor's phone header says where `label` is too long for it. */
+	short?: string;
 	/**
 	 * What sits right of the dotted leader, where a cookbook prints the page
 	 * number: a count, a title, a setting. Optional.

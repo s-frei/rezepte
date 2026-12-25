@@ -2,15 +2,29 @@ import { goto, invalidate } from '$app/navigation';
 import { back } from '#lib/page-transition.js';
 
 /**
- * Whether the history entry before this one is at `pathname` (the query is
- * ignored: the overview's search, a plan's week and the cook step live in
- * replaced queries). Reads the Navigation API, so it holds after a reload
- * and on a deep link; false without it or without a previous entry.
+ * The address of the history entry before this one. Reads the Navigation
+ * API, so it holds after a reload and on a deep link; null without it or
+ * without a previous entry.
  */
-export function cameFrom(pathname: string): boolean {
-	if (typeof navigation === 'undefined' || !navigation.currentEntry) return false;
+export function previousUrl(): URL | null {
+	if (typeof navigation === 'undefined' || !navigation.currentEntry) return null;
 	const url = navigation.entries()[navigation.currentEntry.index - 1]?.url;
-	return !!url && new URL(url).pathname === pathname;
+	return url ? new URL(url) : null;
+}
+
+/**
+ * Whether the history entry before this one is `href`. What its query holds
+ * beyond `href`'s own is ignored: the overview's search, a plan's week and
+ * the cook step live in replaced queries. What `href` asks for has to be
+ * there: `/` is not the way back to `/?tags=quick`.
+ */
+export function cameFrom(href: string): boolean {
+	const to = new URL(href, location.href);
+	const from = previousUrl();
+	return (
+		from?.pathname === to.pathname &&
+		[...to.searchParams].every(([key, value]) => from.searchParams.get(key) === value)
+	);
 }
 
 /** The leave in flight: a second call while it runs joins it, so two
@@ -33,7 +47,7 @@ async function leave(href: string): Promise<void> {
 	// after a delete it still held the deleted list. An invalidation that
 	// matches nothing reruns no load and drops the preload.
 	await invalidate(() => false, true);
-	if (cameFrom(new URL(href, location.href).pathname)) {
+	if (cameFrom(href)) {
 		const landed = new Promise((done) => addEventListener('popstate', done, { once: true }));
 		back();
 		await landed;

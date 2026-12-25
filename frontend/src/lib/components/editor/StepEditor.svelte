@@ -4,12 +4,12 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { tick } from 'svelte';
 	import Check from '@lucide/svelte/icons/check';
-	import GripVertical from '@lucide/svelte/icons/grip-vertical';
 	import X from '@lucide/svelte/icons/x';
-	import { dragHandle, dragHandleZone, type DndEvent } from 'svelte-dnd-action';
+	import { dragHandleZone, type DndEvent } from 'svelte-dnd-action';
 	import { Announcement } from '#lib/announcement.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { applyDrag, isShadow, pickUp, slotHeight, zoneOptions } from '#lib/recipe/dnd.js';
+	import { applyDrag, isShadow, slotHeight, zoneOptions } from '#lib/recipe/dnd.js';
+	import DragHandle from './DragHandle.svelte';
 	import { newStep, stepsFull, type FormGroup, type FormStep } from '#lib/recipe/form.js';
 	import type { Problem } from '#lib/validation/rule.js';
 	import type { PhotoTile } from '#lib/recipe/step-photos.js';
@@ -228,27 +228,12 @@
 					     border and background onto the dragged copy. -->
 					<DropSlot />
 				{:else}
-					<!--
-						A div with the button role, not a <button>: svelte-dnd-action
-						ignores Space and Enter on anything with a `disabled` property, so
-						a <button> handle could never start a keyboard drag. The first
-						span widens the hit area to 44px (from the padding box, inside the 2px border).
-					-->
-					<div
-						use:dragHandle
+					<DragHandle
 						data-spotlight-with
-						onpointerdown={pickUp}
-						role="button"
-						tabindex="0"
-						aria-label={m.editor_step_reorder()}
-						class="absolute -top-3.5 left-3.5 z-10 h-7.5 cursor-grab touch-none rounded-pill border-2 border-surface bg-accent font-display text-body-sm font-semibold text-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-					>
-						<span aria-hidden="true" class="absolute -inset-x-1 -inset-y-2.25"></span>
-						<span class="relative flex items-center gap-1 pr-2.5 pl-2">
-							<GripVertical class="size-3.5 opacity-75" aria-hidden="true" />
-							{index + 1}
-						</span>
-					</div>
+						label={m.editor_step_reorder()}
+						position={index + 1}
+						class="absolute -top-3.5 left-3.5 z-10 border-2 border-surface"
+					/>
 					<!-- eslint-disable-next-line design/raw-button-look -- an icon badge hanging off the step card corner, not a labeled pill -->
 					<button
 						type="button"

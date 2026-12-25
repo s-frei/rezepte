@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '#lib/api/client.js';
-import { lockNotice, policyHint, refusalOr } from './access';
+import {
+	collectionPolicyCopy,
+	lockNotice,
+	policyHint,
+	recipePolicyCopy,
+	refusalOr
+} from './access';
 
 // Pinned to English, the same mock shape form.test.ts uses, so the expected
 // sentences do not depend on the locale the test run happens to resolve.
@@ -22,13 +28,25 @@ const base = {
 
 describe('lockNotice', () => {
 	it('is null for an open recipe', () => {
-		expect(lockNotice({ ...base, locked: false }, 'b')).toBeNull();
+		expect(lockNotice({ ...base, locked: false }, 'b', recipePolicyCopy())).toBeNull();
 	});
 	it('names the author for everyone else', () => {
-		expect(lockNotice(base, 'b')).toBe('Only Anna and admins can edit this recipe.');
+		expect(lockNotice(base, 'b', recipePolicyCopy())).toBe(
+			'Only Anna and admins can edit this recipe.'
+		);
 	});
 	it('addresses the author directly', () => {
-		expect(lockNotice(base, 'a')).toBe('Only you and admins can edit this recipe.');
+		expect(lockNotice(base, 'a', recipePolicyCopy())).toBe(
+			'Only you and admins can edit this recipe.'
+		);
+	});
+});
+
+describe('collectionPolicyCopy', () => {
+	it('words the lock sentence for a collection', () => {
+		const copy = collectionPolicyCopy();
+		expect(lockNotice(base, 'a', copy)).toBe('Only you and admins can edit this collection.');
+		expect(lockNotice(base, 'b', copy)).toBe('Only Anna and admins can edit this collection.');
 	});
 });
 
@@ -38,13 +56,13 @@ describe('policyHint', () => {
 
 	it('reads the instance-wide state for Default', () => {
 		expect(policyHint('default', false, other)).toBe(
-			'Follows the general setting: right now everyone may edit this recipe.'
+			'Follows the general setting: right now everyone may edit.'
 		);
 		expect(policyHint('default', true, author)).toBe(
-			'Follows the general setting: right now only you and admins may edit this recipe.'
+			'Follows the general setting: right now only you and admins may edit.'
 		);
 		expect(policyHint('default', true, other)).toBe(
-			'Follows the general setting: right now only Anna and admins may edit this recipe.'
+			'Follows the general setting: right now only Anna and admins may edit.'
 		);
 	});
 	it('says only that Default follows the general setting while its state is unknown', () => {
@@ -52,13 +70,13 @@ describe('policyHint', () => {
 	});
 	it('addresses the author and names them to everyone else', () => {
 		expect(policyHint('open', false, author)).toBe(
-			'Everyone may edit this recipe. Only you and admins can delete it.'
+			'Everyone may edit. Only you and admins can delete.'
 		);
 		expect(policyHint('open', false, other)).toBe(
-			'Everyone may edit this recipe. Only Anna and admins can delete it.'
+			'Everyone may edit. Only Anna and admins can delete.'
 		);
-		expect(policyHint('locked', false, author)).toBe('Only you and admins may edit this recipe.');
-		expect(policyHint('locked', false, other)).toBe('Only Anna and admins may edit this recipe.');
+		expect(policyHint('locked', false, author)).toBe('Only you and admins may edit and delete.');
+		expect(policyHint('locked', false, other)).toBe('Only Anna and admins may edit and delete.');
 	});
 });
 

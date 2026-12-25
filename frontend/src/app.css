@@ -608,6 +608,15 @@
 	}
 }
 
+/* The card a picked-up row stands on: drawn behind the row, it shows
+   once the row's `li` carries `data-lift="up"` (`pickUp`), 8px out to the
+   sides. The caller sets the card's top and bottom and hides its row's
+   hairline: a utility sorts before the caller's own `border-t`, which
+   would win over a border set here. */
+@utility lift-row {
+	@apply before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-xl before:bg-surface before:opacity-0 before:outline-2 before:outline-primary before:transition-[inset,opacity,box-shadow] before:duration-160 before:ease-out in-data-lift:isolate in-data-[lift=up]:before:-inset-x-2 in-data-[lift=up]:before:opacity-100 in-data-[lift=up]:before:shadow-lift motion-reduce:before:transition-none;
+}
+
 /*
  * An initial in a circle sits too low without this. Centering puts the
  * font's metric box in the middle - ascent 19 over descent 5 at 16px in

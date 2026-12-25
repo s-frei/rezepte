@@ -4,14 +4,17 @@
 
 	let {
 		title,
+		aside,
 		heading = 'h2',
 		sticky = false,
 		class: className = '',
 		children,
 		...rest
 	}: HTMLAttributes<HTMLElement> & {
-		/** Without it, the caller draws a head of its own (a title with controls beside it). */
+		/** Without it, the caller draws a head of its own. */
 		title?: string;
+		/** Beside the title, at the line's end: a button, a count. Not for a sticky title. */
+		aside?: Snippet;
 		heading?: 'h2' | 'h3';
 		/** The title stays at the top of the scroller until the card ends. */
 		sticky?: boolean;
@@ -72,6 +75,14 @@
 				>{title}</span
 			>
 		</svelte:element>
+	{:else if title && aside}
+		<!-- On one baseline, and as tall as the heading unless a button is in it. -->
+		<div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-2 md:mb-4">
+			<svelte:element this={heading} class="font-display text-heading font-medium">
+				{title}
+			</svelte:element>
+			{@render aside()}
+		</div>
 	{:else if title}
 		<svelte:element this={heading} class="mb-3 font-display text-heading font-medium md:mb-4">
 			{title}

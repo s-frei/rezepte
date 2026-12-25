@@ -619,7 +619,7 @@
 		}
 		if (signal.aborted || !importDialog.open) return;
 		// Also from /recipes/new itself: the navigation lets an editor with
-		// unsaved changes ask first (RecipeForm's leave guard), and its
+		// unsaved changes ask first (`leaveGuard`), and its
 		// "Keep editing" drops the draft again. A scan's job goes only once
 		// the editor has the draft, so that one stays in the capsule.
 		putDraft({ draft, photos, photoFailed, scan: job ?? undefined });

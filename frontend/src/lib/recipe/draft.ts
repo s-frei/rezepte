@@ -17,9 +17,8 @@ export function putDraft(draft: ImportedDraft): void {
 	held = draft;
 }
 
-/** Hands the draft over once; a reload of /recipes/new finds nothing. Also
- * drops a draft whose navigation was given up ("Keep editing" in the
- * editor's discard dialog), so it never turns up in a later "New recipe". */
+/** Hands the draft over once; a reload of /recipes/new finds nothing. An
+ * editor's leave guard takes it off a navigation it holds back. */
 export function takeDraft(): ImportedDraft | null {
 	const draft = held;
 	held = null;

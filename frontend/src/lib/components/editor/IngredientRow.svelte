@@ -22,11 +22,8 @@
 
 <script lang="ts">
 	import { tick } from 'svelte';
-	import GripVertical from '@lucide/svelte/icons/grip-vertical';
 	import Unlink from '@lucide/svelte/icons/unlink';
 	import X from '@lucide/svelte/icons/x';
-	import { dragHandle } from 'svelte-dnd-action';
-	import { pickUp } from '#lib/recipe/dnd.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { isBlank, type FormIngredient } from '#lib/recipe/form.js';
 	import CheckMark from '#lib/components/ui/CheckMark.svelte';
@@ -34,6 +31,7 @@
 	import LimitEdge from '#lib/components/ui/LimitEdge.svelte';
 	import { rules } from '#lib/validation/fields.js';
 	import type { Problem } from '#lib/validation/rule.js';
+	import DragHandle from './DragHandle.svelte';
 	import FieldBox, { fieldControl } from './FieldBox.svelte';
 	import NoteToggle from './NoteToggle.svelte';
 	import UnitInput from './UnitInput.svelte';
@@ -242,7 +240,7 @@
 	<div
 		class="relative border-t border-border {bubbled
 			? 'pt-2 pb-4 in-data-[lift=up]:before:bottom-2 in-[li:last-child]:pb-2.5 in-[li:last-child]:in-data-[lift=up]:before:bottom-0.5 @xl:pt-0.75 @xl:pb-3.25 @xl:in-data-[lift=up]:before:bottom-1.25 @xl:in-[li:last-child]:pb-3.25 @xl:in-[li:last-child]:in-data-[lift=up]:before:bottom-1.25'
-			: 'py-2 @xl:py-0.75 @xl:in-data-[lift=up]:before:-bottom-1.25'} before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-xl before:bg-surface before:opacity-0 before:outline-2 before:outline-primary before:transition-[inset,opacity,box-shadow] before:duration-160 before:ease-out in-data-lift:isolate in-data-[lift=up]:border-t-transparent in-data-[lift=up]:before:-inset-x-2 in-data-[lift=up]:before:opacity-100 in-data-[lift=up]:before:shadow-lift in-[[data-slot]+li]:border-t-0 in-[li:first-child]:border-t-0 motion-reduce:before:transition-none @xl:border-t-0 @xl:in-data-[lift=up]:before:-top-1.25"
+			: 'py-2 @xl:py-0.75 @xl:in-data-[lift=up]:before:-bottom-1.25'} lift-row in-data-[lift=up]:border-t-transparent in-[[data-slot]+li]:border-t-0 in-[li:first-child]:border-t-0 @xl:border-t-0 @xl:in-data-[lift=up]:before:-top-1.25"
 	>
 		<!--
             One grid, two layouts. Narrow: grip, fields and a 44px action
@@ -257,27 +255,10 @@
 		<div
 			class="grid grid-cols-[1.25rem_minmax(0,1fr)_2.75rem] items-end gap-x-1.5 gap-y-4 @xl:items-start @xl:gap-y-1.5 {wideColumns}"
 		>
-			<!-- A div with the button role, not a <button>: svelte-dnd-action
-                 ignores Space and Enter on anything with a `disabled` property.
-                 The first span widens the hit area to 44px. -->
-			<div
-				use:dragHandle
-				onpointerdown={pickUp}
-				role="button"
-				tabindex="0"
-				aria-label={m.editor_ingredient_reorder()}
-				class="relative col-1 row-1 flex h-11 cursor-grab touch-none items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary @xl:col-auto @xl:row-auto @xl:h-10"
-			>
-				<span
-					aria-hidden="true"
-					class="absolute inset-y-0 -right-1.5 -left-4.5 @xl:-right-2 @xl:-left-4"
-				></span>
-				<span
-					class="flex h-8 w-5 items-center justify-center rounded-pill bg-accent text-accent-foreground/70 @xl:h-7"
-				>
-					<GripVertical class="size-4" aria-hidden="true" />
-				</span>
-			</div>
+			<DragHandle
+				label={m.editor_ingredient_reorder()}
+				class="col-1 row-1 @xl:col-auto @xl:row-auto"
+			/>
 
 			<FieldBox
 				for="ingredient-name-{row.id}"

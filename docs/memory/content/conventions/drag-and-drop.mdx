@@ -21,8 +21,8 @@ Two drag libraries, one per kind of list. **Rows of editable fields and plan car
 
 **Rows reorder with `dragHandleZone` / `dragHandle`, and every zone's `consider` and `finalize` go through `applyDrag` from `#lib/recipe/dnd`.** The file's comments hold the lift mechanics (`pickUp`, `liftDragged`).
 
-- **The handle is a `<div role="button" tabindex="0">` with an `aria-label`.** The library ignores Space and Enter on a target with a `disabled` property, which every `<button>` has.
-- **Every zone names its kind in `type`** (`ingredient`, `step`). Zones without one share the library's default type; zones that trade items share one on purpose, as the ingredient groups do.
+- **The handle is `editor/DragHandle.svelte`, a `<div role="button" tabindex="0">` with an `aria-label`.** The library ignores Space and Enter on a target with a `disabled` property, which every `<button>` has. With `position` it is a numbered pill (steps, a collection's recipes), without it the ingredient row's grip; a picked-up row stands on the card of the `lift-row` utility in `app.css`.
+- **Every zone names its kind in `type`** (`ingredient`, `step`, `collection-recipe`). Zones without one share the library's default type; zones that trade items share one on purpose, as the ingredient groups do.
 - **Every zone takes its options from `zoneOptions`** (`zoneTabIndex: -1`), or the list itself becomes a Tab stop beside the handles.
 
 ### Keyboard drags

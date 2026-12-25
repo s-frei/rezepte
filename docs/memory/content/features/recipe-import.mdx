@@ -39,7 +39,7 @@ Every member can turn a recipe page or pasted recipe text into a draft in the ne
 **The dialog redeems the draft's photo while "Reading …" still shows, then hands over.** It puts `{draft, photos, photoFailed}` into `frontend/src/lib/recipe/draft.ts` and navigates to `/recipes/new`, which takes it once (`takeDraft`); a reload finds nothing. A scan hands over its pages instead ([Photo scan](/features/photo-scan)), and its draft's job (`scan`) is discarded only then.
 
 - On `/recipes/new` itself the page takes the draft in `afterNavigate` and restarts its editor (`{#key}`).
-- An editor with unsaved changes asks "Discard changes?" first. Any answer but Discard keeps the typed recipe and drops the draft (`RecipeForm` calls `takeDraft`), so it never surfaces later; a scan's job stays in the capsule.
+- An editor with unsaved changes asks "Discard changes?" first. Any answer but Discard keeps the typed recipe and drops the draft (`leaveGuard` holds it with the navigation, in the collection editor too), so it never surfaces later; a scan's job stays in the capsule.
 - Closing the dialog aborts both requests when `importDialog.open` turns false ([Overlapping requests](/conventions/svelte#overlapping-requests)); a late draft is dropped without navigation or toast.
 - A new link clears the `no_recipe` fallback source, and so does text that arrives from a scan or a background job; typed text keeps it. A fallback link over the 500-character source limit is not kept.
 - Photos upload in order after the create, the first as cover. A failed photo, a `truncated` draft and a `cut` draft (an unclosed fenced block) each raise one toast.

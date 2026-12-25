@@ -67,9 +67,9 @@ test(
 			await expect(page.getByText('Only you and admins can edit this recipe.')).toBeVisible();
 			await page.goto(`/recipes/${recipe.slug}/edit`);
 			await page.getByRole('radio', { name: 'Everyone' }).click();
-			await expect(
-				page.getByText('Everyone may edit this recipe. Only you and admins can delete it.')
-			).toBeVisible();
+			await expect(page.getByRole('radio', { name: 'Everyone' })).toHaveAccessibleDescription(
+				'Everyone may edit. Only you and admins can delete.'
+			);
 			await page.getByRole('button', { name: 'Save', exact: true }).click();
 			await expect(page).toHaveURL(`/recipes/${recipe.slug}`);
 			await expect(page.getByText('and admins can edit this recipe.')).toHaveCount(0);

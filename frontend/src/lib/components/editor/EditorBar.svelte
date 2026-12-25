@@ -20,15 +20,13 @@
 		progress,
 		dirty,
 		refined = 0,
-		kept = false,
-		refineLabel,
+		refine,
 		status,
 		errorIds,
 		expanded,
 		onopen,
 		oncancel,
-		onsave,
-		onrefine
+		onsave
 	}: {
 		entries: ContentsEntry[];
 		/** Id of the entry the bar names. */
@@ -39,10 +37,12 @@
 		dirty: boolean;
 		/** The changes an apply put in, unsaved: the marker under the segments says so in place of "edited". */
 		refined?: number;
-		/** A review is kept, as after an Undo: the refine's sparkle wears the pending mark. */
-		kept?: boolean;
-		/** The refine's name, which says what waits. */
-		refineLabel: string;
+		/**
+		 * The refine, its sparkle beside the save check: its name, which says
+		 * what waits, and whether a review is kept, as after an Undo, which
+		 * the sparkle wears as the pending mark. None in an editor without one.
+		 */
+		refine?: { label: string; onclick: () => void; kept: boolean };
 		/**
 		 * The save's state, as `SaveButton` shows it on a computer: the check
 		 * spins while it runs, and once it landed turns success-green and
@@ -56,8 +56,6 @@
 		onopen: () => void;
 		oncancel: () => void;
 		onsave: () => void;
-		/** The refine ("Refine"), its sparkle beside the save check. */
-		onrefine: () => void;
 	} = $props();
 
 	const index = $derived(
@@ -66,7 +64,7 @@
 			entries.findIndex((entry) => entry.id === current)
 		)
 	);
-	const label = $derived(entries[index]?.label ?? '');
+	const label = $derived(entries[index]?.short ?? entries[index]?.label ?? '');
 	const saving = $derived(status === 'saving');
 	const saved = $derived(status === 'saved');
 	const duration = $derived(prefersReducedMotion.current ? 0 : 160);
@@ -206,16 +204,18 @@
 		</span>
 	</button>
 
-	<IconButton
-		disabled={saving || saved}
-		onclick={onrefine}
-		label={refineLabel}
-		title={refineLabel}
-		class="relative"
-	>
-		<AiSparkle class="size-5" />
-		{#if kept}<PendingMark />{/if}
-	</IconButton>
+	{#if refine}
+		<IconButton
+			disabled={saving || saved}
+			onclick={refine.onclick}
+			label={refine.label}
+			title={refine.label}
+			class="relative"
+		>
+			<AiSparkle class="size-5" />
+			{#if refine.kept}<PendingMark />{/if}
+		</IconButton>
+	{/if}
 
 	<button
 		type="button"
