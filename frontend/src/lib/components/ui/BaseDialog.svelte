@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { closeOnBack } from '#lib/ui/close-on-back.svelte.js';
-	import { countWhileOpen, keepForToasts } from '#lib/ui/open-dialogs.svelte.js';
+	import { countWhileOpen, keepOpen } from '#lib/ui/open-dialogs.svelte.js';
 	import { Dialog } from 'bits-ui';
 	import { scale } from 'svelte/transition';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -74,7 +74,7 @@
 			preventScroll={false}
 			escapeKeydownBehavior={dismissible ? 'close' : 'ignore'}
 			interactOutsideBehavior={dismissible ? 'close' : 'ignore'}
-			onInteractOutside={keepForToasts}
+			onInteractOutside={keepOpen}
 			{onOpenAutoFocus}
 			{onCloseAutoFocus}
 		>
@@ -87,7 +87,7 @@
 					     `vh` so the cap follows the browser bar and the keyboard.
 					     A word longer than the line ("Einrichtungslink" at 200% text on
 					     a phone) breaks instead of scrolling the dialog sideways; the
-					     title (Dialog.Title is an h2) hyphenates, a button's label
+					     title (`data-dialog-title`) hyphenates, a button's label
 					     never does ("Ko-pie-ren").
 					     The rounded box clips and its contents scroll inside its
 					     vertical padding; the side padding, 20px (28px from md), is
@@ -110,7 +110,7 @@
 						transition:scale={{ duration, start: 0.95 }}
 					>
 						<div
-							class="min-h-0 overflow-y-auto overscroll-contain wrap-break-word [&_h2]:hyphens-auto {bleed
+							class="min-h-0 overflow-y-auto overscroll-contain wrap-break-word [&_[data-dialog-title]]:hyphens-auto [&_[data-dialog-title]]:[hyphenate-limit-chars:12_4_4] {bleed
 								? 'p-7 [--dialog-pad:--spacing(7)]'
 								: 'px-5 py-(--dialog-pad) [--dialog-pad:--spacing(2)] md:px-7 md:[--dialog-pad:--spacing(4)]'}"
 						>

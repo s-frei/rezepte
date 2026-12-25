@@ -35,7 +35,9 @@
 			secondary={problems.secondary}
 		/>
 	{/if}
-	<div class="flex flex-wrap justify-end gap-3 *:shrink-0 *:grow *:whitespace-nowrap md:*:grow-0">
+	<div
+		class="flex flex-wrap items-center justify-end gap-3 *:shrink-0 *:grow *:whitespace-nowrap md:*:grow-0"
+	>
 		{@render children()}
 	</div>
 </div>

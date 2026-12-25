@@ -3,7 +3,7 @@ import { untrack } from 'svelte';
 /**
  * How many of the app's dialogs and sheets (`BaseDialog`, `BottomSheet`,
  * the filter panel) are open. The layout reads it to show toasts at the top
- * of a phone while one is, so a toast never covers a sheet's actions.
+ * while one is, so a toast never covers its actions.
  */
 let count = $state(0);
 
@@ -24,11 +24,23 @@ export function countWhileOpen(isOpen: () => boolean) {
 }
 
 /**
- * A toast's action (Undo) acts on what the dialog shows: an outside press
- * that lands in the toaster keeps the dialog open. Wherever the toasts sit,
- * over the sheet or at the top, the toaster is outside it.
+ * Keeps a dialog open on a press Bits UI takes for one outside it. One in the
+ * toaster acts on what the dialog shows (Undo). One inside a dialog is never
+ * outside: after a touch outside, Bits UI waits for its click with a listener
+ * it adds a moment late, so a quick tap leaves it waiting, and the next click
+ * anywhere, in the sheet too, closes the sheet.
  */
-export function keepForToasts(event: Event) {
-	if (event.target instanceof Element && event.target.closest('[data-sonner-toaster]'))
-		event.preventDefault();
+export function keepOpen(event: Event) {
+	const inside = (at: EventTarget | null) =>
+		at instanceof Element && at.closest('[data-sonner-toaster], [data-dialog-content]') !== null;
+	if (event.type !== 'click') {
+		if (inside(event.target)) event.preventDefault();
+		return;
+	}
+	// The path, since what was tapped may be gone already ("New collection …"
+	// turns into its form). Only marked as prevented for Bits UI, which reads
+	// nothing else: `preventDefault` would take the tap's own effect away, a
+	// label's tick or a form's submit.
+	if (event.composedPath().some(inside))
+		Object.defineProperty(event, 'defaultPrevented', { value: true });
 }

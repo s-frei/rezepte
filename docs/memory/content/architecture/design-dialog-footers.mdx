@@ -9,7 +9,7 @@ This page owns the foot of every covering layer; the layers themselves are [Dial
 
 **`ResponsiveDialog`'s footer is pinned to the foot of `BaseDialog`'s scroller on the computer**, so a body taller than the window scrolls under the hairline and the buttons stay in reach. `PasteForm`'s row is pinned alike, its text fading under it. Given `children` the caller lays out both; given `actions` the footer is a `DialogActions` row on both, and `problems` adds the problem bar. On a viewport under `32rem` tall (200% text on a phone) the footer is unpinned: the sheet or dialog scrolls as one, or the buttons would eat the height.
 
-**`DialogActions` is every dialog's buttons**: they wrap instead of squeezing, never break a label, fill their line below `md` and sit at the end from `md`. A dialog of several fields passes `problems` from the start (`{ count: v.submitted ? v.open : 0, onnext }`), and the `ProblemBar` stands above the buttons once the count is above zero.
+**`DialogActions` is every dialog's buttons**: they wrap instead of squeezing, center on one line, never break a label, fill their line below `md` and sit at the end from `md`. A dialog of several fields passes `problems` from the start (`{ count: v.submitted ? v.open : 0, onnext }`), and the `ProblemBar` stands above the buttons once the count is above zero.
 
 ## Hairline and spacing
 

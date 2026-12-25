@@ -17,15 +17,15 @@ This page owns every covering layer: `BaseDialog`, `ResponsiveDialog`, `ConfirmD
 
 ## Which dialog
 
-**Anything that asks for input or shows a result to act on is a `ResponsiveDialog`**, so the phone has one pattern, the bottom sheet. A yes-or-no question is input too: `ConfirmDialog` is a sheet on the phone, and so are the small forms behind a menu (rename a list or plan, an entry's servings). `BaseDialog` alone stays only where a sheet would hurt, the token reveal, which must not close by a pull or a tap on the handle (`dismissible={false}`). The photo focus and the scan's region dialog read `narrow` and draw their own `BottomSheet`, since their stage needs its own layout.
+**Anything that asks for input or shows a result to act on is a `ResponsiveDialog`**, so the phone has one pattern. A yes-or-no question (`ConfirmDialog`) and the small forms behind a menu are input too. `BaseDialog` alone stays only where a sheet would hurt, the token reveal, which must not close by a pull or a tap on the handle (`dismissible={false}`). The photo focus and the scan's region dialog read `narrow` and draw their own `BottomSheet`, since their stage needs its own layout.
 
 ### The wrappers
 
-- **`BaseDialog`** is the centered dialog, capped to the viewport and scrolling inside so a tall form keeps title and buttons. A dialog that scrolls on a desktop is the signal for `wide`. `bleed` lets a side panel reach the rounded edge; `top` anchors it near the top for a live search whose results would re-center it.
+- **`BaseDialog`** is the centered dialog, capped to the viewport and scrolling inside so a tall form keeps its buttons. A dialog that scrolls on a desktop is the signal for `wide`. `bleed` lets a side panel reach the rounded edge; `top` anchors it near the top for a live search whose results would re-center it.
 - **`ResponsiveDialog`** is a `BottomSheet` below `md` and a `BaseDialog` from there, read from `narrow` (`#lib/ui/narrow.ts`, by width alone). Given `body` and `footer` it lays both out: a `data-sheet-body` scroller over a bordered footer on the phone, `DialogActions` under a hairline on the computer, one form when `onsubmit` is set.
-- **`ConfirmDialog` is a `ResponsiveDialog` with a `cancel` Cancel and a primary or `destructive` confirm.** On the computer the first control takes the focus (Cancel, or a child before it such as `Details`), never the confirm, so Enter does not confirm unasked.
-- **`Overlay` is the dim every dialog and sheet fades in behind it**, `z-50` like the dialogs, so dims and dialogs stack by DOM order: a confirmation opened from a sheet dims and blocks the sheet below it. Menus, selects and toasts opened over a dialog come later in the DOM or higher.
-- **A dialog's title is `text-heading` (22px), the line under it `text-body text-text-muted mt-2`**, as `ConfirmDialog` sets it. A hint under an image tool's canvas and `ShareDialog`'s long paragraph stay `text-caption`, which at 15px would run a line longer; `ContentsSheet` keeps its 24px cookbook title.
+- **`ConfirmDialog` is a `ResponsiveDialog` with a `cancel` Cancel and a primary or `destructive` confirm.** On the computer the first control takes the focus, never the confirm, so Enter does not confirm unasked. It closes first; with `attempt` it waits for the write and shows a failure in place (`DeleteCollection`).
+- **`Overlay` is the dim every dialog and sheet fades in behind it**, `z-50` like the dialogs, so they stack by DOM order: a confirmation opened from a sheet dims and blocks it.
+- **A dialog's title is `text-heading` (22px), the line under it `text-body text-text-muted mt-2`**, as `ConfirmDialog` sets it. Both shells hyphenate it by `[data-dialog-title]`, as Bits UI renders a `<div>`.
 - **Cook mode's `IngredientSheet` is a hand-built panel**, a collapsed card that opens in place under its own header ([Rejected](/features/cooking#rejected)).
 - **`CommandPalette`** sits near the top on desktop and is a sheet on the keyboard below `md`. A navigation closes it only if it was open when the navigation began (`beforeNavigate`).
 - **`Lightbox`** uses the `lightbox` tokens and no overlay; arrows and swipe are the component's. It alone keeps Bits UI's scroll lock ([Images](/features/images) owns how it sizes around the gutter).
@@ -38,9 +38,9 @@ This page owns every covering layer: `BaseDialog`, `ResponsiveDialog`, `ConfirmD
 
 ## Toasts over a dialog
 
-**On a phone, toasts move to the top while a dialog or sheet is open.** At the bottom they stack over a sheet's actions. `BaseDialog`, `BottomSheet` and the filter panel count themselves open (`countWhileOpen`, `#lib/ui/open-dialogs.svelte.ts`), and the layout's `Toaster` switches to `top-center` below `md` while `openDialogs.any` holds.
+**Toasts move to the top while a dialog or sheet is open**, off its actions. `BaseDialog`, `BottomSheet` and the filter panel count themselves open (`countWhileOpen`, `#lib/ui/open-dialogs.svelte.ts`), and the layout's `Toaster` takes `top-center` below `md`, `top-right` from there: over a dialog's empty corner, not its title.
 
-**A toast's action keeps a dialog open.** `BaseDialog` and `BottomSheet` prevent their close on an outside press that lands in the toaster (`keepForToasts`), so an Undo for something the dialog shows (`StaplesDialog`) works without closing it (`e2e/meal-plan.test.ts`, "a plan shows its staples and takes one off").
+**A press in the toaster or inside a dialog never closes one** (`keepOpen`, for `BaseDialog` and `BottomSheet`), so Undo for something the dialog shows leaves it open. Bits UI adds its outside-click listener late: after a quick tap outside, the next click in the sheet reads as outside. `keepOpen` never calls `preventDefault` on that click, which would cancel a label's tick or a form's submit.
 
 ## Sheets
 
@@ -74,7 +74,7 @@ This page owns every covering layer: `BaseDialog`, `ResponsiveDialog`, `ConfirmD
 
 **Back closes the top covering layer, never the page under it.** Every covering layer calls `closeOnBack(isOpen, close)` (`#lib/ui/close-on-back.svelte.ts`) during init: while it is open it holds one `CloseWatcher`, so Android's Back closes the newest layer first and only an empty stack steps back in history. `BaseDialog` and `BottomSheet` get it for free. A layer that refuses the close (a busy image-focus dialog) gets a fresh watcher, since a used one is spent. Anchored popups get none: they are part of the page. The refine review steps back to its wait instead ([Refine dialog](/features/recipe-refine-dialog#the-wait)).
 
-**A non-dismissible dialog holds a watcher that refuses**, so Back cannot leave the page and lose what the token reveal shows. Browsers without `CloseWatcher` behave as before.
+**A non-dismissible dialog holds a watcher that refuses**, so Back cannot leave the page and lose what the token reveal shows.
 
 **Every Escape handler inside a layer calls `preventDefault()`**, because Chromium turns an unhandled Escape into a close request and the layer's watcher closes the layer too (the to-list dialog's calendar does).
 

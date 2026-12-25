@@ -33,7 +33,8 @@
 
 	let { children }: { children: Snippet } = $props();
 
-	const sheetUp = $derived(narrow.current && openDialogs.any);
+	/** Where the toasts go while a dialog or sheet is open: below the notch. */
+	const overDialog = { top: 'calc(16px + env(safe-area-inset-top))' };
 
 	// /login, /welcome (a setup or reset link's landing page), /forgot-password
 	// and /confirm-email are reachable with no session at all (see
@@ -198,19 +199,22 @@
      capsule above it; the toasts stack above both instead of on them, and above the phone's nav without one: an
      undo toast lay over the nav for its whole life. The action's hit area
      grows into the toast's padding to a finger's 44px: 11px each way from
-     the padding box, which the 24px button's border leaves 22px tall. While a dialog or
-     sheet is open on a phone they show at the top, below the notch: at the
-     bottom they would cover the sheet's actions, and a tap meant for
-     "Fertig" would land on one. -->
+     the padding box, which the 24px button's border leaves 22px tall. While
+     a dialog or sheet is open they show at the top: at the bottom they would
+     cover its actions, and a tap meant for "Fertig" would land on one. From
+     `md` at the right, over a dialog's empty corner and not its title. -->
 <Toaster
-	position={sheetUp ? 'top-center' : undefined}
-	offset={players
-		? { bottom: `${(dock ? 140 : 84) + stacked}px`, right: '24px' }
-		: dock
-			? { bottom: dockClear }
-			: undefined}
-	mobileOffset={sheetUp
-		? { top: 'calc(16px + env(safe-area-inset-top))' }
+	class="font-sans!"
+	position={openDialogs.any ? (narrow.current ? 'top-center' : 'top-right') : undefined}
+	offset={openDialogs.any
+		? overDialog
+		: players
+			? { bottom: `${(dock ? 140 : 84) + stacked}px`, right: '24px' }
+			: dock
+				? { bottom: dockClear }
+				: undefined}
+	mobileOffset={openDialogs.any
+		? overDialog
 		: players
 			? { bottom: `${(dock ? 140 : 68) + stacked}px` }
 			: dock

@@ -75,13 +75,16 @@ export default defineConfig({
 		// Safari draws the recipe card differently enough (fonts, pictures,
 		// canvas size) to deserve its own run, and focuses no button on click,
 		// which the step-time popover has to survive; only those tests pay for it.
-		// share-pdf: Safari's refused share and its Share now. A test joins by
+		// share-pdf: Safari's refused share and its Share now.
+		// recipe-collections: a quick tap in a sheet after one on a toast, whose
+		// events Safari times its own way. A test joins by
 		// its tag @webkit-phone; the file list keeps out the overview's, which
 		// the masonry projects run.
 		{
 			name: 'webkit',
 			use: iPhone,
-			testMatch: /(share-image|share-pdf|step-times|scan|scan-capsule)\.test\.ts/,
+			testMatch:
+				/(share-image|share-pdf|step-times|scan|scan-capsule|recipe-collections)\.test\.ts/,
 			grep: /@webkit-phone/,
 			testIgnore: MOTION
 		},

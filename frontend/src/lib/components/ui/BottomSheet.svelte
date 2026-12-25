@@ -90,7 +90,7 @@
 
 <script lang="ts">
 	import { closeOnBack } from '#lib/ui/close-on-back.svelte.js';
-	import { countWhileOpen, keepForToasts } from '#lib/ui/open-dialogs.svelte.js';
+	import { countWhileOpen, keepOpen } from '#lib/ui/open-dialogs.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { Dialog } from 'bits-ui';
 	import { tick, untrack, type Snippet } from 'svelte';
@@ -103,7 +103,8 @@
 	// contents, You, one person), so the phone has one kind of sheet: a
 	// rounded panel rising from the bottom edge, its handle closing it on a
 	// tap or a pull.
-	// The caller renders the title and the scrolling body inside it.
+	// The caller renders the title and the scrolling body inside it; a title
+	// word longer than the line hyphenates, as in `BaseDialog`.
 	let {
 		open = $bindable(false),
 		closeLabel = m.common_close(),
@@ -374,7 +375,7 @@
 			}}
 			{onCloseAutoFocus}
 			onInteractOutside={(event) => {
-				keepForToasts(event);
+				keepOpen(event);
 				onInteractOutside?.(event);
 			}}
 		>
@@ -387,7 +388,7 @@
 							? 'h-(--sheet-height)'
 							: ''} max-h-(--sheet-height) w-full max-w-[640px] flex-col {lifted
 							? 'rounded-3xl'
-							: 'rounded-t-3xl'} bg-background shadow-sheet outline-none"
+							: 'rounded-t-3xl'} bg-background shadow-sheet outline-none [&_[data-dialog-title]]:wrap-break-word [&_[data-dialog-title]]:hyphens-auto [&_[data-dialog-title]]:[hyphenate-limit-chars:12_4_4]"
 						style:--limit-ring="var(--color-background)"
 						style:bottom={lifted ? `${area.bottom}px` : undefined}
 						style:max-height={lifted
