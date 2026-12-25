@@ -36,7 +36,7 @@ This page owns the controls a person taps: `Button`, `IconButton`, `SaveButton`,
 
 **`busy` marks a request still out with `aria-busy`, never `disabled`**, which would dim the one thing that is working; the caller ignores a second press. Create, add, send, sign in and `ConfirmDialog` use it, since they are not a Save.
 
-**A disabled primary turns hollow**: no fill, a `border`-colored hairline ring and muted text. Half-strength orange read as a second primary beside a live one, such as a card's "Import as a new recipe", and a sand fill read as a second "Cancel" beside the filled one; light and dark both. Every other variant drops to half strength.
+**A disabled primary looks like a disabled secondary**: surface fill, a `border`-colored hairline ring, half strength. Half-strength orange read as a second primary beside a live one, such as a card's "Import as a new recipe", and a sand fill read as a second "Cancel" beside the filled one; light and dark both. Every other variant keeps its fill at half strength.
 
 **A green button is `success`, only for a finished action or a Save**, never `accent`, because amber reads as a warning; banners and small marks may be green too ([Colors](/architecture/design-tokens#color-roles)).
 

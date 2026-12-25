@@ -142,8 +142,9 @@
 		lg: 'text-body'
 	};
 
-	// A disabled primary turns neutral (below, on the element): at half
-	// strength its orange read as a second primary beside a live one.
+	// Disabled, every pill fades to half strength; a primary gives up its
+	// orange first (below, on the element), which read as a second primary
+	// beside a live one.
 	// A label never wraps: every size is one line high.
 	const classes = $derived(
 		variant === 'text'
@@ -183,9 +184,9 @@
 		{title}
 		aria-label={label}
 		{onclick}
-		class="{classes} disabled:pointer-events-none {variant === 'primary'
-			? 'disabled:bg-transparent disabled:text-text-muted disabled:ring-1 disabled:ring-border disabled:ring-inset'
-			: 'disabled:opacity-50'}"
+		class="{classes} disabled:pointer-events-none disabled:opacity-50 {variant === 'primary'
+			? 'disabled:bg-surface disabled:text-text disabled:ring-1 disabled:ring-border disabled:ring-inset'
+			: ''}"
 	>
 		{#if ai}<span class="md:hidden"><AiSparkle class="size-5" /></span>{/if}
 		{@render children()}
