@@ -99,6 +99,7 @@ The served document is the list of operations; read the committed copy or `docs/
 ### Files and uploads
 
 - **Upload size is enforced before huma parses.** `LimitUpload` answers `413` on a declared `Content-Length` over the limit, and `http.MaxBytesReader` (from `Operation.MaxBodyBytes`) cuts off a chunked or lying client ([Images](/features/images)). Every new multipart endpoint needs both; `TestUploadRejections` sends a declared and a chunked body.
+- **The server deletes an upload's spooled files itself** (`httpserver.New`): `auth.Middleware` hands on a copy of the request, and net/http deletes only its own request's files.
 - **File routes run every id through `image.IsID`** before building a path, and anything else is `404`.
 - **An operation that writes bytes returns a `*huma.StreamResponse`** reaching the writer through `humago.Unwrap`, and declares its `200` by hand (`image.JPEGResponses`), since a stream has no schema.
 

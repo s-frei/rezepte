@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/s-frei/rezepte/service/internal/config"
 	"github.com/s-frei/rezepte/service/internal/problem"
@@ -120,6 +121,17 @@ func New(cfg config.Config, logger *slog.Logger, static fs.FS, opts Options) *Se
 	if opts.APIMiddleware != nil {
 		s.api.UseMiddleware(opts.APIMiddleware(s.api))
 	}
+	// An upload's larger parts are spooled to files in the temp directory,
+	// and net/http deletes only those of the request it handed out. The
+	// middleware above attaches the user through a copy of that request, so
+	// the form is parsed on the copy and its files would stay for good. This
+	// one runs last and sees the request the handler read.
+	s.api.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) {
+		next(ctx)
+		if r, _ := humago.Unwrap(ctx); r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	})
 	if opts.SecuritySchemes != nil {
 		components := s.api.OpenAPI().Components
 		if components.SecuritySchemes == nil {
