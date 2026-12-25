@@ -1,9 +1,7 @@
 <script lang="ts">
 	import ArrowDownWideNarrow from '@lucide/svelte/icons/arrow-down-wide-narrow';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Clock from '@lucide/svelte/icons/clock';
 	import Star from '@lucide/svelte/icons/star';
-	import TagIcon from '@lucide/svelte/icons/tag';
 	import UserRound from '@lucide/svelte/icons/user-round';
 	import X from '@lucide/svelte/icons/x';
 	import { flip } from 'svelte/animate';
@@ -11,6 +9,7 @@
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { scale } from 'svelte/transition';
 	import type { Author } from '#lib/api/recipes.js';
+	import FoldRow from '#lib/components/ui/FoldRow.svelte';
 	import PersonMark from '#lib/components/ui/PersonMark.svelte';
 	import TagChip from '#lib/components/ui/TagChip.svelte';
 	import { formatMinutes } from '#lib/recipe/format.js';
@@ -33,7 +32,7 @@
 		ontagremove,
 		onreset,
 		focusfallback,
-		class: className
+		class: className = ''
 	}: {
 		/** The filter panel's state, as FilterPanel gets it. */
 		maxMinutes: number;
@@ -41,8 +40,9 @@
 		author: string;
 		/** For the chosen author's display name and color. */
 		authors: Author[];
-		/** Phones: once the row would need a second line, fold everything in
-		 * it, the tags too, into one bar that unfolds it again. */
+		/** Phones: the row rests on two lines, the rest behind "+N more", as
+		 * the "Already at home" row does (`FoldRow`); opened, every chip wraps
+		 * and `onreset` stands beside "Less". */
 		collapsible?: boolean;
 		/** Opens the filter panel, where each of these is changed. */
 		onopen: () => void;
@@ -61,23 +61,22 @@
 		tags?: string[];
 		ontagremove?: (name: string) => void;
 		/** Clears the filters and the tags at once, as the panel's reset
-		 * does; offered on the folded bar. */
+		 * does; offered in the opened row. */
 		onreset?: () => void;
 		/** Where the keyboard goes when the last control in the row removes
 		 * itself, and the row with it - the "Filters" button on the overview,
 		 * not the search field, whose focus would open its suggestions. */
 		focusfallback?: () => void;
 		/** Classes of the row itself, e.g. desktop's tray. */
-		class: string;
+		class?: string;
 	} = $props();
 
 	type Chip = { key: string; label: string; remove: () => void; removeLabel?: string };
 
-	/** Whether everything, spelled out, fits the row on one line. */
-	let fits = $state(true);
 	let row = $state<HTMLDivElement | null>(null);
-	/** Off-screen copy of the spelled-out row, for its width. */
-	let twin = $state<HTMLDivElement | null>(null);
+	/** Whether the collapsible row stands open; it only counts while the
+	 * chips run out of room (`FoldRow`). */
+	let opened = $state(false);
 
 	const person = $derived(authors.find((entry) => entry.username === author));
 	/** One entry per filter panel section that is set, the order first. */
@@ -128,32 +127,20 @@
 		duration: 160,
 		easing: cubicOut
 	});
-	/** The chips that narrow the grid - all but the order, which the bar
-	 * shows with an icon but does not count or list as a filter. */
-	const filters = $derived(chips.filter((chip) => chip.key !== 'sort'));
-	const crowded = $derived(collapsible && chips.length + tags.length >= 2 && !fits);
-	// Unfolded by hand, the row stays unfolded only while it stays crowded:
-	// any change of `crowded` resets it, so the next crowding folds again.
-	// A writable derived - assigning it overrides the value until then.
-	let expanded = $derived.by(() => {
-		void crowded;
-		return false;
-	});
-	const folded = $derived(crowded && !expanded);
-
-	/** The row's buttons in order, the twin's left out. */
+	/** The row's buttons in order, those folded away left out. */
 	function controls(): HTMLElement[] {
 		return row
-			? [...row.querySelectorAll<HTMLElement>('button')].filter((el) => !el.closest('[inert]'))
+			? [...row.querySelectorAll<HTMLElement>('button')].filter((el) =>
+					el.checkVisibility({ visibilityProperty: true })
+				)
 			: [];
 	}
 
-	// Almost every control here removes itself when used: a ×, a tag, the
-	// folded bar as it unfolds or clears, "Less" as it folds. Left alone,
-	// the keyboard's focus would fall back to the page, so after the update
-	// it moves to whatever took the control's place: "Less" hands it to the
-	// folded bar, everything else to the control now at the same position,
-	// the last one to `focusfallback`. Whenever the control held the focus,
+	// Almost every control here removes itself when used: a ×, a tag,
+	// "Remove all". Left alone, the keyboard's focus would fall back to the
+	// page, so after the update it moves to whatever took the control's
+	// place: the control now at the same position, the last one to
+	// `focusfallback`. The fold's toggle is one button both ways and keeps it. Whenever the control held the focus,
 	// which a screen reader's double tap gives it without `:focus-visible`;
 	// focusing a button after a pointer draws no ring. The fallback only for
 	// the keyboard, though: it leaves the row, and a tap there would move the
@@ -165,7 +152,6 @@
 		}
 		const keyboard = button.matches(':focus-visible');
 		const index = controls().indexOf(button);
-		const folding = button.getAttribute('aria-expanded') === 'true';
 		// "All" leaves at most the order's chip; its label, not its ×, which
 		// a second Enter would take the order away with.
 		const clearing = button.hasAttribute('data-clear');
@@ -177,11 +163,7 @@
 			return;
 		}
 		const next = controls();
-		const target = folding
-			? next.find((el) => el.getAttribute('aria-expanded') === 'false')
-			: clearing
-				? next[0]
-				: next[Math.min(index, next.length - 1)];
+		const target = clearing ? next[0] : next[Math.min(index, next.length - 1)];
 		if (target) {
 			target.focus();
 		} else if (keyboard) {
@@ -189,37 +171,11 @@
 		}
 	}
 
-	// Folding is for a row that has run out of room, not for a count: one
-	// tag and a time limit stay spelled out on any phone. Whether they fit
-	// is measured the way TagFilter measures its row - the spelled-out row
-	// lives on in an off-screen twin, because while folded it is not there
-	// to be measured.
-	function measure() {
-		if (row && twin) {
-			// Fractional widths: whole pixels let a row 0.5px too wide pass.
-			fits = twin.getBoundingClientRect().width <= row.getBoundingClientRect().width;
-		}
-	}
-
-	$effect(() => {
-		// Re-measure when the filters or the tags change, not only on resize.
-		void chips;
-		void tags;
-		if (!collapsible || !row) {
-			return;
-		}
-		const resize = new ResizeObserver(() => measure());
-		resize.observe(row);
-		if (twin) {
-			resize.observe(twin);
-		}
-		measure();
-		return () => resize.disconnect();
-	});
-	// Below md a 36px chip half is 44px to hit, as `TagChip` is: an `::after`
+	// On a phone or any touch screen a 36px chip half is 44px to hit, as `TagChip` is: an `::after`
 	// 44px tall around its middle, so wrapped rows 8px apart never overlap.
+	const uid = $props.id();
 	const HIT =
-		'relative after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 md:after:hidden';
+		'relative after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 md:not-pointer-coarse:after:hidden';
 </script>
 
 {#snippet icon(key: string, size: string)}
@@ -269,13 +225,10 @@
 	<TagChip
 		label={name}
 		active
+		chosen
 		ariaLabel={m.overview_filter_remove({ name })}
 		onclick={() => ontagremove?.(name)}
-	>
-		{#snippet trailing()}
-			<X class="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
-		{/snippet}
-	</TagChip>
+	/>
 {/snippet}
 
 <!-- Light chips, where a tag's is dark: these come from the filter panel,
@@ -285,101 +238,54 @@
 <!-- The row is not a control, it only watches the clicks of the ones
      inside it - in the capture phase, a native listener, so it runs before
      their handlers, which Svelte delegates to the document root. -->
-<div bind:this={row} onclickcapture={keepFocus} class={className}>
-	{#if folded}
-		<!-- Folded, everything goes into one bar across the row: a circle per
-		     kind of filter says which are on, the tags' with how many - the
-		     only kind that can be on more than once - and a tap unfolds them
-		     all. Beside it "All ×" clears them, as the panel's reset does. -->
-		<div
-			class="flex h-9 w-full items-center rounded-pill border border-border bg-surface text-body-sm font-medium text-text"
+<!-- The wrapper carries the chip's own flex sizing, so a long name still
+     truncates inside the row; folded away, it leaves the flow. -->
+{#snippet list(hide: (key: string) => boolean)}
+	{#each entries as entry (entry.key)}
+		<span
+			data-key={entry.key}
+			class="flex max-w-full min-w-0 shrink-0 {hide(entry.key) ? 'invisible absolute!' : ''}"
+			in:scale={grow}
+			animate:flip={{ duration: flipDuration, easing: cubicOut }}
 		>
-			<button
-				type="button"
-				aria-expanded="false"
-				onclick={() => (expanded = true)}
-				class="{HIT} flex h-full min-w-0 flex-1 items-center gap-1 rounded-l-pill pr-2 pl-1.5"
-			>
-				<span class="flex items-center gap-1" aria-hidden="true">
-					{#each chips as chip (chip.key)}
-						<span class="grid size-6 place-items-center rounded-full border border-border">
-							{@render icon(chip.key, 'size-3')}
-						</span>
-					{/each}
-					{#if tags.length > 0}
-						<span
-							class="inline-flex h-6 items-center gap-1 rounded-pill border border-border pr-2 pl-1.5 text-caption font-semibold"
-						>
-							<TagIcon class="size-3 shrink-0 text-primary" />
-							{tags.length}
-						</span>
-					{/if}
-				</span>
-				<span class="sr-only">
-					{m.overview_active_count({ count: filters.length + tags.length })}:
-					{[...filters.map((chip) => chip.label), ...tags].join(', ')}
-				</span>
-				<ChevronDown class="ml-auto size-4 shrink-0 opacity-70" aria-hidden="true" />
-			</button>
-			{#if onreset}
-				<span aria-hidden="true" class="my-2 w-px self-stretch bg-border"></span>
-				<button
-					type="button"
-					data-clear
-					onclick={onreset}
-					aria-label={m.overview_filter_clear_all_label()}
-					class="{HIT} inline-flex h-full shrink-0 items-center gap-1.5 rounded-r-pill pr-3.5 pl-3 text-text-muted"
-				>
-					{m.overview_filter_clear_all()}
-					<X class="size-3.5" aria-hidden="true" />
-				</button>
+			{#if entry.chip}
+				{@render full(entry.chip)}
+			{:else}
+				{@render tagChip(entry.tag)}
 			{/if}
-		</div>
-	{:else}
-		<!-- The wrapper carries the chip's own flex sizing, so a long name
-		     still truncates inside the row. -->
-		{#each entries as entry (entry.key)}
-			<span
-				class="flex max-w-full min-w-0 shrink-0"
-				in:scale={grow}
-				animate:flip={{ duration: flipDuration, easing: cubicOut }}
-			>
-				{#if entry.chip}
-					{@render full(entry.chip)}
-				{:else}
-					{@render tagChip(entry.tag)}
-				{/if}
-			</span>
-		{/each}
-	{/if}
-	{#if crowded && expanded}
-		<!-- The same toggle the desktop tag row folds with. -->
-		<!-- eslint-disable-next-line design/raw-button-look -- the fold toggle is a chip beside the filter chips, matching the tag row toggle -->
-		<button
-			type="button"
-			aria-expanded="true"
-			onclick={() => (expanded = false)}
-			class="{HIT} inline-flex h-9 shrink-0 items-center gap-1.5 rounded-pill border border-border bg-surface px-3.5 text-body-sm font-medium text-text-muted transition hover:text-text"
-		>
-			{m.overview_tags_less()}
-			<ChevronDown class="size-4 rotate-180" aria-hidden="true" />
-		</button>
-	{/if}
+		</span>
+	{/each}
+{/snippet}
+
+<div bind:this={row} onclickcapture={keepFocus} class={className}>
 	{#if collapsible}
-		<!-- Off-screen twin, inert and hidden from assistive tech like
-		     TagFilter's (see the note there on why both). -->
-		<div class="absolute h-0 w-0 overflow-hidden" inert aria-hidden="true">
-			<!-- `w-max`: inside the zero-width box the chips' `max-w-full`
-			     would otherwise cap every one of them at 0px, and the row
-			     would always seem to fit. -->
-			<div bind:this={twin} class="flex w-max gap-2">
-				{#each chips as chip (chip.key)}
-					{@render full(chip)}
-				{/each}
-				{#each tags as name (name)}
-					{@render tagChip(name)}
-				{/each}
-			</div>
-		</div>
+		<span id="{uid}-label" class="sr-only">{m.overview_filter_chosen()}</span>
+		<FoldRow
+			open={opened}
+			ontoggle={() => (opened = !opened)}
+			watch={entries}
+			labelledby="{uid}-label"
+			class="-m-1"
+		>
+			{#snippet pills(hide)}{@render list(hide)}{/snippet}
+			{#snippet actions()}
+				{#if onreset}
+					<!-- A quiet text action: muted, destructive only on hover and focus,
+					     so it never reads as the row's one call to act. -->
+					<!-- eslint-disable-next-line design/raw-button-look -- muted text action that turns destructive on hover -->
+					<button
+						type="button"
+						data-clear
+						onclick={onreset}
+						aria-label={m.overview_filter_clear_all_label()}
+						class="relative inline-flex h-9 shrink-0 items-center rounded-sm px-2 text-body-sm font-semibold whitespace-nowrap text-text-muted transition-colors after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 hover:text-destructive focus-visible:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+					>
+						{m.overview_filter_remove_all()}
+					</button>
+				{/if}
+			{/snippet}
+		</FoldRow>
+	{:else}
+		{@render list(() => false)}
 	{/if}
 </div>

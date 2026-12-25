@@ -2,6 +2,7 @@
 // the PDF endpoint stream a download with progress through postForFile; the
 // import needs XMLHttpRequest because fetch cannot report upload progress.
 import { ApiError, BASE, redirectSignedOut, type Problem } from './client';
+import { forgetMostUsed } from './ingredients';
 import { uploadWithProgress } from './upload';
 
 export type ImportResult = { created: { id: string; slug: string; title: string }[] };
@@ -72,7 +73,7 @@ export function importZip(
 	return uploadWithProgress<ImportResult>('/import', zip, {
 		contentType: 'application/zip',
 		onProgress: onUpload
-	});
+	}).finally(forgetMostUsed);
 }
 
 export function saveBlob(blob: Blob, filename: string) {

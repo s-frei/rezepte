@@ -40,6 +40,7 @@
 	import RecipeCard from '#lib/components/recipe/RecipeCard.svelte';
 	import RecipeGrid from '#lib/components/recipe/RecipeGrid.svelte';
 	import ResultCount from '#lib/components/recipe/ResultCount.svelte';
+	import OverviewSearch from '#lib/components/recipe/OverviewSearch.svelte';
 	import SearchBar from '#lib/components/recipe/SearchBar.svelte';
 	import TagFilter from '#lib/components/recipe/TagFilter.svelte';
 	import TickRow from '#lib/components/recipe/TickRow.svelte';
@@ -51,6 +52,7 @@
 		type PhoneColumns
 	} from '#lib/recipe/card-size.svelte.js';
 	import { missingAfterTicks } from '#lib/recipe/finds.js';
+	import { TypingRoom } from '#lib/recipe/typing-room.svelte.js';
 	import { coverMotifs, listedMotifs } from '#lib/recipe/motif.js';
 	import { formatDay } from '#lib/recipe/format.js';
 	import { overviewViewState } from '#lib/recipe/overview-state.js';
@@ -131,8 +133,6 @@
 	let rowFor = '';
 	/** The card the tick row is focused on; view state, never in the URL. */
 	let focusedId = $state<string | null>(null);
-	/** The first-use hint, until the first tick or focus of this visit. */
-	let hint = $state(true);
 	/** The pill under the mouse, marked in every card's missing line. */
 	let hovered = $state<string | null>(null);
 	/**
@@ -145,12 +145,14 @@
 	 * screen, and glides down with the page's end where it does not.
 	 */
 	let reserve = $state(0);
-	/**
-	 * Room kept under the results while a phone user types (`typing`), apart
-	 * from a card's `reserve`: it goes when the focus leaves the search row,
-	 * which must not take a card's room with it. The results keep the larger.
-	 */
-	let typingReserve = $state(0);
+	/** Room kept under the results while a keyboard is up (`TypingRoom`),
+	 * apart from a card's `reserve`; the results keep the larger. */
+	const typingRoom = new TypingRoom(() => results);
+	/** The search plate's box, whose folds a glide waits for. */
+	let plateBox = $state<HTMLElement>();
+	/** Whether the plate's tray changes at once: during a glide over the
+	 * whole document (`glide`). */
+	let plateStill = $state(false);
 	/**
 	 * The grids hold every card's height and column from a focus until the
 	 * next list is shown, so ticking moves no card, and "Done" lets go in
@@ -423,12 +425,11 @@
 		} else if (quiet) {
 			loading = true;
 		} else {
-			// While a phone user types, the results keep the tallest height they
-			// had: a new list swaps the grids, the skeleton's included, and for a
-			// moment the page would be shorter than where it stands, which clamps
-			// the scroll and drops the field the focus lifted.
-			typingReserve = typing() && results ? Math.max(typingReserve, results.offsetHeight) : 0;
-			reserve = 0;
+			// A new list swaps the grids, the skeleton's included: for a moment
+			// the page would be shorter than where a lifted plate stands.
+			typingRoom.keep();
+			// Under a card "Done" let go of the room stays until its glide.
+			if (!anchor) reserve = 0;
 			refreshTags();
 			loading = true;
 			clearTimeout(skeletonTimer);
@@ -517,17 +518,9 @@
 				if (!append) {
 					frozen = false;
 					reserve = 0;
-					// The typing room shrinks to what holds the field where it
-					// stands: the page ends at the screen's bottom, the bottom
-					// bar's clearance under the results counted. The old list's
-					// height left a short list a screen of nothing to scroll into.
-					if (typingReserve && results) {
-						const under =
-							document.documentElement.scrollHeight -
-							scrollY -
-							results.getBoundingClientRect().bottom;
-						typingReserve = Math.min(typingReserve, Math.ceil(roomBelow(0) - under));
-					}
+					// The old list's height left a short list a screen of nothing
+					// to scroll into.
+					typingRoom.trim();
 					rankedHave = sentHave;
 					// A list the filters asked for lets go of a card a stamp
 					// focused on the old cards while it loaded, as `refilter`
@@ -667,7 +660,6 @@
 	 */
 	function setTicks(next: PantryItem[]) {
 		have = next;
-		hint = false;
 		syncUrl();
 		clearTimeout(resortTimer);
 		// A re-sort under way for the last ticks would glide under this one.
@@ -740,7 +732,6 @@
 			frozen = true;
 		}
 		focusedId = id;
-		hint = false;
 		await tick();
 		const after = cardY(pinned);
 		if (before !== null && after !== null) {
@@ -827,19 +818,13 @@
 
 	let tickRow = $state<HTMLElement>();
 	/** Whether the tick row sits on the top edge, read from where it is, as
-	 * the bottom nav reads its dock from the scroll: the focused sheet then
-	 * squares the corners against the edge. */
+	 * the bottom nav reads its dock from the scroll: the focused foot then
+	 * casts its shadow over the cards. */
 	let stuck = $state(false);
 	function readStuck() {
 		stuck = !!tickRow && tickRow.getBoundingClientRect().top < 1;
 	}
 	const phone = new MediaQuery('max-width: 767.98px');
-
-	/** On a phone, while the search field has focus: its focus scroll lifted
-	 * it to the top, and a new list must not take that back. */
-	function typing(): boolean {
-		return phone.current && document.activeElement?.id === 'overview-search';
-	}
 
 	// While a card is focused it stays where it is on screen: whatever moves
 	// it on the page - a missing line above it shrinking as items are ticked,
@@ -952,6 +937,45 @@
 		return all.filter((option) => option.value !== serverSort(DEFAULT_SORT, searching));
 	});
 	const shownOrder = $derived(shownSort(sort, searching));
+	const shownOrderLabel = $derived(
+		sortOptions.find((option) => option.value === shownOrder)?.label ?? ''
+	);
+	/** A changed order, named for its chip in the tray; none for the default. */
+	const changedSortLabel = $derived(shownOrder === DEFAULT_SORT ? '' : shownOrderLabel);
+	/** How far the search plate folded its tools (OverviewSearch). */
+	let plateFold = $state<0 | 1 | 2 | 3>(0);
+	// Across fold 3 the phone's deck and the tag deck swap places: a focus
+	// in the one that goes would fall to the page, so it goes to Filters,
+	// read before the swap.
+	let phoneDecked = false;
+	$effect.pre(() => {
+		const now = plateFold >= 3;
+		if (now === phoneDecked) return;
+		phoneDecked = now;
+		if (untrack(() => plateBox?.querySelector('[data-deck]')?.contains(document.activeElement)))
+			void tick().then(() => focusFilters({ preventScroll: true }));
+	});
+	/** The sort chip's ×: an order a link brought along is dropped for this
+	 * view only; the reader's own remembered one is let go of. */
+	function resetSort() {
+		setSort(DEFAULT_SORT, sort === readSort());
+	}
+	// What the filter panel gets, beside the plate's fold: the live trigger
+	// and its measuring copy alike.
+	const panelProps = $derived({
+		maxMinutes,
+		favoritesOnly,
+		author,
+		authors,
+		sort: shownOrder,
+		sortOptions,
+		filterCount,
+		onmaxminutes: setMaxMinutes,
+		onfavorites: setFavoritesOnly,
+		onauthor: setAuthor,
+		onsort: setSort,
+		onreset: resetFilters
+	});
 
 	const sectionLabels: Record<SearchSection, () => string> = {
 		title: m.overview_section_title,
@@ -1067,6 +1091,21 @@
 	 */
 	async function glide(change: () => void, keepPlace: boolean | HTMLElement = false) {
 		const root = document.documentElement;
+		// The plate folds its tray by height (a tag picked, the last chip
+		// gone): the cards are pictured where the plate leaves them, so the
+		// glide starts once a fold under way has ended. Svelte starts each
+		// fold from a placeholder animation, the real one a task later: the
+		// wait looks again until none is left.
+		const folds = () =>
+			[...(plateBox?.querySelectorAll('[data-tray], [data-deck], [data-slot]') ?? [])].flatMap(
+				(el) => el.getAnimations()
+			);
+		// Only then: an await of nothing would still put off the glide a
+		// microtask, past a click that expects its page marked at once.
+		for (let folding = folds(); folding.length; folding = folds()) {
+			await Promise.all(folding.map((a) => a.finished.catch(() => {})));
+			await new Promise(requestAnimationFrame);
+		}
 		const shown = () => [
 			...document.querySelectorAll<HTMLElement>('main [data-card], main [data-empty]')
 		];
@@ -1213,6 +1252,11 @@
 			el.style.setProperty('view-transition-name', `layer-${i}`);
 			el.style.setProperty('view-transition-class', 'layer');
 		});
+		// Over the whole document the new picture is taken once, as the
+		// change is in: a tray fold it started would go on under the
+		// pictures, and the cards glide to where the fold stood then, a
+		// tray's height off. Scoped, the pictures move with the results.
+		plateStill = !scoped;
 		const transition = scoped
 			? (scoped as unknown as Pick<Document, 'startViewTransition'>).startViewTransition(update)
 			: document.startViewTransition(update);
@@ -1221,6 +1265,7 @@
 				return;
 			}
 			running = undefined;
+			plateStill = false;
 			delete marked.dataset.cardTransition;
 			named.forEach(unname);
 			order.remove();
@@ -1366,188 +1411,176 @@
 		     for a third control. -->
 		<span aria-hidden="true" class="hidden md:inline">·</span>
 		<time datetime={todayIso} class="hidden md:inline">{formatDay(today)}</time>
-		<div class="self-center md:hidden">
-			<CardSizeControl
-				small
-				value={cardSize.phone}
-				options={columnOptions}
-				label={m.overview_columns()}
-				onchange={(columns) => glide(() => setPhoneColumns(columns), true)}
-			/>
-		</div>
 	</div>
 
 	<h1 class="font-display text-display-sm font-medium md:text-display-lg">
 		{m.overview_headline()}
 	</h1>
 
-	<!-- The same dotted leader closes the filters off from the grid. -->
-	<!-- `gap`, not `space-y`: the phone's chip row stays in the DOM on desktop,
-	     hidden, and as the last child it gave the tag row above a margin. -->
-	<!-- On a phone the open suggestions share the rule's edges, and its ends
-	     poked out past their rounded corners, so it hides while they show. -->
-	<div
-		class="mt-4 flex flex-col gap-3 border-b-2 border-dotted border-handle pb-4 max-md:has-[[role=listbox]]:border-b-transparent md:mt-5 {showTicks
-			? 'max-md:border-0 max-md:pb-0'
-			: ''}"
-	>
-		<!-- From md to lg chips leave the field too little room beside the
-		     toolbar: it takes a line of its own, the toolbar the next. -->
+	<div class="mt-4 md:mt-5">
+		<!-- The search plate: field, filters, sort and card size as one
+		     control, folded by its own measure (OverviewSearch). -->
+		{#snippet sortSelect(fold: number)}
+			<Select
+				value={shownOrder}
+				options={sortOptions}
+				label="{m.overview_sort_label()}: {shownOrderLabel}"
+				onchange={handleSort}
+				variant={fold >= 1 ? 'icon' : 'tool'}
+				class="text-text"
+			>
+				{#snippet icon()}
+					<ArrowDownWideNarrow class="size-4 shrink-0" aria-hidden="true" />
+				{/snippet}
+			</Select>
+		{/snippet}
 		<div
-			class="relative flex items-center gap-3 {ingredients.length > 0 ? 'md:max-lg:flex-wrap' : ''}"
+			bind:this={plateBox}
+			onfocuscapture={(event) => typingRoom.lift(event.target)}
 			onfocusout={(event) => {
-				// Lets go of the room the typing kept; a card's `reserve` stays.
+				// A card's `reserve` stays either way.
 				if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-				typingReserve = 0;
+				typingRoom.leave(event.currentTarget.querySelector('search') ?? event.currentTarget);
 			}}
 		>
-			<SearchBar
-				bind:this={searchBar}
-				bind:value={q}
-				onsearch={handleSearch}
-				tags={tagOptions}
-				active={tags}
-				ontoggle={toggleTag}
-				{ingredients}
-				{have}
-				onaddingredient={addIngredient}
-				onremoveingredient={removeIngredient}
-				class={ingredients.length > 0 ? 'md:max-lg:max-w-none md:max-lg:basis-full' : 'md:max-w-md'}
-			/>
-			<FilterPanel
-				bind:open={filterOpen}
-				{maxMinutes}
-				{favoritesOnly}
-				{author}
-				{authors}
-				sort={shownOrder}
-				{sortOptions}
-				{filterCount}
-				onmaxminutes={setMaxMinutes}
-				onfavorites={setFavoritesOnly}
-				onauthor={setAuthor}
-				onsort={setSort}
-				onreset={resetFilters}
-			/>
-			<!-- Desktop only: row 1 has room for search, the filter button and
-			     this control side by side. On phones the same control moves
-			     into the filter panel as its own section instead (see
-			     FilterPanel), since row 1 there fits only the search field and
-			     the filter button. Visibility is toggled on this wrapper, not
-			     via a "hidden ... md:inline-flex" class handed to Select itself:
-			     Select's trigger already hardcodes "inline-flex" ahead of the
-			     class prop it is given, and that plain (unprefixed) utility won,
-			     leaving the trigger visible - and row 1 overflowing - on phones
-			     too. A wrapper's display:none hides every descendant regardless
-			     of the descendant's own display value, which sidesteps the
-			     utility-order question entirely. -->
-			<div class="hidden md:block">
-				<CardSizeControl
-					value={cardSize.desktop}
-					options={sizeOptions}
-					label={m.overview_card_size()}
-					onchange={(size) => glide(() => setCardSize(size), true)}
+			<OverviewSearch
+				bind:fold={plateFold}
+				attached={showTicks && !!focus}
+				still={plateStill}
+				slot={showTicks && !focus ? tickSlot : undefined}
+				deck={plateFold >= 3
+					? filterCount > (bandPerson ? 1 : 0) || changedSortLabel
+						? phoneDeck
+						: undefined
+					: rowOptions.length > 0 ||
+						  filterCount > tags.length ||
+						  (plateFold >= 1 && changedSortLabel)
+						? tagDeck
+						: undefined}
+			>
+				{#snippet field({ listClass, onlift })}
+					<SearchBar
+						bind:this={searchBar}
+						bind:value={q}
+						onsearch={handleSearch}
+						tags={tagOptions}
+						active={tags}
+						ontoggle={toggleTag}
+						{ingredients}
+						{have}
+						onaddingredient={addIngredient}
+						onremoveingredient={removeIngredient}
+						{listClass}
+						{onlift}
+					/>
+				{/snippet}
+				{#snippet tools({ fold })}
+					<FilterPanel
+						bind:open={filterOpen}
+						{...panelProps}
+						iconOnly={fold >= 2}
+						sortInPanel={fold >= 3}
+					/>
+					{#if fold < 3}{@render sortSelect(fold)}{/if}
+				{/snippet}
+				{#snippet measure({ fold })}
+					<FilterPanel {...panelProps} id={null} iconOnly={fold >= 2} sortInPanel={fold >= 3} />
+					{#if fold < 3}{@render sortSelect(fold)}{/if}
+				{/snippet}
+				{#snippet size()}
+					{#if phone.current}
+						<CardSizeControl
+							value={cardSize.phone}
+							options={columnOptions}
+							label={m.overview_columns()}
+							onchange={(columns) => glide(() => setPhoneColumns(columns), true)}
+						/>
+					{:else}
+						<CardSizeControl
+							value={cardSize.desktop}
+							options={sizeOptions}
+							label={m.overview_card_size()}
+							onchange={(size) => glide(() => setCardSize(size), true)}
+						/>
+					{/if}
+				{/snippet}
+			</OverviewSearch>
+		</div>
+		<!-- What narrows the grid stays in view, in the plate's tray. With
+		     room for the sort's label: the panel's choices, a hairline, then
+		     the tags on offer. Once the sort folds into the panel: only what
+		     is on, the tags too, resting on two lines (ActiveFilters). -->
+		{#snippet panelFilters()}
+			<span class="flex items-center">
+				<ActiveFilters
+					{...filterProps}
+					sortLabel={plateFold >= 1 ? changedSortLabel : ''}
+					{defaultSortLabel}
+					onsortreset={resetSort}
+					class="flex gap-2"
+					focusfallback={focusFilters}
+				/>
+				<span aria-hidden="true" class="ml-2 h-6 w-px shrink-0 bg-border"></span>
+			</span>
+		{/snippet}
+		{#snippet tagDeck()}
+			<div class="flex">
+				<TagFilter
+					tags={rowOptions}
+					active={tags}
+					ontoggle={toggleTag}
+					leading={filterCount > tags.length || (plateFold >= 1 && changedSortLabel)
+						? panelFilters
+						: undefined}
 				/>
 			</div>
-			<div class="hidden shrink-0 md:block">
-				<Select
-					value={shownOrder}
-					options={sortOptions}
-					label={m.overview_sort_label()}
-					onchange={handleSort}
-					class="bg-surface text-text"
-				>
-					{#snippet icon()}
-						<ArrowDownWideNarrow class="size-4 shrink-0" aria-hidden="true" />
-					{/snippet}
-				</Select>
-			</div>
-		</div>
-		<!-- What narrows the grid stays in view: the filter panel's choices as
-		     light chips, which go back to the panel, then the tags. Desktop
-		     has the room to spell everything out ahead of its row of the tags
-		     still on offer. On a phone that row cost a line folded and a
-		     screen unfolded, so tags are found through the search's
-		     suggestions there, only the chosen ones show, and chips and tags
-		     fold into one bar once the row runs out of room. -->
-		<!-- The panel's filters lie in a faint tray of their own, which sets
-		     them apart from the tags on offer without a rule floating between
-		     the two; as the row's first item, an unfolded row wraps under it. -->
-		{#snippet panelFilters()}
-			<ActiveFilters
-				{...filterProps}
-				class="flex gap-1 rounded-pill bg-text/7 p-0.5"
-				focusfallback={focusFilters}
-			/>
 		{/snippet}
-		<div class="hidden md:flex">
-			<TagFilter
-				tags={rowOptions}
-				active={tags}
-				ontoggle={toggleTag}
-				leading={filterCount > tags.length ? panelFilters : undefined}
-			/>
-		</div>
-		<!-- On a phone the author band says who, and drops them with its ×. -->
-		{#if filterCount > (bandPerson ? 1 : 0) || shownOrder !== DEFAULT_SORT}
+		{#snippet phoneDeck()}
+			<!-- The author band says who, and drops them with its ×. -->
 			<ActiveFilters
 				{...filterProps}
 				author={bandPerson ? '' : author}
-				sortLabel={shownOrder === DEFAULT_SORT
-					? ''
-					: (sortOptions.find((option) => option.value === shownOrder)?.label ?? '')}
+				sortLabel={changedSortLabel}
 				{defaultSortLabel}
-				onsortreset={() => {
-					// An order a link brought along is dropped for this view only;
-					// the reader's own remembered one is let go of.
-					setSort(DEFAULT_SORT, sort === readSort());
-				}}
+				onsortreset={resetSort}
 				{tags}
 				ontagremove={toggleTag}
 				onreset={clearFilters}
 				collapsible
-				class="flex flex-wrap gap-2 md:hidden"
 				focusfallback={focusFilters}
 			/>
-		{/if}
+		{/snippet}
 	</div>
 
-	<!-- The tick row, under the search: below `md` it always sticks to the
-	     top and takes over the dotted leader; from `md` it sticks only while
-	     a card is focused. Focused, it is one sheet at every width: a card
-	     over the cards, its text in line with the page's, and the full
-	     width with no corners below `sm`, where a phone has no room for an
-	     inset. Stuck to the top edge, as the bottom nav docked to the
-	     bottom one, its top corners square and its top edge goes. Dark mode
-	     has no card shadow, so there the sheet is a raised surface with an
-	     edge. The box is as tall as the sheet, so the cards
-	     keep the page's usual rhythm under it. -->
-	{#if showTicks}
-		<div
-			bind:this={tickRow}
-			data-tick-row
-			class="sticky top-0 z-20 -mx-5 mt-1.5 md:mt-4.5 {focus
-				? 'sm:pointer-events-none sm:-mx-3 md:-mx-4'
-				: 'md:static md:mx-0'}"
-		>
+	{#snippet tickRowOf()}
+		<TickRow
+			{row}
+			ticked={have}
+			{focus}
+			ontoggle={toggleTick}
+			onclear={clearTicks}
+			ondone={() => focusCard(null, true)}
+			onhover={(item) => (hovered = item?.key ?? null)}
+		/>
+	{/snippet}
+	<!-- At rest the tick row is the plate's slot: what the pantry search
+	     brings up, under the search that brought it. -->
+	{#snippet tickSlot()}
+		<div bind:this={tickRow} data-tick-row>{@render tickRowOf()}</div>
+	{/snippet}
+	<p aria-live="polite" class="sr-only">{announcement}</p>
+	<!-- Focused on a card, the tick row is the plate's foot: it hangs from
+	     the plate's squared bottom, its top border over the plate's, and
+	     sticks to the top while the cards scroll, keeping that border as
+	     its edge. Stuck, it casts the card shadow over the cards. -->
+	{#if showTicks && focus}
+		<div bind:this={tickRow} data-tick-row class="sticky top-0 z-20 -mt-px">
 			<div
-				class="bg-background px-5 {focus
-					? 'py-2.5 shadow-card transition-[border-radius,border-color] duration-200 ease-glide motion-reduce:transition-none sm:pointer-events-auto sm:rounded-2xl sm:px-3 md:px-4 dark:border-b dark:border-border dark:bg-surface-elevated dark:sm:border'
-					: 'border-b-2 border-dotted border-handle py-2 md:border-0 md:p-0'} {focus && stuck
-					? 'sm:rounded-t-none dark:sm:border-t-transparent'
+				class="rounded-b-3xl border border-border bg-background px-3 py-2.5 transition-shadow duration-200 ease-glide motion-reduce:transition-none {stuck
+					? 'shadow-card'
 					: ''}"
 			>
-				<p aria-live="polite" class="sr-only">{announcement}</p>
-				<TickRow
-					{row}
-					ticked={have}
-					{focus}
-					ontoggle={toggleTick}
-					onclear={clearTicks}
-					ondone={() => focusCard(null, true)}
-					{hint}
-					onhover={(item) => (hovered = item?.key ?? null)}
-				/>
+				{@render tickRowOf()}
 			</div>
 		</div>
 	{/if}
@@ -1560,8 +1593,8 @@
 	<div
 		bind:this={results}
 		data-arrival={arrival || undefined}
-		style:min-height={reserve || typingReserve
-			? `${Math.max(reserve, typingReserve)}px`
+		style:min-height={reserve || typingRoom.height
+			? `${Math.max(reserve, typingRoom.height)}px`
 			: undefined}
 		style:overflow-anchor={frozen ? 'none' : undefined}
 		class="mt-7 md:mt-9"

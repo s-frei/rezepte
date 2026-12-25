@@ -1,13 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import {
-	beyondCap,
-	coveredBy,
-	notChips,
-	ownTickCount,
-	tickCovers,
-	ticksNamed,
-	withTicks
-} from './ticks.js';
+import { coveredBy, notChips, ownTickCount, tickCovers, ticksNamed, withTicks } from './ticks.js';
 
 const item = (name: string, key = name.toLowerCase()) => ({ name, key });
 
@@ -52,13 +44,6 @@ describe('withTicks', () => {
 	test('appends a tick that covers nothing in the row', () => {
 		const row = [item('Salz'), item('Rotweinessig')];
 		expect(withTicks(row, [item('Essig'), item('Mehl')])).toEqual([...row, item('Mehl')]);
-	});
-});
-
-describe('beyondCap', () => {
-	test('hides the untouched pills past the cap and keeps every ticked one', () => {
-		const row = ['A', 'B', 'C', 'D'].map((n) => item(n));
-		expect(beyondCap(row, [item('D')], 2)).toEqual([item('C')]);
 	});
 });
 

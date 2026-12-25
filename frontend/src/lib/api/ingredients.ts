@@ -16,3 +16,21 @@ export async function listIngredients(
 	const page = await api<{ items: IngredientSuggestion[] }>(`/ingredients?${params}`, init);
 	return page.items;
 }
+
+let mostUsed: Promise<IngredientSuggestion[]> | undefined;
+
+/**
+ * The most used names, as many as the server gives: the answer to the empty
+ * text, which the overview needs on every visit. Asked once and kept until
+ * `forgetMostUsed`; a failed answer is not kept.
+ */
+export function mostUsedIngredients(): Promise<IngredientSuggestion[]> {
+	const asked = (mostUsed ??= listIngredients('', 50));
+	asked.catch(() => {
+		if (mostUsed === asked) mostUsed = undefined;
+	});
+	return asked;
+}
+
+/** For whatever writes recipes: the next visit asks again. */
+export const forgetMostUsed = () => (mostUsed = undefined);

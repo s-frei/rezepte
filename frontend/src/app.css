@@ -176,7 +176,7 @@
 	/* The index cards on "Who's cooking?" (`AccountCard`), between 2xl and
 	   3xl; the view transition into the splash starts from it. */
 	--radius-index-card: 22px;
-	/* A segment inside a bordered track (`CardSizeControl`, `ViewSwitch`):
+	/* A segment inside a bordered track (`ViewSwitch`):
 	   the track's md less its border and padding, so the corners sit
 	   concentric. */
 	--radius-segment: calc(var(--radius-md) - 4px);
@@ -437,6 +437,9 @@
 	/* The warm lift under a screen's one call to action (`shadow-cta`); the
 	   dark blocks set it to none. */
 	--cta-lift: 0 8px 20px -8px rgb(180 83 9 / 0.5);
+	/* How long a glide in `ease-glide` takes: `duration-(--duration-glide)`
+	   in classes, read by script where script runs it (FoldRow's fold). */
+	--duration-glide: 240ms;
 	--image-squiggle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%25' height='6'%3E%3Cpattern id='w' width='12' height='6' patternUnits='userSpaceOnUse'%3E%3Cpath d='M0 3 Q3 0.6 6 3 T12 3' fill='none' stroke='%23b45309' stroke-width='1.6' stroke-linecap='round'/%3E%3C/pattern%3E%3Crect width='100%25' height='6' fill='url(%23w)'/%3E%3C/svg%3E");
 }
 
@@ -624,6 +627,19 @@
  * circle: a 12px initial in a 20px circle needs a smaller shift than a 16px
  * one in a 36px circle, and gets it.
  */
+/* A popover's arrow (`PopoverPanel`): the popover's fill, its edge drawn
+   by drop shadows in the border's color, so the popup reads as its trigger
+   opened out. */
+@utility popover-arrow {
+	color: var(--color-popover);
+	& svg {
+		translate: 0 -1px;
+		filter: drop-shadow(0 1px 0 var(--color-popover-border))
+			drop-shadow(1px 0 0 var(--color-popover-border))
+			drop-shadow(-1px 0 0 var(--color-popover-border));
+	}
+}
+
 @utility initial-centered {
 	padding-bottom: 0.174em;
 }

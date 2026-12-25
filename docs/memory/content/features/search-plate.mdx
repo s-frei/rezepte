@@ -1,0 +1,65 @@
+---
+title: Search plate
+description: The overview's search, filters, sort and card size as one control - its cells, how far it folds and how the fold is measured
+---
+
+The overview's search plate is `frontend/src/lib/components/recipe/OverviewSearch.svelte`: one `<search>` landmark ("Search and filter") cut into cells, the field's well first, then the tools (Filters and sort), then the card size. The page hands it snippets and keeps every filter's state in the URL ([Recipe overview](/features/recipe-overview)); the plate owns its frame and how far it folds.
+
+## How it works
+
+### The fold
+
+**`plateLayout` (`frontend/src/lib/recipe/plate-layout.ts`) decides the fold from measured widths.** Fold 0 shows every label, 1 shows the sort as its icon, 2 Filters too, 3 moves the sort into the filter panel (`sortInPanel`). The sort keeps its label as long as the field keeps its placeholder; folded, the field keeps 18rem. Only when fold 3 leaves it less do the scope and the card size take a line of their own, as on a phone. The `scope` cell is the Recipes/Collections switch, a `SegmentedControl` with `size="sm"` on the surface track, 42px tall like the card size. On a line of its own it drops its icons (`compact`); the measuring copy never does, so the fold does not depend on it.
+
+**The widths come from an inert, hidden copy of the real controls at each fold** (the page's `measure` snippet). The first widths are read at once, before a card stands; later ones come from the `ResizeObserver`'s entries, never from a layout read. So a long German label, 200% text or a late web font folds the plate exactly as far as needed, and the plate forces no layout beside the cards' own (`e2e/overview-cost.test.ts`). The copy always has room for a filter count (`data-spare`), so the first filter never tips the fold; unclipped, it adds nothing to the plate's scroll width.
+
+**`data-layout` on the `search` element (`one` or `two`, `fold0` to `fold3`) is the e2e hook** (`e2e/search-plate.test.ts`).
+
+### The cells
+
+**The sort button is always named "Sort by: X"**, in the plate and in the panel, whether its value shows or not (`Select`'s `tool` and `icon` variants). The Filters button counts every active filter, tags included, beside its label or in its corner once folded, and names itself "Filters (N active)".
+
+**What narrows the grid lies in the tray at the plate's foot (`deck`), chosen by fold.** Up to fold 2: the panel's chips, a hairline, then the tags on offer (`TagFilter`), whose folded line takes a narrower tag behind one that does not fit. At fold 3: only what is on, the tags too, resting on two lines (`ActiveFilters` `collapsible`). From fold 1 a changed order stands there as a chip, since the sort control no longer names it. Across fold 3 the two decks swap, and a focus in the one that goes moves to Filters (`focusFilters`, read in an `$effect.pre` before the swap).
+
+**The field's well is 42px tall with or without chips.** Its placeholder steps down a ladder by the room alone, never by breakpoint (`SearchBar.svelte`). Its suggestions hang from the field line across the plate's full width (`listClass`), flush with it while anything lies under them: a second line or the tray.
+
+### Typing on a phone
+
+**Wherever `softKeyboard` holds, a focus in the field folds the plate to its field line and lifts it under the top edge (`lift`, handed to `SearchBar` as `onlift`).** Everything under the field line closes by its grid rows, from `1fr` to `0fr`, clipped and `inert`; Filters stays beside the field. The suggestions open once the scroll has settled, so their rows never slide under a finger: at its `scrollend`, or after three glides in an engine without one. A focus leaving the field's well unfolds the plate, and so does the visible area growing back after it shrank: Android's back key drops the keyboard without a blur.
+
+**On a phone, searching, picking an ingredient or a tag and a chip's ✕ drop the keyboard and hand the focus to no one.** Kept in the field, the focus would fold the plate again over the list the pick just changed.
+
+**`fieldOnly` leaves the field, the scope and the card size (the collections scope).** The measuring copy keeps the tools and the checked label its bold width in both states, so the switch and the card size stay where they are. The field then takes `suggest={false}` and a `label` of its own in `SearchBar`: a plain search box, no chips, the arrow keys its own.
+
+### Motion
+
+**The plate owns its motion.** Every change of the tray (the tray, its deck, its slot) is one fold by height (`trayFold`, in `glidePace`), at once under reduced motion. It opens a share (`fr`) of the height the content has at that moment. A height read at the start, as Svelte's `slide` does, misses a `FoldRow` that comes back open and measures its lines only once it stands: the plate jumped the rest. The slot hands its row to a focused card's foot and back at once, half open too.
+
+**Whatever else changes a height or a width glides by one attachment, `glides`** (`#lib/ui/ease.ts`): the well, a `FoldRow`, the tag row, the suggestions, the sort's label, the filter count. It wraps the element that changes and moves its box from where it stands at that moment, so a turn halfway needs no case of its own. One box, one mover: two folds in each other multiply, and a stretched row inside a fold leaves a blank band.
+
+**What leaves stays as a picture (`leavePicture`): an inert copy that fades where it stood, while the page already shows what comes.** So do a folded row's pills, the field's line and the filter count. Nothing runs inside a Svelte transition there: Svelte keeps the options of an `out:` it aborted, so one quick turn of the scope broke every later one. On a turn of `fieldOnly` the tools' cell also gives up its width (`toolFold`), and the chips stand on the lines they end on from the start (`holdLine`).
+
+**Nothing folds on arrival (`still`, until the first list or its skeleton is shown).** On the desktop the first list waits for its tags, 200 ms at most, so the plate has its full height before a card stands. A tray opening later pushed the cards down, and the place Back scrolls to with them. Over a skeleton the at-home row folds open first and takes it along, then the cards land in its places.
+
+**The suggestions open downward from the field, opaque from the first frame, and stay open under the ✕** (`keepFocus`). Every text asks at once, the empty one with the page, and the closest answer stands in meanwhile. With none, they hold their height half a second (`heldHeight`).
+
+**The cards' glide waits for the fold.** `glide` in `+page.svelte` starts once every fold of the plate under way has ended. The skeleton's 300 ms end with the answer, so that wait never flashes one. Svelte starts a fold from a placeholder animation and the real one a task later, so the wait looks again until none is left; finishing the placeholder would only start the real fold from zero.
+
+**Over the whole document the plate changes at once too**, except what never changes its height: the tag row's chips and every width. The new picture is taken once, as the change is in, and a fold still running under it would send the cards or the empty note to where the fold stands then, a tray's height off. Scoped to the results, the pictures move with them while the tray folds. `e2e/motion.test.ts` (`the search plate`) checks the folds and where the pictures end in flight, not only at rest.
+
+**Read a time token through `cssMs`, never `parseFloat`.** The build writes `240ms` as `.24s`, which `parseFloat` reads as a quarter of a millisecond, in the build only. For an `animate` call `glideTiming` gives both glide tokens. A motion test asks for a real length, never for "above 0".
+
+## Why it is this way
+
+**The fold is measured, not computed from classes.** Rem sums that mirror the controls' Tailwind classes, with words measured on a canvas, break silently with every change of a class or a font. A copy of the real controls is right by construction.
+
+**One frame for every tool** keeps the overview's search one thing to find and one landmark to reach, and lets the collections switch join as one more cell without a new layout.
+
+## Rejected
+
+- **Fold thresholds by breakpoint.** A German label or a larger text size overflows at the same width where English fits.
+- **A width per control written into the page.** The page would compute the plate's layout a second time and drift from it.
+
+## Limits
+
+- No row of the plate scrolls sideways, at any width: a crowded row rests on two lines behind "+N more" (`FoldRow`).

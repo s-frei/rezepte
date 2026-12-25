@@ -3,6 +3,7 @@ import { buildListQuery, DEFAULT_SORT, type ListQuery, type Sort } from '#lib/re
 import type { ImageFocus } from '#lib/images/focus.js';
 import type { CollectionPicture } from './collections';
 import { api } from './client';
+import { forgetMostUsed } from './ingredients';
 import { uploadWithProgress } from './upload';
 
 // Contract types (binding for both the backend and the frontend, see
@@ -333,7 +334,9 @@ export function getRecipeBySlug(slug: string): Promise<Recipe> {
 
 /** Creates a new recipe. */
 export function createRecipe(input: RecipeInput): Promise<Recipe> {
-	return api<Recipe>('/recipes', { method: 'POST', body: JSON.stringify(input) });
+	return api<Recipe>('/recipes', { method: 'POST', body: JSON.stringify(input) }).finally(
+		forgetMostUsed
+	);
 }
 
 /** Replaces a recipe's content. */
@@ -341,12 +344,14 @@ export function updateRecipe(id: string, input: RecipeInput): Promise<Recipe> {
 	return api<Recipe>(`/recipes/${encodeURIComponent(id)}`, {
 		method: 'PUT',
 		body: JSON.stringify(input)
-	});
+	}).finally(forgetMostUsed);
 }
 
 /** Deletes a recipe. */
 export function deleteRecipe(id: string): Promise<void> {
-	return api<void>(`/recipes/${encodeURIComponent(id)}`, { method: 'DELETE' });
+	return api<void>(`/recipes/${encodeURIComponent(id)}`, { method: 'DELETE' }).finally(
+		forgetMostUsed
+	);
 }
 
 /**

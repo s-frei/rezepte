@@ -39,7 +39,7 @@ A reader picks the ingredients they have as chips in the overview's search field
 
 **A suggestion leaves the list only when it is a chip itself** (`notChips` in `frontend/src/lib/recipe/ticks.ts`). It reads "ticked" when a tick covers its key (`tickCovers`), compared by key, never by the lower-cased name, which is not the key of a plural.
 
-**The suggestions are the names in use.** `GET /api/v1/ingredients?q=` (`list-ingredients`, `recipes:read`) groups names by key, names a group by its most frequent spelling, counts distinct recipes and lists up to three other covered names as `also`. It matches `q` at the start of any folded word, first-word matches first.
+**The suggestions are the names in use.** `GET /api/v1/ingredients?q=` (`list-ingredients`, `recipes:read`) groups names by key, names a group by its most frequent spelling, counts distinct recipes and lists up to three other covered names as `also`. It matches `q` at the start of any folded word, first-word matches first. The overview needs the empty text's names on every visit: `mostUsedIngredients` asks once per page load, and after this browser wrote a recipe.
 
 **An empty result says what emptied it** (`empty_pantry_text`, `empty_pantry`, `empty_pantry_none`). Its buttons hand the focus to the search field through `SearchBar`'s exported `focus`, since the button unmounts with the empty state.
 
@@ -51,11 +51,13 @@ A reader picks the ingredients they have as chips in the overview's search field
 
 ### State in the URL
 
-**Chips and ticks are `ingredients=` and `have=`, one parameter per name**, never comma-joined like `tags=`: a name may hold a comma ("Milch 1,5 %"). `frontend/src/lib/recipe/query.ts` carries them; the API reads them with `query:"ingredients,explode"`. A tick writes the URL with `replaceState` (`syncUrl`), so Back skips ticks; chips go through `refilter`. Ticks are sent only while there are chips. `ticksNamed` keys URL ticks through the `Key` port before any list answers; the API's `ticked` echo is not read.
+**Chips and ticks are `ingredients=` and `have=`, one parameter per name**, never comma-joined like `tags=`: a name may hold a comma ("Milch 1,5 %"). `frontend/src/lib/recipe/query.ts` carries them; the API reads them with `query:"ingredients,explode"`. A tick replaces the entry's URL (`syncUrl`), so Back skips ticks; chips go through `refilter`. Ticks are sent only while there are chips. `ticksNamed` keys URL ticks through the `Key` port before any list answers; the API's `ticked` echo is not read.
 
 **The remembered order does not apply while there are chips.** `applyRememberedSort` skips it ([Recipe overview](/features/recipe-overview#remembered-sort)), and `setIngredients` switches to best match on the first chip and back when the last goes, writing nothing.
 
 **The tick row's order is frozen per filter set** (`rowFor`), so a tick, "Clear ticks" or its undo never moves a pill. Picking a ticked suggestion removes only the tick with that key; a broader covering tick stays.
+
+**At rest the tick row is the search plate's slot and rests on two lines** (`FoldRow`, [Search plate](/features/search-plate)). Its label leads the first line and opens a `Popover` named `ticks_about`: what the row is for, the stamp hint, and "Clear ticks", which stands nowhere else. A tick count takes the label's icon place at the same width. A hidden label outside the group names it, never the button inside.
 
 ### Focus and re-sort
 
@@ -83,7 +85,7 @@ A reader picks the ingredients they have as chips in the overview's search field
 - **Fewest missing first.** It rewards short recipes and buries the one that uses everything.
 - **A staples list**, in code, per instance or per person: the reader ticks as needed.
 - **Ticking in a popover or an expanding card**: the opener was invisible, content was covered, the grid jumped, and small targets sat inside the card's link.
-- **The plain wheel moving the narrow row sideways**: the row is sticky, so a page scroll over it moved the pills first ([Scrolling](/architecture/design-layout#scrolling)).
+- **A narrow row scrolling sideways**: in a sticky row a page scroll moves the pills first ([Scrolling](/architecture/design-layout#scrolling)), and a phone hides the pills past its edge.
 - **Only one global tick row**: on a phone one recipe's item sat screens away; the focused mode answers that.
 
 ## Limits

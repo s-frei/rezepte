@@ -58,15 +58,19 @@ The overview at `/` shows the recipe list as a grid and keeps the search, the fi
 
 ### Search and filter chips
 
-**The search field waits 250ms before it queries (`SearchBar.svelte`), and the page shows a skeleton only after 300ms of loading** (`skeletonTimer`), so a quick answer never flashes one. **A filter has one home**: the tags are not in the filter panel, and what the panel sets stands on the page as chips (`ActiveFilters`) that only open the panel or drop their filter. The Filters button carries no count, since the chips already say it.
+**The search field waits 250ms before it queries (`SearchBar.svelte`), and the page shows a skeleton only after 300ms of loading** (`skeletonTimer`), so a quick answer never flashes one. **A filter has one home**: the tags are not in the filter panel, and what the panel sets stands on the page as chips (`ActiveFilters`) that only open the panel or drop their filter.
 
-**`clearFilters` ("All ×") leaves the order and search text, which the bar does not show; the panel's `resetFilters` clears the text too.** They are two functions because an `onclick` handler receives the event as its first argument. A control that removes itself hands focus to what took its place; the last hands it to `focusfallback`, never the search field, whose focus opens suggestions.
+**`clearFilters` ("Remove all", named "Clear filters and tags") leaves the order and search text, which the chips do not show; the panel's `resetFilters` clears the text too.** They are two functions because an `onclick` handler receives the event as its first argument. A control that removes itself hands focus to what took its place; the last hands it to `focusfallback`, never the search field, whose focus opens suggestions.
 
-**`AuthorBand` heads the overview while `?author=` names a known person.** On a phone it replaces the person's chip and carries its ×; from `md` the chip keeps the ×, so each screen has one way to drop a filter. Wherever `softKeyboard` holds, focus lifts the search field to the top and the list ends above the keyboard (`fitAboveKeyboard`, shared with `TagInput`).
+**`AuthorBand` heads the overview while `?author=` names a known person.** On a phone it replaces the person's chip and carries its ×; from `md` the chip keeps the ×, so each screen has one way to drop a filter. Wherever `softKeyboard` holds, the suggestions end above the keyboard (`fitAboveKeyboard`, shared with `TagInput`); the lift is the [plate's](/features/search-plate#typing-on-a-phone).
+
+### The search plate
+
+**Field, Filters, sort, the scope switch and card size are one control, `OverviewSearch.svelte`**, which folds by its own measure: [Search plate](/features/search-plate).
 
 ### Card size
 
-**The reader sets the card size per device.** `frontend/src/lib/recipe/card-size.svelte.ts` keeps it in `localStorage`, as the order is kept: two or one cards per row on a phone, `small`, `medium` or `large` from `md` up. There a size is the minimum width of `auto-fill` tracks in `RecipeGrid.svelte`, so the window decides the column count; `large` never drops below two columns, where one would stand a portrait photo almost screen-tall. One card per row on a phone sets `data-wide` on the grid, and that is what switches the card's `desk:` look on below `md` ([Recipe card](/architecture/design-overview-card)).
+**The reader sets the card size per device, in the plate's last cell.** `frontend/src/lib/recipe/card-size.svelte.ts` keeps it in `localStorage`: two or one cards per row on a phone, `small`, `medium` or `large` from `md` up. There a size is the minimum width of `auto-fill` tracks in `RecipeGrid.svelte`, so the window decides the column count; `large` never drops below two columns. One card per row on a phone sets `data-wide` on the grid, and that is what switches the card's `desk:` look on below `md` ([Recipe card](/architecture/design-overview-card)).
 
 ### Back lands where the reader left
 
@@ -80,7 +84,7 @@ The overview at `/` shows the recipe list as a grid and keeps the search, the fi
 
 **Newest first by default** because a start page ordered by last change reshuffles whenever anybody fixes a typo.
 
-**The order is remembered on the device, not the account**, since a phone and a laptop may well want different orders.
+**The order is remembered on the device, not the account**, since a phone and a laptop may want different ones.
 
 ## Rejected
 

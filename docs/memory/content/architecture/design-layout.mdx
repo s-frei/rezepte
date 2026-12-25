@@ -21,6 +21,8 @@ This page owns the rules that keep a layout intact at 320px, at 200% text and in
 
 **Long words wrap inside their box, at 200% text too.** Prose that names something is `wrap-break-word hyphens-auto`, which hyphenates by `<html lang>` (the account's locale) and still breaks a word with no hyphenation point. A value that is not prose (an address, a URL) is `wrap-break-word`, or `wrap-anywhere` where its min-content must shrink. Never use `overflow-wrap: break-word` beside a float, which breaks a word mid-letter. The `hyphenate-limit-chars` triples sit with their callers. A title never clamps to two lines to hide a squeezed column (the shop title), and a bar of a title plus its controls wraps (the plan's week bar).
 
+**A title in another language than the page gets no hyphens**, since nothing knows its language. So a collection's title keeps its size, and `CutText`'s `fit` sets it smaller only where its longest word is wider than the box. A word that fits at the size `fit` names stays whole, without a hyphen; one too long even for that breaks at the full size ([Measuring in one pass](/architecture/design-card-measures#measuring-in-one-pass)).
+
 **Sizes that grow with the text are `rem` or `em`, and container thresholds are `rem`.** Android's font size grows px text alone, so a px box keeps its size while its text doubles.
 
 **A field has to be able to show its own placeholder.** Give it the full line (`w-full md:flex-1`) and let the meta items wrap under it. What a field shares its line with follows the length of its value, not its kind: the source name and URL each own a line, while the servings and two times share one.
@@ -51,7 +53,9 @@ This page owns the rules that keep a layout intact at 320px, at 200% text and in
 
 **`touch-action` combines only up to the nearest scroll container.** An element that handles a gesture itself (a swipe) carries its `touch-pan-*` on every scroll box between it and that element too, or the browser takes the pan and cancels the pointer. Cook mode's step `section` is the case ([Cooking](/features/cooking#keyboard-pointer-and-motion)), and only the mobile project's real touches show it.
 
-**A sideways row without a scrollbar gets `ScrollFade`'s `arrows` where a mouse must reach it.** A desktop window narrowed below `md` gets the phone's swipe row, which a mouse moves only with shift and the wheel. With `arrows`, a fine pointer (`pointer-fine:`) gets a round `surface` button over each end while the row continues that way. The buttons stay out of the Tab order, because `ScrollFade` scrolls a focused item in whole. The tick row uses it; the thumbnail rows keep their themed scrollbar.
+**A row that runs out of room rests on two lines through `FoldRow` (`ui/FoldRow.svelte`).** `foldRows` (`#lib/ui/fold-rows.ts`) fills two lines, "+N more" at the second's right end, taking a narrower pill behind one that does not fit; folded ones leave the flow (`invisible absolute!`). The folded height is set in the same update the pills mount, so a page reading the layout then never sees them all. Opened, the pills wrap up to a cap (`row` or `sheet`), scroll inside under the `scroll-fades` fades, and "Less" stands bottom right with the caller's `actions` left of it. The height glides in `--duration-glide`.
+
+**`FoldRow`'s toggle keeps a keyboard user oriented.** It controls the pills (`aria-controls`) and is named by its words and then the row's `labelledby`, so two crowded rows never read as the same "+N more". A row that stops running out of room while "Less" or an action holds the focus hands it to its last pill, since both go.
 
 **Two scroll containers inside each other are a guessing game.** The same flick moves one or the other depending on where it lands, so a section that wants its own scrollbar inside a dialog belongs somewhere else.
 

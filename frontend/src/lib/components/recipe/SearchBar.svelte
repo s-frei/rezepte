@@ -5,14 +5,17 @@
 	import Search from '@lucide/svelte/icons/search';
 	import TagIcon from '@lucide/svelte/icons/tag';
 	import X from '@lucide/svelte/icons/x';
-	import { MediaQuery } from 'svelte/reactivity';
-	import { cubicOut } from 'svelte/easing';
-	import { prefersReducedMotion } from 'svelte/motion';
-	import { fly } from 'svelte/transition';
+	import { MediaQuery, SvelteMap } from 'svelte/reactivity';
+	import type { TransitionConfig } from 'svelte/transition';
 	import { tick, untrack } from 'svelte';
-	import { listIngredients, type IngredientSuggestion } from '#lib/api/ingredients.js';
+	import {
+		listIngredients,
+		mostUsedIngredients,
+		type IngredientSuggestion
+	} from '#lib/api/ingredients.js';
 	import type { PantryItem, Tag } from '#lib/api/recipes.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { glidePace, glides } from '#lib/ui/ease.js';
 	import { keepFocus } from '#lib/ui/keep-focus.js';
 	import { palette } from '#lib/palette.svelte.js';
 	import { matchedPart } from '#lib/recipe/step-references.js';
@@ -33,7 +36,10 @@
 		onaddingredient,
 		onremoveingredient,
 		id = 'overview-search',
-		class: className = ''
+		listClass = '',
+		onlift,
+		suggest = true,
+		label
 	}: {
 		/** Current field contents (bindable so callers can e.g. reset it). */
 		value?: string;
@@ -56,12 +62,21 @@
 		onremoveingredient: (name: string) => void;
 		/** Id of the text field, for a label or a caller that needs to reach it. */
 		id?: string;
-		/** Extra classes appended to the wrapper, e.g. to constrain its width. */
-		class?: string;
+		/** Lifts the plate, folded to its field line, on a focus that raises a
+		 * keyboard; settles once the plate is still. */
+		onlift?: () => Promise<void>;
+		/** Where the suggestions hang: the search plate places them under its
+		 * field line. */
+		listClass?: string;
+		/** Whether the field suggests tags and ingredients; without, it is a
+		 * plain search box (the overview's collections scope). */
+		suggest?: boolean;
+		/** The field's name and placeholder, for a search of something else
+		 * than recipes. */
+		label?: string;
 	} = $props();
 
 	let inputNode: HTMLInputElement | undefined;
-	let wrapperNode = $state<HTMLDivElement>();
 	let wrapperHeight = $state(0);
 	let debounceTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -74,10 +89,35 @@
 
 	const query = $derived(value.trim().toLocaleLowerCase());
 
-	/** The server's last answer, with the text it answers: the rows show it
-	 * only while that is still the text, so an earlier word's suggestions
-	 * never stand under a later one. */
-	let suggested = $state<{ q: string; items: IngredientSuggestion[] }>({ q: '', items: [] });
+	/** The server's answers by the text they answer. For a text without one,
+	 * the closest that begins it stands in, only its names with a word
+	 * starting with the text: the list neither empties at every letter nor
+	 * offers an earlier word's names, and no late answer can do harm. */
+	const answers = new SvelteMap<string, IngredientSuggestion[]>();
+	const closest = $derived.by(() => {
+		for (let end = query.length; end >= 0; end--) {
+			if (answers.has(query.slice(0, end))) return query.slice(0, end);
+		}
+	});
+	/** The list's height before the text changed, kept until its own answer is
+	 * in, or the list shrank and grew again: for a moment where names stand in,
+	 * which is all a fast answer takes, for half a second without any. Longer,
+	 * the list stood there mostly empty, so once until an answer is in. */
+	let heldHeight = $state(0);
+	let heldTimer: ReturnType<typeof setTimeout> | undefined;
+	let listNode = $state<HTMLElement>();
+	/** On `beforeinput`: by `input` the list already shows the new text. */
+	function holdHeight() {
+		if (!listNode || heldTimer) return;
+		heldHeight = listNode.offsetHeight;
+		heldTimer = setTimeout(() => (heldHeight = 0), answers.has('') ? 60 : 500);
+	}
+	function letHeightGo() {
+		clearTimeout(heldTimer);
+		heldTimer = undefined;
+		heldHeight = 0;
+	}
+
 	/** What each chip also covers, for its tooltip: known from the pick, or
 	 * asked for once for a chip that came with the URL. */
 	let alsoOf = $state<Record<string, string[]>>({});
@@ -122,44 +162,66 @@
 	/** At the server's cap a chip more would not count, so none is offered. */
 	const atCap = $derived(ingredients.length >= MAX_CHIPS);
 
-	$effect(() => {
-		const q = query;
-		// Asks for one more per chip, since the chips are left out below.
-		const limit = 4 + ingredients.length;
-		if (!q || atCap) {
-			return;
-		}
-		// The next text, or the field going away, aborts this one; a request
-		// it aborted answers with nothing.
-		const controller = new AbortController();
-		const timer = setTimeout(() => {
-			listIngredients(q, limit, { signal: controller.signal }).then(
-				(items) => (suggested = { q, items }),
+	function ask(q: string) {
+		// The most the server gives, for the letters to come and past the chips.
+		(q ? listIngredients(q, 50) : mostUsedIngredients())
+			.then(
+				(items) => answers.set(q, items),
 				() => {
-					if (!controller.signal.aborted) suggested = { q, items: [] };
+					// Without it what stood in stays.
 				}
-			);
-		}, 150);
-		return () => {
-			clearTimeout(timer);
-			controller.abort();
-		};
+			)
+			.then(() => {
+				if (q === query) letHeightGo();
+			});
+	}
+	// The empty text asks with the first page (`mostUsedIngredients`): its
+	// names, the most used, stand in from the first letter on. Asked as the field opened, they came too late
+	// on a slow connection. No text aborts the one before, or nothing came in
+	// while someone typed.
+	$effect(() => {
+		if (suggest && !atCap) ask('');
+	});
+	$effect(() => {
+		if (suggest && !atCap && query) ask(query);
+		else letHeightGo();
 	});
 
+	/** The names a word of which starts with the text, those that start with
+	 * it themselves first, as the server finds them. */
+	function standIns(items: IngredientSuggestion[]): IngredientSuggestion[] {
+		const before = (item: IngredientSuggestion) => matchedPart(item.name, query)?.before;
+		return items
+			.filter((item) => /(^|[^\p{L}\p{N}])$/u.test(before(item) ?? 'x'))
+			.sort((a, b) => Number(!!before(a)) - Number(!!before(b)));
+	}
+
 	const ingredientSuggestions = $derived(
-		atCap ? [] : notChips(suggested.q === query ? suggested.items : [], ingredients).slice(0, 4)
+		atCap || closest === undefined
+			? []
+			: notChips(
+					closest === query ? answers.get(closest)! : standIns(answers.get(closest)!),
+					ingredients
+				).slice(0, 4)
 	);
 
 	/** The text row first while there is text, then ingredients, then tags. */
-	const rows = $derived([
-		...(query ? [{ kind: 'text' as const }] : []),
-		...(query ? ingredientSuggestions : []).map((item) => ({ kind: 'ingredient' as const, item })),
-		// Without text the whole list stays: on a phone it is the only way
-		// to browse the tags.
-		...rankTags(tags, query)
-			.slice(0, query ? 3 : undefined)
-			.map((tag) => ({ kind: 'tag' as const, tag }))
-	]);
+	const rows = $derived(
+		!suggest
+			? []
+			: [
+					...(query ? [{ kind: 'text' as const }] : []),
+					...(query ? ingredientSuggestions : []).map((item) => ({
+						kind: 'ingredient' as const,
+						item
+					})),
+					// Without text the whole list stays: on a phone it is the only way
+					// to browse the tags.
+					...rankTags(tags, query)
+						.slice(0, query ? 3 : undefined)
+						.map((tag) => ({ kind: 'tag' as const, tag }))
+				]
+	);
 	const listboxOpen = $derived(open && rows.length > 0);
 	// The rows change under a highlight while the list is open - the tags are
 	// refetched whenever a filter changes, the ingredients land late - so
@@ -184,36 +246,42 @@
 	// usually what comes next.
 	const phone = new MediaQuery('max-width: 767.98px');
 
-	// Below lg the field without chips shares its line with the whole
-	// toolbar, too short for the long placeholder.
-	const belowLg = new MediaQuery('max-width: 1023.98px');
-
 	/** The input's text room and font, measured (`registerInput`), so a
-	 * placeholder that would be cut gives way to the short one: chips can
-	 * leave the input any width, at any breakpoint. */
+	 * placeholder that would be cut gives way to a shorter one: chips and
+	 * the plate's fold can leave the input any width, at any breakpoint. */
 	let room = $state<{ width: number; font: string }>({ width: Infinity, font: '' });
 	let measure: CanvasRenderingContext2D | null = null;
+	const FIT_SPARE = 8;
 	function fits(text: string): boolean {
 		if (!room.font) return true;
 		measure ??= document.createElement('canvas').getContext('2d');
 		if (!measure) return true;
 		measure.font = room.font;
-		return measure.measureText(text).width <= room.width;
+		// Room to spare, or a fitting placeholder touched the field's edge.
+		return measure.measureText(text).width <= room.width - FIT_SPARE;
 	}
 
 	/** A straight rule under the text row, inside the list's padding: the
 	 * row's own border bent up at its rounded corners. A pseudo-element, since
 	 * a listbox may hold only options and groups. */
 	const rule =
-		"mb-1 after:absolute after:inset-x-3 after:-bottom-[3px] after:border-b after:border-border after:content-['']";
+		"mb-1 after:absolute after:inset-x-3 after:-bottom-[3px] after:border-b after:border-popover-border after:content-['']";
 
 	const placeholder = $derived.by(() => {
-		const [long, short] =
-			ingredients.length === 0
-				? [m.overview_search_placeholder(), m.search_placeholder_phone()]
+		// One wording at every width, said as fully as the room allows:
+		// "Dish, ingredient or tag" loses its verb, then the tag, then all
+		// but "Search".
+		const ladder = label
+			? [label]
+			: ingredients.length === 0
+				? [
+						m.overview_search_placeholder(),
+						m.search_placeholder_mid(),
+						m.search_placeholder_phone()
+					]
 				: [m.search_placeholder_chips(), m.search_placeholder_short()];
-		const narrow = ingredients.length === 0 ? belowLg.current : phone.current;
-		return !narrow && fits(long) ? long : short;
+		// The room alone decides, never the breakpoint.
+		return ladder.find(fits) ?? m.search_placeholder_tiny();
 	});
 
 	// Over a software keyboard the list ends above it and is cut through a
@@ -239,6 +307,13 @@
 		};
 	}
 
+	/** The list opens downward from the field, opaque from its first frame:
+	 * faded in, it lay half through the cards' text. */
+	const unroll = (node: HTMLElement): TransitionConfig => ({
+		...glidePace(node),
+		css: (t) => `clip-path: inset(-4rem -4rem calc(${(1 - t) * 100}% - ${t * 4}rem))`
+	});
+
 	$effect(() => {
 		if (!listboxOpen || current < 0) {
 			return;
@@ -257,6 +332,7 @@
 
 	function clear() {
 		value = '';
+		letHeightGo();
 		clearTimeout(debounceTimer);
 		onsearch('');
 		inputNode?.focus();
@@ -284,6 +360,11 @@
 		value = '';
 		ontoggle(name);
 		close();
+		// A phone drops the keyboard as for an ingredient: the plate unfolds
+		// and its deck shows the tag just picked.
+		if (softKeyboard.current) {
+			inputNode?.blur();
+		}
 	}
 
 	// The same for an ingredient: the text found it and goes.
@@ -325,23 +406,32 @@
 		quietFocus = false;
 	}
 
-	// A chip's ✕ takes itself away: the field it stood in takes the focus.
+	// A chip's ✕ takes itself away: the field it stood in takes the focus,
+	// except where that raises a keyboard and folds the plate over the list
+	// the ✕ just changed.
 	function removeChip(name: string) {
 		onremoveingredient(name);
-		focus();
+		if (!softKeyboard.current) focus();
 	}
+
+	/** Set while the plate lifts the field: the tap's click opens nothing yet. */
+	let lifting = false;
 
 	function handleFocus() {
 		if (quietFocus) {
 			return;
 		}
-		open = true;
-		if (softKeyboard.current) {
-			wrapperNode?.scrollIntoView({
-				block: 'start',
-				behavior: prefersReducedMotion.current ? 'auto' : 'smooth'
+		if (softKeyboard.current && onlift) {
+			// The list opens once the plate stands still: opened at once, its
+			// rows slid up under a finger about to tap one.
+			lifting = true;
+			void onlift().then(() => {
+				lifting = false;
+				if (document.activeElement === inputNode) open = true;
 			});
+			return;
 		}
+		open = true;
 	}
 
 	function handleKeydown(event: KeyboardEvent) {
@@ -401,6 +491,7 @@
 		return () => {
 			observer.disconnect();
 			clearTimeout(debounceTimer);
+			clearTimeout(heldTimer);
 			inputNode = undefined;
 		};
 	}
@@ -466,134 +557,131 @@
 	</div>
 {/snippet}
 
-<!-- `min-w-0` is what lets this shrink in the row it shares with the filter
-     button. A flex item's automatic minimum size is its min-content width,
-     and the `<input>` inside contributes its `size="20"` default (166px at
-     this font) to that no matter that it carries `min-w-0` itself - so the
-     bar bottomed out at 226px and pushed the 88px filter button 46px past
-     the right edge at 320px.
-
-     The suggestions hang from this wrapper and grow with it as chips widen
-     it. On a desktop they keep its exact width; on a phone they reach 56px
-     past it (`gap-3` and the 44px filter square), so they span the row.
-
-     Chips wrap the field onto more lines; the clear button and the ⌘K hint
-     sit absolutely on the first line, in the right padding kept for
-     them, each only while it shows.
-     Past one line the pill would read as a lozenge, so the corners settle
-     on the 3xl radius. -->
-<div
-	bind:this={wrapperNode}
-	bind:clientHeight={wrapperHeight}
-	class="relative flex min-h-12 w-full min-w-0 scroll-mt-4 flex-wrap items-center gap-x-1.5 gap-y-3 bg-surface py-1.5 pl-4 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-primary [@media(max-height:30rem)]:scroll-mt-0 {value
-		? 'pr-10 md:pointer-fine:pr-[92px]'
-		: 'pr-4 md:pointer-fine:pr-12'} {wrapperHeight > 56
-		? 'rounded-3xl'
-		: 'rounded-pill'} {ingredients.length > 0
-		? 'max-md:pl-3 md:max-w-[640px] md:flex-1'
-		: 'md:w-[460px]'} {className}"
->
-	<!-- A phone's field is narrow: with chips it drops the magnifier, and
-	     they drop the carrot, so two short names share a line. -->
-	<Search
-		class="mr-0.5 size-5 shrink-0 text-text-muted {ingredients.length > 0 ? 'max-md:hidden' : ''}"
-		aria-hidden="true"
-	/>
-	{#each ingredients as name, i (name)}
-		{@const also = alsoOf[name] ?? []}
-		<!-- "Also covers" shows on hover, on focus of its ✕, which it
-		     describes, and on a long press. The press is the touch screen's
-		     way in; a keyboard gets the same through the ✕'s focus. From md
-		     it stands above the chip, over the headline, so it never covers
-		     the tag row or the suggestions below; a phone keeps it under the
-		     chip, where a field lifted to the top still has room. -->
-		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<span
-			onpointerdown={(event) => press(event, name)}
-			onpointerup={release}
-			onpointercancel={release}
-			oncontextmenu={(event) => pressed === name && event.preventDefault()}
-			class="group/chip relative inline-flex h-8 items-center gap-1.5 rounded-pill bg-accent pl-2.5 text-body-sm font-semibold whitespace-nowrap text-accent-foreground select-none"
-		>
-			<Carrot class="size-3.5 shrink-0 max-md:hidden" aria-hidden="true" />
-			{name}
-			<!-- The hit area reaches 10px back over the chip's own name and 6px
-			     out over the gap: 44x44 without touching the next chip or the
-			     field. -->
-			<button
-				type="button"
-				onclick={() => removeChip(name)}
-				aria-label={m.search_remove_ingredient({ name })}
-				aria-describedby={also.length > 0 ? `${id}-chip-${i}-also` : undefined}
-				class="relative grid h-8 w-7 place-items-center opacity-80 after:absolute after:-inset-y-1.5 after:-right-1.5 after:-left-2.5 after:content-['']"
-			>
-				<X class="size-3.5" aria-hidden="true" />
-			</button>
-			{#if also.length > 0}
-				<span
-					id="{id}-chip-{i}-also"
-					role="tooltip"
-					class="pointer-events-none absolute top-full left-0 z-30 mt-1.5 w-max max-w-64 rounded-md border border-popover-border bg-popover px-2.5 py-1.5 text-caption font-normal whitespace-normal text-text shadow-card group-focus-within/chip:block group-hover/chip:block md:top-auto md:bottom-full md:mt-0 md:mb-3 {pressed ===
-					name
-						? 'block'
-						: 'hidden'}"
-				>
-					{m.search_ingredient_covers({ names: also.join(', ') })}
+<!-- `min-w-0` lets the field shrink on the plate's line: the `<input>`'s
+     `size="20"` default otherwise counts as its least width, whatever
+     `min-w-0` the input itself carries. Where the suggestions hang, the
+     plate says (`listClass`). -->
+<!-- No ground or frame of its own: the search plate's well is the field.
+     The chips and the input wrap in a box of their own; ✕ and ⌘K follow it
+     at the field's end, held on the first line. -->
+<div bind:clientHeight={wrapperHeight} class="flex min-w-0 flex-1 items-start">
+	<!-- What the scope changes, and beside it the picture it leaves
+	     (`leavePicture`). -->
+	<div class="relative flex min-w-0 flex-1">
+		<div data-line class="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-3">
+			<!-- The first chip takes the magnifier's place, so the chips start on
+			     the plate's left edge and two short names share a phone's line. -->
+			{#if ingredients.length === 0}
+				<span class="ml-0.5 grid size-9 shrink-0 place-items-center">
+					<Search class="size-5 shrink-0 text-text-muted" aria-hidden="true" />
 				</span>
 			{/if}
-		</span>
-	{/each}
-	<input
-		{id}
-		{@attach registerInput}
-		bind:value
-		oninput={handleInput}
-		onfocus={handleFocus}
-		onclick={() => {
-			// Picking a tag closes the list but keeps the focus here, so a
-			// click on the field would not fire focus again.
-			open = true;
-		}}
-		onblur={close}
-		onkeydown={handleKeydown}
-		type="text"
-		inputmode="search"
-		autocomplete="off"
-		spellcheck="false"
-		{placeholder}
-		aria-label={m.overview_search_label()}
-		role="combobox"
-		aria-expanded={listboxOpen}
-		aria-controls="{id}-listbox"
-		aria-autocomplete="list"
-		aria-activedescendant={listboxOpen && current >= 0 ? `${id}-option-${current}` : undefined}
-		aria-describedby={listboxOpen && query && atCap ? `${id}-cap` : undefined}
-		class="h-[34px] min-w-16 flex-1 bg-transparent pl-1 text-input outline-none placeholder:text-text-muted md:min-w-[120px]"
-	/>
-	{#if value}
-		<!-- 32x44px, centered on the first line. -->
+			{#each ingredients as name, i (name)}
+				{@const also = alsoOf[name] ?? []}
+				<!-- "Also covers" shows on hover, on focus of its ✕, which it
+				     describes, and on a long press. The press is the touch screen's
+				     way in; a keyboard gets the same through the ✕'s focus. From md
+				     it stands above the chip, over the headline, so it never covers
+				     the tag row or the suggestions below; a phone keeps it under the
+				     chip, where a field lifted to the top still has room. -->
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
+				<span
+					onpointerdown={(event) => press(event, name)}
+					onpointerup={release}
+					onpointercancel={release}
+					oncontextmenu={(event) => pressed === name && event.preventDefault()}
+					data-token
+					class="group/chip relative inline-flex h-9 items-center gap-1.5 rounded-pill bg-accent pl-2.5 text-body-sm font-semibold whitespace-nowrap text-accent-foreground select-none"
+				>
+					<Carrot class="size-3.5 shrink-0" aria-hidden="true" />
+					{name}
+					<!-- The hit area reaches 10px back over the chip's own name and 6px
+					     out over the gap: 44x44 without touching the next chip or the
+					     field. -->
+					<button
+						type="button"
+						onclick={() => removeChip(name)}
+						aria-label={m.search_remove_ingredient({ name })}
+						aria-describedby={also.length > 0 ? `${id}-chip-${i}-also` : undefined}
+						class="relative grid h-9 w-7 place-items-center opacity-80 after:absolute after:-inset-y-1.5 after:-right-1.5 after:-left-2.5 after:content-['']"
+					>
+						<X class="size-3.5" aria-hidden="true" />
+					</button>
+					{#if also.length > 0}
+						<span
+							id="{id}-chip-{i}-also"
+							role="tooltip"
+							class="pointer-events-none absolute top-full left-0 z-30 mt-1.5 w-max max-w-64 rounded-md border border-popover-border bg-popover px-2.5 py-1.5 text-caption font-normal whitespace-normal text-text shadow-card group-focus-within/chip:block group-hover/chip:block md:top-auto md:bottom-full md:mt-0 md:mb-3 {pressed ===
+							name
+								? 'block'
+								: 'hidden'}"
+						>
+							{m.search_ingredient_covers({ names: also.join(', ') })}
+						</span>
+					{/if}
+				</span>
+			{/each}
+			<input
+				{id}
+				{@attach registerInput}
+				bind:value
+				onbeforeinput={holdHeight}
+				oninput={handleInput}
+				onfocus={handleFocus}
+				onclick={() => {
+					// Picking a tag closes the list but keeps the focus here, so a
+					// click on the field would not fire focus again.
+					if (!lifting) open = true;
+				}}
+				onblur={close}
+				onkeydown={handleKeydown}
+				type="text"
+				inputmode="search"
+				autocomplete="off"
+				spellcheck="false"
+				{placeholder}
+				aria-label={label ?? m.overview_search_label()}
+				role={suggest ? 'combobox' : undefined}
+				aria-expanded={suggest ? listboxOpen : undefined}
+				aria-controls={suggest ? `${id}-listbox` : undefined}
+				aria-autocomplete={suggest ? 'list' : undefined}
+				aria-activedescendant={listboxOpen && current >= 0 ? `${id}-option-${current}` : undefined}
+				aria-describedby={listboxOpen && query && atCap ? `${id}-cap` : undefined}
+				class="h-9 min-w-20 flex-1 bg-transparent text-input outline-none placeholder:text-text-muted {ingredients.length >
+				0
+					? 'pl-2.5'
+					: 'pl-0.5'}"
+			/>
+		</div>
+	</div>
+	<div class="flex h-9 shrink-0 items-center">
+		{#if value}
+			<!-- 32px wide, 44px to hit, on the first line. Its room to the edge
+			     is its own: chips on a phone need that width to share a line. -->
+			<button
+				{@attach keepFocus()}
+				type="button"
+				onclick={clear}
+				aria-label={m.common_remove()}
+				class="relative mr-1.5 grid h-9 w-8 place-items-center rounded-pill after:absolute after:inset-x-0 after:-inset-y-1 focus-visible:outline-2 focus-visible:outline-primary pointer-fine:mr-0"
+			>
+				<X class="size-4 text-text-muted" aria-hidden="true" />
+			</button>
+		{/if}
 		<button
 			type="button"
-			onclick={clear}
-			aria-label={m.common_remove()}
-			class="absolute top-0.5 right-2 grid h-11 w-8 place-items-center rounded-pill focus-visible:outline-2 focus-visible:outline-primary md:pointer-fine:right-[52px]"
+			onclick={() => (palette.open = true)}
+			aria-label={m.palette_open()}
+			class="mr-3 ml-1 hidden rounded-sm border border-border px-1.5 py-0.5 text-micro text-text-muted transition hover:text-text pointer-fine:inline-flex"
 		>
-			<X class="size-4 text-text-muted" aria-hidden="true" />
+			<!-- The icon rather than the "⌘" character: no shipped face carries
+			     that glyph, so a fallback font set it larger than the K and with
+			     its own wide side bearings. -->
+			<kbd class="inline-flex items-center gap-px"
+				><Command class="size-2.5" strokeWidth={2.5} aria-hidden="true" />K</kbd
+			>
 		</button>
-	{/if}
-	<button
-		type="button"
-		onclick={() => (palette.open = true)}
-		aria-label={m.palette_open()}
-		class="absolute top-3 right-3.5 hidden rounded-sm border border-border px-1.5 py-0.5 text-micro text-text-muted transition hover:text-text md:pointer-fine:inline-flex"
-	>
-		<!-- The icon rather than the "⌘" character: no shipped face carries
-		     that glyph, so a fallback font set it larger than the K and with
-		     its own wide side bearings. -->
-		<kbd class="inline-flex items-center gap-px"
-			><Command class="size-2.5" strokeWidth={2.5} aria-hidden="true" />K</kbd
-		>
-	</button>
+	</div>
 	{#if listboxOpen}
 		<!-- For assistive tech it is a multi-select listbox: `aria-selected`
 		     marks the chosen tags - announced where `aria-checked` on an
@@ -606,92 +694,94 @@
 		     padding, so a visible scrollbar runs inside the straight part of
 		     the edge instead of squaring it off. 8px down a 20px radius the
 		     curve is 4px in, which the 6px side padding clears. -->
-		<!-- It drops into place as it opens, and goes at once: the focus has
-		     moved on by then, and a list fading out under the next tap would
-		     still catch it. Under reduced motion it only fades. -->
+		<!-- It goes at once: the focus has moved on by then, and a list fading
+		     out under the next tap would still catch it. -->
 		<div
-			in:fly={{
-				y: prefersReducedMotion.current ? 0 : -4,
-				duration: prefersReducedMotion.current ? 0 : 140,
-				easing: cubicOut
-			}}
-			class="absolute inset-x-0 top-full z-30 mt-2 overflow-hidden rounded-2xl border border-popover-border bg-popover px-1.5 py-2 shadow-dialog max-md:-right-14"
+			{@attach glides()}
+			in:unroll
+			class="absolute z-30 overflow-hidden rounded-3xl border border-popover-border bg-popover shadow-dialog {listClass}"
 		>
-			{#if query && atCap}
-				<!-- Why no ingredient is offered. Outside the listbox, which may
-				     hold only options and groups; the field points to it. -->
-				<p
-					id="{id}-cap"
-					class="mx-3 mb-1 border-b border-border pt-1 pb-2.5 text-body-sm text-text-muted"
-				>
-					{m.search_chip_limit({ max: MAX_CHIPS })}
-				</p>
-			{/if}
 			<div
-				id="{id}-listbox"
-				role="listbox"
-				tabindex="-1"
-				aria-multiselectable="true"
-				aria-label={m.overview_search_suggestions()}
-				{@attach fit}
-				{@attach keepFocus()}
-				class="max-h-[50dvh] overflow-y-auto overscroll-contain md:max-h-[26rem]"
+				bind:this={listNode}
+				style:min-height={heldHeight && closest !== query ? `${heldHeight}px` : undefined}
+				class="px-1.5 py-2"
 			>
-				{#if query}
-					<!-- svelte-ignore a11y_click_events_have_key_events -->
-					<div
-						id="{id}-option-0"
-						role="option"
-						aria-selected={undefined}
-						tabindex="-1"
-						onclick={() => choose(0)}
-						class="relative flex min-h-11 cursor-pointer items-start gap-2.5 rounded-lg px-3 py-2.5 text-body hover:bg-popover-highlight {current ===
-						0
-							? 'bg-popover-highlight'
-							: ''} {rows.length > 1 ? rule : ''}"
+				{#if query && atCap}
+					<!-- Why no ingredient is offered. Outside the listbox, which may
+				     hold only options and groups; the field points to it. -->
+					<p
+						id="{id}-cap"
+						class="mx-3 mb-1 border-b border-popover-border pt-1 pb-2.5 text-body-sm text-text-muted"
 					>
-						<Search class="mt-1 size-4 shrink-0 text-text-muted" aria-hidden="true" />
-						<span class="flex min-w-0 flex-col [overflow-wrap:anywhere]">
-							{m.overview_search_text({ query: value.trim() })}
-							<!-- Where a search looks, so a hit in an ingredient is no surprise. -->
-							<span class="text-caption text-text-muted [@media(max-height:30rem)]:hidden"
-								>{m.overview_search_text_fields()}</span
-							>
-						</span>
-					</div>
+						{m.search_chip_limit({ max: MAX_CHIPS })}
+					</p>
 				{/if}
-				{#if rows.some((row) => row.kind === 'ingredient')}
-					<div role="group" aria-labelledby="{id}-ingredients">
-						{@render heading(m.search_add_ingredient(), `${id}-ingredients`)}
-						{#each rows as row, index (index)}
-							{#if row.kind === 'ingredient'}
-								{@render option(
-									index,
-									row.item.name,
-									tickCovers(have, row.item.key)
-										? m.search_ingredient_ticked()
-										: row.item.also.length > 0
-											? m.search_ingredient_also({ names: row.item.also.join(', ') })
-											: '',
-									row.item.count,
-									false,
-									'carrot'
-								)}
-							{/if}
-						{/each}
-					</div>
-				{/if}
-				{#if rows.some((row) => row.kind === 'tag')}
-					<div role="group" aria-labelledby="{id}-tags">
-						{@render heading(m.search_filter_tag(), `${id}-tags`)}
-						{#each rows as row, index (index)}
-							{#if row.kind === 'tag'}
-								{@const on = active.includes(row.tag.name)}
-								{@render option(index, row.tag.name, '', row.tag.count, on, on ? 'check' : 'tag')}
-							{/if}
-						{/each}
-					</div>
-				{/if}
+				<div
+					id="{id}-listbox"
+					role="listbox"
+					tabindex="-1"
+					aria-multiselectable="true"
+					aria-label={m.overview_search_suggestions()}
+					{@attach fit}
+					{@attach keepFocus()}
+					class="max-h-[50dvh] overflow-y-auto overscroll-contain md:max-h-[26rem]"
+				>
+					{#if query}
+						<!-- svelte-ignore a11y_click_events_have_key_events -->
+						<div
+							id="{id}-option-0"
+							role="option"
+							aria-selected={undefined}
+							tabindex="-1"
+							onclick={() => choose(0)}
+							class="relative flex min-h-11 cursor-pointer items-start gap-2.5 rounded-lg px-3 py-2.5 text-body hover:bg-popover-highlight {current ===
+							0
+								? 'bg-popover-highlight'
+								: ''} {rows.length > 1 ? rule : ''}"
+						>
+							<Search class="mt-1 size-4 shrink-0 text-text-muted" aria-hidden="true" />
+							<span class="flex min-w-0 flex-col [overflow-wrap:anywhere]">
+								{m.overview_search_text({ query: value.trim() })}
+								<!-- Where a search looks, so a hit in an ingredient is no surprise. -->
+								<span class="text-caption text-text-muted [@media(max-height:30rem)]:hidden"
+									>{m.overview_search_text_fields()}</span
+								>
+							</span>
+						</div>
+					{/if}
+					{#if rows.some((row) => row.kind === 'ingredient')}
+						<div role="group" aria-labelledby="{id}-ingredients">
+							{@render heading(m.search_add_ingredient(), `${id}-ingredients`)}
+							{#each rows as row, index (index)}
+								{#if row.kind === 'ingredient'}
+									{@render option(
+										index,
+										row.item.name,
+										tickCovers(have, row.item.key)
+											? m.search_ingredient_ticked()
+											: row.item.also.length > 0
+												? m.search_ingredient_also({ names: row.item.also.join(', ') })
+												: '',
+										row.item.count,
+										false,
+										'carrot'
+									)}
+								{/if}
+							{/each}
+						</div>
+					{/if}
+					{#if rows.some((row) => row.kind === 'tag')}
+						<div role="group" aria-labelledby="{id}-tags">
+							{@render heading(m.search_filter_tag(), `${id}-tags`)}
+							{#each rows as row, index (index)}
+								{#if row.kind === 'tag'}
+									{@const on = active.includes(row.tag.name)}
+									{@render option(index, row.tag.name, '', row.tag.count, on, on ? 'check' : 'tag')}
+								{/if}
+							{/each}
+						</div>
+					{/if}
+				</div>
 			</div>
 		</div>
 	{/if}

@@ -366,6 +366,20 @@ export const frames = (page: Page, n = 2) =>
 		for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame);
 	}, n);
 
+/** The toasts that say `text` and are not on their way out. */
+export const liveToasts = (page: Page, text: string) =>
+	page.locator('[data-sonner-toast][data-removed="false"]').filter({ hasText: text });
+
+/**
+ * No toast says `text` at this moment. Asked once, after a signal that what
+ * takes it away was handled: a waiting check passes when it expires by itself.
+ */
+export async function expectNoToast(page: Page, text: string) {
+	await frames(page);
+	const standing = await liveToasts(page, text).count();
+	expect(standing).toBe(0);
+}
+
 /**
  * Answers whether single sign-on is on, so /login renders the same on a
  * laptop as on CI, where Dex runs and `oidc.test.ts` switches it while other
@@ -458,6 +472,39 @@ export async function signedInAs(browser: Browser, name: string) {
 	const page = await context.newPage();
 	await login(page, name);
 	return { context, page };
+}
+
+/** The overview's search plate: field, filters, sort and card size in one landmark. */
+export function plate(page: Page) {
+	return page.getByRole('search', { name: 'Search and filter' });
+}
+
+/**
+ * What runs sideways in a region: a scroller wider than its box, a visible
+ * element past the region's edges, and the page itself. Empty when nothing
+ * does; poll it, since a row folds after it is laid out.
+ */
+export function sideways(region: Locator): Promise<string[]> {
+	return region.evaluate((root) => {
+		const edge = root.getBoundingClientRect();
+		const wide = [...root.querySelectorAll<HTMLElement>('*')]
+			.filter((el) => !el.closest('[aria-hidden="true"]'))
+			.filter((el) => {
+				const { overflowX } = getComputedStyle(el);
+				if (/auto|scroll/.test(overflowX)) return el.scrollWidth > el.clientWidth + 1;
+				if (!el.checkVisibility({ visibilityProperty: true })) return false;
+				const box = el.getBoundingClientRect();
+				return box.width > 1 && (box.left < edge.left - 1 || box.right > edge.right + 1);
+			})
+			.map((el) => `${el.localName}.${el.className}`.slice(0, 80));
+		const page = document.scrollingElement!;
+		return page.scrollWidth > page.clientWidth ? [...wide, 'the page'] : wide;
+	});
+}
+
+/** The overview's "Already at home" row. */
+export function tickRow(page: Page) {
+	return page.locator('[data-tick-row]');
 }
 
 /** The overview's search field - a combobox, since it suggests tags. */

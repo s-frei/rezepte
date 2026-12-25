@@ -2,6 +2,7 @@
 	import type { ResolvedPathname } from '$app/types';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Button from '#lib/components/ui/Button.svelte';
+	import { plateSurface } from '#lib/ui/plate.js';
 	import CoverArt, { type EmptyMotif } from './CoverArt.svelte';
 
 	// An empty ingredients or steps list in its column: a drawing over one
@@ -30,7 +31,7 @@
 
 <div
 	data-empty-list={motif}
-	class="flex flex-col items-center rounded-3xl border border-border bg-surface px-6 pt-7 pb-6 text-center"
+	class="flex flex-col items-center {plateSurface} px-6 pt-7 pb-6 text-center"
 >
 	<CoverArt {motif} class="h-24 w-36 text-primary" />
 	{#if href}

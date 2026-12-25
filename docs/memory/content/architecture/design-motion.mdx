@@ -65,7 +65,7 @@ This page owns how the UI moves: the reduced-motion rule, document and element v
 
 **Live results grow at once and shrink only after a pause** (`settleHeight` and `STALE_ROW` in `#lib/ui/settle-height.ts`). The list keeps the last answer's rows that still match, dimmed after 300ms, until the next is in. A row that fades in and then dims takes `animation-fill-mode: backwards`, since `animate-fade-in` fills `both` and its opacity outlives the fade. The staples search and the add sheet use it ([Meal plan](/features/meal-plan)).
 
-**A picked tag glides to the front with `animate:flip`**, and `measure()` assigns `folded` only when the set of names changes, or the keyed each has nothing to move. Active filter chips have no `out:`, because `keepFocus` hands focus on once the removed button is out of the document, and a tag chip in the editor does not flip, since the field after it reflows at once.
+**A picked tag travels to the front alone** (`TagFilter`). Every other chip the change moves fades out where it stood (`leavePicture`) and in where it ends. The answer to the pick changes the row again halfway, and what already stands right goes on. Active filter chips have no `out:`, because `keepFocus` hands focus on once the removed button is out of the document, and a tag chip in the editor does not flip, since the field after it reflows at once.
 
 **Settings lists slide only the viewer's own add or remove** (`rowMotion()` in `#lib/settings/row-motion.svelte.ts`). Rows are spaced by margins, not `gap`, which jumps at the end of a slide, and carry no `animate:flip`, which takes a leaving row out of the flow.
 

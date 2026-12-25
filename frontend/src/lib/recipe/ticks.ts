@@ -32,11 +32,6 @@ export function withTicks(row: PantryItem[], ticked: PantryItem[]): PantryItem[]
 	return [...row, ...ticked.filter((t) => !row.some((n) => covers(t.key, n.key)))];
 }
 
-/** The pills a capped row hides: past `cap`, all but the ticked and covered ones. */
-export function beyondCap(items: PantryItem[], ticked: PantryItem[], cap: number): PantryItem[] {
-	return items.filter((item, i) => i >= cap && !ownTick(item, ticked) && !coveredBy(item, ticked));
-}
-
 /** Whether a tick covers this key, compared by keys: "Tomaten" ticked is "tomate". */
 export function tickCovers(ticked: PantryItem[], key: string): boolean {
 	return ticked.some((t) => covers(t.key, key));

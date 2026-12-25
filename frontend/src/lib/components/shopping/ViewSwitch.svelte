@@ -33,7 +33,7 @@
 	}
 </script>
 
-<!-- CardSizeControl's track with words beside the icons; the checked one in the accent's sand. -->
+<!-- A bordered track of segments with words beside the icons; the checked one in the accent's sand. -->
 <div
 	role="radiogroup"
 	aria-label={m.list_view_label()}

@@ -3,6 +3,7 @@
 	import Check from '@lucide/svelte/icons/check';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { Select as BitsSelect } from 'bits-ui';
+	import { glides } from '#lib/ui/ease.js';
 
 	/**
 	 * `hint` is a second, muted word on the same row of the open list - a
@@ -33,10 +34,14 @@
 		/**
 		 * Trigger shape. `field` is a bordered control the height of `Input`,
 		 * for a select that sits among form fields; `pill` is the compact
-		 * chip the people table uses in a row. It decides shape only - never
-		 * the background, see `class`.
+		 * chip the people table uses in a row. `tool` is a borderless 42px
+		 * pill among the tools of the overview's search plate, which tints on
+		 * hover and while open; `icon` is the same tool folded to its `icon`
+		 * and chevron, its value spoken through `label` alone, so `label` must
+		 * name the value too. It decides shape only - never the background,
+		 * see `class`.
 		 */
-		variant?: 'field' | 'pill';
+		variant?: 'field' | 'pill' | 'tool' | 'icon';
 		/**
 		 * Optional mark ahead of the label, for a select whose subject is not
 		 * obvious from the chosen value alone - the overview's sort control
@@ -87,18 +92,28 @@
 		/\bfont-(thin|extralight|light|normal|medium|semibold|bold|extrabold|black)\b/;
 	// The height steps aside the same way, for a pill set in a settings row
 	// beside 36px buttons.
-	const height = $derived(/\bh-/.test(className) ? '' : variant === 'pill' ? 'h-8' : 'h-11');
-	// The pill wears `quiet`'s faint inset ring, as every pale-fill control does.
+	const tool = $derived(variant === 'tool' || variant === 'icon');
+	const height = $derived(
+		/\bh-/.test(className) ? '' : variant === 'pill' ? 'h-8' : tool ? 'h-10.5' : 'h-11'
+	);
+	// The pill wears `quiet`'s faint inset ring, as every pale-fill control
+	// does. A tool reaches 44px through its `::after`.
 	const shape = $derived(
 		variant === 'pill'
 			? `${height} rounded-pill px-3 ring-1 ring-handle ring-inset`
-			: `${height} rounded-md border border-border px-4`
+			: tool
+				? `${height} relative rounded-pill px-3 whitespace-nowrap hover-tint after:absolute after:-inset-0.5 data-[state=open]:bg-background`
+				: `${height} rounded-md border border-border px-4`
 	);
 	const size = $derived(
 		FONT_SIZE_RE.test(className) ? '' : variant === 'pill' ? 'text-caption' : 'text-body-sm'
 	);
 	const weight = $derived(
-		FONT_WEIGHT_RE.test(className) ? '' : variant === 'pill' ? 'font-semibold' : 'font-medium'
+		FONT_WEIGHT_RE.test(className)
+			? ''
+			: variant === 'pill' || tool
+				? 'font-semibold'
+				: 'font-medium'
 	);
 </script>
 
@@ -108,9 +123,14 @@
 		class="inline-flex items-center gap-1.5 {shape} {size} {weight} transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50 {className}"
 	>
 		{#if icon}{@render icon()}{/if}
-		{#if selectedLabel}<span class="min-w-0 truncate">{selectedLabel}</span>{:else}<span
-				class="font-normal text-text-muted">{placeholder}</span
-			>{/if}
+		{#if variant !== 'icon'}
+			{#if variant === 'tool'}
+				<!-- Another choice, another width: the plate beside it moves along. -->
+				<span {@attach glides('width')}><span class="block w-max">{selectedLabel}</span></span>
+			{:else if selectedLabel}<span class="min-w-0 truncate">{selectedLabel}</span>{:else}<span
+					class="font-normal text-text-muted">{placeholder}</span
+				>{/if}
+		{/if}
 		<ChevronDown class="size-3.5 shrink-0" aria-hidden="true" />
 	</BitsSelect.Trigger>
 	<BitsSelect.Portal>

@@ -3114,6 +3114,10 @@ test('a long overview scrolls to its last row', async ({ page }, testInfo) => {
 	await page.keyboard.press('Escape');
 	await expect(overview).toHaveCount(0);
 	await planRow(page).click();
+	// It takes the focus a frame after it shows, back from a row focused before.
+	await expect
+		.poll(() => overview.evaluate((node) => node.contains(document.activeElement)))
+		.toBe(true);
 	await rows.first().focus();
 	for (let i = 1; i < 40; i++) await page.keyboard.press('Tab');
 	await expect(last).toBeFocused();

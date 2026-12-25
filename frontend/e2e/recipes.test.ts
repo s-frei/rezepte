@@ -14,6 +14,7 @@ import {
 	searchField,
 	openWordCard,
 	phoneLayout,
+	plate,
 	selectInStep,
 	starRecipe,
 	switchTo,
@@ -256,7 +257,9 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		const token = uniqueToken();
-		const tag = `${token}z`;
+		// Wider than every decoy: the folded row takes narrower tags behind
+		// one that does not fit, so a narrow one would slip in.
+		const tag = `${token}-${'z'.repeat(39 - token.length)}`; // the longest a tag may be
 		await createRecipe(page, { ...loadFixture(1), title: `Past the fold ${token}`, tags: [tag] });
 
 		// Twelve wide decoys ahead of it put `tag` past the fold on the widest
@@ -281,7 +284,7 @@ test(
 
 		await page.goto('/');
 		const chip = page.getByRole('button', { name: tag });
-		const toggle = page.getByRole('button', { name: /^\+\d+ more$/ });
+		const toggle = page.getByRole('button', { name: /^\+\d+ more/ });
 		// The folded row has rendered once its overflow toggle shows.
 		await expect(toggle).toBeVisible();
 		await frames(page);
@@ -300,8 +303,8 @@ test(
 		// Folding back takes the row with it - except for the chip just picked.
 		// A filter that is on stays on screen wherever it sits in the list, or
 		// the row would go silent about the very thing narrowing the grid.
-		await page.getByRole('button', { name: 'Less', exact: true }).click();
-		await expect(page.getByRole('button', { name: /^\+\d+ more$/ })).toBeVisible();
+		await page.getByRole('button', { name: /^Less/ }).click();
+		await expect(page.getByRole('button', { name: /^\+\d+ more/ })).toBeVisible();
 		await expect(chip).toBeVisible();
 		await expect(chip).toHaveAttribute('aria-pressed', 'true');
 		// The decoys it was hiding behind are gone again, so this is the folded
@@ -395,8 +398,9 @@ test(
 
 // The folded row reserves room for its own toggle by measuring a stand-in
 // copy off-screen, and the copy has to report the width the real one will
-// take. The narrowest width the row is shown at (md, 768px; phones find tags
-// through the search instead) is where too small a reservation shows: the
+// take. The narrowest width the row is shown at (the plate's fold 2, from
+// about 840px; narrower, the tray lists only what is on) is where too small
+// a reservation shows: the
 // toggle is the last thing on the line, so whatever the measurement got
 // wrong is clipped off its right edge by the row's `overflow-hidden` -
 // silently, since a clipped element still reports itself visible.
@@ -404,7 +408,7 @@ test(
 	'keeps the tag row toggle inside the row at its narrowest',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		await page.setViewportSize({ width: 768, height: 900 });
+		await page.setViewportSize({ width: 856, height: 900 });
 		await page.route(
 			(url) => url.pathname === '/api/v1/tags',
 			(route) =>
@@ -423,7 +427,7 @@ test(
 		);
 
 		await page.goto('/');
-		const toggle = page.getByRole('button', { name: /^\+\d+ more$/ });
+		const toggle = page.getByRole('button', { name: /^\+\d+ more/ });
 		await expect(toggle).toBeVisible();
 
 		await expect
@@ -574,7 +578,9 @@ test('groups search hits by where they were found', { tag: '@desktop-only' }, as
 	await expect(headings.first()).toHaveText('In the title · 1 found');
 	// A search ranks by best match and names that order (RecipeFilter.rank in
 	// service/internal/db/sqlc/recipe_list.go; the ranking is ranking_test.go's).
-	await expect(page.getByRole('button', { name: 'Sort by' })).toContainText('Best match');
+	await expect(page.getByRole('button', { name: /^Sort by/ })).toHaveAccessibleName(
+		'Sort by: Best match'
+	);
 	// A card is an article labeled by its title.
 	const finds = (title: string) =>
 		main.getByRole('article', { name: title, exact: true }).getByRole('listitem');
@@ -2500,7 +2506,8 @@ test('finds a tag through the search and picks it', async ({ page, isMobile }) =
 	await expect(page).toHaveURL(new RegExp(`tags=${tag}`));
 	await expect(cards(page)).toHaveText([`Tagged ${token}`]);
 	await expect(field).toHaveValue('');
-	await expect(field).toBeFocused();
+	// A phone drops the keyboard on a pick; a desktop keeps typing.
+	await (isMobile ? expect(field).not.toBeFocused() : expect(field).toBeFocused());
 	await expect(list).toHaveCount(0);
 	await expect(
 		isMobile
@@ -2578,62 +2585,86 @@ test("shows the panel's filters as chips", { tag: '@desktop-only' }, async ({ pa
 	await expect(page.getByRole('dialog')).toBeVisible();
 });
 
-// On a phone the panel's chips and the chosen tags fold into one bar once
-// they would need a second line - not merely because there are several.
+/** The plate's tray, where the chosen filters and tags stand. */
+const deck = (page: Page) => plate(page).locator('[data-deck]');
+
+/** The tray's chips that show, and the line tops they stand on. */
+async function shownChips(page: Page) {
+	return deck(page)
+		.locator('[data-key]')
+		.evaluateAll((chips) => {
+			const shown = chips.filter((chip) => chip.checkVisibility({ visibilityProperty: true }));
+			return {
+				tops: new Set(shown.map((chip) => Math.round(chip.getBoundingClientRect().top))).size,
+				hidden: chips.length - shown.length,
+				right: Math.max(...shown.map((chip) => chip.getBoundingClientRect().right))
+			};
+		});
+}
+
+/** A 14-letter tag that crowds a phone's row. */
+const longTag = () => uniqueToken().slice(0, 14).padEnd(14, 'x');
+
+// On a phone the panel's chips and the chosen tags rest on two lines once
+// they run out of room - not merely because there are several.
 test(
-	"folds the panel's filters only when the row runs out of room",
+	'the chosen filters and tags rest on two lines only when they run out of room',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.setViewportSize({ width: 360, height: 780 });
+		const more = page.getByRole('button', { name: /^\+\d+ more/ });
 
 		await page.goto('/?maxMinutes=180');
 		await expect(page.getByRole('button', { name: 'Remove filter up to 3 hr' })).toBeVisible();
-		await expect(page.getByRole('button', { name: /^\d active/ })).toHaveCount(0);
+		await frames(page, 2);
+		await expect(more).toHaveCount(0);
 
-		const tag = uniqueToken();
 		// No author: on a phone their band, not a chip, says who (see the band's test).
-		await page.goto(`/?maxMinutes=90&favorites=true&tags=${tag},${uniqueToken()}`);
-		// The tags fold in with the filters, and the bar counts them too.
-		const folded = page.getByRole('button', { name: /^4 active/ });
-		await expect(folded).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Remove filter Favorites' })).toHaveCount(0);
-		await expect(page.getByRole('button', { name: `Remove filter ${tag}` })).toHaveCount(0);
+		const tags = [0, 1, 2, 3].map(longTag);
+		await page.goto(`/?maxMinutes=90&favorites=true&tags=${tags.join(',')}`);
+		await expect(more).toHaveAttribute('aria-expanded', 'false');
+		const folded = await shownChips(page);
+		expect(folded.tops).toBeLessThanOrEqual(2);
+		const label = await more.textContent();
 
-		await folded.click();
-		await expect(page.getByRole('button', { name: 'Remove filter Favorites' })).toBeVisible();
-		await expect(page.getByRole('button', { name: `Remove filter ${tag}` })).toBeVisible();
-		await page.getByRole('button', { name: 'Less', exact: true }).click();
-		await expect(folded).toBeVisible();
+		await more.click();
+		await expect.poll(async () => (await shownChips(page)).hidden).toBe(0);
+		for (const tag of tags) {
+			await expect(page.getByRole('button', { name: `Remove filter ${tag}` })).toBeVisible();
+		}
+		await page.getByRole('button', { name: /^Less/ }).click();
+		await expect(more).toHaveText(label!.trim());
 	}
 );
 
-// The folded bar's "All" clears the filters and the tags at once - and
-// leaves the order, which is not a filter, and the search text, which the
-// bar does not show.
-test('clears every filter from the folded bar', { tag: '@desktop-only' }, async ({ page }) => {
+// "Remove all" in the opened row clears the filters and the tags at once -
+// and leaves the order, which is not a filter, and the search text, which
+// the row does not show.
+test('clears every filter from the unfolded row', { tag: '@desktop-only' }, async ({ page }) => {
 	await page.setViewportSize({ width: 360, height: 780 });
-	await page.goto(`/?q=zz&maxMinutes=90&favorites=true&tags=${uniqueToken()}&sort=title`);
-	// Three filters - the order is not counted as one.
-	await expect(page.getByRole('button', { name: /^3 active/ })).toBeVisible();
+	const tags = [0, 1, 2, 3].map(longTag).join(',');
+	await page.goto(`/?q=zz&maxMinutes=90&favorites=true&tags=${tags}&sort=title`);
+	await page.getByRole('button', { name: /^\+\d+ more/ }).click();
 	await page.getByRole('button', { name: 'Clear filters and tags' }).click();
 	await expect(page).not.toHaveURL(/maxMinutes=|favorites=|tags=/);
 	await expect(page).toHaveURL(/sort=title/);
 	await expect(page).toHaveURL(/q=zz/);
-	await expect(page.getByRole('button', { name: /active/ })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: /^\+\d+ more/ })).toHaveCount(0);
 });
 
-// Tags alone fold too, once they no longer fit on one line.
-test(
-	'folds the chosen tags alone when they run out of room',
-	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		await page.setViewportSize({ width: 360, height: 780 });
-		const tags = [0, 1, 2].map((i) => `${uniqueToken()}-long-tag-${i}`);
-		await page.goto(`/?tags=${tags.join(',')}`);
-		await expect(page.getByRole('button', { name: /^3 active/ })).toBeVisible();
-		await expect(page.getByRole('button', { name: `Remove filter ${tags[0]}` })).toHaveCount(0);
-	}
-);
+// Tags alone rest on two lines too, once they no longer fit.
+test('tags alone rest on two lines too', { tag: '@desktop-only' }, async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 780 });
+	const tags = [0, 1, 2, 3, 4, 5].map(longTag);
+	await page.goto(`/?tags=${tags.join(',')}`);
+	const more = page.getByRole('button', { name: /^\+\d+ more/ });
+	await expect(more).toBeVisible();
+	const { hidden, right } = await shownChips(page);
+	expect(hidden).toBeGreaterThan(0);
+	await expect(more).toHaveText(`+${hidden} more`);
+	const edge = (await plate(page).boundingBox())!;
+	expect(right).toBeLessThanOrEqual(edge.x + edge.width);
+});
 
 // On desktop the panel's filters open the tag row in a tray of their own;
 // unfolded, the tags wrap under it rather than standing in a column beside it.
@@ -2649,7 +2680,7 @@ test('wraps the unfolded tag row under the filters', { tag: '@desktop-only' }, a
 			})
 	);
 	await page.goto('/?maxMinutes=180');
-	await page.getByRole('button', { name: /^\+\d+ more$/ }).click();
+	await page.getByRole('button', { name: /^\+\d+ more/ }).click();
 
 	const filter = page.getByRole('button', { name: /^up to 3 hr/ });
 	const last = page.getByRole('button', { name: /^wrap-tag-15/ });
@@ -2685,21 +2716,25 @@ test(
 		await expect(page).not.toHaveURL(/favorites=/);
 		await expect(page.getByRole('button', { name: /^Remove filter up to 30/ })).toBeFocused();
 
-		// Unfolding hands the focus to the first chip it reveals, folding back to
-		// the folded chip.
+		// The fold's toggle is one button both ways: it keeps the focus.
 		await page.setViewportSize({ width: 360, height: 780 });
-		await page.goto(`/?maxMinutes=90&favorites=true&tags=${uniqueToken()},${uniqueToken()}`);
-		const folded = page.getByRole('button', { name: /^4 active/ });
-		await folded.focus();
+		await page.goto(`/?maxMinutes=90&favorites=true&tags=${[0, 1, 2, 3].map(longTag).join(',')}`);
+		const toggle = deck(page).locator('button[aria-expanded]');
+		await expect(toggle).toHaveText(/^\+\d+ more$/);
+		await toggle.focus();
 		await page.keyboard.press('Enter');
-		await expect(page.getByRole('button', { name: /^up to 1 hr 30/ })).toBeFocused();
-		await page.getByRole('button', { name: 'Less', exact: true }).focus();
+		await expect(toggle).toHaveText('Less');
+		await expect(toggle).toBeFocused();
 		await page.keyboard.press('Enter');
-		await expect(folded).toBeFocused();
+		await expect(toggle).toHaveText(/^\+\d+ more$/);
+		await expect(toggle).toBeFocused();
 
-		// "All" leaves only the order's chip, and the focus on its label - not on
-		// its ×, which a second Enter would take the order away with.
-		await page.goto(`/?maxMinutes=90&favorites=true&tags=${uniqueToken()}&sort=title`);
+		// "Remove all" leaves only the order's chip, and the focus on its label -
+		// not on its ×, which a second Enter would take the order away with.
+		await page.goto(
+			`/?maxMinutes=90&favorites=true&tags=${[0, 1, 2, 3].map(longTag).join(',')}&sort=title`
+		);
+		await toggle.click();
 		await page.getByRole('button', { name: 'Clear filters and tags' }).focus();
 		await page.keyboard.press('Enter');
 		await expect(page.getByRole('button', { name: 'A–Z', exact: true })).toBeFocused();
@@ -2819,7 +2854,9 @@ test('remembers the chosen order', async ({ page, isMobile }) => {
 	if (isMobile) {
 		await page.getByRole('button', { name: 'Filters' }).click();
 	}
-	await expect(page.getByRole('button', { name: 'Sort by' })).toContainText('Newest first');
+	await expect(page.getByRole('button', { name: /^Sort by/ })).toHaveAccessibleName(
+		'Sort by: Newest first'
+	);
 	await expect(page).not.toHaveURL(/sort=/);
 });
 
@@ -2827,10 +2864,14 @@ test('remembers the chosen order', async ({ page, isMobile }) => {
 test('does not remember an order a link brought', { tag: '@desktop-only' }, async ({ page }) => {
 	await page.goto('/?sort=tasty');
 	await expect(page).toHaveURL(/sort=tasty/);
-	await expect(page.getByRole('button', { name: 'Sort by' })).toContainText('Tastiest');
+	await expect(page.getByRole('button', { name: /^Sort by/ })).toHaveAccessibleName(
+		'Sort by: Tastiest'
+	);
 	await page.goto('/');
 	// The control shows the order the page settled on before the address is read.
-	await expect(page.getByRole('button', { name: 'Sort by' })).toContainText('Newest first');
+	await expect(page.getByRole('button', { name: /^Sort by/ })).toHaveAccessibleName(
+		'Sort by: Newest first'
+	);
 	await expect(page).not.toHaveURL(/sort=/);
 });
 
@@ -2850,15 +2891,17 @@ test(
 	}
 );
 
-// On a phone the sort control lives in the panel, so an order other than the
-// default stands as a chip ahead of the filters; desktop shows it beside the
-// search already.
-test('shows a changed order as a chip on phones', async ({ page, isMobile }) => {
+// Once the sort's label folds away (its icon, or the panel on a phone), an
+// order other than the default stands as a chip in the tray; with the label
+// beside the search, the control says it already.
+test('shows a changed order as a chip wherever the sort label is folded away', async ({ page }) => {
 	await page.goto('/?sort=tasty');
+	await expect(plate(page)).toHaveAttribute('data-layout', /fold\d/);
 	const chip = page.getByRole('button', { name: 'Tastiest', exact: true });
-	if (!isMobile) {
-		// Desktop names the order in the control beside the search instead.
-		await expect(page.getByRole('button', { name: 'Sort by' })).toContainText('Tastiest');
+	if ((await plate(page).getAttribute('data-layout'))?.endsWith('fold0')) {
+		await expect(page.getByRole('button', { name: /^Sort by/ })).toHaveAccessibleName(
+			'Sort by: Tastiest'
+		);
 		await frames(page);
 		await expect(chip).toHaveCount(0);
 		return;
@@ -3053,24 +3096,30 @@ test(
 );
 
 test(
-	'at 360 every section name fits the phone bar, in German too',
+	'at 320 every section name fits the phone bar, in German too',
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
-		// "Bearbeitungsrechte" is the longest name: it needs the bar's whole middle.
+		// The sheet says "Bearbeitungsrechte", the bar its short name.
 		const username = `bar${uniqueToken()}`.slice(0, 20);
 		await createUser(page, { username, role: 'user', locale: 'de' });
 		await page.context().clearCookies();
 		await login(page, username);
-		await page.setViewportSize({ width: 360, height: 780 });
+		await page.setViewportSize({ width: 320, height: 780 });
 		await page.goto('/recipes/new');
 		const bar = page.locator('[data-editor-bar]');
-		for (const name of ['Grunddaten', 'Bilder', 'Zutaten', 'Schritte', 'Bearbeitungsrechte']) {
+		for (const [name, short = name] of [
+			['Grunddaten'],
+			['Bilder'],
+			['Zutaten'],
+			['Schritte'],
+			['Bearbeitungsrechte', 'Rechte']
+		]) {
 			await bar.getByRole('button', { name: /Inhalt öffnen/ }).click();
 			await page
 				.getByRole('dialog')
 				.getByRole('button', { name: new RegExp(name) })
 				.click();
-			const label = bar.getByText(name, { exact: true });
+			const label = bar.getByText(short, { exact: true });
 			await expect(label).toBeVisible();
 			for (const colorScheme of ['light', 'dark'] as const) {
 				await page.emulateMedia({ colorScheme });

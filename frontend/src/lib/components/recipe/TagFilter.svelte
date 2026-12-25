@@ -1,12 +1,10 @@
 <script lang="ts">
-	import { untrack, type Snippet } from 'svelte';
-	import { flip } from 'svelte/animate';
-	import { cubicOut } from 'svelte/easing';
-	import { prefersReducedMotion } from 'svelte/motion';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import type { Tag } from '#lib/api/recipes.js';
 	import TagChip from '#lib/components/ui/TagChip.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { glides, glideTiming, leavePicture, motionless } from '#lib/ui/ease.js';
 
 	let {
 		tags,
@@ -25,14 +23,6 @@
 		 * The folded row leaves it its width. */
 		leading?: Snippet;
 	} = $props();
-
-	const GAP_PX = 8; // gap-2
-
-	// A picked tag moves to the front of the row, and the chips it passes
-	// make room: they glide rather than jump, so the eye can follow the
-	// pick. Arriving and leaving chips just appear and go - the folded row
-	// clips, and an outro would hold a chip `measure()` already dropped.
-	const flipDuration = $derived(prefersReducedMotion.current ? 0 : 240);
 
 	// This row is the only place tags are filtered from. An earlier version
 	// listed them a second time inside the filter panel, with the overflow
@@ -61,8 +51,74 @@
 	 */
 	let folded = $state<string[]>(untrack(() => tags.map((tag) => tag.name)));
 
+	const uid = $props.id();
 	const shown = $derived(expanded ? tags : tags.filter((tag) => folded.includes(tag.name)));
 	const hiddenCount = $derived(tags.length - folded.length);
+
+	/** The tag last picked or dropped, and the selection it left. */
+	let picked = '';
+	/** Whether that was on the way of another, its answer included. */
+	let again = false;
+	let was = untrack(() => active);
+
+	// A pick sends its chip to the front of the row, and dropped it goes back
+	// to its place: that one chip travels. Every other chip the change moves
+	// fades out where it stood and in where it ends; moved as well, they slid
+	// through each other. The answer to the pick changes the row once more on
+	// the way: what already stands or travels right goes on. A pick on the way
+	// of another leaves no pictures and brings the chips in from half: from
+	// nothing each time, a few quick ones emptied the row. Also in a plate
+	// that holds still (`data-still`): nothing here changes its height, and a
+	// chip undone on its way would jump.
+	$effect.pre(() => {
+		void tags;
+		const turned =
+			active.find((name) => !was.includes(name)) ?? was.find((name) => !active.includes(name));
+		picked = turned ?? picked;
+		was = active;
+		if (!row || motionless(row)) return;
+		const chips = () => [...(row?.querySelectorAll<HTMLElement>('[data-tag]:not([inert])') ?? [])];
+		again = (again || turned !== undefined) && chips().some((chip) => chip.getAnimations().length);
+		const before = new Map(
+			chips().map((chip) => [
+				chip,
+				{
+					left: chip.offsetLeft,
+					top: chip.offsetTop,
+					box: chip.getBoundingClientRect(),
+					opacity: +getComputedStyle(chip).opacity,
+					picture: leavePicture(chip, 0.5, again || chip.dataset.tag === picked)
+				}
+			])
+		);
+		void tick().then(() => {
+			for (const chip of chips()) {
+				const old = before.get(chip);
+				if (old && old.left === chip.offsetLeft && old.top === chip.offsetTop) {
+					old.picture?.cancel();
+					continue;
+				}
+				for (const running of chip.getAnimations()) running.cancel();
+				if (old && chip.dataset.tag === picked) {
+					const box = chip.getBoundingClientRect();
+					const from = `${old.box.x - box.x}px ${old.box.y - box.y}px`;
+					// Over the chips it overtakes, not under.
+					chip.animate({ translate: [from, '0px 0px'], zIndex: ['10', '10'] }, glideTiming(chip));
+				} else {
+					const { duration } = glideTiming(chip);
+					const from = Math.max(again ? 0.5 : 0, old && old.opacity < 1 ? old.opacity : 0);
+					chip.animate({ opacity: [from, from, 1], offset: [0, from ? 0 : 0.25, 1] }, duration);
+				}
+			}
+		});
+	});
+
+	/** Folding, the row leaves a picture of its open lines, which the box
+	 * closes over (`glides`). */
+	function toggle() {
+		if (expanded && row) leavePicture(row);
+		expanded = !expanded;
+	}
 
 	function registerRow(node: HTMLDivElement) {
 		row = node;
@@ -128,9 +184,11 @@
 			return;
 		}
 
-		const rowWidth = row.clientWidth - (lead ? lead.offsetWidth + GAP_PX : 0);
+		// The gap is rem-based: read it, so a larger root font size measures true.
+		const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+		const rowWidth = row.clientWidth - (lead ? lead.offsetWidth + gap : 0);
 		const totalWidth = chips.reduce(
-			(sum, chip, i) => sum + chip.offsetWidth + (i > 0 ? GAP_PX : 0),
+			(sum, chip, i) => sum + chip.offsetWidth + (i > 0 ? gap : 0),
 			0
 		);
 
@@ -142,7 +200,7 @@
 		}
 
 		const buttonWidth = moreButton?.offsetWidth ?? 0;
-		const limit = rowWidth - buttonWidth - GAP_PX;
+		const limit = rowWidth - buttonWidth - gap;
 		const chosen: string[] = [];
 		let used = 0;
 
@@ -152,7 +210,7 @@
 		// order without having to care where a chip will end up.
 		function take(index: number) {
 			const width = chips[index].offsetWidth;
-			const next = used === 0 ? width : used + GAP_PX + width;
+			const next = used === 0 ? width : used + gap + width;
 			if (next > limit) {
 				return false;
 			}
@@ -171,22 +229,17 @@
 				take(i);
 			}
 		}
-		// Then the rest, stopping at the first that does not fit rather than
-		// skipping it for a narrower one behind it: a row that reads as "the
-		// first few, then the ones you picked" is one a reader can follow,
-		// where an arbitrary subset is not.
+		// Then the rest in order, skipping one that does not fit for the
+		// narrower ones behind it, so the row runs up to the toggle, as the
+		// chips' and the ticks' fold does (`foldRows`); opened, the order is
+		// the tags'.
 		for (let i = 0; i < tags.length; i += 1) {
-			if (!chosen.includes(tags[i].name) && !take(i)) {
-				break;
-			}
+			if (!chosen.includes(tags[i].name)) take(i);
 		}
 		fold(chosen);
 	}
 
-	// Only a change of which chips fit is a new list. A fresh array of the
-	// same names, assigned right after a pick, re-ran the row in the same
-	// update: `animate:flip` measured the chips again where they already
-	// stood, and the pick jumped to the front instead of gliding.
+	// Only a change of which chips fit is a new list.
 	function fold(names: string[]) {
 		if (names.length !== folded.length || names.some((name) => !folded.includes(name))) {
 			folded = names;
@@ -226,56 +279,65 @@
 </script>
 
 {#if tags.length > 0 || leading}
-	<!-- Folded, the row is one clipped line (`overflow-hidden`) holding the
+	<!-- Folded, the row is one clipped line (`overflow-clip`) holding the
 	     chips `measure()` found room for - always in `tags` order, however
 	     they were picked. Unfolded, it wraps instead: the clip has to go, or
-	     the lines below the first would be cut off. The toggle trails the last
-	     chip in both states, so it reads as the end of the list rather than
-	     moving somewhere else on the way. -->
-	<div
-		{@attach registerRow}
-		class="flex min-w-0 flex-1 items-center gap-2 {expanded ? 'flex-wrap' : 'overflow-hidden'}"
-	>
-		{#if leading}
-			<span {@attach registerLead} class="shrink-0">{@render leading()}</span>
-		{/if}
-		{#each shown as tag (tag.name)}
-			<!-- A chosen chip passes over the ones it overtakes, not under. -->
-			<span
-				class="shrink-0 {active.includes(tag.name) ? 'relative z-10' : ''}"
-				animate:flip={{ duration: flipDuration, easing: cubicOut }}
-			>
-				<TagChip
-					label={tag.name}
-					count={tag.count}
-					active={active.includes(tag.name)}
-					onclick={() => ontoggle(tag.name)}
-				/>
-			</span>
-		{/each}
-		<!-- Only when something is actually hidden: a row that fits needs no
-		     toggle, and `expanded` left over from a narrower viewport then
-		     changes nothing on screen. Same pill as a chip, in muted text and
-		     without a count, so it belongs to the row without reading as a tag
-		     of its own; the chevron is what says it unfolds something rather
-		     than filtering by one more name, and it turns with the state. -->
-		{#if hiddenCount > 0}
-			<!-- eslint-disable-next-line design/raw-button-look -- the more-tags toggle is a chip in the tag row, muted so it does not read as a tag -->
-			<button
-				type="button"
-				onclick={() => (expanded = !expanded)}
-				aria-expanded={expanded}
-				class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-pill border border-border bg-surface px-3.5 text-body-sm font-medium text-text-muted transition hover:text-text"
-			>
-				{expanded ? m.overview_tags_less() : m.overview_tags_more({ count: hiddenCount })}
-				<ChevronDown
-					class="size-4 transition-transform motion-reduce:transition-none {expanded
-						? 'rotate-180'
-						: ''}"
-					aria-hidden="true"
-				/>
-			</button>
-		{/if}
+	     the lines below the first would be cut off. The toggle ends the row at
+	     its right edge in both states, as the plate's other folds do. The 4px
+	     over and under the line keep the clip off the chips' 44px to hit. -->
+	<div {@attach glides()} class="relative -my-1 min-w-0 flex-1">
+		<div
+			{@attach registerRow}
+			class="flex min-w-0 items-center gap-2 py-1 {expanded ? 'flex-wrap' : 'overflow-clip'}"
+		>
+			{#if leading}
+				<span {@attach registerLead} class="shrink-0">{@render leading()}</span>
+			{/if}
+			{#if tags.length > 0}
+				<!-- The tags alone, not the filters ahead of them; no box of its own,
+				     so the chips stay the row's. -->
+				<span id="{uid}-label" class="sr-only">{m.search_find_tags()}</span>
+				<div id="{uid}-tags" role="group" aria-labelledby="{uid}-label" class="contents">
+					{#each shown as tag (tag.name)}
+						<span data-tag={tag.name} class="relative shrink-0">
+							<TagChip
+								label={tag.name}
+								count={tag.count}
+								active={active.includes(tag.name)}
+								chosen
+								onclick={() => ontoggle(tag.name)}
+							/>
+						</span>
+					{/each}
+				</div>
+			{/if}
+			<!-- Only when something is actually hidden: a row that fits needs no
+			     toggle, and `expanded` left over from a narrower viewport then
+			     changes nothing on screen. Same pill as a chip, in muted text and
+			     without a count, so it belongs to the row without reading as a tag
+			     of its own; the chevron is what says it unfolds something rather
+			     than filtering by one more name, and it turns with the state. -->
+			{#if hiddenCount > 0}
+				<!-- eslint-disable-next-line design/raw-button-look -- the more-tags toggle is a chip in the tag row, muted so it does not read as a tag -->
+				<button
+					id="{uid}-toggle"
+					type="button"
+					onclick={toggle}
+					aria-expanded={expanded}
+					aria-controls="{uid}-tags"
+					aria-labelledby="{uid}-toggle {uid}-label"
+					class="relative z-10 ml-auto inline-flex h-9 shrink-0 items-center gap-1.5 rounded-pill border border-border bg-surface px-3.5 text-body-sm font-medium text-text-muted transition after:absolute after:inset-x-0 after:-inset-y-1 hover:text-text"
+				>
+					{expanded ? m.fold_less() : m.fold_more({ count: hiddenCount })}
+					<ChevronDown
+						class="size-4 transition-transform motion-reduce:transition-none {expanded
+							? 'rotate-180'
+							: ''}"
+						aria-hidden="true"
+					/>
+				</button>
+			{/if}
+		</div>
 	</div>
 	<!-- Off-screen measuring twin: every chip, laid out exactly like the real
 	     ones (same interactive TagChip variant, same active state) so their
@@ -304,6 +366,7 @@
 						label={tag.name}
 						count={tag.count}
 						active={active.includes(tag.name)}
+						chosen
 						onclick={() => {}}
 					/>
 				</span>
@@ -317,7 +380,7 @@
 		     zero-width block, where an inline-level box shrinks to fit the
 		     space it is offered - none - and settles on its min-content width:
 		     its widest single word, not its whole label. It reported 16px less
-		     than the real toggle needs, and the row's `overflow-hidden` then
+		     than the real toggle needs, and the row's clip then
 		     clipped exactly that much off the right edge at 360px. The chips
 		     above escape this because they sit in a flex row, where a flex
 		     item keeps its natural width; the button has no such row, so it
@@ -328,7 +391,7 @@
 			type="button"
 			class="inline-flex h-9 w-max shrink-0 items-center gap-1.5 rounded-pill border border-border bg-surface px-3.5 text-body-sm font-medium text-text-muted"
 		>
-			{m.overview_tags_more({ count: tags.length })}
+			{m.fold_more({ count: tags.length })}
 			<ChevronDown class="size-4" aria-hidden="true" />
 		</button>
 	</div>

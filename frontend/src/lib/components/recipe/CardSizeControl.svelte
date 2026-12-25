@@ -10,15 +10,12 @@
 		value,
 		options,
 		label,
-		small = false,
 		onchange
 	}: {
 		value: T;
 		options: Option[];
 		/** Accessible name of the group. */
 		label: string;
-		/** The phone's 32px pill in the running head, not the 44px one beside "Filters". */
-		small?: boolean;
 		onchange: (value: T) => void;
 	} = $props();
 
@@ -38,35 +35,26 @@
 <!--
 	Icons only, so each option is named by its label and the label shows as a
 	tooltip under a mouse; the tooltip says the same words, so it is not the
-	button's description too, or a screen reader would read them twice. The
-	checked option is in the accent's sand, like the current page in the
-	bottom nav: the light surface the settings' segmented control uses
-	hardly stood out from the track in dark mode. Like the bottom nav's, it
-	is one pill under the icons that glides to the chosen one: the options
-	are equal squares, so each step is one square and the gap between them
-	(instant under reduced motion). The track has the shape
-	of "Filters" beside it, and each option the corner concentric with the
-	track's: its radius less the border and the padding.
-	The phone's small one is 44px to hit in height through an `::after`,
-	and reaches 8px past its outer edges; the squares share their inner one.
-	Only keyboard focus opens the tooltip: a tap focuses the button after the
-	finger has lifted, so every switch on a phone opened it, and it stayed.
+	button's description too, or a screen reader would read them twice. It
+	is the settings' segmented control in the search plate's cell: a sunken
+	pill track and a raised neutral thumb that glides to the chosen square
+	(at once under reduced motion), the chosen icon drawn heavier. Quieter
+	than the scope's sand, it is a view setting, not a place. Each square is
+	44px to hit through its `::after`. Only keyboard focus opens the
+	tooltip: a tap focuses the button after the finger has lifted, so every
+	switch on a phone opened it, and it stayed.
 -->
 <Tooltip.Provider delayDuration={300} ignoreNonKeyboardFocus>
 	<div
 		role="radiogroup"
 		aria-label={label}
-		class="relative inline-flex shrink-0 items-center gap-0.5 rounded-md border border-border bg-surface {small
-			? 'p-px'
-			: 'p-[3px]'}"
+		class="relative inline-flex shrink-0 items-center rounded-pill border border-handle bg-background p-0.5"
 	>
 		{#if index >= 0}
 			<span
 				aria-hidden="true"
-				class="absolute bg-accent transition-transform duration-240 ease-glide motion-reduce:transition-none {small
-					? 'top-px left-px size-7 rounded-sm'
-					: 'top-[3px] left-[3px] size-9 rounded-segment'}"
-				style:transform="translateX(calc({index} * (100% + var(--spacing) * 0.5)))"
+				class="absolute top-0.5 left-0.5 size-9 rounded-pill bg-surface-elevated shadow-card ring-1 ring-text-muted/80 transition-transform duration-(--duration-glide) ease-glide ring-inset motion-reduce:transition-none dark:ring-text-muted/60"
+				style:transform="translateX(calc({index} * 100%))"
 			></span>
 		{/if}
 		{#each options as option, i (option.value)}
@@ -74,6 +62,7 @@
 			<Tooltip.Root>
 				<Tooltip.Trigger>
 					{#snippet child({ props })}
+						<!-- eslint-disable-next-line design/raw-button-look -- a radio segment of the size track, not an action pill -->
 						<button
 							{...props}
 							bind:this={buttons[i]}
@@ -85,13 +74,11 @@
 							tabindex={checked ? 0 : -1}
 							onclick={() => onchange(option.value)}
 							onkeydown={(event) => handleKey(event, i)}
-							class="relative inline-flex items-center justify-center transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary {small
-								? 'size-7 rounded-sm after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 first-of-type:after:-left-2 last-of-type:after:-right-2'
-								: 'size-9 rounded-segment'} {checked
-								? 'text-accent-foreground'
-								: 'hover-tint text-text-muted'}"
+							class="relative inline-flex size-9 items-center justify-center rounded-pill transition after:absolute after:inset-x-0 after:-inset-y-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary {checked
+								? 'text-text'
+								: 'text-text-muted hover:text-text'}"
 						>
-							<option.icon class={small ? 'size-4' : 'size-[18px]'} aria-hidden="true" />
+							<option.icon class="size-4.5" strokeWidth={checked ? 2.5 : 2} aria-hidden="true" />
 						</button>
 					{/snippet}
 				</Tooltip.Trigger>
@@ -99,7 +86,7 @@
 					<Tooltip.Content
 						side="bottom"
 						sideOffset={6}
-						class="z-50 rounded-md bg-inverse px-2.5 py-1.5 text-micro text-inverse-foreground shadow-dialog"
+						class="z-50 rounded-md border border-popover-border bg-popover px-2.5 py-1.5 text-micro font-semibold text-text shadow-dialog"
 					>
 						{option.label}
 					</Tooltip.Content>

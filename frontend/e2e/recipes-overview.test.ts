@@ -9,6 +9,7 @@ import {
 	loadFixture,
 	login,
 	near,
+	plate,
 	search,
 	starRecipe,
 	tinyPng,
@@ -130,6 +131,11 @@ test(
 		await expect(cards(page)).toHaveCount(12);
 		// Late web fonts re-wrap every title and move the cards under `before`.
 		await page.evaluate(() => document.fonts.ready);
+		// The plate's tray folds open as the tags arrive, and a glide waits for it.
+		if (!isMobile) await expect(page.locator('[data-tray]')).toBeVisible();
+		await expect
+			.poll(() => plate(page).evaluate((el) => el.getAnimations({ subtree: true }).length))
+			.toBe(0);
 		const was = await columnCount(page);
 
 		// The reader has scrolled into the list; the first card that starts on
@@ -487,11 +493,12 @@ test(
 
 test('photo cards keep their photo’s shape', async ({ page }) => {
 	const token = uniqueToken();
-	const recipe = await createRecipe(page, { ...loadFixture(2), title: `Tall ${token}` });
+	// A title of one line: on a phone a card grows for a second one.
+	const recipe = await createRecipe(page, { ...loadFixture(2), title: 'Tall', tags: [token] });
 	await uploadImage(page, recipe.id, tinyPng([40, 120, 200], 1200, 1600));
 
-	await page.goto(`/?q=${token}`);
-	const img = card(page, `Tall ${token}`).locator('img[src*="/images/"]');
+	await page.goto(`/?tags=${token}`);
+	const img = card(page, 'Tall').locator('img[src*="/images/"]');
 	await expect(img).toBeVisible();
 	// 3:4 is taller than the 4:5 a card allows, so the tile stops at 4:5, on
 	// a phone as on a desktop.

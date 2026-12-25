@@ -37,6 +37,9 @@ type Glide = {
 	ready: boolean;
 	aborted: boolean;
 	pictures: Picture[];
+	/** Where each card stands as the glide starts to play: where its new
+	 * picture ends. */
+	cards: Record<string, number[]>;
 	/** Each named element's old and new picture: shown or not, and the strip it leaves out. */
 	sides: Record<
 		string,
@@ -85,6 +88,7 @@ async function watchGlides(page: Page) {
 					ready: false,
 					aborted: false,
 					pictures: [] as unknown[],
+					cards: {},
 					sides: {}
 				};
 				w.glides.push(glide);
@@ -146,6 +150,14 @@ async function watchGlides(page: Page) {
 									new: side(`::view-transition-new(${name})`)
 								}
 							])
+						);
+						glide.cards = Object.fromEntries(
+							[
+								...document.querySelectorAll<HTMLElement>('main [data-card], main [data-empty]')
+							].map((el) => {
+								const box = el.getBoundingClientRect();
+								return [el.dataset.card ?? 'empty', [box.x, box.y, box.width, box.height]];
+							})
 						);
 						glide.ready = true;
 						return all;
@@ -510,6 +522,159 @@ test.describe('the overview', () => {
 	});
 });
 
+/** Records the duration of every animation started on the plate's tray,
+ * its deck or its slot. */
+async function watchTray(page: Page) {
+	await page.addInitScript(() => {
+		const w = window as unknown as { tray: number[] };
+		w.tray = [];
+		const animate = Element.prototype.animate;
+		Element.prototype.animate = function (keyframes, options) {
+			if (this.matches('[data-tray], [data-deck], [data-slot]')) {
+				w.tray.push(typeof options === 'number' ? options : Number(options?.duration ?? 0));
+			}
+			return animate.call(this, keyframes, options);
+		};
+	});
+}
+
+const trayFolds = (page: Page) =>
+	page.evaluate(() => Math.max(0, ...(window as unknown as { tray: number[] }).tray));
+
+/** Every card's place in the viewport, by its id, and the empty note's. */
+const cardRects = (page: Page) =>
+	page.locator('main [data-card], main [data-empty]').evaluateAll((all) =>
+		Object.fromEntries(
+			all.map((el) => {
+				const box = el.getBoundingClientRect();
+				return [(el as HTMLElement).dataset.card ?? 'empty', [box.x, box.y, box.width, box.height]];
+			})
+		)
+	);
+
+test.describe('the search plate', () => {
+	test.beforeEach(async ({ page }) => {
+		await login(page);
+		await watchGlides(page);
+		await watchTray(page);
+	});
+
+	// The tray opens by height, and the cards' glide, which pictures them
+	// where the plate leaves them, waits for it: they end where a fresh page
+	// puts them, not a tray's height too high.
+	test('picking a tag folds the tray open and the cards end where they rest', async ({ page }) => {
+		// A list over one and a half screens glides over the whole document,
+		// the plate in the picture with the cards.
+		const token = await recipes(page, 16, 'Fold');
+		await page.setViewportSize({ width: 1280, height: 900 });
+		// A search nothing matches: no tag row, so no tray.
+		await page.goto(`/?q=${uniqueToken()}`);
+		const tray = page.locator('[data-tray]');
+		await expect(tray).toHaveCount(0);
+		const field = page.getByRole('combobox', { name: 'Search recipes' });
+		await field.fill(token.slice(0, 10));
+		const n = await glideCount(page);
+		await page
+			.getByRole('listbox', { name: 'Suggestions' })
+			.getByRole('option', { name: new RegExp(`^${token}`) })
+			.click();
+		await expect(cards(page)).toHaveCount(16);
+		await expect.poll(() => trayFolds(page)).toBeGreaterThan(0);
+		const glide = await readyGlide(page, n);
+		await glidesFinished(page, n);
+		await expect.poll(() => tray.evaluate((el) => el.getAnimations().length)).toBe(0);
+		const glided = await cardRects(page);
+		await page.reload();
+		await expect(cards(page)).toHaveCount(16);
+		await expect(tray).toBeVisible();
+		await expect.poll(() => cardRects(page)).toEqual(glided);
+		// And in flight: the new pictures end there too, so no card jumps
+		// as the glide hands back to the page.
+		expect(glide.cards).toEqual(glided);
+	});
+
+	// Here the tray changes inside the glide's own change: the list that
+	// comes back empty takes the at-home row with it, after a list long
+	// enough that the glide pictures the whole document. The new picture
+	// must show the row gone, or the note glides to a row's height too low
+	// and jumps.
+	test('a filter that empties a long list glides the note to where it rests', async ({ page }) => {
+		const token = uniqueToken();
+		for (let i = 0; i < 16; i++) {
+			const recipe = loadFixture((i % 5) + 1);
+			recipe.ingredientGroups[0].ingredients.push({
+				quantity: 1,
+				unit: null,
+				name: `${token}nut`,
+				note: null
+			});
+			await createRecipe(page, { ...recipe, title: `Long ${i} ${token}`, tags: [] });
+		}
+		await page.setViewportSize({ width: 1280, height: 700 });
+		await page.goto(`/?ingredients=${token}nut`);
+		await expect(cards(page)).toHaveCount(16);
+		await expect(page.locator('[data-slot]')).toBeVisible();
+		await page.getByRole('button', { name: 'Filters' }).click();
+		const n = await glideCount(page);
+		await page.getByRole('switch', { name: 'Favorites only' }).click();
+		const glide = await readyGlide(page, n);
+		await glidesFinished(page, n);
+		await expect(cards(page)).toHaveCount(0);
+		await expect(page.locator('[data-slot]')).toHaveCount(0);
+		const rest = await cardRects(page);
+		expect(Object.keys(rest)).toEqual(['empty']);
+		expect(glide.cards).toEqual(rest);
+	});
+
+	// The at-home row handing itself to a focused card's foot and back is
+	// one row moving: nothing of the tray folds, so no card is pushed.
+	test('focusing a card and "Done" fold nothing of the tray', async ({ page }) => {
+		const token = uniqueToken();
+		for (let i = 0; i < 4; i++) {
+			const recipe = loadFixture((i % 5) + 1);
+			recipe.ingredientGroups[0].ingredients.push({
+				quantity: 1,
+				unit: null,
+				name: `${token}nut`,
+				note: null
+			});
+			await createRecipe(page, { ...recipe, title: `Foot ${i} ${token}`, tags: [] });
+		}
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await page.goto(`/?ingredients=${token}nut`);
+		await expect(page.locator('[data-slot]')).toBeVisible();
+		await frames(page, 2);
+		await page.evaluate(() => ((window as unknown as { tray: number[] }).tray = []));
+		await page
+			.getByRole('main')
+			.getByRole('article')
+			.first()
+			.getByRole('button', { name: /missing/ })
+			.click();
+		const done = page.getByRole('button', { name: 'Done' });
+		await expect(done).toBeVisible();
+		await done.click();
+		await expect(page.locator('[data-slot]')).toBeVisible();
+		await frames(page, 2);
+		await expect.poll(() => trayFolds(page)).toBe(0);
+	});
+
+	test.describe('on a phone', () => {
+		test.use(phone);
+
+		test('removing the last tag folds the tray shut', async ({ page }) => {
+			const token = await recipes(page, 2, 'Shut');
+			await page.goto(`/?tags=${token}`);
+			const tray = page.locator('[data-tray]');
+			await expect(tray).toBeVisible();
+			await page.getByRole('button', { name: `Remove filter ${token}` }).click();
+			await expect.poll(() => trayFolds(page)).toBeGreaterThan(0);
+			// Gone once folded: nothing of it is left to focus.
+			await expect(tray).toHaveCount(0);
+		});
+	});
+});
+
 /** No element keeps a view-transition name once its glide is over. */
 async function expectNoNames(page: Page) {
 	await expect
@@ -668,6 +833,76 @@ test.describe('ingredient search', () => {
 				if (!(end && to.y > from.y)) near(to.y, from.y, `${name} holds its place`);
 			}).toPass();
 		}
+	});
+
+	// While the recipes turn into the ingredient search's, both lists hold the
+	// same cards: the leaving one answered for the stamp pressed in the other,
+	// and the page scrolled to where that stood.
+	test('a stamp pressed while the lists dissolve holds its own card', async ({ page }) => {
+		const token = await kitchen(page);
+		await page.goto(`/?tags=${token}&sort=title`);
+		await expect(page.getByRole('main').getByRole('article')).toHaveCount(fixtureCount('de'));
+		await atRest(page);
+		const moved = page.evaluate(async () => {
+			const frame = () => new Promise(requestAnimationFrame);
+			const layers = () => [...document.querySelectorAll<HTMLElement>('[data-layer]')];
+			const place = (el: Element) => el.getBoundingClientRect().top;
+			while (
+				layers().length < 2 ||
+				layers().some((el) => el.getAnimations()[0]?.effect?.getComputedTiming().duration !== 240)
+			) {
+				await frame();
+			}
+			const old = layers().find((el) => el.inert)!;
+			const card = [
+				...layers()
+					.find((el) => !el.inert)!
+					.querySelectorAll<HTMLElement>('[data-card]')
+			].find((el) => {
+				const twin = old.querySelector(`[data-card="${el.dataset.card}"]`);
+				return twin && Math.abs(place(twin) - place(el)) > 50 && place(el) > 300;
+			})!;
+			card.querySelector<HTMLElement>('[data-stamp]')!.click();
+			await frame();
+			const from = place(card);
+			let most = 0;
+			for (let i = 0; i < 40; i++) {
+				await frame();
+				most = Math.max(most, Math.abs(place(card) - from));
+			}
+			return most;
+		});
+		await page.getByRole('combobox', { name: 'Rezepte durchsuchen' }).fill('Zwiebel');
+		await page
+			.getByRole('option', { name: /^Zwiebel/ })
+			.first()
+			.click();
+		expect(await moved).toBeLessThanOrEqual(2);
+	});
+
+	// The stamp goes with the last ingredient, whose answer finds the focus on
+	// it: it was left to the leaving list, and with that to nothing.
+	test('a stamp pressed as the last ingredient goes leaves the focus on its card', async ({
+		page
+	}) => {
+		const token = await kitchen(page);
+		await page.goto(`/?tags=${token}&ingredients=Zwiebel`);
+		await expect(page.locator('[data-slot]')).toBeVisible();
+		await atRest(page);
+		let release = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		await page.route('**/api/v1/recipes?*', async (route) => {
+			await held;
+			await route.continue().catch(() => {});
+		});
+		await page.locator('[data-token] button').first().click();
+		const box = card(page, 'Kartoffelsalat');
+		await box.getByRole('button', { name: /fehl/ }).focus();
+		await page.keyboard.press('Enter');
+		release();
+		await expect(page.locator('[data-layer]')).toHaveCount(1);
+		await expect(page.locator('[data-stamp]')).toHaveCount(0);
+		await expect(box.getByRole('link').first()).toBeFocused();
 	});
 });
 

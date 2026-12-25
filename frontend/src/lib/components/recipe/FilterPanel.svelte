@@ -19,6 +19,8 @@
 	import type { Author } from '#lib/api/recipes.js';
 	import { TIME_STOPS, timeStopIndex, timeStopMinutes } from '#lib/recipe/time-filter.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { untrack } from 'svelte';
+	import { glides, leavePicture, motionless } from '#lib/ui/ease.js';
 	import { narrow } from '#lib/ui/narrow.js';
 
 	// The filter dialog itself - centered on desktop, a bottom sheet on
@@ -40,9 +42,9 @@
 	// `Dialog.Content`'s classes are ours to place, exactly like
 	// `BaseDialog` and `CommandPalette`.
 	//
-	// The sort section only renders here on phones (`md:hidden` below): on
-	// desktop the same control sits in row 1 of the page head, next to this
-	// panel's own trigger, where there is room for it outside the panel.
+	// The sort section renders here only once the search plate has folded
+	// its own sort away (`sortInPanel`); otherwise the same control sits in
+	// the plate beside this panel's trigger.
 	let {
 		maxMinutes,
 		favoritesOnly,
@@ -56,7 +58,10 @@
 		onauthor,
 		onsort,
 		onreset,
-		open = $bindable(false)
+		open = $bindable(false),
+		iconOnly = false,
+		sortInPanel = false,
+		id = 'overview-filters'
 	}: {
 		/** Currently selected maximum total time in minutes, 0 = off -
 		 * scoped to this section, unlike `filterCount`. */
@@ -83,9 +88,8 @@
 		 * outside this panel included, since "Reset all filters"
 		 * below clears those too and only shows while there is something
 		 * to clear. The page owns that state, this panel owns none of it.
-		 * The trigger carries no count: every active filter already stands
-		 * as a chip under it (ActiveFilters), and a number beside them
-		 * counted something different from the chips. */
+		 * The trigger shows it beside its label, or in its corner once the
+		 * label is folded away, and names itself "Filters (N active)". */
 		filterCount: number;
 		onmaxminutes: (value: number) => void;
 		onfavorites: (value: boolean) => void;
@@ -95,13 +99,32 @@
 		/** Whether the panel is showing; bindable so the active-filter chips
 		 * on the page can open it. */
 		open?: boolean;
+		/** The search plate folded the label away: the funnel alone, the
+		 * count in its corner. */
+		iconOnly?: boolean;
+		/** The search plate folded its sort into this panel: the sort
+		 * section shows here, and the trigger narrows to the phone's cell. */
+		sortInPanel?: boolean;
+		/** The trigger's id, which the page focuses; the plate's measuring
+		 * copies pass null, so no id stands twice. */
+		id?: string | null;
 	} = $props();
 
 	countWhileOpen(() => open);
+
+	/** The count on the button, which leaves with the room it had: also in a
+	 * plate that holds its height still, as that room closes there too. */
+	let counter = $state<HTMLElement>();
+	$effect.pre(() => {
+		if (filterCount === 0) untrack(() => counter && leavePicture(counter, 1, motionless(counter)));
+	});
 	closeOnBack(
 		() => open,
 		() => (open = false)
 	);
+
+	/** The measuring copy, with no count of its own to measure. */
+	const spare = $derived(id === null && filterCount === 0);
 
 	const uid = $props.id();
 	const timeHeadingId = `${uid}-time-heading`;
@@ -191,17 +214,45 @@
 	}
 </script>
 
+{#snippet count(look: string)}
+	{#if filterCount > 0 || spare}<span
+			bind:this={counter}
+			aria-hidden="true"
+			class="grid place-items-center rounded-pill bg-primary text-micro leading-none font-bold text-primary-foreground {look}"
+			>{filterCount}</span
+		>{/if}
+{/snippet}
+
 <!-- eslint-disable-next-line design/dialog-root -- its phone sheet and desktop card sit at their own anchors, which BaseDialog's centered shape cannot give; closeOnBack is wired above and preventScroll is off on purpose -->
 <Dialog.Root bind:open>
-	<!-- On a phone the trigger is the 44px icon square in every state, so the
-	     field keeps its room; SearchBar's suggestions (`max-md:-right-14`)
-	     assume this width to span the row. -->
+	<!-- A plain tool of the search plate, 42px tall and 44px to hit through
+	     its `::after`, tinted while the panel is open. Folded to its funnel,
+	     a count in the cell's top-right corner says how many are on, and the
+	     funnel stays where it is, on the field's axis. -->
 	<Dialog.Trigger
-		id="overview-filters"
-		class="inline-flex h-11 shrink-0 items-center gap-2 rounded-md border border-border bg-surface hover-tint px-3.5 text-body-sm font-medium transition max-md:w-11 max-md:justify-center max-md:px-0"
+		id={id ?? undefined}
+		class="relative inline-flex h-10.5 shrink-0 items-center justify-center gap-2 rounded-pill text-body-sm font-semibold whitespace-nowrap text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary {open
+			? 'bg-background'
+			: 'hover-tint'} {sortInPanel
+			? 'w-9 after:absolute after:-inset-x-1 after:-inset-y-0.5'
+			: `after:absolute after:-inset-0.5 ${iconOnly ? 'w-10' : 'px-3'}`}"
 	>
-		<Filter class="size-4" aria-hidden="true" />
-		<span class="max-md:sr-only">{m.overview_filter()}</span>
+		<Filter class="size-4 shrink-0" aria-hidden="true" />
+		<span class={iconOnly ? 'sr-only' : ''}>{m.overview_filter()}</span>
+		{#if iconOnly}
+			{@render count('absolute top-0 right-0 h-4 min-w-4 px-1 ring-1 ring-surface')}
+		{:else}
+			<!-- The count makes its room in a glide, the button's gap its own, and
+			     leaves in it: the room keeps the count's height, which clips it. -->
+			<!-- The plate's measuring copy keeps that room while no filter is on
+			     (`data-spare`), so the first one never tips the plate's fold. -->
+			<span {@attach glides('width')} data-spare={spare || undefined} class="relative -ml-2"
+				><span class="block h-5 w-max">{@render count('ml-2 h-5 min-w-5 px-1.5')}</span></span
+			>
+		{/if}
+		{#if filterCount > 0}
+			<span class="sr-only">({m.overview_active_count({ count: filterCount })})</span>
+		{/if}
 	</Dialog.Trigger>
 	<Dialog.Portal>
 		<Overlay />
@@ -228,7 +279,7 @@
 					     which one a flick will move. -->
 					<div
 						{...props}
-						class="fixed top-1/2 left-1/2 z-50 flex max-h-[min(70dvh,32rem)] w-[min(24rem,calc(100vw-2.5rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-3xl bg-surface p-6 shadow-dialog max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:max-h-(--sheet-height) max-md:w-full max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-b-none max-md:bg-background max-md:p-5 max-md:pt-0 max-md:pb-8 max-md:shadow-sheet"
+						class="fixed top-1/2 left-1/2 z-50 flex max-h-[min(70dvh,38rem)] w-[min(24rem,calc(100vw-2.5rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-3xl bg-surface p-6 shadow-dialog max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:max-h-(--sheet-height) max-md:w-full max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-b-none max-md:bg-background max-md:p-5 max-md:pt-0 max-md:pb-8 max-md:shadow-sheet"
 						transition:panelTransition
 					>
 						<!-- On phones the panel is a sheet, so it carries the sheets'
@@ -334,11 +385,11 @@
 									</div>
 								</section>
 							{/if}
-							<!-- Phones only: on desktop this same control lives in row 1 of
-							     the page head instead (see the note on `let { ... }` above). -->
+							<!-- Only once the plate folded its sort away (see the note on
+							     `let { ... }` above). -->
 							<section
 								aria-labelledby={sortHeadingId}
-								class="mt-4 space-y-2 border-t border-border pt-3 md:hidden"
+								class="mt-4 space-y-2 border-t border-border pt-3 {sortInPanel ? '' : 'hidden'}"
 							>
 								<h3 id={sortHeadingId} class="text-caption font-semibold text-text-muted uppercase">
 									{m.overview_sort_label()}
@@ -346,7 +397,9 @@
 								<Select
 									value={sort}
 									options={sortOptions}
-									label={m.overview_sort_label()}
+									label="{m.overview_sort_label()}: {sortOptions.find(
+										(option) => option.value === sort
+									)?.label ?? ''}"
 									onchange={handleSort}
 									class="w-full justify-between bg-surface-elevated text-text"
 								/>

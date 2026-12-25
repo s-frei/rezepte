@@ -4,6 +4,7 @@
 	import { Popover } from 'bits-ui';
 	import { m } from '#lib/paraglide/messages.js';
 	import { fitStamps, type StampFit } from '#lib/shopping/stamp-fit.js';
+	import PopoverPanel from '#lib/components/ui/PopoverPanel.svelte';
 	import LinkStamp, { stampTone, type StampProps } from './LinkStamp.svelte';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 
@@ -36,7 +37,6 @@
 	const GAP = 6;
 	let row = $state<HTMLUListElement>();
 	let meter = $state<HTMLElement>();
-	let content = $state<HTMLElement | null>(null);
 	/** Until the first fit the row keeps its place but shows nothing, so no stamp flashes past. */
 	let measured = $state(false);
 	let fitted = $state<StampFit>({ shown: Infinity, bare: false, summary: false });
@@ -136,41 +136,22 @@
 					aria-hidden="true"
 				/>{:else}+{rest.length}{/if}</Popover.Trigger
 		>
-		<Popover.Portal>
-			<!-- Opened by a tap, no stamp lights up as if picked: the popup itself
-			     takes the focus, and Tab moves into its stamps. It is focused before
-			     it is placed, so a scroll to it would jump the page. -->
-			<Popover.Content
-				bind:ref={content}
-				tabindex={-1}
-				onOpenAutoFocus={(event) => {
-					event.preventDefault();
-					content?.focus({ preventScroll: true });
-				}}
-				role="dialog"
-				aria-label={label ?? more}
-				side="bottom"
-				align="start"
-				sideOffset={6}
-				collisionPadding={12}
-				class="z-50 max-w-[calc(100vw-24px)] rounded-2xl border border-popover-border bg-popover p-3 shadow-dialog outline-none"
-			>
-				<ul class="flex flex-col items-start gap-2.5">
-					{#each rest as stamp (stamp.key)}
-						<li class="flex max-w-full min-w-0">
-							<!-- In the popover a long name may wrap, its detail running on after it: nothing here is cut.
+		<PopoverPanel label={label ?? more} class="p-3">
+			<ul class="flex flex-col items-start gap-2.5">
+				{#each rest as stamp (stamp.key)}
+					<li class="flex max-w-full min-w-0">
+						<!-- In the popover a long name may wrap, its detail running on after it: nothing here is cut.
 							     Outside a card's drop zone, a real link again. -->
-							<LinkStamp
-								{...stamp}
-								card={false}
-								wrap
-								class="{stampClass} h-auto! min-h-6 rounded-lg! py-1"
-							/>
-						</li>
-					{/each}
-				</ul>
-			</Popover.Content>
-		</Popover.Portal>
+						<LinkStamp
+							{...stamp}
+							card={false}
+							wrap
+							class="{stampClass} h-auto! min-h-6 rounded-lg! py-1"
+						/>
+					</li>
+				{/each}
+			</ul>
+		</PopoverPanel>
 	</Popover.Root>
 {/snippet}
 
