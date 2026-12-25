@@ -129,7 +129,7 @@ func (s *Service) List(ctx context.Context, p ListParams) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	if err := s.matchCards(ctx, items, rows, searchWords(p.Query), nil); err != nil {
+	if err := s.matchCards(ctx, items, rows, p.Query, nil); err != nil {
 		return Page{}, err
 	}
 	// Only the best-match order runs section by section; in any other a
@@ -198,7 +198,8 @@ func normalizeTagQuery(tags []string) []string {
 // by recipe id when the caller has them already; nil loads them for the
 // page in one batch. Without search words it does nothing and costs no
 // query.
-func (s *Service) matchCards(ctx context.Context, cards []Card, rows []sqlc.Recipe, words []string, names map[string][]string) error {
+func (s *Service) matchCards(ctx context.Context, cards []Card, rows []sqlc.Recipe, query string, names map[string][]string) error {
+	words := matchWords(query)
 	if len(words) == 0 || len(cards) == 0 {
 		return nil
 	}
@@ -212,9 +213,8 @@ func (s *Service) matchCards(ctx context.Context, cards []Card, rows []sqlc.Reci
 			return err
 		}
 	}
-	mw := matchWords(words)
 	for i, r := range rows {
-		cards[i].Match = matchCard(mw, r.Title, cards[i].Tags, names[r.ID], r.Description)
+		cards[i].Match = matchCard(words, r.Title, cards[i].Tags, names[r.ID], r.Description)
 	}
 	return nil
 }

@@ -68,33 +68,77 @@ const excerptAfter = 60
 // anywhere in a word when it is long enough for a trigram, at the start of a
 // word when it is not - as the WHERE that found the recipe matches it.
 type searchWord struct {
-	stem []rune
-	long bool
+	runes []rune
+	// stem is how many of runes have to match; those after it are marked too
+	// where the text goes on with them.
+	stem int
+	// plain says of each rune whether it was typed as that one letter, not
+	// as a pair or a letter the folding shortened to it ("ss", "ß", "ü").
+	plain []bool
+	long  bool
 }
 
-func matchWords(words []string) []searchWord {
+func matchWords(q string) []searchWord {
+	return typedWords(q, searchWords(q), stem)
+}
+
+// typedWords is words, which the folded q holds in this order, each found by
+// what stem leaves of it.
+func typedWords(q string, words []string, stem func(string) string) []searchWord {
+	typed := db.FoldSpans(q)
 	out := make([]searchWord, len(words))
+	at := 0
 	for i, w := range words {
-		s := stem(w)
-		out[i] = searchWord{stem: []rune(s), long: utf8.RuneCountInString(s) >= 3}
+		runes := []rune(w)
+		for !slices.Equal(typed.Runes[at:at+len(runes)], runes) {
+			at++
+		}
+		plain := make([]bool, len(runes))
+		for j := range runes {
+			span := typed.Spans[at+j]
+			plain[j] = span[1]-span[0] == 1
+		}
+		at += len(runes)
+		n := utf8.RuneCountInString(stem(w))
+		out[i] = searchWord{runes: runes, stem: n, plain: plain, long: n >= 3}
 	}
 	return out
 }
 
-// hits returns the folded-rune ranges in f where w matches.
+// hits returns the byte ranges of f's source where w matches.
 func (w searchWord) hits(f db.Folded) [][2]int {
 	var out [][2]int
-	n := len(w.stem)
-	for i := 0; i+n <= len(f.Runes); i++ {
+	for i := 0; i+w.stem <= len(f.Runes); i++ {
 		if !w.long && i > 0 && (unicode.IsLetter(f.Runes[i-1]) || unicode.IsDigit(f.Runes[i-1])) {
 			continue
 		}
-		if slices.Equal(f.Runes[i:i+n], w.stem) {
-			out = append(out, [2]int{i, i + n})
-			i += n - 1
+		if !slices.Equal(f.Runes[i:i+w.stem], w.runes[:w.stem]) {
+			continue
 		}
+		n := w.stem
+		for n < len(w.runes) && i+n < len(f.Runes) && f.Runes[i+n] == w.runes[n] {
+			n++
+		}
+		start, end := f.Spans[i][0], f.Spans[i+n-1][1]
+		// Of two letters folded into one at an edge, a letter typed alone is
+		// only its own: "suppe" the second "s" in "Kürbissuppe", "kürbis" the
+		// first. A pair of vowels starts with the one it folds to.
+		if n > 1 && w.plain[0] && f.Runes[i] == 's' && isPair(f, i) {
+			start++
+		}
+		if w.plain[n-1] && isPair(f, i+n-1) {
+			end--
+		}
+		out = append(out, [2]int{start, end})
+		i += n - 1
 	}
 	return out
+}
+
+// isPair says whether f's rune i stands for two letters of one byte each.
+func isPair(f db.Folded, i int) bool {
+	span := f.Spans[i]
+	return span[1]-span[0] == 2 && f.Source[span[0]] < utf8.RuneSelf
 }
 
 // parts splits f's source into runs, the hits marked, from byte from to to.
@@ -102,7 +146,7 @@ func parts(f db.Folded, hits [][2]int, from, to int) []FindPart {
 	var out []FindPart
 	at := from
 	for _, h := range hits {
-		start, end := f.Spans[h[0]][0], f.Spans[h[1]-1][1]
+		start, end := h[0], h[1]
 		if end <= from || start >= to {
 			continue
 		}
@@ -227,8 +271,7 @@ func listFind(words, all []searchWord, field string, items []db.Folded) Find {
 // counts the hits past its end.
 func excerpt(f db.Folded, hits, marks [][2]int) Find {
 	src := f.Source
-	first := f.Spans[hits[0][0]][0]
-	end := f.Spans[hits[0][1]-1][1]
+	first, end := hits[0][0], hits[0][1]
 
 	// From the start of the word the find is in, so even a narrow card,
 	// which cuts the excerpt to one line, shows the find.
@@ -256,7 +299,7 @@ func excerpt(f db.Folded, hits, marks [][2]int) Find {
 	// Only the finds the excerpt leaves out are counted.
 	more := 0
 	for _, h := range hits {
-		if f.Spans[h[0]][0] >= to {
+		if h[0] >= to {
 			more++
 		}
 	}

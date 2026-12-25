@@ -85,11 +85,28 @@ func TestMatchCard(t *testing.T) {
 		// A word another field holds is still marked where a find shows it.
 		{"brot butter", recipe{"Schoten", nil, []string{"Toastbrot"}, "Mit Butter. Übriges Brot kommt hinein."}, "ingredients | ingredients: Toast[brot] | description: … [Butter]. Übriges [Brot] kommt hinein."},
 		{"speck ofen", recipe{"Flammkuchen", nil, nil, "Dünner Teig mit Speck, knusprig aus dem Ofen."}, "description | description: … [Speck], knusprig aus dem [Ofen]."},
+		// The typed letters are marked whole, past the stem the search looks
+		// for, and never the "s" before a word that starts with one.
+		{"Suppe", recipe{"Kürbissuppe", nil, nil, ""}, "title ~ Kürbis[suppe]"},
+		{"SUPPE", recipe{"Grießsuppe", nil, nil, ""}, "title ~ Grieß[suppe]"},
+		{"suppen", recipe{"Suppe", nil, nil, ""}, "title ~ [Suppe]"},
+		{"suppe", recipe{"SUPPENGRÜN", nil, nil, ""}, "title ~ [SUPPE]NGRÜN"},
+		{"spätzle", recipe{"Käsespätzle", nil, nil, ""}, "title ~ Käse[spätzle]"},
+		{"spaetzle", recipe{"Spätzle", nil, nil, ""}, "title ~ [Spätzle]"},
+		{"Spätzle", recipe{"Kaesespaetzle", nil, nil, ""}, "title ~ Kaese[spaetzle]"},
+		// Nor the letter after a word that ends in half of a folded pair.
+		{"kürbis", recipe{"Kürbissuppe", nil, nil, ""}, "title ~ [Kürbis]suppe"},
+		{"kürbis suppe", recipe{"Kürbissuppe", nil, nil, ""}, "title ~ [Kürbissuppe]"},
+		{"bau", recipe{"Bauernbrot", nil, nil, ""}, "title ~ [Bau]ernbrot"},
+		// A pair typed as one is marked as one, in either spelling.
+		{"nuss", recipe{"Nusskuchen", nil, nil, ""}, "title ~ [Nuss]kuchen"},
+		{"nuss", recipe{"Nußkuchen", nil, nil, ""}, "title ~ [Nuß]kuchen"},
+		{"nuß", recipe{"Nusskuchen", nil, nil, ""}, "title ~ [Nuss]kuchen"},
 		// Nothing found anywhere.
 		{"zzz", paprika, "<nil>"},
 	}
 	for _, c := range cases {
-		got := render(matchCard(matchWords(searchWords(c.q)), c.r.title, c.r.tags, c.r.ingredients, c.r.description))
+		got := render(matchCard(matchWords(c.q), c.r.title, c.r.tags, c.r.ingredients, c.r.description))
 		if got != c.want {
 			t.Errorf("%q in %q:\n got  %s\n want %s", c.q, c.r.title, got, c.want)
 		}
@@ -98,7 +115,7 @@ func TestMatchCard(t *testing.T) {
 
 func TestExcerptCutsLongDescriptions(t *testing.T) {
 	desc := "Ein Rezept aus der Familie, das wir seit Jahren am Sonntag kochen, mit Brot und viel Geduld, bis der Teig weich ist und die Küche duftet."
-	got := render(matchCard(matchWords(searchWords("brot")), "Sonntag", nil, nil, desc))
+	got := render(matchCard(matchWords("brot"), "Sonntag", nil, nil, desc))
 	want := "description | description: … [Brot] und viel Geduld, bis der Teig weich ist und die Küche …"
 	if got != want {
 		t.Fatalf("\n got  %s\n want %s", got, want)
@@ -108,7 +125,7 @@ func TestExcerptCutsLongDescriptions(t *testing.T) {
 // A space wider than a byte before the find - a no-break space pasted from
 // the web - must not leave the excerpt starting inside it.
 func TestExcerptStartsAfterAWideSpace(t *testing.T) {
-	got := render(matchCard(matchWords(searchWords("brot")), "Sonntag", nil, nil, "Dazu Brotscheiben reichen."))
+	got := render(matchCard(matchWords("brot"), "Sonntag", nil, nil, "Dazu Brotscheiben reichen."))
 	want := "description | description: … [Brot]scheiben reichen."
 	if got != want {
 		t.Fatalf("\n got  %s\n want %s", got, want)

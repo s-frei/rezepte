@@ -159,7 +159,7 @@ func (s *Service) listPantry(ctx context.Context, p ListParams, chips []PantryIt
 	if err != nil {
 		return Page{}, err
 	}
-	if err := s.matchCards(ctx, items, rows, searchWords(p.Query), names); err != nil {
+	if err := s.matchCards(ctx, items, rows, p.Query, names); err != nil {
 		return Page{}, err
 	}
 	for i, r := range pageRanks {
