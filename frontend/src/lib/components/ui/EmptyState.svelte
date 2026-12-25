@@ -36,7 +36,7 @@
 	<h2 class="max-w-full font-display text-empty-title font-medium wrap-break-word hyphenate-words">
 		{title}
 	</h2>
-	<p class="max-w-sm text-body text-text-muted">{text}</p>
+	<p class="max-w-sm text-body text-pretty text-text-muted">{text}</p>
 	<!-- On a phone the ways out fill the text's measure: side by side when
 	     they fit, else one per line, never one stranded beside nothing. -->
 	<div

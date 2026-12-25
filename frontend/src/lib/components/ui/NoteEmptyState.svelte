@@ -33,10 +33,12 @@
 <!-- An empty page that explains itself: a mascot pose on a small stack of
      pages beside a taped note, whose rows are the steps that fill the page.
      `data-empty`: the recipe overview's glide names it, so it crosses over
-     with the cards it replaces. -->
+     with the cards it replaces. Below 390px everything stands a little
+     closer, so the button clears the bottom bar of a 360x780 phone, and
+     below 360px closer again, for a 320x780 one. -->
 <div
 	data-empty
-	class="mx-auto grid max-w-md grid-cols-[minmax(0,1fr)] pt-11 md:max-w-none md:grid-cols-[15rem_24rem] md:items-center md:justify-center md:gap-12 md:pt-7 lg:grid-cols-[280px_24rem] lg:gap-16"
+	class="mx-auto grid max-w-md grid-cols-[minmax(0,1fr)] pt-11 max-[390px]:pt-9 max-[360px]:pt-4 md:max-w-none md:grid-cols-[15rem_24rem] md:items-center md:justify-center md:gap-12 md:pt-7 lg:grid-cols-[280px_24rem] lg:gap-16"
 >
 	<div class="art relative z-10">
 		<span class="page page-back" aria-hidden="true"></span>
@@ -55,19 +57,19 @@
 	</div>
 
 	<div
-		class="note @container relative w-full rounded-t-md rounded-b-xl bg-surface px-5 pt-6.5 pb-4.5 shadow-lift md:px-6 md:pt-7.5 md:pb-5.5"
+		class="note @container relative w-full rounded-t-md rounded-b-xl bg-surface px-5 pt-6.5 pb-4.5 shadow-lift max-[390px]:pt-5 max-[360px]:pt-4 md:px-6 md:pt-7.5 md:pb-5.5"
 	>
 		<span class="tape" aria-hidden="true"></span>
 		<span class="art-room" aria-hidden="true"></span>
 		<h2
-			class="pb-3 font-display text-heading leading-tight font-medium text-balance [hyphenate-limit-chars:6_3_3] min-[360px]:text-heading-lg md:text-empty-title @max-[12rem]:hyphens-auto"
+			class="pb-3 font-display text-heading leading-tight font-medium text-balance [hyphenate-limit-chars:6_3_3] max-[390px]:pb-2 min-[360px]:text-heading-lg md:text-empty-title @max-[12rem]:hyphens-auto"
 		>
 			{title}
 		</h2>
 		<ol>
 			{#each steps as [step, hint], i (i)}
 				<li
-					class="step flex items-start gap-3 border-t border-dashed border-border py-2 md:py-2.5"
+					class="step flex items-start gap-3 border-t border-dashed border-border py-2 max-[390px]:py-1.5 max-[360px]:py-0.5 md:py-2.5"
 					style:--i={i}
 				>
 					{#if todo}
@@ -85,9 +87,10 @@
 		</ol>
 		{#if children}
 			<!-- Actions at a card's end, as in a dialog: content-sized at the end
-			     from md; below it they share the line and wrap when it is short. -->
+			     from md; below it they share the line, and where that is short
+			     the main one, the last, stands on top, clear of the bottom bar. -->
 			<div
-				class="cta mt-4.5 flex flex-wrap gap-2.5 *:max-md:flex-1 md:justify-end {barAction
+				class="cta mt-4.5 flex flex-wrap-reverse gap-2.5 max-[390px]:mt-3 max-[360px]:mt-1.5 max-[360px]:gap-1.5 *:max-md:flex-1 md:justify-end {barAction
 					? 'max-md:hidden'
 					: ''}"
 			>
@@ -136,18 +139,32 @@
 			justify-self: end;
 			align-self: start;
 			/* 41% of the note, so a 320px phone keeps room for the title's
-			   longest word beside it; 128px from a 360px phone up. */
+			   longest word beside it; 128px from a 390px phone up. */
 			width: min(128px, 41%);
 			margin: -40px -6px 0 0;
 		}
 		.art-room {
 			display: block;
 			float: right;
-			/* The painting reaches 122px into the note from its end edge and
+			/* The painting reaches 126px into the note from its end edge and
 			   about 97px down from its top; the note's padding (20px and 26px)
-			   is already off both. */
-			width: min(104px, 38%);
+			   is already off both, and the title keeps 10px of air. */
+			width: min(116px, 40%);
 			height: 74px;
+		}
+		@media (max-width: 389.98px) {
+			.art {
+				width: min(120px, 41%);
+			}
+			.art-room {
+				width: min(108px, 40%);
+				height: 72px;
+			}
+		}
+		@media (max-width: 359.98px) {
+			.art-room {
+				height: 68px;
+			}
 		}
 		/* The steps start below the painting, never in a sliver beside it. */
 		ol {

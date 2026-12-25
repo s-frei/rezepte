@@ -601,6 +601,75 @@ test('an instance without collections says how to start', async ({ page }) => {
 	await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toBeVisible();
 });
 
+for (const locale of ['en', 'de'] as const) {
+	test(`an empty overview keeps clear of the phone's bar and the mascot: ${locale}`, async ({
+		page
+	}) => {
+		await page.route('**/api/v1/auth/me', async (route) => {
+			const response = await route.fetch();
+			await route.fulfill({ response, json: { ...(await response.json()), locale } });
+		});
+		await page
+			.context()
+			.addCookies([{ name: 'PARAGLIDE_LOCALE', value: locale, url: new URL(page.url()).origin }]);
+		await page.route(/\/api\/v1\/(collections|recipes)(\?|$)/, (route) =>
+			route.fulfill({ json: { items: [], page: 1, limit: 24, total: 0 } })
+		);
+		await page.route(/\/api\/v1\/tags(\?|$)/, (route) => route.fulfill({ json: { items: [] } }));
+		for (const [path, target] of [
+			['/?scope=collections', '/collections/new'],
+			['/', '/recipes/new']
+		]) {
+			for (const [width, height] of [
+				[320, 780],
+				[360, 780],
+				[390, 844],
+				[412, 915],
+				// Last: a reload keeps its scroll.
+				[320, 568]
+			]) {
+				const at = `${path} at ${width}x${height}`;
+				await page.setViewportSize({ width, height });
+				await page.goto(path);
+				const note = page.locator('main [data-empty]');
+				await expect(note.getByRole('heading')).toBeVisible();
+				await expect(page.locator('html')).toHaveAttribute('lang', locale);
+				// The smallest phone scrolls to the button, the others show it at once.
+				if (height === 568) await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+				const bar = (await page.locator('[data-bottom-nav]').boundingBox())!;
+				await expect(note.locator(`a[href="${target}"]`)).toBeVisible();
+				// Every action, where a second one stands under the first too.
+				const actions = note.locator('.cta');
+				await expect
+					.poll(async () => {
+						const box = (await actions.boundingBox())!;
+						return bar.y - (box.y + box.height);
+					}, at)
+					.toBeGreaterThanOrEqual(8);
+
+				// At the end of the page the whole note is clear, a second button too.
+				await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+				await expect
+					.poll(async () => {
+						const box = (await note.locator('.note').boundingBox())!;
+						return bar.y - (box.y + box.height);
+					}, at)
+					.toBeGreaterThanOrEqual(0);
+
+				// The words, not the heading's box, against the mascot's photo.
+				const gap = await note.evaluate((el) => {
+					const words = document.createRange();
+					words.selectNodeContents(el.querySelector('h2')!);
+					const photo = el.querySelector('.art')!.getBoundingClientRect();
+					const beside = [...words.getClientRects()].filter((r) => r.top < photo.bottom);
+					return photo.left - Math.max(...beside.map((r) => r.right));
+				});
+				expect(gap, at).toBeGreaterThanOrEqual(8);
+			}
+		}
+	});
+}
+
 test(
 	'the collections scope makes collections from the top bar',
 	{ tag: '@desktop-only' },
