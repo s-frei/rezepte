@@ -39,7 +39,8 @@
 		access={{
 			canChangePolicy: recipe.canChangePolicy,
 			isAuthor: recipe.createdBy.id === session.user?.id,
-			authorName: recipe.createdBy.displayName
+			authorName: recipe.createdBy.displayName,
+			lockedByDefault: data.settings?.recipesLockedByDefault
 		}}
 		heading={m.editor_title_edit()}
 		cancelHref={resolve('/recipes/[slug]', { slug: recipe.slug })}

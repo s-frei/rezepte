@@ -57,6 +57,24 @@ test(
 	}
 );
 
+// The Default tile's hint is longest here: were it to grow after the jump,
+// the page would end lower than it was scrolled.
+test(
+	'opens at the steps section while only authors edit',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		await page.route('**/api/v1/settings', async (route) => {
+			const response = await route.fetch();
+			const settings = await response.json();
+			await route.fulfill({ response, json: { ...settings, recipesLockedByDefault: true } });
+		});
+		await openSparse(page, 'steps');
+		await expect(page.getByRole('textbox', { name: 'Step 1' })).toBeFocused();
+		await expect(page.getByText('right now only you and admins may edit.')).toBeVisible();
+		await expectAtTop(page, 'steps');
+	}
+);
+
 test('opens at the images section with its dropzone focused', async ({ page }) => {
 	await openSparse(page, 'images');
 	await expect(page.getByLabel('Choose photos')).toBeFocused();

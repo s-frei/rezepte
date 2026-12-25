@@ -97,7 +97,12 @@
 			'id' | 'slug' | 'images' | 'createdBy' | 'updatedBy' | 'favorite' | 'tasty' | 'tastyCount'
 		>;
 		/** Set when editing an existing recipe; absent means the caller is creating it and is its author. */
-		access?: { canChangePolicy: boolean; isAuthor: boolean; authorName: string };
+		access?: {
+			canChangePolicy: boolean;
+			isAuthor: boolean;
+			authorName: string;
+			lockedByDefault?: boolean;
+		};
 		/**
 		 * Performs the create or update call; `pendingFiles` is non-empty only
 		 * for a new recipe with queued images. A step's photo link to a queued
@@ -919,6 +924,7 @@
 					canChange={access?.canChangePolicy ?? true}
 					isAuthor={access?.isAuthor ?? true}
 					authorName={access?.authorName ?? ''}
+					lockedByDefault={access?.lockedByDefault}
 					setting="recipesLockedByDefault"
 					copy={recipePolicyCopy()}
 				/>

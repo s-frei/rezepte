@@ -15,6 +15,7 @@
 		isAuthor,
 		authorName,
 		setting,
+		lockedByDefault = null,
 		copy
 	}: {
 		policy: EditPolicy;
@@ -25,16 +26,18 @@
 		authorName: string;
 		/** The instance-wide switch "Default" follows for this kind of thing. */
 		setting: keyof Pick<Settings, 'recipesLockedByDefault' | 'collectionsLockedByDefault'>;
+		/** That switch's state where the page loaded it; asked for here otherwise. */
+		lockedByDefault?: boolean | null;
 		/** The sentences about the thing guarded: `recipePolicyCopy()` or `collectionPolicyCopy()`. */
 		copy: PolicyCopy;
 	} = $props();
 
 	const id = $props.id();
 
-	// What "Default" means right now. Unknown until loaded, and on a failed
-	// load: the hint then says only that it follows the instance-wide setting.
-	let lockedByDefault = $state<boolean | null>(null);
+	// Unknown until loaded, and on a failed load, the hint says only that
+	// "Default" follows the instance-wide setting.
 	onMount(() => {
+		if (lockedByDefault !== null) return;
 		getSettings()
 			.then((settings) => (lockedByDefault = settings[setting]))
 			.catch(() => {});

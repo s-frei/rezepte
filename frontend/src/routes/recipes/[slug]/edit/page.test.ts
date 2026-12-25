@@ -7,6 +7,8 @@ const loadRecipeBySlug = vi.fn();
 vi.mock('#lib/recipe/load.js', () => ({
 	loadRecipeBySlug: (slug: string) => loadRecipeBySlug(slug)
 }));
+const getSettings = vi.fn();
+vi.mock('#lib/api/settings.js', () => ({ getSettings: () => getSettings() }));
 vi.mock('$app/paths', () => ({
 	resolve: (route: string, params: { slug: string }) => route.replace('[slug]', params.slug)
 }));
@@ -23,6 +25,7 @@ function recipe(canEdit: boolean): Pick<Recipe, 'slug' | 'canEdit'> {
 
 beforeEach(() => {
 	loadRecipeBySlug.mockReset();
+	getSettings.mockReset().mockResolvedValue({ recipesLockedByDefault: true });
 });
 
 describe('edit route load', () => {
@@ -36,10 +39,20 @@ describe('edit route load', () => {
 		expect(error).toMatchObject({ status: 307, location: '/recipes/zitronen-tarte' });
 	});
 
-	it('hands the recipe to the editor for someone who may edit', async () => {
+	it('hands the recipe and the settings to the editor for someone who may edit', async () => {
 		const loaded = recipe(true);
 		loadRecipeBySlug.mockResolvedValue(loaded);
-		await expect(run('zitronen-tarte')).resolves.toEqual({ recipe: loaded });
+		await expect(run('zitronen-tarte')).resolves.toEqual({
+			recipe: loaded,
+			settings: { recipesLockedByDefault: true }
+		});
 		expect(loadRecipeBySlug).toHaveBeenCalledWith('zitronen-tarte');
+	});
+
+	it('opens the editor without the settings when they fail to load', async () => {
+		const loaded = recipe(true);
+		loadRecipeBySlug.mockResolvedValue(loaded);
+		getSettings.mockRejectedValue(new Error('offline'));
+		await expect(run('zitronen-tarte')).resolves.toEqual({ recipe: loaded, settings: null });
 	});
 });
