@@ -1,6 +1,7 @@
 package ingredient
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -36,4 +37,52 @@ func lastWord(key string) string {
 
 func oneLongWord(key string) bool {
 	return utf8.RuneCountInString(key) >= 4 && !strings.ContainsAny(key, " -")
+}
+
+// Index finds the keys Covers pairs with a key without comparing them all.
+type Index struct {
+	keys map[string]bool
+	ends map[string][]string // the keys a name ends, by that name
+}
+
+// NewIndex indexes distinct keys.
+func NewIndex(keys []string) Index {
+	x := Index{keys: make(map[string]bool, len(keys)), ends: map[string][]string{}}
+	for _, key := range keys {
+		x.keys[key] = true
+		for _, end := range endings(key) {
+			x.ends[end] = append(x.ends[end], key)
+		}
+	}
+	return x
+}
+
+// Covered returns the indexed keys k with Covers(key, k), sorted.
+func (x Index) Covered(key string) []string {
+	covered := slices.Clone(x.ends[key])
+	for _, k := range append(endings(key), key) {
+		if x.keys[k] {
+			covered = append(covered, k)
+		}
+	}
+	slices.Sort(covered)
+	return slices.Compact(covered)
+}
+
+// endings returns every name that covers key as its end, by the rule of
+// Covers: its last word, and what of at least four runes ends that word.
+func endings(key string) []string {
+	w := lastWord(key)
+	if w == "" {
+		return nil
+	}
+	out := []string{w}
+	runes := utf8.RuneCountInString(w)
+	for i := range w {
+		if i > 0 && runes >= 4 {
+			out = append(out, w[i:])
+		}
+		runes--
+	}
+	return out
 }

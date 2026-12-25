@@ -39,7 +39,7 @@ A reader picks the ingredients they have as chips in the overview's search field
 
 **A suggestion leaves the list only when it is a chip itself** (`notChips` in `frontend/src/lib/recipe/ticks.ts`). It reads "ticked" when a tick covers its key (`tickCovers`), compared by key, never by the lower-cased name, which is not the key of a plural.
 
-**The suggestions are the names in use.** `GET /api/v1/ingredients?q=` (`list-ingredients`, `recipes:read`) groups names by key, names a group by its most frequent spelling, counts distinct recipes and lists up to three other covered names as `also`. It matches `q` at the start of any folded word, first-word matches first. The overview needs the empty text's names on every visit: `mostUsedIngredients` asks once per page load, and after this browser wrote a recipe.
+**The suggestions are the names in use.** `GET /api/v1/ingredients?q=` (`list-ingredients`, `recipes:read`) groups names by key, names a group by its most frequent spelling, counts distinct recipes and lists up to three other covered names as `also`. It matches `q` at the start of any folded word, first-word matches first. `ingredient.Index` pairs the keys, never each with each: that took seconds at 2,000 recipes. The overview needs the empty text's names on every visit: `mostUsedIngredients` asks once per page load, and after this browser wrote a recipe.
 
 **An empty result says what emptied it** (`empty_pantry_text`, `empty_pantry`, `empty_pantry_none`). Its buttons hand the focus to the search field through `SearchBar`'s exported `focus`, since the button unmounts with the empty state.
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/s-frei/rezepte/service/internal/db"
+	"github.com/s-frei/rezepte/service/internal/db/sqlc"
 	"github.com/s-frei/rezepte/service/internal/ingredient"
 )
 
@@ -28,7 +29,7 @@ type IngredientSuggestion struct {
 // with q (folded), the names starting with q as a whole first, then the most
 // used. limit is clamped to 1..50, 10 when unset.
 //
-// ponytail: reads every ingredient name per call and pairs keys in O(keys²); fine at a small instance's scale, cache or index if instances grow to thousands of recipes.
+// ponytail: reads every ingredient name per call; cache them if instances grow to tens of thousands of recipes.
 func (s *Service) IngredientSuggestions(ctx context.Context, q string, limit int) ([]IngredientSuggestion, error) {
 	if limit <= 0 {
 		limit = 10
@@ -38,6 +39,10 @@ func (s *Service) IngredientSuggestions(ctx context.Context, q string, limit int
 	if err != nil {
 		return nil, fmt.Errorf("list ingredient names: %w", err)
 	}
+	return suggestions(rows, q, limit), nil
+}
+
+func suggestions(rows []sqlc.ListIngredientNamesRow, q string, limit int) []IngredientSuggestion {
 	type group struct {
 		spellings map[string]int
 		recipes   map[string]bool
@@ -68,6 +73,7 @@ func (s *Service) IngredientSuggestions(ctx context.Context, q string, limit int
 		keys = append(keys, key)
 	}
 	slices.Sort(keys) // a stable order for ties
+	index := ingredient.NewIndex(keys)
 
 	fq := db.FoldWords(q)
 	type hit struct {
@@ -94,10 +100,7 @@ func (s *Service) IngredientSuggestions(ctx context.Context, q string, limit int
 			n    int
 		}
 		var others []other
-		for _, k2 := range keys {
-			if !ingredient.Covers(key, k2) {
-				continue
-			}
+		for _, k2 := range index.Covered(key) {
 			for id := range groups[k2].recipes {
 				covered[id] = true
 			}
@@ -125,5 +128,5 @@ func (s *Service) IngredientSuggestions(ctx context.Context, q string, limit int
 	for _, h := range hits[:min(limit, len(hits))] {
 		out = append(out, h.IngredientSuggestion)
 	}
-	return out, nil
+	return out
 }
