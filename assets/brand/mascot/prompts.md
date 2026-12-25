@@ -102,6 +102,14 @@ For the recipe overview while the instance holds no recipe (`NoteEmptyState` on 
 
 > Edit this illustration and keep everything else exactly the same: same cookbook character, same face on the front cover, same expression, same raised right hand holding the little pencil, same lifted lower-right corner of the cover showing blank cream pages, same sage-green ribbon, same colors, same vintage gouache style with dark ink outline, same flat cream background #f4ede2 edge to edge, same framing. Two changes only: (1) remove the wooden spoon completely; (2) the other arm now reaches across in front of the body and its hand holds the lifted lower-right corner of its own cover, clearly peeling the cover open by itself so the blank pages beneath are visible. Only that one corner is open; the left side of the book stays closed. The pages are blank. No text, no letters, no scribbles, no symbols, no blush, no sparkle highlights.
 
+## The empty collection pose
+
+### `rezepte-mascot-collection-original.jpg`
+
+For the collections while there is none, and for a collection without a recipe (`NoteEmptyState` on `/?scope=collections` and `/collections/<slug>`). An edit of `rezepte-mascot-original.jpg` (`inputImagePaths`), `generate_image` of `mcp-image`, `aspectRatio` `1:1`, `imageSize` `2K`, `category` `illustration`, `maintainCharacterConsistency: true`, shown with its ground as a card like the shopping pose.
+
+> Edit this illustration and keep the same cookbook character exactly: same book, same amber-brown cover with the SAME FACE ON THE FRONT COVER, same sage-green ribbon bookmark, same cream pages, same vintage-cookbook gouache style with dark ink outline, same flat cream background #f4ede2 edge to edge, same framing (full figure and prop together, centered, about 80% of the square). Change only the pose and props: the character stands beside a small open wooden recipe card box on the floor, holding a few cream index cards with two or three plain tab dividers, and with one hand lifts one large blank cream card up out of the box, looking at it happily. The other arm rests relaxed on its hip. Exactly two arms and two legs. Bold simple shapes, clear silhouette, readable at small size. Expression: delighted, warm lopsided grin. No wooden spoon. No text, no letters, no lines or scribbles on the cards, no symbols, no blush, no sparkle highlights. Soft contact shadow.
+
 ## The "Who's cooking?" pose
 
 ### `rezepte-mascot-switch-hat-original.jpg`

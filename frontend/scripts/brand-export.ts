@@ -134,8 +134,8 @@ async function kitchen(): Promise<Buffer> {
 }
 
 // The mascot's poses (the error page's two, the dead public link's, one each
-// for the empty shopping lists, the empty recipe overview and the empty week
-// plan):
+// for the empty shopping lists, the empty recipe overview, the empty
+// collection moments and the empty week plan):
 // each painting square, at twice the 320px a page shows it at, its ground
 // moved onto the app's background so the box around it melts into the page
 // and only its hairline shows.
@@ -145,6 +145,7 @@ export const POSES = [
 	'link-expired',
 	'shopping',
 	'first-recipe',
+	'collection',
 	'plan'
 ] as const;
 export const POSE_SIZE = 640;

@@ -30,7 +30,8 @@ export const shell = $state<{
 	/** The breadcrumb's parent, a link before it ("Wochenpläne · Haushalt"). Reset like `breadcrumb`. */
 	parent?: { href: string; label: string };
 	actions?: Snippet;
-	add?: { label: string; open: () => void; readonly expanded: boolean };
+	add?: { label: string; open: () => void; readonly expanded?: boolean };
+	first?: { label: string; hint: string; disabled: boolean; open: () => void };
 	fold: 0 | 1 | 2;
 }>({
 	breadcrumb: undefined,
@@ -39,9 +40,15 @@ export const shell = $state<{
 	/**
 	 * What a phone's "+" does on this page instead of opening the new-things
 	 * sheet: its name, what it opens and whether that is open (a getter, so
-	 * the button follows the page's state). Reset like `actions`.
+	 * the button follows the page's state; left out when it opens a page, not
+	 * a dialog). Reset like `actions`.
 	 */
 	add: undefined,
+	/**
+	 * What the new-things sheet offers first on this page, above its usual
+	 * ways: an opened collection takes recipes there. Reset like `actions`.
+	 */
+	first: undefined,
 	/**
 	 * How far the top bar's actions have folded to fit beside its centered
 	 * places: 1 drops the import's label, 2 the new one's too. The top bar
@@ -174,6 +181,18 @@ export const NAV_PLACES: Record<string, NavPlace | null> = {
 export function navPlace(routeId: string | null, hasError: boolean): NavPlace | null {
 	if (hasError || routeId === null) return null;
 	return NAV_PLACES[routeId] ?? null;
+}
+
+/**
+ * Whether the reader is among the collections: the overview switched to them,
+ * or a collection's own page. The bars' "new" makes a collection there.
+ */
+export function inCollections(
+	routeId: string | null,
+	url: { searchParams: Pick<URLSearchParams, 'get'> }
+): boolean {
+	if (routeId === '/') return url.searchParams.get('scope') === 'collections';
+	return routeId?.startsWith('/collections/') ?? false;
 }
 
 /** The two sides of the lists place: the shopping lists and the week's meal plan. */

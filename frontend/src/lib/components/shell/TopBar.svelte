@@ -3,6 +3,7 @@
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import ClipboardPenLine from '@lucide/svelte/icons/clipboard-pen-line';
+	import LibraryBig from '@lucide/svelte/icons/library-big';
 	import NotebookPen from '@lucide/svelte/icons/notebook-pen';
 	import ShoppingBasket from '@lucide/svelte/icons/shopping-basket';
 	import { flushSync } from 'svelte';
@@ -13,7 +14,7 @@
 	import { listImport, startList } from '#lib/shopping/new-list.svelte.js';
 	import { invitations, invitationsLabel } from '#lib/shopping/invitations.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { navPlace, shell } from '#lib/shell.svelte.js';
+	import { inCollections, navPlace, shell } from '#lib/shell.svelte.js';
 	import ActionTicket from './ActionTicket.svelte';
 	import UserMenu from './UserMenu.svelte';
 
@@ -33,11 +34,15 @@
 		page.route.id === '/lists' || page.route.id === '/plans' ? undefined : shell.breadcrumb
 	);
 	// The actions make something new where the segments say you are: a
-	// recipe, or on the lists a list - as the phone's "+" does. The week
-	// brings its own ("Eintragen") through `shell.actions`.
+	// recipe, a collection among those, or on the lists a list - as the
+	// phone's "+" does. The week brings its own ("Eintragen") through
+	// `shell.actions`.
 	const lists = $derived(place === 'lists');
 	const importLabel = $derived(lists ? m.list_import_title() : m.overview_import());
-	const newLabel = $derived(lists ? m.lists_new() : m.overview_new_recipe());
+	const collections = $derived(inCollections(page.route.id, page.url));
+	const newLabel = $derived(
+		lists ? m.lists_new() : collections ? m.collection_new_title() : m.overview_new_recipe()
+	);
 
 	const segment =
 		'inline-flex h-8 items-center gap-2 rounded-pill px-4 text-body-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
@@ -71,7 +76,7 @@
 	// Another label, or a page's own actions, has another width: measured
 	// afresh, labeled first.
 	$effect(() => {
-		void lists;
+		void newLabel;
 		void shell.actions;
 		shell.fold = 0;
 		widths = [0, 0];
@@ -177,8 +182,8 @@
 					{importLabel}
 					onimport={() => (lists ? (listImport.open = true) : openImport())}
 					{newLabel}
-					newIcon={lists ? ClipboardPenLine : NotebookPen}
-					newHref={lists ? undefined : resolve('/recipes/new')}
+					newIcon={lists ? ClipboardPenLine : collections ? LibraryBig : NotebookPen}
+					newHref={lists ? undefined : resolve(collections ? '/collections/new' : '/recipes/new')}
 					onnew={lists ? startList : undefined}
 					fold={shell.fold}
 				/>

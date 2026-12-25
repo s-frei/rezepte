@@ -7,12 +7,13 @@
 	import { flushSync } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { prefersReducedMotion } from 'svelte/motion';
-	import { afterNavigate } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { invitations } from '#lib/shopping/invitations.svelte.js';
 	import { palette } from '#lib/palette.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { bottomNav, placeHref, shell, type NavPlace } from '#lib/shell.svelte.js';
+	import { bottomNav, inCollections, placeHref, shell, type NavPlace } from '#lib/shell.svelte.js';
 	import { docked } from './nav-scroll';
 	import NewSheet from './NewSheet.svelte';
 	import YouSheet from './YouSheet.svelte';
@@ -49,10 +50,25 @@
 		bottomNav.still = false;
 	});
 
+	const collections = $derived(inCollections(page.route.id, page.url));
+	// What "+" does without the sheet: the page's own action, or among the
+	// collections a new one, unless the page has something to offer first.
+	const add = $derived(
+		shell.add ??
+			(collections && !shell.first
+				? {
+						label: m.collection_new_title(),
+						open: () => void goto(resolve('/collections/new')),
+						expanded: undefined
+					}
+				: undefined)
+	);
+
 	// On the overview, a tap while reading goes back to the top and keeps the
-	// search and filters; only a tap at the top starts over at `/`.
+	// search and filters; only a tap at the top starts over at `/`. From an
+	// opened collection it always leads there.
 	function onRecipes(event: MouseEvent) {
-		if (place !== 'recipes' || window.scrollY === 0) return;
+		if (page.route.id !== '/' || window.scrollY === 0) return;
 		event.preventDefault();
 		window.scrollTo({ top: 0, behavior: prefersReducedMotion.current ? 'auto' : 'smooth' });
 	}
@@ -155,10 +171,10 @@
 	</nav>
 	<button
 		type="button"
-		aria-label={shell.add?.label ?? (place === 'lists' ? m.lists_new() : m.nav_new())}
-		aria-haspopup="dialog"
-		aria-expanded={shell.add ? shell.add.expanded : newOpen}
-		onclick={() => (shell.add ? shell.add.open() : (newOpen = true))}
+		aria-label={add?.label ?? (place === 'lists' ? m.lists_new() : m.nav_new())}
+		aria-haspopup={add && add.expanded === undefined ? undefined : 'dialog'}
+		aria-expanded={add ? add.expanded : newOpen}
+		onclick={() => (add ? add.open() : (newOpen = true))}
 		ontouchstart={() => {}}
 		class="group ml-1.5 flex size-12 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-cta ring-2 ring-surface transition-transform duration-300 ease-spring [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary active:scale-[.88] active:duration-100 active:ease-glide motion-reduce:transition-none motion-reduce:active:scale-100"
 	>
@@ -176,4 +192,4 @@
 </div>
 
 <YouSheet bind:open={youOpen} />
-<NewSheet bind:open={newOpen} lists={place === 'lists'} />
+<NewSheet bind:open={newOpen} lists={place === 'lists'} {collections} />

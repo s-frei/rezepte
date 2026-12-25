@@ -44,13 +44,13 @@ This page owns the shell around every page: `AppShell`, `TopBar`, `BottomNav`, a
 
 ## Phone bottom nav
 
-**`BottomNav.svelte` is one bar: Recipes, Shopping & plans, Search (the command palette), You (the You sheet), and New at its end.** New opens `NewSheet` with the ways to something new where you are: writing, importing or scanning a recipe, or on the lists writing or importing a list, named "New list" as the empty lists' note button it stands in for. **Icons only, no printed word**, so no language can squeeze it; the names are the accessible names. You is a line icon, never the person's circle, so the bar reads as one set.
+**`BottomNav.svelte` is one bar: Recipes, Shopping & plans, Search (the command palette), You (the You sheet), and New at its end.** New opens `NewSheet`: write, import or scan a recipe, or on the lists write or import a list, named "New list". `shell.first` puts a page's own entry above them, as an opened collection does, with "New collection" for writing. **Icons only, no printed word**, so no language can squeeze it; the names are the accessible names. You is a line icon, never the person's circle, so the bar reads as one set.
 
 **The current place is one `bg-accent` pill, moved by slot.** An open Search or You sheet takes it and gives it back on close. `aria-current="page"` marks the page; on settings You carries `aria-current="true"`, since it opens a sheet rather than being the page.
 
 **The bar floats at the top of a page and docks past `DOCK_AT`** (`docked` in `frontend/src/lib/components/shell/nav-scroll.ts`). It always has the docked size and floating is that bar scaled and lifted, so the move animates only transforms, radius, border color and shadow. Animating `left`, `bottom` or `height` lays the page out every frame and stutters on an iPhone. It uses `rounded-dock`, not `rounded-pill`, because 9999px cannot ease into a small radius, and `bg-surface` with a hairline, which carries the edge in dark.
 
-**The bar steps aside while a text field outside a dialog has focus** (`isField` in `frontend/src/lib/components/shell/typing.ts`) and publishes `docked` and `still` in `bottomNav` (`#lib/shell.svelte.ts`), which the timer player above it reads to stay with it. A tap on Recipes on the overview scrolls to the top and keeps search and filters; only a tap at the top goes to `/` and starts over.
+**The bar steps aside while a text field outside a dialog has focus** (`isField` in `frontend/src/lib/components/shell/typing.ts`) and publishes `docked` and `still` in `bottomNav` (`#lib/shell.svelte.ts`), which the timer player above it reads to stay with it. A tap on Recipes on the overview scrolls to the top and keeps search and filters; only a tap at the top, or on another page, goes to `/`.
 
 **`env(safe-area-inset-bottom)` stays 0**, because `viewport-fit=cover` would reach every page and push the landscape desktop layout under the notch. `main` keeps room for the bar (`AppShell`), and a sheet's foot pads itself.
 

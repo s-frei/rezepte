@@ -6,6 +6,7 @@
 		title,
 		steps,
 		barAction = false,
+		todo = true,
 		children
 	}: {
 		/** A mascot pose from `$brand/lockups`, 640px square on the app's ground. */
@@ -19,8 +20,13 @@
 		 * pushed the note under the bar.
 		 */
 		barAction?: boolean;
-		/** The actions at the note's end. */
-		children: Snippet;
+		/**
+		 * The steps as a to-do list with a circle to tick. Off for a reader
+		 * who cannot do them: plain lines that only explain.
+		 */
+		todo?: boolean;
+		/** The actions at the note's end; a reader who can do nothing here gets none. */
+		children?: Snippet;
 	} = $props();
 </script>
 
@@ -64,10 +70,12 @@
 					class="step flex items-start gap-3 border-t border-dashed border-border py-2 md:py-2.5"
 					style:--i={i}
 				>
-					<span
-						aria-hidden="true"
-						class="mt-0.5 size-4.5 shrink-0 rounded-full border-2 border-handle"
-					></span>
+					{#if todo}
+						<span
+							aria-hidden="true"
+							class="tick mt-0.5 size-4.5 shrink-0 rounded-full border-2 border-handle"
+						></span>
+					{/if}
 					<span class="min-w-0 text-body text-text">
 						{step}
 						<span class="block text-body-sm text-pretty text-text-muted">{hint}</span>
@@ -75,15 +83,17 @@
 				</li>
 			{/each}
 		</ol>
-		<!-- Actions at a card's end, as in a dialog: content-sized at the end
-		     from md; below it they share the line and wrap when it is short. -->
-		<div
-			class="cta mt-4.5 flex flex-wrap gap-2.5 *:max-md:flex-1 md:justify-end {barAction
-				? 'max-md:hidden'
-				: ''}"
-		>
-			{@render children()}
-		</div>
+		{#if children}
+			<!-- Actions at a card's end, as in a dialog: content-sized at the end
+			     from md; below it they share the line and wrap when it is short. -->
+			<div
+				class="cta mt-4.5 flex flex-wrap gap-2.5 *:max-md:flex-1 md:justify-end {barAction
+					? 'max-md:hidden'
+					: ''}"
+			>
+				{@render children()}
+			</div>
+		{/if}
 	</div>
 </div>
 
@@ -199,7 +209,7 @@
 		.step {
 			animation: write 520ms calc(750ms + var(--i) * 160ms) var(--ease-glide) both;
 		}
-		.step > span:first-child {
+		.tick {
 			animation: pop 360ms calc(750ms + var(--i) * 160ms) var(--ease-spring) both;
 		}
 		.cta {

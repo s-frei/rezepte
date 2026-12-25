@@ -92,7 +92,8 @@
 		// The outline is an inset ring, not a border, so the pill keeps the
 		// width a borderless one has and a full footer row still fits.
 		cancel: 'bg-text/6 text-text ring-1 ring-handle ring-inset',
-		// The one control at a settings row's end: a pill on the paper, outlined
+		// The one control at a settings row's end, or a second action on a
+		// plate, whose color `secondary` has: a pill on the paper, outlined
 		// like `cancel` (an inset ring, so no width changes), since the paper
 		// alone barely parts from a surface-elevated card in either theme.
 		quiet: 'bg-background text-text ring-1 ring-handle ring-inset',

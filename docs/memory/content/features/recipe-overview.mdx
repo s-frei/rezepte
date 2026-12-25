@@ -76,7 +76,7 @@ The overview at `/` shows the recipe list as a grid and keeps the search, the fi
 
 **The overview restores its own scroll position.** The router restores the scroll the moment the page mounts, before `onMount`'s fetch has filled the grid, so the browser clamps it to the short page. The page's `snapshot` therefore keeps `scrollY` with the history entry, and `fetchPage` scrolls back to it (`restoreY`) once the first list is laid out.
 
-**The recipe's back button steps back to the overview rather than pushing a fresh `/`**, which would drop the filters; that is `leaveTo` ([Interaction rules](/architecture/design-app-shell#leaving-a-finished-page)). The e2e test `back from a recipe returns to the same place in the list` covers both halves.
+**The recipe's back button steps back to the overview or collection rather than pushing a fresh `/`**, which would drop the filters; that is `leaveTo` ([Interaction rules](/architecture/design-app-shell#leaving-a-finished-page)).
 
 ## Why it is this way
 

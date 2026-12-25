@@ -10,6 +10,14 @@ test('overview', async ({ page }, testInfo) => {
 	await shot(page, 'overview');
 });
 
+test('collection', async ({ page }, testInfo) => {
+	await prepare(page, testInfo, { login: true });
+	await page.goto('/collections/british-classics');
+	await expect(page.getByRole('heading', { level: 1, name: 'British classics' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 3, name: "Shepherd's Pie" })).toBeVisible();
+	await shot(page, 'collection');
+});
+
 // The banner is for phones only (InstallBanner.svelte), so the desktop
 // projects have nothing to show.
 test('install-banner', async ({ page }, testInfo) => {

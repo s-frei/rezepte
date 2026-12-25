@@ -7,6 +7,22 @@ What the browser shows of one [collection](/features/collections): its page at `
 
 ## How it works
 
+### The opened collection
+
+**`/collections/[slug]` shows the header and the recipe cards, nothing else** ([issue #13](https://github.com/s-frei/rezepte/issues/13)): no search, filter, sort or card-size control. The cards take the overview's size, since `RecipeGrid` reads `card-size.svelte.ts` itself, and lie in its masonry, so the collection's order is exact in the document and approximate across columns. An empty collection shows the overview's `NoteEmptyState`; anyone who may not edit gets its steps without circles or action.
+
+**Whoever may edit adds recipes in place.** "Add recipes" is the header's primary button, above a phone's fold also in an empty collection, and the first entry of the phone's "+" (`shell.first`). It opens `AddRecipesDialog`, and the page sends each pick with the one-recipe `PUT`, so the title, order and recipes others saved meanwhile stay. A pick whose recipe is gone is left out. Any other refusal ends the run; the dialog says how many went in and keeps the rest. It closes on a locked collection, and a deleted one leaves for the overview. The pages shown come back after the reload; the focus goes to the button, or to the first card once it is full.
+
+**The loader returns the collection and the first page of `listRecipes({ collection, sort: 'collection' })`**, so the cards come with the header. An unknown slug is the app's 404, there and in the editor, with a text of its own and a way back to the collections (`/?scope=collections`); the place in the bottom nav is the recipes'. "Load more" appends in memory. It goes through the overview's `appendPage` and `isLastPage` (`#lib/recipe/paging.ts`): a recipe moved across the page boundary shows once, and the newest reply's total ends the button and caps the pages asked for.
+
+**Back into a collection returns to the place in its cards**: the page's `snapshot` keeps how many pages were loaded and the scroll, loads them again and then scrolls, as the overview does. The page's own way back and a recipe's round arrow step back as well ([Leaving a finished page](/architecture/design-app-shell#leaving-a-finished-page)).
+
+**The header sits on a plate, and a heading line parts it from the cards**, or its picture reads as one more recipe. The plate is the overview search's surface (`plateSurface`, `#lib/ui/plate.ts`), the picture 4px inside it; Edit is a `quiet` button and the `…` circle matches it, since `secondary` has the plate's own color. The line is `HeadingLine` with the count, as over the overview, so the byline names the creator only. An empty collection has no line: its note says so.
+
+**`CollectionHeader.svelte` is the header alone; the page holds the running head, the line and the grid.** The picture is a `CollectionCover`, a 2:1 banner on a phone and 3:2 beside the text from `md`; `banner` loads it at once and, without a picture, leaves air around the shelf. The title shows in full, however long, and `CutText`'s `fit` sets it smaller when one word is wider than the line ([Layout](/architecture/design-layout)). Past 60 characters the header keeps the banner until `lg`, or the title would run far past the picture. From `md` the picture stretches to the text's height, up to 36rem.
+
+**The description folds with `FoldedText`**, to two lines on a phone and four from `md`, never to hide a single line. Open it keeps the line breaks typed in the editor; folded it leaves out the empty lines, so the cut's "…" always ends a line of text. The `Byline` has no trail here. Delete sits in a `…` menu beside Edit, with `canDelete` only. Byline and fold are the recipe page's, shared, not copied.
+
 ### The editor
 
 **`CollectionForm.svelte` is the recipe editor's sibling, built from its parts** for `/collections/new` and `/collections/[slug]/edit`: `EditorRail`, `EditorBar`, `SaveBar`, `SectionTracker`, `leaveGuard`, `EditingSection` with `collectionPolicyCopy()`. The sections keep the recipe editor's order: basics, picture, contents, and the editing rights last. It holds a `Draft` (`#lib/collections/draft.ts`) and sends the whole document on Save; `editPolicy` only from someone who may set it. The edit route's loader redirects to the collection without `canEdit`.

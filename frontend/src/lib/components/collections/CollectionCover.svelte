@@ -20,7 +20,7 @@
 		picture: CollectionPicture | null;
 		/**
 		 * A page's header: the large file, loaded at once, and air around the
-		 * shelf, where a thumbnail fills its frame.
+		 * shelf, which stands in the middle of a tall frame; a thumbnail's fills its own.
 		 */
 		banner?: boolean;
 		class?: string;
@@ -39,10 +39,10 @@
 	/>
 {:else}
 	<span
-		class="cloth cloth-3 flex shrink-0 items-end justify-center overflow-hidden text-primary {tintFor(
+		class="cloth cloth-3 flex shrink-0 justify-center overflow-hidden text-primary {tintFor(
 			collectionId
-		)} {banner ? 'px-10 py-4.5 md:py-7.5' : 'px-0.5 pb-0.5'} {className}"
+		)} {banner ? 'items-center px-10 py-4.5 md:py-7.5' : 'items-end px-0.5 pb-0.5'} {className}"
 	>
-		<CoverArt motif="shelf" class="w-full {banner ? 'h-full' : 'h-[78%]'}" />
+		<CoverArt motif="shelf" class="w-full {banner ? 'max-h-full' : 'h-[78%]'}" />
 	</span>
 {/if}

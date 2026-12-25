@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NAV_PLACES, navPlace } from './shell.svelte';
+import { inCollections, NAV_PLACES, navPlace } from './shell.svelte';
 
 /** Every page route's id, the way SvelteKit names it in `page.route.id`. */
 const routeIds = Object.keys(import.meta.glob('/src/routes/**/+page.svelte')).map(
@@ -41,5 +41,20 @@ describe('navPlace', () => {
 	it('every page route is in the nav table', () => {
 		expect(routeIds.length).toBeGreaterThan(10);
 		for (const id of routeIds) expect(Object.hasOwn(NAV_PLACES, id), id).toBe(true);
+	});
+});
+
+describe('inCollections', () => {
+	const at = (id: string | null, path: string) => inCollections(id, new URL(path, 'http://x'));
+
+	it('follows the switch on the overview', () => {
+		expect(at('/', '/')).toBe(false);
+		expect(at('/', '/?scope=collections&q=a')).toBe(true);
+	});
+
+	it('holds on every page of a collection and nowhere else', () => {
+		for (const id of routeIds.filter((id) => id !== '/'))
+			expect(at(id, '/'), id).toBe(id.startsWith('/collections'));
+		expect(at(null, '/collections/x/y')).toBe(false);
 	});
 });

@@ -54,6 +54,7 @@
 	import { missingAfterTicks } from '#lib/recipe/finds.js';
 	import { TypingRoom } from '#lib/recipe/typing-room.svelte.js';
 	import { coverMotifs, listedMotifs } from '#lib/recipe/motif.js';
+	import { appendPage, isLastPage } from '#lib/recipe/paging.js';
 	import { formatDay } from '#lib/recipe/format.js';
 	import { overviewViewState } from '#lib/recipe/overview-state.js';
 	import { ingredientKey } from '#lib/recipe/key.js';
@@ -491,18 +492,9 @@
 						arrival = false;
 					}, 1200);
 				}
-				// Pages are cut by offset: a recipe saved since an earlier page
-				// moves one onto the next, which would show it twice. It is
-				// then one card short of the total, so the last page, not the
-				// count, ends "Load more".
-				const shown = new Set(append ? items.map((recipe) => recipe.id) : []);
-				const fresh = fetched.filter(
-					(recipe, at) =>
-						!shown.has(recipe.id) && fetched.findIndex((other) => other.id === recipe.id) === at
-				);
-				items = append ? [...items, ...fresh] : fresh;
+				items = appendPage(append ? items : [], fetched);
 				total = result.total;
-				lastPage = result.page * result.limit >= result.total;
+				lastPage = isLastPage(result);
 				sections = result.sections;
 				pantrySections = result.pantry?.sections && {
 					counts: result.pantry.sections,

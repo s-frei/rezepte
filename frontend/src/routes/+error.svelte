@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { collectionsHref } from '#lib/collections/links.js';
 	import { page } from '$app/state';
 	import notFoundArt from '$brand/lockups/rezepte-mascot-not-found.webp?url';
 	import errorArt from '$brand/lockups/rezepte-mascot-error.webp?url';
@@ -13,6 +14,8 @@
 	// unknown path while the server is down is the latter (+layout.ts).
 	const unreachable = $derived(Boolean(page.data.unreachable));
 	const notFound = $derived(page.status === 404 && !unreachable);
+	// A missing collection, on its page or in its editor.
+	const collection = $derived(notFound && !!page.route.id?.startsWith('/collections/[slug]'));
 	const title = $derived(notFound ? m.error_not_found_title() : m.error_failed_title());
 	const label = $derived(unreachable ? m.error_offline() : m.error_code({ status: page.status }));
 </script>
@@ -25,7 +28,7 @@
      main landmark, else the shell's <main> is. -->
 <svelte:element
 	this={session.user ? 'div' : 'main'}
-	class="mx-auto grid max-w-4xl items-center justify-items-center gap-10 px-6 py-10 text-center md:grid-cols-[300px_25rem] md:justify-center md:justify-items-start md:gap-14 md:py-16 md:text-left {session.user
+	class="mx-auto grid max-w-4xl items-center justify-items-center gap-10 px-6 py-10 text-center md:grid-cols-[300px_minmax(0,25rem)] md:justify-center md:justify-items-start md:gap-14 md:py-16 md:text-left {session.user
 		? ''
 		: 'min-h-dvh content-center'}"
 >
@@ -43,7 +46,11 @@
 			{title}
 		</h1>
 		<p class="mt-3 max-w-sm text-body text-balance text-text-muted">
-			{notFound ? m.error_not_found_text() : m.error_failed_text()}
+			{#if collection}
+				{m.error_not_found_text_collection()}
+			{:else}
+				{notFound ? m.error_not_found_text() : m.error_failed_text()}
+			{/if}
 		</p>
 		<div class="mt-8 flex flex-wrap justify-center gap-3 md:justify-start">
 			{#if !notFound}
@@ -51,8 +58,11 @@
 			{/if}
 			<!-- With the server unreachable, the recipes would only fail again. -->
 			{#if !unreachable}
-				<Button variant={notFound ? 'primary' : 'secondary'} href={resolve('/')}>
-					{m.error_back_to_recipes()}
+				<Button
+					variant={notFound ? 'primary' : 'secondary'}
+					href={collection ? collectionsHref() : resolve('/')}
+				>
+					{collection ? m.collection_back() : m.error_back_to_recipes()}
 				</Button>
 			{/if}
 		</div>

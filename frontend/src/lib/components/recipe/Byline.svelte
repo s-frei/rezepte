@@ -18,10 +18,10 @@
 		person: Person;
 		/** The person card, opened by the name and the avatar alike. */
 		authorOpen?: boolean;
-		/** What follows the name after a dot (a recipe's Lecker, a collection's count); without it no dot. */
+		/** What follows the name after a dot (a recipe's Lecker); without it no dot. */
 		trail?: Snippet;
 		/** The trail's box carries `data-byline-<mark>`, as specs and pages find it. */
-		mark: string;
+		mark?: string;
 	} = $props();
 
 	const name = $derived(person.displayName);
