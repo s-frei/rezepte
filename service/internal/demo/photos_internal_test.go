@@ -17,6 +17,25 @@ import (
 	"github.com/s-frei/rezepte/service/internal/user"
 )
 
+// TestEveryCollectionPictureBelongsToACollection fails on a picture whose
+// folder is the slug of no sampleCollections row, as a renamed collection
+// would lose its picture silently.
+func TestEveryCollectionPictureBelongsToACollection(t *testing.T) {
+	slugs := map[string]bool{}
+	for _, c := range sampleCollections {
+		slugs[recipe.Slugify(c.title)] = true
+	}
+	dirs, err := fs.ReadDir(collectionPictures, "collections")
+	if err != nil || len(dirs) == 0 {
+		t.Fatalf("no embedded collection pictures: %v", err)
+	}
+	for _, d := range dirs {
+		if !slugs[d.Name()] {
+			t.Errorf("collections/%s matches no sample collection", d.Name())
+		}
+	}
+}
+
 // A photo set is found by the sample's slug, so a renamed sample would lose
 // its photos without a word. Every embedded set must belong to a sample of
 // its locale and be numbered 1..n without gaps, or photosFor would stop
@@ -102,6 +121,13 @@ func TestSampleTablesMatchTheSamples(t *testing.T) {
 		}
 		for _, s := range samples {
 			steps[recipe.Slugify(s.Title)] = s.Steps
+		}
+	}
+	for _, c := range sampleCollections {
+		for _, title := range c.recipes {
+			if _, ok := steps[recipe.Slugify(title)]; !ok {
+				t.Errorf("sampleCollections: %q in %q is no sample", title, c.title)
+			}
 		}
 	}
 	for slug := range sampleFocus {

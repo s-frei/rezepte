@@ -13,6 +13,12 @@ export const limits = {
 			format: 'date'
 		}
 	},
+	'add-collection-recipe': {
+		'query.position': {
+			integer: true,
+			minimum: 0
+		}
+	},
 	'add-comment': {
 		body: {
 			required: true,
@@ -152,6 +158,23 @@ export const limits = {
 				'plan:read',
 				'plan:write'
 			]
+		}
+	},
+	'create-collection': {
+		description: {
+			maxLength: 2000
+		},
+		editPolicy: {
+			enum: ['default', 'open', 'locked']
+		},
+		recipeIds: {
+			maxItems: 500
+		},
+		title: {
+			required: true,
+			minLength: 1,
+			maxLength: 200,
+			pattern: '\\S'
 		}
 	},
 	'create-meal-plan': {
@@ -521,6 +544,20 @@ export const limits = {
 			maxLength: 254
 		}
 	},
+	'list-collections': {
+		'query.limit': {
+			integer: true,
+			minimum: 1,
+			maximum: 100
+		},
+		'query.page': {
+			integer: true,
+			minimum: 1
+		},
+		'query.q': {
+			maxLength: 100
+		}
+	},
 	'list-ingredients': {
 		'query.limit': {
 			integer: true,
@@ -540,6 +577,15 @@ export const limits = {
 		'query.author': {
 			maxLength: 64
 		},
+		'query.collection': {
+			maxLength: 64
+		},
+		'query.exclude': {
+			maxItems: 200
+		},
+		'query.exclude[]': {
+			maxLength: 64
+		},
 		'query.have[]': {
 			maxLength: 120
 		},
@@ -556,6 +602,9 @@ export const limits = {
 			minimum: 0,
 			maximum: 1440
 		},
+		'query.notInCollection': {
+			maxLength: 64
+		},
 		'query.page': {
 			integer: true,
 			minimum: 1
@@ -564,7 +613,7 @@ export const limits = {
 			maxLength: 100
 		},
 		'query.sort': {
-			enum: ['updated', 'created', 'title', 'tasty']
+			enum: ['updated', 'created', 'title', 'tasty', 'collection']
 		}
 	},
 	'list-sent-mails': {
@@ -1001,6 +1050,18 @@ export const limits = {
 			format: 'email'
 		}
 	},
+	'set-collection-picture-focus': {
+		'focus.x': {
+			required: true,
+			minimum: 0,
+			maximum: 1
+		},
+		'focus.y': {
+			required: true,
+			minimum: 0,
+			maximum: 1
+		}
+	},
 	'set-cover': {
 		imageId: {
 			required: true,
@@ -1121,6 +1182,23 @@ export const limits = {
 			integer: true,
 			minimum: 0,
 			maximum: 5
+		}
+	},
+	'update-collection': {
+		description: {
+			maxLength: 2000
+		},
+		editPolicy: {
+			enum: ['default', 'open', 'locked']
+		},
+		recipeIds: {
+			maxItems: 500
+		},
+		title: {
+			required: true,
+			minLength: 1,
+			maxLength: 200,
+			pattern: '\\S'
 		}
 	},
 	'update-mail-settings': {

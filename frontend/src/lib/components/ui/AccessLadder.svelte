@@ -71,5 +71,5 @@
 			</button>
 		{/each}
 	</div>
-	<p id={descriptionId} class="mt-1 text-caption text-text-muted">{description}</p>
+	<p id={descriptionId} class="mt-1 text-caption text-pretty text-text-muted">{description}</p>
 </div>

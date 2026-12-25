@@ -20,6 +20,7 @@ import (
 	"github.com/s-frei/rezepte/service/internal/ai"
 	"github.com/s-frei/rezepte/service/internal/auth"
 	"github.com/s-frei/rezepte/service/internal/avatar"
+	"github.com/s-frei/rezepte/service/internal/collection"
 	"github.com/s-frei/rezepte/service/internal/config"
 	"github.com/s-frei/rezepte/service/internal/db/dbtest"
 	"github.com/s-frei/rezepte/service/internal/httpserver"
@@ -89,6 +90,8 @@ func newFullApp(t *testing.T) fullApp {
 	auth.Register(srv.API(), sessions, auth.NewDevice(make([]byte, 32)), cfg.SecureCookies)
 	recipes := recipe.NewService(conn, imageDir)
 	recipe.Register(srv.API(), recipes)
+	collections := collection.NewService(conn, filepath.Join(imageDir, collection.DirName), images)
+	collection.Register(srv.API(), collections)
 	shoppingSvc := shopping.NewService(conn)
 	shopping.Register(srv.API(), shoppingSvc)
 	planSvc := mealplan.NewService(conn, shoppingSvc)
@@ -280,7 +283,7 @@ func TestEveryFeatureRegisters(t *testing.T) {
 	}
 	// One operation per feature package: proof that all eleven registrations
 	// made it into the same document.
-	for _, id := range []string{"login", "list-recipes", "upload-image", "import-recipes", "get-settings", "create-share-link", "list-users", "list-api-tokens", "create-public-share", "get-public-recipe", "create-pdf", "preview-pdf"} {
+	for _, id := range []string{"login", "list-recipes", "list-collections", "upload-image", "import-recipes", "get-settings", "create-share-link", "list-users", "list-api-tokens", "create-public-share", "get-public-recipe", "create-pdf", "preview-pdf"} {
 		if !ids[id] {
 			t.Errorf("operation %q missing from the OpenAPI document", id)
 		}

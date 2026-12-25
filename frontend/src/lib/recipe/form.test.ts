@@ -288,7 +288,8 @@ describe('fromRecipe', () => {
 			locked: false,
 			canEdit: true,
 			canDelete: true,
-			canChangePolicy: true
+			canChangePolicy: true,
+			collections: []
 		};
 		expect(fromRecipe(recipe).title).toBe('Zitronen-Tarte');
 	});

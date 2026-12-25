@@ -185,3 +185,7 @@ run = "cd service && go run ./cmd/aieval"
 [tasks."demo-avatars"]
 description = "Rebuild the avatars demo mode embeds from the originals in assets/demo-avatars/seed"
 run = "cd service && go run ./cmd/demo-photos -src ../assets/demo-avatars/seed -dst internal/demo/avatars -max 640"
+
+[tasks."demo-collections"]
+description = "Rebuild the collection pictures demo mode embeds from the originals in assets/demo-collections/seed"
+run = "cd service && go run ./cmd/demo-photos -src ../assets/demo-collections/seed -dst internal/demo/collections"

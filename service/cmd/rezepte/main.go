@@ -26,6 +26,7 @@ import (
 	"github.com/s-frei/rezepte/service/internal/ai"
 	"github.com/s-frei/rezepte/service/internal/auth"
 	"github.com/s-frei/rezepte/service/internal/avatar"
+	"github.com/s-frei/rezepte/service/internal/collection"
 	"github.com/s-frei/rezepte/service/internal/config"
 	"github.com/s-frei/rezepte/service/internal/db"
 	"github.com/s-frei/rezepte/service/internal/db/sqlc"
@@ -277,6 +278,7 @@ func run() error {
 	recipes := recipe.NewService(conn, imageDir)
 	recipes.SetCommentNotifier(notifications)
 	recipes.SetTastyNotifier(notifications)
+	collections := collection.NewService(conn, filepath.Join(imageDir, collection.DirName), images)
 	imports := recipeimport.NewService(recipes, version, recipeimport.PublicOnly)
 	aiClient := ai.NewClient()
 	if cfg.AITrace {
@@ -341,6 +343,7 @@ func run() error {
 	auth.RegisterDevice(srv.API(), sessions, device, cfg.SecureCookies)
 	oidc.Register(srv.API(), oidc.New(oidcSettings, sessions, users, device, cfg.SecureCookies))
 	recipe.Register(srv.API(), recipes)
+	collection.Register(srv.API(), collections)
 	shoppingSvc := shopping.NewService(conn)
 	shoppingSvc.SetInviteNotifier(notifications)
 	srv.OnShutdown(shoppingSvc.Hub().Close)

@@ -944,6 +944,380 @@
         ],
         "type": "object"
       },
+      "Collection": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/Collection.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "canChangePolicy": {
+            "type": "boolean"
+          },
+          "canDelete": {
+            "type": "boolean"
+          },
+          "canEdit": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "description": {
+            "type": "string"
+          },
+          "editPolicy": {
+            "enum": [
+              "default",
+              "open",
+              "locked"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "picture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CollectionPicture"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recipeCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recipes": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionRecipe"
+            },
+            "type": "array"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedBy": {
+            "$ref": "#/components/schemas/Person"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "description",
+          "editPolicy",
+          "locked",
+          "canEdit",
+          "canDelete",
+          "canChangePolicy",
+          "picture",
+          "recipeCount",
+          "recipes",
+          "createdAt",
+          "createdBy",
+          "updatedAt",
+          "updatedBy"
+        ],
+        "type": "object"
+      },
+      "CollectionCard": {
+        "additionalProperties": false,
+        "properties": {
+          "canEdit": {
+            "type": "boolean"
+          },
+          "createdBy": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "picture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CollectionPicture"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preview": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionRecipe"
+            },
+            "type": "array"
+          },
+          "recipeCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recipeIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "titleMatch": {
+            "items": {
+              "$ref": "#/components/schemas/FindPart"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "description",
+          "recipeCount",
+          "picture",
+          "locked",
+          "canEdit",
+          "createdBy",
+          "preview"
+        ],
+        "type": "object"
+      },
+      "CollectionInput": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/CollectionInput.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "editPolicy": {
+            "enum": [
+              "default",
+              "open",
+              "locked"
+            ],
+            "type": "string"
+          },
+          "recipeIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "recipeIds"
+        ],
+        "type": "object"
+      },
+      "CollectionPage": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/CollectionPage.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionCard"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "page": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "limit",
+          "total"
+        ],
+        "type": "object"
+      },
+      "CollectionPicture": {
+        "additionalProperties": false,
+        "properties": {
+          "focus": {
+            "$ref": "#/components/schemas/ImageFocus"
+          },
+          "height": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "width": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "width",
+          "height",
+          "focus"
+        ],
+        "type": "object"
+      },
+      "CollectionRecipe": {
+        "additionalProperties": false,
+        "properties": {
+          "coverFocus": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImageFocus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "coverHeight": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "coverImageId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "coverWidth": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "coverImageId",
+          "coverWidth",
+          "coverHeight",
+          "coverFocus"
+        ],
+        "type": "object"
+      },
+      "CollectionRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "picture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CollectionPicture"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recipeCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "picture",
+          "recipeCount",
+          "locked"
+        ],
+        "type": "object"
+      },
       "Comment": {
         "additionalProperties": false,
         "properties": {
@@ -5509,6 +5883,12 @@
           "canEdit": {
             "type": "boolean"
           },
+          "collections": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionRef"
+            },
+            "type": "array"
+          },
           "cookMinutes": {
             "format": "int64",
             "maximum": 1440,
@@ -5669,6 +6049,7 @@
           "canEdit",
           "canDelete",
           "canChangePolicy",
+          "collections",
           "title",
           "description",
           "servings",
@@ -6731,6 +7112,9 @@
             "$ref": "#/components/schemas/AIAvailability",
             "description": "Which AI models are set up, by name; never an address or key"
           },
+          "collectionsLockedByDefault": {
+            "type": "boolean"
+          },
           "linkPreviewMinutes": {
             "enum": [
               15,
@@ -6803,6 +7187,7 @@
           "pdf",
           "ai",
           "recipesLockedByDefault",
+          "collectionsLockedByDefault",
           "linkPreviews",
           "linkPreviewMinutes",
           "publicShares",
@@ -7942,6 +8327,10 @@
             "format": "uri",
             "readOnly": true,
             "type": "string"
+          },
+          "collectionsLockedByDefault": {
+            "description": "Lock every collection on the default policy to its creator and admins",
+            "type": "boolean"
           },
           "linkPreviewMinutes": {
             "description": "How many minutes such a link shows the recipe",
@@ -10181,6 +10570,930 @@
         "summary": "Create or replace the caller's calendar feed",
         "tags": [
           "meal-plans"
+        ]
+      }
+    },
+    "/api/v1/collections": {
+      "get": {
+        "description": "Newest created first.",
+        "operationId": "list-collections",
+        "parameters": [
+          {
+            "description": "Every word must occur in the title or the description",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Every word must occur in the title or the description",
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Add every card's recipeIds, in order",
+            "explode": false,
+            "in": "query",
+            "name": "members",
+            "schema": {
+              "description": "Add every card's recipeIds, in order",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "1-based page number",
+            "explode": false,
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "description": "1-based page number",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Page size",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 24,
+              "description": "Page size",
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "recipes:read"
+            ]
+          }
+        ],
+        "summary": "List and search collections",
+        "tags": [
+          "collections"
+        ]
+      },
+      "post": {
+        "description": "Repeated recipe ids and ids no recipe has are dropped; the answer shows what was kept.",
+        "operationId": "create-collection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Collection"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "recipes:write"
+            ]
+          }
+        ],
+        "summary": "Create a collection",
+        "tags": [
+          "collections"
+        ]
+      }
+    },
+    "/api/v1/collections/by-slug/{slug}": {
+      "get": {
+        "operationId": "get-collection-by-slug",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Collection"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "recipes:read"
+            ]
+          }
+        ],
+        "summary": "Get a collection by slug",
+        "tags": [
+          "collections"
+        ]
+      }
+    },
+    "/api/v1/collections/{id}": {
+      "delete": {
+        "description": "Never deletes a recipe.",
+        "operationId": "delete-collection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "recipes:delete"
+            ]
+          }
+        ],
+        "summary": "Delete a collection",
+        "tags": [
+          "collections"
+        ]
+      },
+      "get": {
+        "operationId": "get-collection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Collection"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "recipes:read"
+            ]
+          }
+        ],
+        "summary": "Get a collection by id",
+        "tags": [
+          "collections"
+        ]
+      },
+      "put": {
+        "description": "Replaces the title, the description and the recipes in their order; the slug stays. Without editPolicy the stored one stays.",
+        "operationId": "update-collection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Collection"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "recipes:write"
+            ]
+          }
+        ],
+        "summary": "Update a collection",
+        "tags": [
+          "collections"
+        ]
+      }
+    },
+    "/api/v1/collections/{id}/picture": {
+      "delete": {
+        "description": "A collection without a picture is not an error.",
+        "operationId": "delete-collection-picture",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "recipes:write"
+            ]
+          }
+        ],
+        "summary": "Remove a collection's picture",
+        "tags": [
+          "collections"
+        ]
+      },
+      "patch": {
+        "description": "The point that stays in view wherever the picture is cropped, as fractions of the upright picture. A collection without a picture answers 404.",
+        "operationId": "set-collection-picture-focus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FocusInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Collection"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "recipes:write"
+            ]
+          }
+        ],
+        "summary": "Set the picture's focus point",
+        "tags": [
+          "collections"
+        ]
+      },
+      "put": {
+        "description": "Replaces the picture the collection had; the focus point starts on the center.",
+        "operationId": "set-collection-picture",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "encoding": {
+                "file": {
+                  "contentType": "image/jpeg,image/png,image/webp"
+                }
+              },
+              "schema": {
+                "properties": {
+                  "file": {
+                    "contentEncoding": "binary",
+                    "contentMediaType": "application/octet-stream",
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Collection"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "recipes:write"
+            ]
+          }
+        ],
+        "summary": "Set a collection's picture (JPEG, PNG or WebP, at most 10 MiB)",
+        "tags": [
+          "collections"
+        ]
+      }
+    },
+    "/api/v1/collections/{id}/recipes/{recipeId}": {
+      "delete": {
+        "description": "A recipe that is not in the collection is not an error.",
+        "operationId": "remove-collection-recipe",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recipeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "recipes:write"
+            ]
+          }
+        ],
+        "summary": "Take a recipe out of a collection",
+        "tags": [
+          "collections"
+        ]
+      },
+      "put": {
+        "description": "Adds the recipe at the end, or at position; one already in the collection keeps its place.",
+        "operationId": "add-collection-recipe",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recipeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The recipe's 0-based index in the collection's recipes; the ones from there on move back by one. Absent or past the last: the end.",
+            "explode": false,
+            "in": "query",
+            "name": "position",
+            "schema": {
+              "default": 500,
+              "description": "The recipe's 0-based index in the collection's recipes; the ones from there on move back by one. Absent or past the last: the end.",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "recipes:write"
+            ]
+          }
+        ],
+        "summary": "Add a recipe to a collection",
+        "tags": [
+          "collections"
         ]
       }
     },
@@ -14525,12 +15838,12 @@
             }
           },
           {
-            "description": "Restrict to recipes carrying all of these tags",
+            "description": "Restrict to recipes carrying all of these tags, comma-separated",
             "explode": false,
             "in": "query",
             "name": "tags",
             "schema": {
-              "description": "Restrict to recipes carrying all of these tags",
+              "description": "Restrict to recipes carrying all of these tags, comma-separated",
               "items": {
                 "type": "string"
               },
@@ -14609,18 +15922,59 @@
             }
           },
           {
-            "description": "Result order: tasty puts the most tasty marks first; updated, with a q, puts the best matches first",
+            "description": "Restrict to the recipes of the collection with this id",
+            "explode": false,
+            "in": "query",
+            "name": "collection",
+            "schema": {
+              "description": "Restrict to the recipes of the collection with this id",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Leave out the recipes of the collection with this id",
+            "explode": false,
+            "in": "query",
+            "name": "notInCollection",
+            "schema": {
+              "description": "Leave out the recipes of the collection with this id",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Leave out the recipes with these ids, comma-separated",
+            "explode": false,
+            "in": "query",
+            "name": "exclude",
+            "schema": {
+              "description": "Leave out the recipes with these ids, comma-separated",
+              "items": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "maxItems": 200,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Result order: tasty puts the most tasty marks first; updated, with a q, puts the best matches first; collection is the order of the collection named by collection, and updated without one",
             "explode": false,
             "in": "query",
             "name": "sort",
             "schema": {
               "default": "updated",
-              "description": "Result order: tasty puts the most tasty marks first; updated, with a q, puts the best matches first",
+              "description": "Result order: tasty puts the most tasty marks first; updated, with a q, puts the best matches first; collection is the order of the collection named by collection, and updated without one",
               "enum": [
                 "updated",
                 "created",
                 "title",
-                "tasty"
+                "tasty",
+                "collection"
               ],
               "type": "string"
             }
@@ -19488,12 +20842,12 @@
             }
           },
           {
-            "description": "Count only recipes carrying all of these tags",
+            "description": "Count only recipes carrying all of these tags, comma-separated",
             "explode": false,
             "in": "query",
             "name": "tags",
             "schema": {
-              "description": "Count only recipes carrying all of these tags",
+              "description": "Count only recipes carrying all of these tags, comma-separated",
               "items": {
                 "type": "string"
               },
@@ -21300,6 +22654,107 @@
         ]
       }
     },
+    "/collection-pictures/{collectionId}/{pictureId}/{file}": {
+      "get": {
+        "operationId": "get-collection-picture-file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pictureId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "thumb.jpg, detail.jpg or original.jpg; anything else is a 404",
+            "in": "path",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "description": "thumb.jpg, detail.jpg or original.jpg; anything else is a 404",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The JPEG, with Range and conditional-request support"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "recipes:read"
+            ]
+          }
+        ],
+        "summary": "Read a collection's picture in one of its rendered sizes",
+        "tags": [
+          "collections"
+        ]
+      }
+    },
     "/images/{recipeId}/comments/{imageId}/{file}": {
       "get": {
         "operationId": "get-comment-image-file",
@@ -21906,6 +23361,10 @@
     {
       "description": "The tags recipes are filed under.",
       "name": "tags"
+    },
+    {
+      "description": "Hand-kept lists of recipes: creating, ordering, picturing and deleting them. Deleting a collection never deletes a recipe.",
+      "name": "collections"
     },
     {
       "description": "Shopping lists: recipes copied onto a list at chosen servings, free items, ticking, the store department an ingredient is sorted under, and a Server-Sent Events stream of each list's changes. A session, or an API token with lists:read to read and lists:write to change.",

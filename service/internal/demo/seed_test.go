@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/collection"
 	"github.com/s-frei/rezepte/service/internal/db/dbtest"
 	"github.com/s-frei/rezepte/service/internal/demo"
+	"github.com/s-frei/rezepte/service/internal/image"
 	"github.com/s-frei/rezepte/service/internal/mealplan"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/settings"
@@ -1043,5 +1045,96 @@ func TestSeedSetsSampleFocus(t *testing.T) {
 				t.Errorf("%s: updated %v by %s, want its creation stamp", c.slug, r.UpdatedAt, r.UpdatedBy.ID)
 			}
 		})
+	}
+}
+
+// seedFor seeds locale's demo with no members under the admin "demo",
+// twice, so a count after it also shows the seed is idempotent, and returns
+// the services over it and the admin.
+func seedFor(t *testing.T, locale user.Locale) (*collection.Service, *recipe.Service, user.User) {
+	t.Helper()
+	ctx := context.Background()
+	conn := dbtest.Open(t)
+	admin, err := user.NewService(conn, "").Create(ctx, user.CreateParams{Username: "demo", Password: "demo1234", Role: user.RoleAdmin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	imageDir := filepath.Join(t.TempDir(), "images")
+	for range 2 {
+		if _, err := demo.Seed(ctx, conn, imageDir, "demo", nil, locale, time.Now(), quiet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	images := image.NewService(conn, imageDir)
+	return collection.NewService(conn, filepath.Join(imageDir, collection.DirName), images), recipe.NewService(conn, imageDir), admin
+}
+
+func TestSeedCollections(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cols, recipes, admin := seedFor(t, "de")
+	page, err := cols.List(ctx, admin, collection.ListParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titles []string
+	for _, c := range page.Items {
+		titles = append(titles, c.Title)
+		if c.CreatedBy.ID != admin.ID {
+			t.Errorf("%s: created by %q, want the seed's owner", c.Title, c.CreatedBy.Username)
+		}
+		if c.Description == "" {
+			t.Errorf("%s: no description", c.Title)
+		}
+	}
+	for _, c := range page.Items {
+		if (c.Picture.V == nil) != (c.Title == "Suppen und Eintöpfe") {
+			t.Errorf("%s: picture %+v; only Suppen und Eintöpfe goes without", c.Title, c.Picture.V)
+		}
+	}
+	// What stands highest in a picture, as a fraction of its height, stays
+	// inside the header's 2:1 banner, which shows 3/4 of a 3:2 picture, with
+	// a hundredth to spare.
+	for title, top := range map[string]float64{"British classics": 53.0 / 1067, "Sonntagsbraten": 135.0 / 1067} {
+		i := slices.Index(titles, title)
+		if i < 0 {
+			t.Fatalf("no collection %q in %q", title, titles)
+		}
+		c := page.Items[i]
+		if edge := c.Picture.V.Focus.Y - 0.375; edge < 0 || edge > top-0.01 {
+			t.Errorf("%s: the banner starts at %.3f, want at most %.3f", title, edge, top-0.01)
+		}
+		full, err := cols.ByID(ctx, admin, c.ID)
+		if err != nil || !full.UpdatedAt.Equal(full.CreatedAt) {
+			t.Errorf("%s: updated %v, created %v, %v; the focus is part of the seed", title, full.UpdatedAt, full.CreatedAt, err)
+		}
+	}
+	if len(titles) != 4 || titles[0] != "Schwäbische Küche" {
+		t.Fatalf("collections = %q, want 4 led by Schwäbische Küche", titles)
+	}
+	swabian, err := cols.BySlug(ctx, admin, page.Items[0].Slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range swabian.Recipes {
+		got = append(got, r.Title)
+	}
+	want := []string{"Käsespätzle", "Maultaschen in der Brühe", "Ackersalat mit Kracherle", "Schwäbischer Wurstsalat mit Knauzenwecken", "Saure Bohnen mit Salzkartoffeln und Rauchfleisch", "Spargel mit Kratzete und Schinken"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Schwäbische Küche = %q, want %q", got, want)
+	}
+	sunday, err := cols.BySlug(ctx, admin, "sonntagsbraten")
+	if err != nil || sunday.EditPolicy != recipe.PolicyLocked {
+		t.Fatalf("Sonntagsbraten = %v, %v; want locked", sunday.EditPolicy, err)
+	}
+	stew, err := recipes.BySlug(ctx, "beef-and-ale-stew")
+	if err != nil || len(stew.Collections) != 2 {
+		t.Fatalf("Beef and Ale Stew sits in %d collections, %v; want 2", len(stew.Collections), err)
+	}
+
+	cols, _, admin = seedFor(t, "en")
+	if page, err = cols.List(ctx, admin, collection.ListParams{}); err != nil || page.Items[0].Title != "British classics" {
+		t.Fatalf("English demo leads with %q, %v; want British classics", page.Items[0].Title, err)
 	}
 }

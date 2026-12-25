@@ -7,7 +7,7 @@ Script your instance through the same HTTP API the app uses. Signed in with a se
 
 ## Base URL and format
 
-Most endpoints live under `/api/v1` of your instance, such as `https://rezepte.example.org/api/v1`. Photos (`/images/…`, `/avatars/…`), the [MCP endpoint](/api/mcp) (`/mcp`) and calendar feeds (`/calendar/…`) sit at the root. Requests and responses are JSON, with camelCase field names.
+Most endpoints live under `/api/v1` of your instance, such as `https://rezepte.example.org/api/v1`. Photos (`/images/…`, `/avatars/…`, `/collection-pictures/…`), the [MCP endpoint](/api/mcp) (`/mcp`) and calendar feeds (`/calendar/…`) sit at the root. Requests and responses are JSON, with camelCase field names.
 
 The API is versioned with Rezepte: `info.version` in `/api/v1/openapi.json` is the version the instance runs. Each release's [changelog](/changelog) page lists API changes.
 

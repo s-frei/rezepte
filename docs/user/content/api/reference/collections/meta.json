@@ -1,0 +1,19 @@
+{
+  "title": "Collections",
+  "description": "Hand-kept lists of recipes: creating, ordering, picturing and deleting them. Deleting a collection never deletes a recipe.",
+  "pages": [
+    "index",
+    "list-collections",
+    "create-collection",
+    "get-collection-by-slug",
+    "get-collection",
+    "delete-collection",
+    "update-collection",
+    "set-collection-picture-focus",
+    "delete-collection-picture",
+    "set-collection-picture",
+    "remove-collection-recipe",
+    "add-collection-recipe",
+    "get-collection-picture-file"
+  ]
+}

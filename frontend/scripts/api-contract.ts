@@ -1,7 +1,7 @@
 /**
  * Holds the hand-written API types in src/lib/api to docs/user/public/openapi.json.
  * Every `api(path, init)`, `send(path, method, body)`, `postForFile(path, body)`
- * and `uploadWithProgress<T>(path, body)` call is resolved with the TypeScript
+ * and `uploadWithProgress<T>(path, body, { method })` call is resolved with the TypeScript
  * checker: its path and method name an operation, and its response type and
  * JSON request body are compared with that operation's schemas field by field
  * (presence, optionality, nullability, type, enum). The query names it builds
@@ -437,6 +437,10 @@ for (const sf of program.getSourceFiles()) {
 		} else if (helper === 'uploadWithProgress') {
 			methods = ['post'];
 			namesOf(init, names);
+			const opts = n.arguments[2];
+			for (const pr of opts && ts.isObjectLiteralExpression(opts) ? opts.properties : [])
+				if (ts.isPropertyAssignment(pr) && pr.name.getText() === 'method')
+					methods = methodsOf(pr.initializer);
 		} else if (init && ts.isObjectLiteralExpression(init)) {
 			for (const pr of init.properties) {
 				if (ts.isShorthandPropertyAssignment(pr) && pr.name.text === 'body')

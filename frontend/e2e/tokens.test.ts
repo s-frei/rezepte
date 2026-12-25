@@ -81,7 +81,9 @@ test('a Delete recipes token carries the delete scope, a users-only one no MCP s
 		const recipes = dialog.getByRole('radiogroup', { name: 'Recipes' });
 		await recipes.getByRole('radio', { name: 'Delete' }).click();
 		// The levels stack, so the sentence under the ladder names all three.
-		await expect(recipes).toHaveAccessibleDescription('Can read, write and delete recipes.');
+		await expect(recipes).toHaveAccessibleDescription(
+			'Can read, write and delete recipes and collections.'
+		);
 		await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 
 		const reveal = page.getByRole('dialog');

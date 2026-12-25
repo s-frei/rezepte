@@ -41,6 +41,13 @@ describe('listRecipes', () => {
 		);
 	});
 
+	it('asks for one collection in its own order', async () => {
+		const fn = mockFetch({ items: [], page: 1, limit: 24, total: 0 });
+		await listRecipes({ collection: 'c1', sort: 'collection', page: 2 });
+		const [url] = fn.mock.calls[0] as unknown as [string];
+		expect(url).toBe('/api/v1/recipes?page=2&collection=c1&sort=collection');
+	});
+
 	it('omits every filter at its default, page 1 included', async () => {
 		const fn = mockFetch({ items: [], page: 1, limit: 24, total: 0 });
 		await listRecipes({

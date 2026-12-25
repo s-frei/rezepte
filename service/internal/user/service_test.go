@@ -1078,3 +1078,33 @@ func TestDeleteCallsOnDeletedOnlyOnSuccess(t *testing.T) {
 		t.Fatalf("hook got %q, want [%s]", got, kim.ID)
 	}
 }
+
+// Collections hold created_by and updated_by like recipes, NOT NULL and
+// without ON DELETE, so the delete hands them to the acting admin too: A was
+// created by the deleted user, B only last edited by them.
+func TestDeleteHandsOverCollections(t *testing.T) {
+	ctx := context.Background()
+	conn, svc, sam, kim := seedTwo(t)
+	jonas, err := svc.Create(ctx, user.CreateParams{Username: "jonas", Password: "secret123", Role: user.RoleUser})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = conn.ExecContext(ctx, `INSERT INTO collections (id, slug, title, description, created_by, created_at, updated_by, updated_at)
+		VALUES ('a', 'a', 'A', '', ?1, '2026-01-01T00:00:00Z', ?1, '2026-01-01T00:00:00Z'),
+		       ('b', 'b', 'B', '', ?2, '2026-01-01T00:00:00Z', ?1, '2026-01-02T00:00:00Z')`, kim.ID, jonas.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Delete(ctx, sam, kim.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	for id, want := range map[string][2]string{"a": {sam.ID, sam.ID}, "b": {jonas.ID, sam.ID}} {
+		var created, updated string
+		if err := conn.QueryRowContext(ctx, `SELECT created_by, updated_by FROM collections WHERE id = ?`, id).Scan(&created, &updated); err != nil {
+			t.Fatal(err)
+		}
+		if [2]string{created, updated} != want {
+			t.Errorf("%s: created_by %q, updated_by %q, want %q", id, created, updated, want)
+		}
+	}
+}

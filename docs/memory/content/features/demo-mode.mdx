@@ -38,7 +38,7 @@ description: A flag that fills an empty instance with both sample sets, the own 
 
 ### The demo household
 
-**`seed.go` holds the household; a feature that wants demo data adds it there.** Then every demo, screenshot run and hand-over has it. The file's tables (`memberRecipes`, `memberMarks`, `adminFavorites`, `memberShares`, `sampleTokens`, `memberComments`, `sampleLists`, the plan tables) are the inventory; this page states only the rules they follow.
+**`seed.go` holds the household; a feature that wants demo data adds it there.** Then every demo, screenshot run and hand-over has it. The file's tables (`memberRecipes`, `memberMarks`, `adminFavorites`, `memberShares`, `sampleTokens`, `memberComments`, `sampleLists`, the plan tables, `sampleCollections`) are the inventory; this page states only their rules.
 
 **The household exists only on the published credentials.** `seedDemo` runs `demo.AddMembers`, `SeedMembers` and `SeedAvatars` only when `useDemoDefaults` substituted. The member passwords are as public as `demo1234`, and an operator who set a password gets no accounts they did not ask for. `AddMembers` creates nobody on an instance with recipes, and leaves a taken name to its holder.
 

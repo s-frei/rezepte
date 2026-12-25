@@ -9,12 +9,17 @@ class FakeXhr {
 	responseText = '';
 	onload?: () => void;
 	onerror?: () => void;
+	onloadend?: () => void;
+	aborted = 0;
 	constructor() {
 		FakeXhr.last = this;
 	}
 	open() {}
 	setRequestHeader() {}
 	send() {}
+	abort() {
+		this.aborted++;
+	}
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -49,6 +54,21 @@ describe('uploadWithProgress', () => {
 		expect(err).toBeInstanceOf(ApiError);
 		expect(err.status).toBe(413);
 		expect(err.title).toBe('Too large');
+	});
+
+	it('lets go of the signal once the request has ended', async () => {
+		vi.stubGlobal('XMLHttpRequest', FakeXhr);
+		const signal = new AbortController();
+		const ended = uploadWithProgress('/x', new FormData(), { signal: signal.signal });
+		const first = FakeXhr.last;
+		first.status = 201;
+		first.onload!();
+		first.onloadend!();
+		await ended;
+		void uploadWithProgress('/x', new FormData(), { signal: signal.signal });
+		signal.abort();
+		expect(first.aborted).toBe(0);
+		expect(FakeXhr.last.aborted).toBe(1);
 	});
 
 	it('maps a network error to ApiError status 0', async () => {

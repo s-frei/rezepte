@@ -49,6 +49,12 @@ The add counts after inserting and rolls back past the cap, so a member added ag
 
 **The upload is refused before the body is read.** `set-collection-picture` carries `image.LimitUpload` (a declared length over 10 MiB is `413`) and then `guardPicture`, which answers `403` or `404` from `GuardPicture`. The file route `GET /collection-pictures/{collectionId}/{pictureId}/{file}` takes a session or `recipes:read`, like the recipe image route.
 
+### Demo data
+
+**`demo.Seed` writes `sampleCollections` as the owner's, beside the samples, so every demo has them** ([Demo mode](/features/demo-mode)). Recipes are named by title over both sample sets and found by slug; `TestSampleTablesMatchTheSamples` fails on a title no sample has. Sonntagsbraten is locked. The one of the demo's own set (Schwäbische Küche, British classics) is created last, so it leads the list in screenshots. "Suppen und Eintöpfe" has no picture on purpose, so the placeholder is on screen.
+
+**The other three pictures are embedded like the [demo avatars](/features/demo-mode#avatars).** The originals and their `prompts.md` sit in `assets/demo-collections/` (Git LFS, fetched by an ordinary clone); `mise run demo-collections` scales them into `service/internal/demo/collections/<slug>/1.jpg`, and `seedCollections` uploads each under the collection's clock. `focus` in `sampleCollections` moves the crop where the 2:1 banner cut something off (the teapot's lid); 3:2 shows the whole picture. `TestEveryCollectionPictureBelongsToACollection` fails on a folder no collection's slug names.
+
 ## Why it is this way
 
 **The picture lives inside `images/`, not beside it like the avatars.** Backups already include that directory, and `IsID` keeps `collections` from being read as a recipe.

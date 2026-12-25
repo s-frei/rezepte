@@ -532,7 +532,8 @@ func (s *Service) OnDeleted(fn func(id string)) { s.onDeleted = fn }
 // edited move to actor.ID (created_by and updated_by are both NOT NULL and
 // have no ON DELETE clause), after actor's own tasty marks on the recipes
 // they are about to author are dropped and every entry already on them is
-// marked seen for actor. Shopping lists and meal plans they created that have
+// marked seen for actor. Collections they created or last edited move the
+// same way. Shopping lists and meal plans they created that have
 // an accepted member pass to the member who joined first (handOver); the rest,
 // and sessions, go with the row through ON DELETE CASCADE. Once that
 // committed, the OnDeleted hook runs.
@@ -556,6 +557,9 @@ func (s *Service) Delete(ctx context.Context, actor User, id string) error {
 		}
 		if err := q.ReassignRecipes(ctx, sqlc.ReassignRecipesParams{NewOwner: actor.ID, OldOwner: id}); err != nil {
 			return fmt.Errorf("reassign recipes of %s: %w", id, err)
+		}
+		if err := q.ReassignCollections(ctx, sqlc.ReassignCollectionsParams{NewOwner: actor.ID, OldOwner: id}); err != nil {
+			return fmt.Errorf("reassign collections of %s: %w", id, err)
 		}
 		if err := handOver(ctx, q, id); err != nil {
 			return err

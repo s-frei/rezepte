@@ -7,6 +7,8 @@ export type PreviewLifetime = 15 | 60 | 1440;
 /** The instance-wide settings the instance owner controls. */
 export type Settings = {
 	recipesLockedByDefault: boolean;
+	/** The same lock for collections on the default policy, apart from the recipe one. */
+	collectionsLockedByDefault: boolean;
 	/** Whether a recipe link shared from the app shows the recipe in chat previews. */
 	linkPreviews: boolean;
 	/** How long such a link shows the recipe. */

@@ -39,7 +39,8 @@ type deleteImageInput struct {
 
 type deleteImageOutput struct{}
 
-// FocusInput is the body of the set-image-focus operation.
+// FocusInput is the body of the set-image-focus and the
+// set-collection-picture-focus operation.
 type FocusInput struct {
 	Focus recipe.ImageFocus `json:"focus"`
 }

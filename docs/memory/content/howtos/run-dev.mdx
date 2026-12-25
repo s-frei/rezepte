@@ -18,7 +18,7 @@ description: Dev servers, builds and the check gate
     ```bash
     mise run dev
     ```
-    The Go API listens on `RZP_BACKEND_PORT` (default 8060) and restarts on `.go` changes. SvelteKit listens on `RZP_FRONTEND_PORT` (default 9060) and proxies `/api`, `/images`, `/avatars`, `/calendar` and `/healthz` to Go, so the browser sees one origin and the API's origin check matches. `mise run ports` gives this worktree's numbers ([Work in a worktree](/howtos/work-in-a-worktree)).
+    The Go API listens on `RZP_BACKEND_PORT` (default 8060) and restarts on `.go` changes. SvelteKit listens on `RZP_FRONTEND_PORT` (default 9060) and proxies `/api`, `/images`, `/avatars`, `/collection-pictures`, `/calendar` and `/healthz` to Go, so the browser sees one origin and the API's origin check matches. `mise run ports` gives this worktree's numbers ([Work in a worktree](/howtos/work-in-a-worktree)).
 
     **Log in as `admin` / `admin1234`** on the frontend port; the task prints the pair. The binary has no default owner password, so `//service:dev` sets `REZEPTE_ADMIN_PASSWORD` unless the environment does ([Development credentials](/conventions/dev-credentials), [The owner](/features/roles#the-owner)).
 

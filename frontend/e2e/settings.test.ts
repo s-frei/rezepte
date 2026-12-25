@@ -396,7 +396,7 @@ test(
 		await card.getByRole('button', { name: 'Delete account', exact: true }).click();
 		const confirm = page.getByRole('dialog', { name: 'Delete account?' });
 		// What happens to the data sits closed under the question until asked for.
-		const recipes = confirm.getByText('Recipes: go to you', { exact: true });
+		const recipes = confirm.getByText('Recipes and collections: go to you', { exact: true });
 		await expect(recipes).toBeHidden();
 		await confirm.getByText('What happens on delete?', { exact: true }).click();
 		await expect(recipes).toBeVisible();

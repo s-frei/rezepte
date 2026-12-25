@@ -1,6 +1,7 @@
 import type { UserColor } from '#lib/user/color.js';
-import { buildListQuery, DEFAULT_SORT, type ListQuery } from '#lib/recipe/query.js';
+import { buildListQuery, DEFAULT_SORT, type ListQuery, type Sort } from '#lib/recipe/query.js';
 import type { ImageFocus } from '#lib/images/focus.js';
+import type { CollectionPicture } from './collections';
 import { api } from './client';
 import { uploadWithProgress } from './upload';
 
@@ -178,6 +179,19 @@ export type Recipe = RecipeInput & {
 	canEdit: boolean;
 	canDelete: boolean;
 	canChangePolicy: boolean;
+	/** The collections the recipe sits in, by title. */
+	collections: CollectionRef[];
+};
+
+/** A collection a recipe sits in, as the recipe page lists it. */
+export type CollectionRef = {
+	id: string;
+	slug: string;
+	title: string;
+	picture: CollectionPicture | null;
+	recipeCount: number;
+	/** The collection's policy resolved against the instance switch for collections. */
+	locked: boolean;
 };
 
 /**
@@ -244,9 +258,20 @@ export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
  * before this one resolves).
  */
 export function listRecipes(
-	params: Partial<ListQuery> & { limit?: number } = {},
+	params: Partial<Omit<ListQuery, 'sort'>> & {
+		limit?: number;
+		/** Only the recipes of this collection. */
+		collection?: string;
+		/** Leaves out the recipes of this collection. */
+		notInCollection?: string;
+		/** Leaves out the recipes with these ids. */
+		exclude?: string[];
+		/** `collection` is the collection's own order; never an overview sort. */
+		sort?: Sort | 'collection';
+	} = {},
 	init: RequestInit = {}
 ): Promise<RecipePage> {
+	const sort = params.sort ?? DEFAULT_SORT;
 	const query = new URLSearchParams(
 		buildListQuery({
 			q: params.q ?? '',
@@ -256,10 +281,22 @@ export function listRecipes(
 			maxMinutes: params.maxMinutes ?? 0,
 			favorites: params.favorites ?? false,
 			author: params.author ?? '',
-			sort: params.sort ?? DEFAULT_SORT,
+			sort: sort === 'collection' ? DEFAULT_SORT : sort,
 			page: params.page ?? 1
 		})
 	);
+	if (params.collection) {
+		query.set('collection', params.collection);
+	}
+	if (params.notInCollection) {
+		query.set('notInCollection', params.notInCollection);
+	}
+	if (params.exclude?.length) {
+		query.set('exclude', params.exclude.join(','));
+	}
+	if (sort === 'collection') {
+		query.set('sort', sort);
+	}
 	if (params.limit !== undefined) {
 		query.set('limit', String(params.limit));
 	}

@@ -3,7 +3,7 @@ title: Roles and rank
 description: Three ranked roles, who may act on whom, the instance owner and what deleting an account does
 ---
 
-Every account holds one of three ranked roles; the rank decides who may manage whom. The rules live in `service/internal/user/permission.go` and `service/internal/user/service.go`, the SPA's mirror in `frontend/src/lib/roles.ts` and `frontend/src/lib/settings/row-permissions.ts`. Recipes carry the one per-resource rule, which [Editing rights](/features/editing-rights) owns.
+Every account holds one of three ranked roles; the rank decides who may manage whom. The rules live in `service/internal/user/permission.go` and `service/internal/user/service.go`, the SPA's mirror in `frontend/src/lib/roles.ts` and `frontend/src/lib/settings/row-permissions.ts`. Recipes and collections carry the one per-resource rule, which [Editing rights](/features/editing-rights) owns.
 
 <Callout type="warn" title="Traps">
 
@@ -46,7 +46,7 @@ Every account holds one of three ranked roles; the rank decides who may manage w
 
 ### Deleting an account
 
-**Recipes pass to the acting admin, in the same transaction.** `ReassignRecipes` moves the recipes the person created or last edited to the caller (a token's issuer for a bearer call). Otherwise `created_by` and `updated_by` have no `ON DELETE` and would hold the delete. `edit_policy` stays, so each recipe keeps its [editing rights](/features/editing-rights).
+**Recipes and collections pass to the acting admin, in the same transaction.** `ReassignRecipes` and `ReassignCollections` move what the person created or last edited to the caller (a token's issuer for a bearer call). Otherwise `created_by` and `updated_by` have no `ON DELETE` and would hold the delete. `edit_policy` stays, so each keeps its [editing rights](/features/editing-rights).
 
 **Everything else goes with the row or passes on.**
 

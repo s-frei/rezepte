@@ -41,6 +41,7 @@ The served document is the list of operations; read the committed copy or `docs/
 | `meal-plans` | [Meal plan](/features/meal-plan), [Plan to shopping list](/features/meal-plan-shopping) |
 | `shares`, `public` | [Public shares](/features/public-shares), [Link previews](/features/link-previews), [Notifications](/features/notifications), [Calendar feed](/features/calendar-feed) |
 | `settings` | [Editing rights](/features/editing-rights), [Public shares](/features/public-shares), [Email](/features/email), [OIDC](/features/oidc), [AI models](/features/ai-models), [Update check](/features/update-check), [Print and PDF](/features/print-and-pdf) |
+| `collections` | [Collections](/features/collections) |
 | `users` | [Roles and rank](/features/roles), [Profiles and people](/features/people) |
 | `tokens` | [API tokens](/features/api-tokens) |
 | `mcp` | [MCP](/features/mcp) |
@@ -50,7 +51,7 @@ The served document is the list of operations; read the committed copy or `docs/
 **Two authenticators, declared as the security schemes `session` and `token` through `httpserver.Options.SecuritySchemes`.** Both resolve to a `user.User` read with `auth.UserFrom(ctx)`.
 
 - **`Security: auth.SessionSecurity`** requires the `rezepte_session` cookie. A missing or expired session is `401`; a session that cannot be checked (the database failing) is `500`.
-- **`Security: auth.Protected(scopes...)`** also takes `Authorization: Bearer <token>` carrying every listed scope ([API tokens](/features/api-tokens)). `/images/…` and `/avatars/…` declare it although they live outside `/api/v1`.
+- **`Security: auth.Protected(scopes...)`** also takes `Authorization: Bearer <token>` carrying every listed scope ([API tokens](/features/api-tokens)). `/images/…`, `/avatars/…` and `/collection-pictures/…` declare it although outside `/api/v1`.
 - **`auth.TokenOnly`** guards `/mcp`: a bearer token with `recipes:read`, never a cookie ([MCP](/features/mcp)).
 - **An operation without `Security` is public.** These are the auth entry points under `/api/v1/auth`, the device's account switcher ([Who's cooking?](/features/user-switch)), `upload-image-by-link`, the unsubscribe routes, the public share and its images, the calendar feed's `/calendar/…`, `/link-preview/…` and `/marks/…`. Each carries its own credential, a signed token or cookie, or none at all.
 

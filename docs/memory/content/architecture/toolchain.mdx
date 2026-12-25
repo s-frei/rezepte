@@ -52,7 +52,7 @@ Rezepte is one repository with a Go service in `service/`, a SvelteKit SPA in `f
 
 ## Git LFS
 
-**Git LFS holds generated originals**: the demo photos in `assets/demo-photos/`, the demo avatars, and the mascot and its scenes in `assets/brand/mascot/` and `assets/brand/scenes/`. `.lfsconfig` excludes the demo photos from every clone's fetch, and `mise run demo-photos:pull` fetches them when a photo is regenerated. CI checks out no LFS file, so a check must read only generated outputs, never an LFS original. Files the binary embeds, such as the OCR data in `frontend/src/lib/scan/tessdata/`, are plain git ([size](/features/photo-scan-ocr#loading-the-files)).
+**Git LFS holds generated originals**: the demo photos in `assets/demo-photos/`, the demo avatars and collection pictures, and the mascot and its scenes in `assets/brand/mascot/` and `assets/brand/scenes/`. `.lfsconfig` excludes the demo photos from every clone's fetch, and `mise run demo-photos:pull` fetches them when a photo is regenerated. CI checks out no LFS file, so a check must read only generated outputs, never an LFS original. Files the binary embeds, such as the OCR data in `frontend/src/lib/scan/tessdata/`, are plain git ([size](/features/photo-scan-ocr#loading-the-files)).
 
 ## Check and CI
 

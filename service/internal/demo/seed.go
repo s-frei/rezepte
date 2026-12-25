@@ -15,11 +15,13 @@ import (
 	"io/fs"
 	"log/slog"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/collection"
 	"github.com/s-frei/rezepte/service/internal/db"
 	"github.com/s-frei/rezepte/service/internal/db/sqlc"
 	"github.com/s-frei/rezepte/service/internal/image"
@@ -382,8 +384,106 @@ func Seed(ctx context.Context, conn *sql.DB, imageDir, owner string, members []u
 			sum.Images++
 		}
 	}
+	cols := collection.NewService(conn, filepath.Join(imageDir, collection.DirName), images)
+	if err := seedCollections(ctx, recipes, cols, o, locale, now.Add(-sampleAge)); err != nil {
+		return sum, err
+	}
 	logger.Info("demo: sample data seeded", "recipes", sum.Recipes, "images", sum.Images)
 	return sum, nil
+}
+
+// sampleCollection is one collection the demo writes: its content, the
+// titles of its recipes in order (from either sample set), the sample set it
+// leads the list in, whether it is locked, and its picture's focus point
+// where the center crops badly.
+type sampleCollection struct {
+	title, description string
+	recipes            []string
+	locale             user.Locale
+	locked             bool
+	focus              *recipe.ImageFocus
+}
+
+// sampleCollections are the demo's collections, content like the samples
+// and so not translated. Beef and Ale Stew sits in two, so a recipe page
+// shows two; Sonntagsbraten is locked, so the lock is on screen.
+var sampleCollections = []sampleCollection{
+	{
+		title:       "Schwäbische Küche",
+		description: "Was in einer schwäbischen Wirtschaft auf den Tisch kommt, vom Spätzlesbrett bis zum Wurstsalat.",
+		recipes:     []string{"Käsespätzle", "Maultaschen in der Brühe", "Ackersalat mit Kracherle", "Schwäbischer Wurstsalat mit Knauzenwecken", "Saure Bohnen mit Salzkartoffeln und Rauchfleisch", "Spargel mit Kratzete und Schinken"},
+		locale:      "de",
+	},
+	{
+		title:       "British classics",
+		description: "Pub food and the full English, the dishes every British kitchen knows by heart.",
+		recipes:     []string{"Shepherd's Pie", "Bangers and Mash", "Beef and Ale Stew", "Oven Fish and Chips", "Full English Breakfast"},
+		locale:      "en",
+		focus:       &recipe.ImageFocus{X: 0.5, Y: 0.41}, // keeps the teapot's lid in the banner
+	},
+	{
+		title:       "Sonntagsbraten",
+		description: "Für den Sonntag, wenn alle am Tisch sitzen und der Braten Zeit hat.",
+		recipes:     []string{"Rinderrouladen", "Sauerbraten", "Königsberger Klopse", "Schweineschnitzel mit Bratkartoffeln", "Frikadellen"},
+		locked:      true,
+		focus:       &recipe.ImageFocus{X: 0.5, Y: 0.44}, // room over the wine glass
+	},
+	{
+		title:       "Suppen und Eintöpfe",
+		description: "Ein Topf, der wärmt: Suppen und Eintöpfe aus beiden Küchen.",
+		recipes:     []string{"Linseneintopf", "Kürbissuppe", "Leek and Potato Soup", "Pea and Mint Soup", "Beef and Ale Stew"},
+	},
+}
+
+// seedCollections writes sampleCollections as owner's, a minute apart from
+// at, the one of locale's own sample set last, so it is the newest and leads
+// the list. Recipes are found by slug over both sets; a collection with an
+// embedded picture gets it under the same clock.
+func seedCollections(ctx context.Context, recipes *recipe.Service, cols *collection.Service, owner user.User, locale user.Locale, at time.Time) error {
+	own := user.Locale("de")
+	if locale != own {
+		own = user.BaseLocale
+	}
+	order := slices.Clone(sampleCollections)
+	if i := slices.IndexFunc(order, func(c sampleCollection) bool { return c.locale == own }); i >= 0 {
+		order = append(slices.Delete(order, i, i+1), sampleCollections[i])
+	}
+	for n, sc := range order {
+		in := collection.CollectionInput{Title: sc.title, Description: sc.description, RecipeIDs: []string{}}
+		for _, title := range sc.recipes {
+			r, err := recipes.BySlug(ctx, recipe.Slugify(title))
+			if err != nil {
+				return fmt.Errorf("find %q for collection %q: %w", title, sc.title, err)
+			}
+			in.RecipeIDs = append(in.RecipeIDs, r.ID)
+		}
+		if sc.locked {
+			in.EditPolicy = recipe.PolicyLocked
+		}
+		stamp := at.Add(time.Duration(n+1) * time.Minute)
+		cols.SetClock(func() time.Time { return stamp })
+		c, err := cols.Create(ctx, owner, in)
+		if err != nil {
+			return fmt.Errorf("create collection %q: %w", sc.title, err)
+		}
+		data, err := fs.ReadFile(collectionPictures, path.Join("collections", c.Slug, "1.jpg"))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read picture of %q: %w", sc.title, err)
+		}
+		if _, err := cols.SetPicture(ctx, c.ID, owner, bytes.NewReader(data)); err != nil {
+			return fmt.Errorf("set picture of %q: %w", sc.title, err)
+		}
+		if sc.focus == nil {
+			continue
+		}
+		if _, err := cols.SetPictureFocus(ctx, c.ID, owner, *sc.focus); err != nil {
+			return fmt.Errorf("set picture focus of %q: %w", sc.title, err)
+		}
+	}
+	return nil
 }
 
 // samplePhotoLinks ties a step's phrase to the n-th photo (0-based) of the

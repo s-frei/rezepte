@@ -63,6 +63,7 @@ export default defineConfig({
 		proxy: {
 			'/api': { target: apiTarget, changeOrigin: false },
 			'/images': { target: apiTarget, changeOrigin: false },
+			'/collection-pictures': { target: apiTarget, changeOrigin: false },
 			'/avatars': { target: apiTarget, changeOrigin: false },
 			// A calendar app subscribes to the meal-plan feed under this path.
 			'/calendar': { target: apiTarget, changeOrigin: false },

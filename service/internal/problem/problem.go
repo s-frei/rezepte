@@ -161,7 +161,8 @@ var (
 	OriginNotAllowed = code("origin_not_allowed")
 	// LinkExpired is a signed or one-time link that is unknown, used or past.
 	LinkExpired = code("link_expired")
-	// Locked is a recipe its author has locked against the caller.
+	// Locked is a recipe or a collection its creator has locked against the
+	// caller, or an act on it that is the creator's and the admins' alone.
 	Locked = code("locked")
 	// NotAuthor is a comment only its writer, or an admin, may touch.
 	NotAuthor = code("not_author")

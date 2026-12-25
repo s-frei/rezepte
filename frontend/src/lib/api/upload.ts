@@ -1,18 +1,24 @@
 import { ApiError, BASE, redirectSignedOut, type Problem } from './client';
 
 /**
- * POSTs a body with upload progress; fetch cannot report that. Resolves with
- * the parsed JSON on any 2xx and rejects like `api()` does:
- * `ApiError(status, problem)`, with status 0 for network, abort and timeout.
+ * POSTs (or, with `method`, PUTs) a body with upload progress; fetch cannot
+ * report that. Resolves with the parsed JSON on any 2xx and rejects like
+ * `api()` does: `ApiError(status, problem)`, with status 0 for network, abort
+ * (`signal`) and timeout.
  */
 export function uploadWithProgress<T>(
 	path: string,
 	body: FormData | Uint8Array,
-	opts: { contentType?: string; onProgress?: (fraction: number) => void } = {}
+	opts: {
+		method?: 'POST' | 'PUT';
+		contentType?: string;
+		onProgress?: (fraction: number) => void;
+		signal?: AbortSignal;
+	} = {}
 ): Promise<T> {
 	return new Promise((resolve, reject) => {
 		const xhr = new XMLHttpRequest();
-		xhr.open('POST', BASE + path);
+		xhr.open(opts.method ?? 'POST', BASE + path);
 		// FormData sets its own multipart Content-Type with the boundary.
 		if (opts.contentType) xhr.setRequestHeader('Content-Type', opts.contentType);
 		xhr.setRequestHeader('Accept', 'application/json');
@@ -37,6 +43,10 @@ export function uploadWithProgress<T>(
 		};
 		// No title: a caller words status 0 from its own catalog.
 		xhr.onerror = xhr.onabort = xhr.ontimeout = () => reject(new ApiError(0, {}));
+		// Removed at the end: a signal that outlives the request would keep its body.
+		const abort = () => xhr.abort();
+		opts.signal?.addEventListener('abort', abort);
+		xhr.onloadend = () => opts.signal?.removeEventListener('abort', abort);
 		xhr.send(body as FormData | Uint8Array<ArrayBuffer>);
 	});
 }

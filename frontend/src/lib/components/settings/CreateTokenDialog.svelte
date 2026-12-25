@@ -44,7 +44,7 @@
 		{ value: 'write', label: m.tokens_access_write() }
 	];
 
-	// Only recipes can be deleted through a token; users:write already covers
+	// Only recipes and collections have a level for deleting; users:write already covers
 	// removing an account, so the Accounts ladder stops at write.
 	const recipeAccessOptions = [
 		...accessOptions,
