@@ -289,6 +289,21 @@ export async function createRecipe(page: Page, input: RecipeInput): Promise<Reci
 	return (await response.json()) as Recipe;
 }
 
+/**
+ * Holds the web fonts until the returned function is called, as on a slow
+ * line. Open the page with `waitUntil: 'commit'`: the load event may wait
+ * for them.
+ */
+export async function holdFonts(page: Page): Promise<() => void> {
+	let release = () => {};
+	const held = new Promise<void>((done) => (release = done));
+	await page.route('**/*.woff2', async (route) => {
+		await held;
+		await route.continue();
+	});
+	return release;
+}
+
 /** Stars a recipe through the API, as whoever `page` is signed in as. A
  * card shows its star only on a favorite, and never as a button. */
 export async function starRecipe(page: Page, recipeId: string) {

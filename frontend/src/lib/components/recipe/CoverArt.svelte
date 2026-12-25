@@ -1,8 +1,9 @@
 <script lang="ts">
 	import type { Motif } from '#lib/recipe/motif.js';
 
-	// These two draw empty lists, not titles, so `coverMotifs` never picks them.
-	export type EmptyMotif = 'basket' | 'note';
+	// These draw empty lists and the one cover of a collection without a
+	// picture, not titles, so `coverMotifs` never picks them.
+	export type EmptyMotif = 'basket' | 'note' | 'shelf';
 
 	let { motif, class: className = '' }: { motif: Motif | EmptyMotif; class?: string } = $props();
 
@@ -13,6 +14,7 @@
 	// face off center.
 	const VIEW: Record<Motif | EmptyMotif, string> = {
 		note: '22 8 118 84',
+		shelf: '30 20 100 71.5',
 		basket: '22 4 118 88',
 		plate: '21.4 2.3 115.7 91.2',
 		bowl: '34.4 13.7 90.4 69.8',
@@ -59,6 +61,29 @@
 			class="dish"
 		/>
 		<path d="M61 60 v23 M80 60 v24 M99 60 v23 M49 68 h62 M51 76 h58" class="line thin" />
+	{:else if motif === 'shelf'}
+		<!-- Cookbooks on a short shelf, the last one leaning; a ribbon marks a
+		     page in the tallest. -->
+		<ellipse cx="80" cy="88" rx="46" ry="2.5" class="shade" />
+		<rect
+			x="100"
+			y="32"
+			width="15"
+			height="44"
+			rx="2"
+			transform="rotate(-16 100 76)"
+			class="dish"
+		/>
+		<path d="M100 40 h15 M100 68 h15" transform="rotate(-16 100 76)" class="line thin" />
+		<rect x="38" y="36" width="16" height="40" rx="2" class="dish" />
+		<path d="M38 43 h16 M38 69 h16" class="line thin" />
+		<rect x="55" y="26" width="19" height="50" rx="2" class="crust" />
+		<path d="M55 34 h19 M55 68 h19" class="line thin" />
+		<path d="M68 26 v20 l2.5 -3 l2.5 3 v-20" class="leaf" />
+		<rect x="75" y="40" width="13" height="36" rx="2" class="dish" />
+		<path d="M75 47 h13 M75 69 h13" class="line thin" />
+		<path d="M32 76 h96 v4 q0 2 -2 2 h-92 q-2 0 -2 -2z" class="crust" />
+		<path d="M42 82 v4 M118 82 v4" class="line" />
 	{:else if motif === 'note'}
 		<ellipse cx="80" cy="88" rx="46" ry="2.5" class="shade" />
 		<rect x="50" y="16" width="62" height="68" rx="4" transform="rotate(6 81 50)" class="dish" />

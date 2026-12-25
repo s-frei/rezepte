@@ -136,4 +136,29 @@ describe('createPass', () => {
 			'write b'
 		]);
 	});
+
+	// WebKit fires no `loadingdone`.
+	it('runs every measure once more when the fonts a pass ran without are ready', async () => {
+		let arrive = () => {};
+		const fonts = {
+			addEventListener: () => {},
+			status: 'loading',
+			ready: new Promise<void>((done) => (arrive = done))
+		};
+		const { watch } = createPass(Observer, fonts as unknown as FontFaceSet);
+		const [a, b] = [element(), element()];
+		let runs = 0;
+		watch(() => void runs++, a);
+		watch(() => void runs++, b);
+		FakeObserver.last.deliver(a);
+		FakeObserver.last.deliver(b);
+		expect(runs).toBe(2);
+		fonts.status = 'loaded';
+		arrive();
+		await settled();
+		expect(runs).toBe(4);
+		FakeObserver.last.deliver(a);
+		await settled();
+		expect(runs).toBe(5);
+	});
 });

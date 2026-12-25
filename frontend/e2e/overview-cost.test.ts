@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
 	createRecipe,
 	frames,
+	holdFonts,
 	loadFixture,
 	login,
 	tinyPng,
@@ -274,12 +275,7 @@ test(
 		);
 		// The web fonts arrive only once the cards are in, as on a slow line:
 		// that costs one more pass, not one per measured element.
-		let release = () => {};
-		const fontsIn = new Promise<void>((done) => (release = done));
-		await page.route('**/*.woff2', async (route) => {
-			await fontsIn;
-			await route.continue();
-		});
+		const release = await holdFonts(page);
 		await page.addInitScript(instrument);
 		// Not the load event: it waits for the held fonts.
 		await page.goto(`/?q=${token}`, { waitUntil: 'commit' });

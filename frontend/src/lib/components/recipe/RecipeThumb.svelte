@@ -31,7 +31,9 @@
 	import type { HTMLImgAttributes } from 'svelte/elements';
 	import { imageUrl } from '#lib/api/recipes.js';
 	import { objectFocus } from '#lib/images/focus.js';
+	import { coverMotifs, listedMotifs } from '#lib/recipe/motif.js';
 	import { initialFor, tintFor } from '#lib/recipe/placeholder.js';
+	import CoverArt from './CoverArt.svelte';
 
 	let {
 		recipeId,
@@ -43,6 +45,7 @@
 		photo: photoClass = '',
 		note,
 		icon = 'size-3.5',
+		fallback = 'initial',
 		class: className = '',
 		loading,
 		decoding,
@@ -64,12 +67,28 @@
 		note?: string;
 		/** The pencil's size. */
 		icon?: string;
+		/**
+		 * Without a photo: the tinted initial, or the text card's drawing on
+		 * its tint and cloth, as the recipe's card and page show it.
+		 */
+		fallback?: 'initial' | 'drawing';
 		/** Classes of every look: size, corners, ring, shadow. */
 		class?: string;
 		loading?: HTMLImgAttributes['loading'];
 		decoding?: HTMLImgAttributes['decoding'];
 		draggable?: HTMLImgAttributes['draggable'];
 	} & { [data: `data-${string}`]: unknown } = $props();
+
+	const tinted = $derived(tintFor(tint ?? recipeId ?? ''));
+	// The overview's own drawing when it drew this recipe, else the recipe's own pick.
+	const motif = $derived(
+		fallback === 'drawing'
+			? (listedMotifs.get(recipeId ?? '') ??
+					coverMotifs([{ id: recipeId ?? '', title, tags: [], coverImageId: null }]).get(
+						recipeId ?? ''
+					)!)
+			: null
+	);
 </script>
 
 <!-- A recipe's photo, or its tinted initial like a card without photos (and once the recipe is gone). -->
@@ -91,12 +110,22 @@
 		{@attach objectFocus(() => image ?? {})}
 		class="object-cover {photoClass} {className}"
 	/>
+{:else if motif}
+	<span
+		{...rest}
+		aria-hidden="true"
+		class="cloth flex items-center justify-center overflow-hidden text-primary {tinted} {tinted.replace(
+			'bg-tint-',
+			'cloth-'
+		)} {className}"
+	>
+		<CoverArt {motif} class="h-[76%] w-[84%] shrink-0" />
+	</span>
 {:else}
 	<span
 		{...rest}
 		aria-hidden="true"
-		class="flex items-center justify-center font-display text-primary italic {tintFor(
-			tint ?? recipeId ?? ''
-		)} {letter} {className}">{initialFor(title)}</span
+		class="flex items-center justify-center font-display text-primary italic {tinted} {letter} {className}"
+		>{initialFor(title)}</span
 	>
 {/if}

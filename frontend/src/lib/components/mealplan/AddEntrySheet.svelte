@@ -3,8 +3,9 @@
 	import NotebookPen from '@lucide/svelte/icons/notebook-pen';
 	import { Dialog } from 'bits-ui';
 	import { tick } from 'svelte';
-	import { listRecipes, type RecipeCard } from '#lib/api/recipes.js';
+	import type { RecipeCard } from '#lib/api/recipes.js';
 	import RecipeThumb, { coverOf } from '#lib/components/recipe/RecipeThumb.svelte';
+	import { RecipeSearch } from '#lib/recipe/recipe-search.svelte.js';
 	import Input from '#lib/components/ui/Input.svelte';
 	import ResponsiveDialog from '#lib/components/ui/ResponsiveDialog.svelte';
 	import TypingFold from '#lib/components/ui/TypingFold.svelte';
@@ -16,7 +17,6 @@
 	import { rules } from '#lib/validation/fields.js';
 	import { FormValidation } from '#lib/validation/form-state.svelte.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { capQuery } from '#lib/recipe/query.js';
 	import { keepFocus } from '#lib/ui/keep-focus.js';
 	import { narrow } from '#lib/ui/narrow.js';
 	import { phone } from '#lib/ui/phone.svelte.js';
@@ -64,7 +64,11 @@
 	let picked = $state(TRAY);
 	let query = $state('');
 	/** The last answer, with the text it answers. */
-	let found = $state<{ query: string; items: RecipeCard[] } | null>(null);
+	const search = new RecipeSearch({ limit: 8 });
+	// The last answer and the text it answers; null before the first.
+	const found = $derived<{ query: string; items: RecipeCard[] } | null>(
+		search.answered === null ? null : { query: search.answered, items: search.found }
+	);
 	const results = $derived(found?.query === query.trim() ? found.items : []);
 	let active = $state(0);
 	let sending = $state(false);
@@ -79,32 +83,14 @@
 		picked = day ?? TRAY;
 		query = '';
 		active = 0;
-		found = null;
 		v.reset();
 	});
 
-	// As the palette searches: 150ms after the last key, an older request
-	// aborted; the empty field lists the recipes changed last.
+	// As the palette searches (`RecipeSearch`); the empty field lists the
+	// recipes changed last. Closing drops the answers for the next opening.
 	$effect(() => {
-		if (!open) return;
-		const q = query.trim();
-		// The search reads what it can take, quietly: a longer text is a note.
-		const sent = capQuery(q);
-		const controller = new AbortController();
-		const timer = setTimeout(async () => {
-			try {
-				const items = (await listRecipes({ q: sent, limit: 8 }, { signal: controller.signal }))
-					.items;
-				found = { query: q, items };
-			} catch (error) {
-				if (!(error instanceof DOMException && error.name === 'AbortError'))
-					found = { query: q, items: [] };
-			}
-		}, 150);
-		return () => {
-			clearTimeout(timer);
-			controller.abort();
-		};
+		if (open) search.query = query;
+		else search.stop();
 	});
 
 	const rows = $derived(addRows(query, found));

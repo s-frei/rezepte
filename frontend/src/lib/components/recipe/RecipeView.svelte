@@ -1,4 +1,5 @@
 <script lang="ts">
+	import FoldedText from '#lib/components/ui/FoldedText.svelte';
 	import type { Snippet } from 'svelte';
 	import type { ResolvedPathname } from '$app/types';
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
@@ -122,26 +123,6 @@
 	const timed = $derived(recipe.prepMinutes !== null || recipe.cookMinutes !== null);
 	let copyIcon = $state<CopyIcon>();
 
-	// From lg a long description folds to four lines, or the head beside the
-	// photo outgrows the photo's 2:3 cap and leaves air under it. The toggle
-	// shows only when the text has more lines than that; each recipe opens folded.
-	const descriptionId = $props.id();
-	let expanded = $derived.by(() => (void recipe.id, false));
-	let foldable = $state(false);
-	function measureFold(el: HTMLElement) {
-		// A clamped box keeps its height whatever the text does, so the observer
-		// misses another recipe's text (read here, so it measures afresh) and the
-		// web font swapping in (`fonts.ready`).
-		void recipe.description;
-		const measure = () => {
-			foldable = el.scrollHeight > 4 * parseFloat(getComputedStyle(el).lineHeight) + 1;
-		};
-		const observer = new ResizeObserver(measure);
-		observer.observe(el);
-		void document.fonts.ready.then(measure);
-		return () => observer.disconnect();
-	}
-
 	// The photo a step's phrase opened, into the caller's lightbox from there.
 	let photo = $state<{ photo: StepPhoto; anchor: HTMLElement; step: number } | null>(null);
 	let photoOpen = $state(false);
@@ -251,26 +232,16 @@
 			</div>
 		{/if}
 		{#if recipe.description}
-			<!-- Folding is visual only: the whole text stays for screen readers. -->
-			<p
-				id={descriptionId}
-				{@attach measureFold}
-				class="mt-3 text-body-lg text-text-muted {expanded ? '' : 'lg:line-clamp-4'}"
-			>
-				{recipe.description}
-			</p>
-			{#if foldable}
-				<Button
-					variant="text"
-					size="sm"
-					aria-expanded={expanded}
-					aria-controls={descriptionId}
-					onclick={() => (expanded = !expanded)}
-					class="mt-1 mb-1.5 self-start max-lg:hidden"
-				>
-					{expanded ? m.recipe_description_less() : m.recipe_description_more()}
-				</Button>
-			{/if}
+			<!-- From lg only: beside the photo a long one outgrew the photo's 2:3
+			     cap and left air under it. -->
+			<FoldedText
+				text={recipe.description}
+				of={recipe.id}
+				lines={4}
+				clamp="lg:line-clamp-4"
+				type="text-body-lg"
+				toggle="mb-1.5 max-lg:hidden"
+			/>
 		{/if}
 		<div class="mt-2 empty:hidden">
 			<SourceCredit name={recipe.sourceName} url={recipe.sourceUrl} />

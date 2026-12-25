@@ -31,13 +31,15 @@ export function runPass(measures: Iterable<Measure>) {
 /**
  * `watch` runs a measure whenever one of its elements changes size (the
  * observer's first call comes before the first paint), and again whenever
- * web fonts finish loading (`loadingdone`): a face changes every width, and
- * a text may keep its size while its lines break elsewhere. A face can
- * start loading long after the cards are in, when a text first needs it.
+ * web fonts finish loading: a face changes every width, and a text may keep
+ * its size while its lines break elsewhere. A face can start loading long
+ * after the cards are in, when a text first needs it. `loadingdone` says so
+ * everywhere but in WebKit, which never fires it; there a pass that ran
+ * while a face was loading waits for `fonts.ready`.
  */
 export function createPass(
 	Observer: typeof ResizeObserver,
-	fonts?: Pick<FontFaceSet, 'addEventListener'>
+	fonts?: Pick<FontFaceSet, 'addEventListener' | 'ready' | 'status'>
 ): { watch: Watch } {
 	const measures = new Map<Element, Set<Measure>>();
 	// Observed, the first delivery still to come.
@@ -49,11 +51,22 @@ export function createPass(
 			fresh.delete(target);
 			for (const measure of measures.get(target) ?? []) due.add(measure);
 		}
-		runPass(due);
+		run(due);
 	});
-	fonts?.addEventListener('loadingdone', () =>
-		runPass(new Set([...measures.values()].flatMap((set) => [...set])))
-	);
+	const runAll = () => runPass(new Set([...measures.values()].flatMap((set) => [...set])));
+	fonts?.addEventListener('loadingdone', runAll);
+	let waiting = false;
+	const run = (due: Iterable<Measure>) => {
+		runPass(due);
+		if (waiting || fonts?.status !== 'loading') return;
+		waiting = true;
+		void fonts.ready.then(() => {
+			waiting = false;
+			// Not `run`: Chromium's `ready` can still be the last, resolved
+			// one here, and waiting on it again would never end.
+			runAll();
+		});
+	};
 	// A measure attached again for elements that stay observed (new text, new
 	// room for the marks) gets no delivery of its own: it runs after the
 	// update that attached it, still before the frame paints, since
@@ -64,7 +77,7 @@ export function createPass(
 		queueMicrotask(() => {
 			const due = [...queued];
 			queued.clear();
-			runPass(due);
+			run(due);
 		});
 	};
 	const watch: Watch = (measure, ...elements) => {

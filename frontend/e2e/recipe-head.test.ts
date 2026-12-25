@@ -515,3 +515,15 @@ test.describe('scaling', { tag: '@desktop-only' }, () => {
 		}
 	});
 });
+
+test('a long word in the description wraps on a narrow phone', async ({ page }) => {
+	await login(page);
+	await page.setViewportSize({ width: 320, height: 800 });
+	const word = 'w'.repeat(60);
+	const recipe = await createRecipe(page, { ...loadFixture(1), description: word });
+	await page.goto(`/recipes/${recipe.slug}`);
+	const text = page.getByText(word, { exact: true });
+	await expect
+		.poll(() => text.evaluate((el) => el.scrollWidth - el.clientWidth))
+		.toBeLessThanOrEqual(0);
+});

@@ -85,4 +85,6 @@ The rules for Bits UI primitives (Combobox, RadioGroup, Escape) have a page of t
 
 **A quick run of saves on one setting ends on the value the server holds**, never on an earlier optimistic one: use `optimistic()` from `frontend/src/lib/optimistic.ts`, whose comments describe its `confirm` and `latest`.
 
+**A search as one types is a `LiveSearch` (`#lib/live-search.svelte.ts`)**: it asks 150ms after the last key and aborts the request for the older text. `found` keeps the last answer while `pending`, so rows stay put between keys, and `failed` tells an error from an empty result; `error` holds the reason and `retry()` asks again.
+
 **A dialog's requests are aborted or guarded when `open` turns false, not on unmount**, which comes after the fade-out. A request with an effect or a cost is aborted by an `$effect` on `open`, one `AbortController` per request ([Recipe import](/features/recipe-import)). An idempotent read may check `!open` beside its sequence guard instead.

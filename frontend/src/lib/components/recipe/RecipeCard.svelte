@@ -24,10 +24,13 @@
 	import { formatMinutes } from '#lib/recipe/format.js';
 	import { CENTER, liftPhoto, MAX_LIFT_ZOOM, TILE_MAX, tileRatio } from '#lib/images/focus.js';
 	import { look, measuringCopy, watch } from '#lib/layout-pass.js';
+	import { pieces, watchCut } from '#lib/recipe/title-cut.js';
 	import { coverMotifs, type Motif } from '#lib/recipe/motif.js';
 	import { tintFor } from '#lib/recipe/placeholder.js';
 	import StarIcon from '#lib/components/icons/StarIcon.svelte';
 	import AuthorInitials from './AuthorInitials.svelte';
+	import CutText from './CutText.svelte';
+	import CardFrame from './CardFrame.svelte';
 	import CoverArt from './CoverArt.svelte';
 	import SearchFinds from './SearchFinds.svelte';
 	import PantryFinds from './PantryFinds.svelte';
@@ -289,8 +292,12 @@
 	// hyphenate at all breaks anywhere (`wrap-break-word`, `wrap-anywhere`
 	// for a single word) rather than run out of the card unseen. A title
 	// that needs more than three lines is cut by hand (`cut`, see
-	// `watchCut`): the clamp's own "…" would follow the third line's hyphen,
-	// or a letter.
+	// `watchCut` in `#lib/recipe/title-cut`): the clamp's own "…" would
+	// follow the third line's hyphen, or a letter. A cut text keeps the
+	// whole text in place, transparent, and draws the cut over it (see
+	// `body`); the cut takes the marks' room (`pad`, see `fitLastLine`),
+	// read from state: `fitLastLine` sets it in the same pass, after the cut
+	// has read, and reading it attaches afresh.
 	let cut = $state<string | null>(null);
 	const titleType = $derived(
 		`line-clamp-3 font-display font-medium text-pretty hyphenate-words [grid-area:1/1] ${size} ${
@@ -347,7 +354,6 @@
 	// for, and both together made the tallest card in the results.
 	const summary = $derived(photo || hasFinds ? '' : recipe.summary);
 	// It hyphenates and is cut like the title.
-	let summaryCut = $state<string | null>(null);
 	// A phone's small tile leaves the subtitle out in CSS (`desk:grid`), so
 	// whether it shows is measured, as the tags' line is (`tagsShown`): a
 	// bare card's marks end the subtitle where it shows, else the title.
@@ -369,74 +375,6 @@
 	const ink = $derived(
 		photo ? 'text-lightbox-foreground' : 'text-accent-foreground desk:text-primary'
 	);
-
-	// A text may also break after a comma, slash, semicolon or underscore a
-	// letter follows without a space ("Sahne,Knoblauch"), so a run of words
-	// typed without spaces breaks where a reader would, not between two
-	// letters: the pieces between those places, laid out with a `<wbr>`.
-	const pieces = (text: string) => text.split(/(?<=[,;/_])(?=\p{L})/u);
-
-	// Where to cut a text that needs more lines than its clamp - the title
-	// three, the subtitle two. The cut is the longest start of the text that
-	// fits with a "…", found by halving, without the punctuation it would
-	// end on; it goes back to the last whole word when that still fills
-	// every line, so a long word does not leave a line empty. Measured on a
-	// hidden copy of the element in the off-flow measurer (`measuringCopy`),
-	// so the halving lays out the measurer, never the list: measuring the
-	// text itself would bring the whole text back, and the cut, back and
-	// forth. A cut text keeps the whole text in place, transparent, which
-	// sets its height and is what assistive tech reads; the cut is the layer
-	// drawn over it (see `body`). So a cut measured at an old width never
-	// changes the card's height while it lasts. The copy takes the text's
-	// room for the marks (`pad`, see `fitLastLine`), so a cut leaves them
-	// room after its "…". That room is read from state, not from the
-	// element: `fitLastLine` sets it in the same pass, after this measure
-	// has read. Reading it attaches afresh, and the cut is measured again
-	// once that update is done, before the frame paints.
-	function watchCut(full: () => string, set: (cut: string | null) => void, pad: () => string) {
-		return (element: HTMLElement) => {
-			const whole = full().trim();
-			const room = pad();
-			const fits = (copy: HTMLElement, text: string) => {
-				copy.replaceChildren(
-					...pieces(text).flatMap((piece, i) =>
-						i ? [document.createElement('wbr'), piece] : [piece]
-					)
-				);
-				return copy.scrollHeight <= copy.clientHeight + 1;
-			};
-			const cutAt = (end: number) => `${whole.slice(0, end).replace(/[\s,;:./_\-–—]+$/, '')}…`;
-			const cut = (layout: string) =>
-				measuringCopy(element, false, (copy) => {
-					copy.style.cssText = layout;
-					if (fits(copy, whole)) return null;
-					// A cut fills its lines up to the "…", so it breaks plainly:
-					// `text-pretty` laid one cut out on three lines here and on
-					// two in the drawn layer (WebKit), which left a line empty.
-					copy.style.textWrap = 'wrap';
-					const lines = copy.clientHeight;
-					let low = 1;
-					let high = whole.length - 1;
-					while (low < high) {
-						const mid = Math.ceil((low + high) / 2);
-						if (fits(copy, cutAt(mid))) low = mid;
-						else high = mid - 1;
-					}
-					const word = whole.lastIndexOf(' ', low);
-					return word > 0 && fits(copy, cutAt(word)) && copy.clientHeight === lines
-						? cutAt(word)
-						: cutAt(low);
-				});
-			return watch(() => {
-				// The used width, not `clientWidth` (`look`): that one is
-				// rounded, and a copy half a pixel wider than the text fits a
-				// line the text does not.
-				const layout = look(element, room);
-				let shortened: string | null = null;
-				return { probe: () => (shortened = cut(layout)), write: () => set(shortened) };
-			}, element);
-		};
-	}
 
 	// With no facts the marks sit at the right end of the last line - the
 	// subtitle's, or the title's without one - in its grid cell. When that
@@ -788,35 +726,20 @@
 	     and so does a search's result, which shows its finds instead, and a
 	     phone's small tile (below `desk`), where it made a text card twice as
 	     tall as its photo neighbors. A cut
-	     subtitle is drawn like a cut title (see `watchCut`). -->
+	     subtitle is drawn like a cut title (`CutText`). -->
 	{#if summary}
 		<div
 			{@attach seeSummary}
 			class="mt-1.5 hidden grid-cols-1 desk:mt-2 desk:grid"
 			style:padding-bottom={bare && marksFit ? `${marksShift}px` : undefined}
 		>
-			<p
-				{@attach watchCut(
-					() => summary,
-					(text) => (summaryCut = text),
-					() => summaryPad ?? '0px'
-				)}
+			<CutText
+				text={summary}
+				type={subtitleType}
+				tone="text-text/80"
+				pad={summaryPad}
 				{@attach (text) => (bare && subtitled ? fitLastLine(text) : undefined)}
-				style:padding-inline-end={summaryPad}
-				class="{subtitleType} {summaryCut === null ? 'text-text/80' : 'text-transparent'}"
-			>
-				{@render broken(summary)}
-			</p>
-			{#if summaryCut !== null}
-				<p
-					aria-hidden="true"
-					data-cut={summaryCut}
-					style:padding-inline-end={summaryPad}
-					class="pointer-events-none text-wrap! text-text/80 select-none forced-colors:hidden {subtitleType}"
-				>
-					{@render broken(summaryCut)}
-				</p>
-			{/if}
+			/>
 			{#if bare && subtitled}
 				{@render lastLineMarks()}
 			{/if}
@@ -904,47 +827,26 @@
 	the photo's lower part. A recipe without a photo is a cover in its tint,
 	a line drawing over a cloth above the title in the display face.
 
-	Hover and focus live on this wrapper through `has-[a:…]` and the
-	`card-hover` variant, not on the anchor, so an effect covers the whole
-	card while still answering to the link alone: pointing at the initials
-	leaves the card at rest. Hovered, the card is picked up
-	like an index card off a pile: it rises, tips a little and its shadow
-	deepens, while the `squiggle` line draws itself under the title. Every
-	card tips the same way, and arriving and leaving are timed apart on
-	purpose - the tip springs in 90ms late, the return is quick and flat.
-	With both moving at once and mirrored, running the pointer across a row
-	read as one seesaw rocking two cards. Reduced motion keeps the shadow
-	and the line and drops the movement.
-
-	The card the tick row works on (`focused`) wears the focus outline.
-
-	`<article>` labeled by the title, rather than a bare `<div>`: the title
-	is the only thing that names it, and this gives the whole card a name a
-	screen reader can announce and a test can address.
-
-	A card "Load more" brought rises into place from a little below,
-	staggered through its batch (50ms each, the ninth on together). The
-	place in the batch is `--rise`, so the overview's arrival after a
-	sign-in (`data-arrival`, app.css) can retime the same rise. Only the
-	`transform` animates: placement is `left`/`top` and the hover tilt uses
-	`translate` and `rotate`, which compose with it. Reduced motion drops
-	it. `isolate` makes the card its own stacking context.
+	The frame (`CardFrame`) lifts and tips the card on hover and rings it
+	on focus; the shadow deepens with the lift, and the `squiggle` line
+	draws itself under the title. The card the tick row works on
+	(`focused`) wears the focus outline. `--lift-room` and `--lightbox-h`
+	are set on the frame's element, not as attributes, since `placeCover`
+	writes `--lightbox-h` itself.
 -->
-<article
-	bind:this={cardEl}
-	style:--lift-room={liftRoom ? `${liftRoom}px` : undefined}
-	style:--lightbox-h={remembered?.lightbox}
-	data-card={recipe.id}
-	aria-labelledby={titleId}
-	class="group @container relative isolate origin-bottom overflow-hidden rounded-3xl shadow-card transition-[translate,rotate,box-shadow] duration-160 ease-out has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-primary dark:shadow-none {focused
-		? 'outline-2 outline-offset-2 outline-primary'
-		: ''} motion-reduce:transition-none card-hover:shadow-lift card-hover:delay-90 card-hover:duration-420 card-hover:ease-spring motion-safe:card-hover:-translate-y-1 motion-safe:card-hover:-rotate-[1.2deg] dark:card-hover:shadow-none desk:rounded-4xl roomy:rounded-5xl {rise ===
-	null
-		? ''
-		: '[animation-delay:calc(var(--rise)*50ms)] motion-safe:animate-rise'} {photo
+<CardFrame
+	bind:element={cardEl}
+	{@attach (card) => card.style.setProperty('--lift-room', liftRoom ? `${liftRoom}px` : null)}
+	{@attach (card) => {
+		if (remembered) card.style.setProperty('--lightbox-h', remembered.lightbox);
+	}}
+	id={recipe.id}
+	labelledby={titleId}
+	{rise}
+	{focused}
+	class="origin-bottom overflow-hidden rounded-3xl shadow-card dark:shadow-none card-hover:shadow-lift dark:card-hover:shadow-none desk:rounded-4xl roomy:rounded-5xl {photo
 		? 'photo-card'
 		: tintFor(recipe.id)}"
-	style:--rise={rise === null ? undefined : Math.min(rise, 8)}
 >
 	{@render corner()}
 	{#if photo}
@@ -1050,7 +952,7 @@
 			star
 		)}
 	{/if}
-</article>
+</CardFrame>
 
 <style>
 	/* The drawing's band: a row of half discs hanging from its lower edge. */

@@ -1068,7 +1068,8 @@ test(
 			...scalingRecipe(`Unfolded ${uniqueToken()}`),
 			description: 'A quick one.'
 		});
-		const text = page.getByText('A slow braise', { exact: false });
+		// The text itself, not the cut copy drawn over it while folded.
+		const text = page.locator('p:not([aria-hidden])', { hasText: 'A slow braise' });
 		const more = page.getByRole('button', { name: 'Show more' });
 		/** The description's height and line height, and how tall its whole text is. */
 		const lines = () =>

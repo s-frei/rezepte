@@ -6,6 +6,7 @@ import {
 	createRecipe,
 	createUser,
 	frames,
+	holdFonts,
 	loadFixture,
 	login,
 	near,
@@ -935,11 +936,15 @@ test(
 			}
 		);
 		await page.setViewportSize({ width: 320, height: 800 });
-		await page.goto(`/?q=${token}`);
+		// The cards stand in the fallback face first: a face that lands later
+		// breaks the lines elsewhere and leaves a clamped title its size.
+		const release = await holdFonts(page);
+		await page.goto(`/?q=${token}`, { waitUntil: 'commit' });
+		await expect(card(page, titles[1]).locator('p[data-cut]')).toBeVisible();
+		release();
 		await page.evaluate(() => document.fonts.ready);
 		for (const title of titles) {
 			const article = card(page, title);
-			await expect(article.locator('h3')).toBeVisible();
 			await expect
 				.poll(
 					() =>
