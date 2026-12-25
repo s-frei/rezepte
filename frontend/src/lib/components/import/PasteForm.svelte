@@ -324,6 +324,7 @@
 		style:--limit-border="2px"
 		style:--fade-top="4px"
 		style:--fade-bottom="12px"
+		style:--fade-left="8px"
 		class={[
 			'scroll-fades relative mt-4 rounded-md border-2 border-solid bg-surface-elevated pt-1 pr-1 pb-3 transition md:border-dashed',
 			invalid

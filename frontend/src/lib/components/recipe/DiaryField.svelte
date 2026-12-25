@@ -115,6 +115,7 @@
 	<label
 		class={['scroll-fades relative block min-w-0 flex-1', composer && 'mb-1', extra]}
 		style:--fade-right="10px"
+		style:--fade-left={composer ? undefined : '8px'}
 	>
 		<span class="sr-only">{label}</span>
 		<!-- The excess marked behind the text, its box and lines repeated. -->

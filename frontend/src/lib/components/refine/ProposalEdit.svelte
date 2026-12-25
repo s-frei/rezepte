@@ -302,7 +302,6 @@
 					bind:value={text}
 					{@attach autofocus}
 					rows={2}
-					class="field-sizing-content"
 				/>
 			{:else}
 				<Input

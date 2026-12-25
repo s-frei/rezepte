@@ -19,6 +19,7 @@
 		bubble = true,
 		changed = false,
 		value = $bindable(''),
+		rows = 2,
 		class: className = '',
 		...rest
 	}: {
@@ -37,8 +38,10 @@
 		/** The value differs from the saved one: the box wears the changed frame (`data-changed`, app.css). */
 		changed?: boolean;
 		value?: string;
+		/** The lines it opens with. It grows with its text, up to twelve. */
+		rows?: number;
 		class?: string;
-	} & Omit<HTMLTextareaAttributes, 'id' | 'value' | 'class'> = $props();
+	} & Omit<HTMLTextareaAttributes, 'id' | 'value' | 'rows' | 'class'> = $props();
 
 	const shown = $derived(shownProblem(problem, rule, value));
 	const invalid = $derived(shown?.severity === 'error');
@@ -64,6 +67,7 @@
 			style:--limit-border={invalid ? '1.5px' : '1px'}
 			style:--fade-top="4px"
 			style:--fade-bottom="12px"
+			style:--fade-left="8px"
 		>
 			<div class="relative">
 				<!-- The excess marked behind the text. -->
@@ -75,12 +79,14 @@
 				/>
 				<textarea
 					{id}
+					{rows}
 					bind:this={area}
 					bind:value
+					style:--rows={rows}
 					{@attach scrollFades(() => value)}
 					aria-invalid={invalid ? 'true' : undefined}
 					aria-describedby={shown ? `${id}-error` : undefined}
-					class="relative block min-h-11 w-full resize-y rounded-t-sm bg-transparent pt-1.5 pr-3 pb-2.5 pl-4 text-input text-text outline-none placeholder:text-text-muted {className}"
+					class="relative block field-sizing-content max-h-[calc(12lh+1rem)] min-h-[calc(var(--rows)*1lh+1rem)] w-full resize-y rounded-t-sm bg-transparent pt-1.5 pr-3 pb-2.5 pl-4 text-input text-text outline-none placeholder:text-text-muted {className}"
 					{...rest}></textarea>
 			</div>
 			{#if rule?.maxLength !== undefined}
