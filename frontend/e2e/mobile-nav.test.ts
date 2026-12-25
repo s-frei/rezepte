@@ -84,8 +84,11 @@ test('the bar steps aside while a field has focus', { tag: '@mobile-only' }, asy
 	await page.getByRole('button', { name: 'Change name' }).click();
 	const field = page.getByLabel('Display name');
 	// The software keyboard comes up with the field; the bar would cover it.
-	await field.focus();
+	await expect(field).toBeFocused();
 	await expect(bottomNav(page)).toBeHidden();
+	// The browser focuses an `autofocus` field once more on the next frame,
+	// unless something holds the focus: a blur before that is undone.
+	await frames(page);
 	await field.blur();
 	await expect(bottomNav(page)).toBeVisible();
 });

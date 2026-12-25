@@ -29,7 +29,7 @@ REZEPTE_LOG_LEVEL=debug mise run e2e e2e/tokens.test.ts        # log every reque
 
 **A request missing from the output may still have arrived**: the request log writes 2xx and 3xx at `debug`. The failing test's trace holds the browser's side.
 
-**Traces, screenshots and `error-context.md` of a failure land in a folder of the run's own, `frontend/test-results/<date-time>-<random>/`**, since Playwright empties its output folder when a run starts (`mise/tasks/e2e.sh`). The random part keeps two `e2e-ci` containers that start in one second apart. A failure's trace outlives the reruns; `--last-failed` therefore needs `--output` with that folder. Playwright started any other way, such as `mise run //frontend:e2e`, empties `frontend/test-results` itself, and a running `e2e-ci` container loses its mounted folder: every later set fails at `mktemp`.
+**Traces, screenshots and `error-context.md` of a failure land in a folder of the run's own, `frontend/test-results/<date-time>-<random>/`**, since Playwright empties its output folder when a run starts (`mise/tasks/e2e.sh`). A failure's trace outlives the reruns; `--last-failed` therefore needs `--output` with that folder. Playwright started any other way, such as `mise run //frontend:e2e`, empties `frontend/test-results` itself, and a running `e2e-ci` container loses its mounted folder: every later set fails at `mktemp`.
 
 **A change that sends mail runs the suite with `mise run mail:up` first**; without Mailpit the mail spec skips locally ([Test mail](/howtos/test-mail#in-the-e2e-suite)). The OIDC specs need Dex the same way ([Test OIDC](/howtos/test-oidc)).
 
@@ -57,6 +57,7 @@ Faster iteration without a production build; `mise run dev` must be up.
 - **A shortcut pressed while a just-closed dialog still fades out is swallowed.** Wait for the dialog to be gone first (`import.test.ts`).
 - **A layout poll right after something slides in can pass on a frame of the slide**, then fail under load once the slide ended first: wait for its `getAnimations()` to finish (`import-photo.test.ts`).
 - **A tap before the page holds the content it acts on does nothing.** The search field scrolls to the top once on focus, and a page without its cards is too short to scroll.
+- **An `autofocus` field takes the focus again a frame after it appears**, undoing a `blur()` before that: `await frames(page)` first.
 - **A web font landing after a scroll moves `scrollY`** by scroll anchoring: await `document.fonts.ready` first (`field-limits.test.ts`).
 
 Three rules follow from those shapes:
@@ -81,4 +82,4 @@ mise run e2e-ci e2e/<file>.test.ts --repeat-each 2 --next e2e/<file>.test.ts -g 
 PLAYWRIGHT_JSON_OUTPUT_NAME=<out> mise run e2e e2e/<file>.test.ts --reporter=json
 ```
 
-**Sum `.results[].duration` per test and project**, then look at the outliers. A test far above the median of about 2s is usually a fake clock ticking through minutes ([A paused page clock](/conventions/e2e-techniques#a-paused-page-clock)) or an `expect` inside a loop. One `expect` on the collected failures costs nothing.
+**Sum `.results[].duration` per test and project**, then look at the outliers. A test far above the median of about 2s is usually a fake clock ticking through minutes ([A paused page clock](/conventions/e2e-techniques#a-paused-page-clock)) or an `expect` inside a loop.

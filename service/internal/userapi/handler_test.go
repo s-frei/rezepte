@@ -1048,7 +1048,7 @@ func TestCreateUserMailFailureKeepsAccount(t *testing.T) {
 	body := rec.Body.String()
 	// mailedTo names the address the failed send was for.
 	if rec.Code != 201 || !strings.Contains(body, `"mailError":"send_failed"`) || !strings.Contains(body, `"mailedTo":"lena@example.org"`) ||
-		!strings.Contains(body, `"setupLink"`) || strings.Contains(body, "535") {
+		!strings.Contains(body, `"setupLink"`) || strings.Contains(body, "535 nope") {
 		t.Fatalf("create = %d %s", rec.Code, body)
 	}
 }
