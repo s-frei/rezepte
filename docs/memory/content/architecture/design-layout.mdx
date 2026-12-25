@@ -21,7 +21,7 @@ This page owns the rules that keep a layout intact at 320px, at 200% text and in
 
 **Long words wrap inside their box, at 200% text too.** Prose that names something is `wrap-break-word hyphens-auto`, which hyphenates by `<html lang>` (the account's locale) and still breaks a word with no hyphenation point. A value that is not prose (an address, a URL) is `wrap-break-word`, or `wrap-anywhere` where its min-content must shrink. Never use `overflow-wrap: break-word` beside a float, which breaks a word mid-letter. The `hyphenate-limit-chars` triples sit with their callers. A title never clamps to two lines to hide a squeezed column (the shop title), and a bar of a title plus its controls wraps (the plan's week bar).
 
-**A title in another language than the page gets no hyphens**, since nothing knows its language. So a collection's title keeps its size, and `CutText`'s `fit` sets it smaller only where its longest word is wider than the box. A word that fits at the size `fit` names stays whole, without a hyphen; one too long even for that breaks at the full size ([Measuring in one pass](/architecture/design-card-measures#measuring-in-one-pass)).
+**A title in another language than the page gets no hyphens from the browser**, and nothing knows its language: a guessed `lang` would have a screen reader say it wrong. So a word that fits its line stays whole, and one that does not is drawn with soft hyphens where a syllable starts ([Whole words](/architecture/design-card-measures#whole-words)).
 
 **Sizes that grow with the text are `rem` or `em`, and container thresholds are `rem`.** Android's font size grows px text alone, so a px box keeps its size while its text doubles.
 

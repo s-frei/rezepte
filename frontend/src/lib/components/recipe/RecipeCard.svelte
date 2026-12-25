@@ -29,7 +29,7 @@
 	import { formatMinutes } from '#lib/recipe/format.js';
 	import { CENTER, liftPhoto, MAX_LIFT_ZOOM, TILE_MAX, tileRatio } from '#lib/images/focus.js';
 	import { look, measuringCopy, watch } from '#lib/layout-pass.js';
-	import { pieces, watchCut } from '#lib/recipe/title-cut.js';
+	import { pieces, watchCut, widest, type Fit } from '#lib/recipe/title-cut.js';
 	import { coverMotifs, type Motif } from '#lib/recipe/motif.js';
 	import { tintFor } from '#lib/recipe/placeholder.js';
 	import StarIcon from '#lib/components/icons/StarIcon.svelte';
@@ -297,9 +297,9 @@
 	);
 
 	// Three lines at most on every card, and the "…" never follows a hyphen.
-	// Every title hyphenates (`hyphenate-words`); only a fragment that cannot
-	// hyphenate at all breaks anywhere (`wrap-break-word`, `wrap-anywhere`
-	// for a single word) rather than run out of the card unseen. A title
+	// Only a fragment that cannot hyphenate at all breaks anywhere
+	// (`wrap-break-word`, `wrap-anywhere` for a single word) rather than run
+	// out of the card unseen. A title
 	// that needs more than three lines is cut by hand (`cut`, see
 	// `watchCut` in `#lib/recipe/title-cut`): the clamp's own "…" would
 	// follow the third line's hyphen, or a letter. A cut text keeps the
@@ -308,6 +308,12 @@
 	// read from state: `fitLastLine` sets it in the same pass, after the cut
 	// has read, and reading it attaches afresh.
 	let cut = $state<string | null>(null);
+	// A word that fits a line stays whole: the title hyphenates only for a
+	// word wider than the card. The write resizes the title, which the other
+	// measures observe, so what this one observes lies above it (`ruler`): a
+	// box resized no deeper than the pass's own is a "ResizeObserver loop".
+	let words = $state.raw<Pick<Fit, 'hyphens' | 'limit'>>({ hyphens: 'manual' });
+	let ruler = $state<HTMLElement | null>(null);
 	const titleType = $derived(
 		`line-clamp-3 font-display font-medium text-pretty hyphenate-words [grid-area:1/1] ${size} ${
 			oneWord ? 'wrap-anywhere' : 'wrap-break-word'
@@ -426,6 +432,7 @@
 		const marks = inlineMarks;
 		// Read, so a new text is measured even when its size stays.
 		void recipe.title;
+		void words;
 		void subtitled;
 		// The marks stand at the last line's right end, clear of its last glyph.
 		const CLEAR = 6;
@@ -447,7 +454,12 @@
 				}
 				const height = copy.scrollHeight;
 				copy.style.paddingInlineEnd = `${width}px`;
-				const fit = overflows() || copy.scrollHeight <= height + lineHeight + 1;
+				let fit = overflows() || copy.scrollHeight <= height + lineHeight + 1;
+				// A word that fits the line stays whole, so it does not give way.
+				if (copy.style.hyphens === 'manual') {
+					const room = copy.getBoundingClientRect().width - width;
+					fit &&= widest(copy) <= room;
+				}
 				return { fit, pad: fit ? width : 0 };
 			});
 		return watch(
@@ -672,8 +684,8 @@
 {#snippet body()}
 	<!--
 		The title is what you recognize the card by, so it wraps, up to three
-		lines (see `titleType`); `hyphens-auto` follows the document's
-		language, the account's locale.
+		lines (see `titleType`); the hyphens follow the document's language,
+		the account's locale (see `words`).
 
 		The clamp cuts below the third line, and what it lets through is a
 		narrow band: the display face's descenders reach below the line box
@@ -707,13 +719,21 @@
 			{@attach watchCut(
 				() => recipe.title,
 				(text) => (cut = text),
-				() => titlePad ?? '0px'
+				() => titlePad ?? '0px',
+				{
+					ruler,
+					set: ({ hyphens, limit }) => {
+						if (hyphens !== words.hyphens || limit !== words.limit) words = { hyphens, limit };
+					}
+				}
 			)}
 			{@attach (title) => (bare && !subtitled ? fitLastLine(title) : undefined)}
 			class="clamp-descenders {titleType} {cut === null
 				? ink
 				: 'text-transparent [text-shadow:none]'}"
 			style:padding-inline-end={titlePad}
+			style:hyphens={words.hyphens}
+			style:hyphenate-limit-chars={words.limit}
 		>
 			<!-- The anchor must not be positioned itself, or its `::after` would
 			     stretch over the title instead of over the card. It breaks its
@@ -731,6 +751,8 @@
 			aria-hidden="true"
 			data-cut={cut}
 			style:padding-inline-end={titlePad}
+			style:hyphens={words.hyphens}
+			style:hyphenate-limit-chars={words.limit}
 			class="pointer-events-none -mb-[0.35em] pb-[0.35em] select-none forced-colors:hidden {titleType} {cut ===
 			null
 				? 'text-transparent [text-shadow:none]'
@@ -875,6 +897,8 @@
 		? 'photo-card'
 		: tintFor(recipe.id)}"
 >
+	<span bind:this={ruler} aria-hidden="true" class="pointer-events-none absolute inset-x-0 h-0"
+	></span>
 	{@render corner()}
 	{#if photo}
 		<!-- Two rows: the photo's upper two thirds, and the text's row of at

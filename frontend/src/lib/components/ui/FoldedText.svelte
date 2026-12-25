@@ -9,7 +9,9 @@
 	 * them. It folds only when that hides more than the button's own line
 	 * (`foldable`), and is cut after a whole word (`CutText`). The line breaks
 	 * its writer typed stand; the blank lines between paragraphs only once it
-	 * is opened, where the last folded line could be one.
+	 * is opened, where the last folded line could be one. `self-start`: the
+	 * drawn layer can need a line more than the text (its hyphens), and a text
+	 * stretched to it folded, lost the line, and unfolded, without end.
 	 */
 	let {
 		text,
@@ -47,7 +49,7 @@
 	<CutText
 		{id}
 		text={folded ? closed : whole}
-		type="[grid-area:1/1] text-pretty wrap-break-word whitespace-pre-line {type} {folded
+		type="self-start [grid-area:1/1] text-pretty wrap-break-word whitespace-pre-line {type} {folded
 			? clamp
 			: ''}"
 		{@attach foldable(

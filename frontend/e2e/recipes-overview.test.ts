@@ -961,11 +961,86 @@ test(
 	}
 );
 
-// On a 320px phone a word breaks to keep the marks on the last line, and a
-// title cut at its third line leaves them room after its "…": they never
-// stand on a line alone, never over the text, and the cut keeps the clamp.
+/** Shows the recipe called `stored` as `title` in the list. */
+async function retitle(page: Page, stored: string, title: string) {
+	await page.route(
+		(url) => url.pathname === '/api/v1/recipes',
+		async (route) => {
+			const body = await (await route.fetch()).json();
+			for (const item of body.items) if (item.title === stored) item.title = title;
+			await route.fulfill({ json: body });
+		}
+	);
+}
+
+/** On how many lines `word` of `text` stands. */
+const linesOf = (text: Locator, word: string) =>
+	text.evaluate((el, word) => {
+		const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+		while (walker.nextNode()) {
+			const node = walker.currentNode as Text;
+			const at = node.data.indexOf(word);
+			if (at < 0) continue;
+			const range = document.createRange();
+			range.setStart(node, at);
+			range.setEnd(node, at + word.length);
+			return new Set([...range.getClientRects()].map((line) => Math.round(line.top))).size;
+		}
+		return 0;
+	}, word);
+
 test(
-	'a card without facts keeps its marks on a broken or cut last line',
+	'a word that fits a line of its card is never split',
+	// Sets its own width; the mobile project would run the same steps again.
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		const token = uniqueToken();
+		const title = 'Schwäbischer Wurstsalat mit Knauzenwecken';
+		await createRecipe(page, { ...loadFixture(2), title: `Whole ${token}` });
+		// The German hyphens, which split "Wurst-salat".
+		const username = `whole${token}`;
+		await createUser(page, { username, role: 'user', locale: 'de' });
+		await page.context().clearCookies();
+		await login(page, username);
+		await retitle(page, `Whole ${token}`, title);
+		await page.setViewportSize({ width: 390, height: 800 });
+		await page.goto(`/?q=${token}`);
+		const heading = card(page, title).locator('h3');
+		await expect(heading).toBeVisible();
+		await page.evaluate(() => document.fonts.ready);
+		for (const word of title.split(' '))
+			await expect.poll(() => linesOf(heading, word), { message: word }).toBe(1);
+	}
+);
+
+// The English app has no hyphens for a German word: the drawn title shows
+// them, and the text that is read aloud and copied has none.
+test(
+	'a word wider than its line breaks at a hyphen, whatever its language',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		const token = uniqueToken();
+		const title = `Donaudampfschifffahrtsgesellschaftskapitänsmütze ${token}`;
+		const { slug } = await createRecipe(page, { ...loadFixture(2), title });
+		await page.setViewportSize({ width: 1024, height: 800 });
+		await page.goto(`/?q=${token}`);
+		const article = card(page, title);
+		await expect(article.locator('h3')).toHaveText(title);
+		const hyphens = /^Donau\u00AD.*\u00ADmütze /;
+		await expect(article.locator('p[data-cut]')).toHaveText(hyphens);
+
+		await page.setViewportSize({ width: 390, height: 800 });
+		await page.goto(`/recipes/${slug}`);
+		const heading = page.getByRole('heading', { level: 1, name: title, exact: true });
+		await expect(heading.locator('[aria-hidden]')).toHaveText(hyphens);
+	}
+);
+
+// On a 320px phone a word that fits its line stays whole and sends the marks
+// to the line below; a title cut at its third line leaves them room after its
+// "…". They never stand over the text, and the cut keeps the clamp.
+test(
+	'a card without facts keeps its marks clear of a whole word and on a cut last line',
 	// Sets its own width; the mobile project would run the same steps again.
 	{ tag: ['@desktop-only', '@webkit-phone'] },
 	async ({ page }) => {
@@ -1032,7 +1107,13 @@ test(
 						}),
 					{ message: title }
 				)
-				.toEqual({ onLastLine: true, clear: true, inside: true, lines: true, ellipsis: true });
+				.toEqual({
+					onLastLine: title !== 'Linsensuppe',
+					clear: true,
+					inside: true,
+					lines: true,
+					ellipsis: true
+				});
 		}
 		// The long title is cut, not clamped by the browser.
 		await expect(card(page, titles[1]).locator('p[data-cut]')).toBeVisible();

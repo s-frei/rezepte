@@ -37,7 +37,7 @@ No glow, shadow or `backdrop-filter` surrounds the card. A glow seams pale photo
 
 ## Titles
 
-**Titles clamp at three lines on every card**, one size for photo and text cards (`text-card`, `text-card-sm` for a title over 40 characters), so the list reads as one set. The em-based hover wave then keeps one ratio to every title. Every title hyphenates (`hyphenate-words`), and title and subtitle may also break after a comma, slash, semicolon or underscore (a `<wbr>`, `pieces`).
+**Titles clamp at three lines on every card**, one size for photo and text cards (`text-card`, `text-card-sm` for a title over 40 characters), so the list reads as one set. The em-based hover wave then keeps one ratio to every title. Only an [overlong word](/architecture/design-card-measures#whole-words) hyphenates, and title and subtitle may also break after a comma, slash, semicolon or underscore (a `<wbr>`, `pieces`).
 
 **A title that needs more is cut by hand (`watchCut`), and so is a subtitle past two.** The cut is the longest start that fits with a "…" on a hidden copy in the measurer ([Measuring the card](/architecture/design-card-measures#measuring-in-one-pass)), found by halving. It goes back to the last whole word only when that still fills every line, so a long word never leaves a line empty. The copy takes the element's computed `width`, never `clientWidth`, and wraps plainly like the drawn layer, never `text-pretty`.
 

@@ -59,6 +59,7 @@
 	style:padding-inline-end={pad}
 	style:font-size={fitted?.size}
 	style:hyphens={fitted?.hyphens}
+	style:hyphenate-limit-chars={fitted?.limit}
 	class="{type} {cut === null ? tone : 'text-transparent'}"
 >
 	{#if wrap}{@render wrap(whole)}{:else}{@render whole()}{/if}
@@ -70,6 +71,7 @@
 		style:padding-inline-end={pad}
 		style:font-size={fitted?.size}
 		style:hyphens={fitted?.hyphens}
+		style:hyphenate-limit-chars={fitted?.limit}
 		class="pointer-events-none text-wrap! select-none forced-colors:hidden {type} {tone}"
 	>
 		{@render broken(cut)}

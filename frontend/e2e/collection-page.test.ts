@@ -402,7 +402,7 @@ test('a word longer than the page wraps in title and description', async ({ page
 		await open(page, collection.slug, word);
 		for (const text of [
 			page.getByRole('heading', { level: 1 }),
-			header(page).getByText(word.repeat(6))
+			header(page).locator('p:not([aria-hidden])', { hasText: word.repeat(6) })
 		]) {
 			// The text itself, not its box: a clamped box also hides what runs out.
 			const { right, spill } = await text.evaluate((el) => ({
@@ -413,6 +413,20 @@ test('a word longer than the page wraps in title and description', async ({ page
 			expect(spill).toBeLessThanOrEqual(0);
 		}
 		if (width === 320) await expect(page.getByRole('button', { name: 'Show more' })).toBeVisible();
+	}
+});
+
+// Its hyphens gave the drawn text a line more than the text itself: the fold
+// followed the one, then the other, and the page never answered again.
+test('a description whose hyphens need another line does not freeze the page', async ({ page }) => {
+	const word = `e2el3zelx640i${'donaudampfschifffahrt'.repeat(10)}`.slice(0, 60);
+	const title = `Long words ${uniqueToken()}`;
+	const collection = await createCollection(page, { title, description: word.repeat(6) });
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await open(page, collection.slug, title);
+	for (let width = 1280; width >= 320; width -= 60) {
+		await page.setViewportSize({ width, height: 800 });
+		await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width);
 	}
 });
 

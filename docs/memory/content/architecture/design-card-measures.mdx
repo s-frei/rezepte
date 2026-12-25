@@ -15,7 +15,7 @@ This page owns how `RecipeCard` measures itself; what the card looks like is [Ov
 
 ## A bare card's marks
 
-**A card with neither time nor tags sets its marks at the end of the last line**, the subtitle's where it shows, else the title's (`fitLastLine`). Whether the subtitle shows is measured (`summaryShown`), since a phone's small tile hides it in CSS. When that line leaves them no room, the text reserves their width at its inline end, so it breaks earlier. A cut text leaves the room after its "…". Only an uncut text that would grow by more than the one line the marks take below sends them below.
+**A card with neither time nor tags sets its marks at the end of the last line**, the subtitle's where it shows, else the title's (`fitLastLine`). Whether the subtitle shows is measured (`summaryShown`), since a phone's small tile hides it in CSS. When that line leaves them no room, the text reserves their width at its inline end, so it breaks earlier. A cut text leaves the room after its "…". They go below only when an uncut text would grow by more than the one line they take there, or when a word that fits the line would have to break.
 
 **Both layouts are measured on one copy of the whole text**, without the padding and with it, so the answer never depends on the layout it set. The title's drawn layer gets the same padding, so both break alike. The cut's copy takes the padding from state, not from the element, and is measured again after the update that changed it, before the frame paints, so a cut never paints a frame with the old room.
 
@@ -33,6 +33,14 @@ This page owns how `RecipeCard` measures itself; what the card looks like is [Ov
 
 **Safari draws the zoomed photo as if its box did not clip it.** The box is `isolate`, or a photo fading in has square corners. While a glide names the card the photo has a layer of its own (`will-change`, app.css), or the card's picture stands as far below its place as the photo reaches above its box. Only a video of Playwright's WebKit shows either, never a screenshot.
 
-**A title that may shrink (`CutText`'s `fit`) observes a ruler, not itself**: an empty line as wide as the title, since the size the pass writes changes the title's height. `fitWords` finds the size on the cut's copy, by its min-content width, before the cut is looked for.
-
 **The facts' marks move between two lines, so no measure observes those lines.** `fitMarks` and `fitTags` observe the title, which is as wide, and the marks; a move attaches both afresh. Reading a card's style as it mounts instead cost a layout per card. A new card starts on the line the last one of its kind used (`tagLine`): moved after the first measure, every card built its marks twice, and Back to 100 cards stood still for 200ms in Safari. Text cards sit one level above photo cards, and only WebKit reports a loop between their lines: the masonry's own observers hide it in Chromium.
+
+## Whole words
+
+**A word that fits a line is never split; only a wider one hyphenates.** `fitWords` compares the title's min-content width with its line on the cut's copy, before the cut is looked for. `CutText`'s `fit` first sets the title smaller, down to the size it names; a recipe card keeps its size. For a word too wide even then the hyphens come on, and `hyphenate-limit-chars` spares every word no longer than the longest that fits. Safari knows no such limit, so there a shorter word beside an overlong one may still split.
+
+**The line is the whole one, without the marks' room**: with it, the marks and the hyphens each changed the other's answer.
+
+**The title does not watch itself**, since what the pass writes changes its height. An empty line as wide as the title is watched in its place. On a recipe card, whose other measures observe the title, it lies higher up, in the `article`: the title then resizes below that delivery's depth.
+
+**A wider word the browser cannot hyphenate is drawn with soft hyphens** (`softened`): a German title in the English app broke between two letters. They stand before a consonant, or a group such as "ch" or "schn", that a vowel follows, four letters from either end (`SOFT_BREAKS`). No such rule finds the seam of "Wochen-ende", and a web or e-mail address gets none. They stand only in the drawn, `aria-hidden` layer, so the text that is read aloud, selected and copied has none. The recipe page's title (`RecipeView`) has no such layer, since the star floats in its lines; it swaps its text for a hidden whole one and the drawn one.

@@ -21,6 +21,7 @@
 	import ServingsFact from './ServingsFact.svelte';
 	import StepList from './StepList.svelte';
 	import StepPhotoPreview from './StepPhotoPreview.svelte';
+	import { watchCut, type Fit } from '#lib/recipe/title-cut.js';
 	import { fullList } from '#lib/recipe/ingredient-text.js';
 	import { hasIngredients } from '#lib/recipe/fill.js';
 	import { createServings } from '#lib/recipe/servings.svelte.js';
@@ -123,6 +124,13 @@
 	const timed = $derived(recipe.prepMinutes !== null || recipe.cookMinutes !== null);
 	let copyIcon = $state<CopyIcon>();
 
+	// The title as the collection's: only a word wider than the line breaks,
+	// always at a hyphen (`watchCut`). Its height changes, so the empty line
+	// above it is watched.
+	let titleRuler = $state<HTMLElement | null>(null);
+	let titleWords = $state.raw<Fit | null>(null);
+	let drawnTitle = $state<string | null>(null);
+
 	// The photo a step's phrase opened, into the caller's lightbox from there.
 	let photo = $state<{ photo: StepPhoto; anchor: HTMLElement; step: number } | null>(null);
 	let photoOpen = $state(false);
@@ -220,10 +228,27 @@
 					{@render titleEnd()}
 				</div>
 			{/if}
+			<div bind:this={titleRuler} aria-hidden="true"></div>
 			<h1
-				class="font-display text-display-md font-medium wrap-break-word hyphens-auto [hyphenate-limit-chars:12_4_4] md:text-display-xl lg:text-display-lg xl:text-display-xl"
+				{@attach watchCut(
+					() => recipe.title,
+					(text) => (drawnTitle = text),
+					() => '0px',
+					{ ruler: titleRuler, set: (fit) => (titleWords = fit) }
+				)}
+				style:hyphens={titleWords?.hyphens}
+				style:hyphenate-limit-chars={titleWords?.limit}
+				class="font-display text-display-md font-medium wrap-break-word hyphens-auto md:text-display-xl lg:text-display-lg xl:text-display-xl"
 			>
-				{recipe.title}
+				{#if drawnTitle}
+					<!-- Not a layer over the text, as in `CutText`: `titleEnd` floats
+					     in its lines. -->
+					<span class="sr-only">{recipe.title}</span><span aria-hidden="true" class="select-none"
+						>{drawnTitle}</span
+					>
+				{:else}
+					{recipe.title}
+				{/if}
 			</h1>
 		</div>
 		{#if byline}
