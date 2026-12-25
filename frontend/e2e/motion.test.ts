@@ -133,7 +133,7 @@ async function watchGlides(page: Page) {
 					return { display: style.display, lip: parseFloat(style.getPropertyValue('--lip')) || 0 };
 				};
 				const animations = transition.ready.then(
-					() => {
+					async () => {
 						const all = (
 							scope ? scope.getAnimations({ subtree: true }) : document.getAnimations()
 						).filter((a) =>
@@ -151,6 +151,8 @@ async function watchGlides(page: Page) {
 								blend: getComputedStyle(root, effect.pseudoElement!).mixBlendMode
 							};
 						});
+						// The page dresses the pictures at `ready` too, right after.
+						await null;
 						const names = new Set(
 							all
 								.map((a) => (a.effect as KeyframeEffect).pseudoElement!)
@@ -633,6 +635,21 @@ test.describe('the overview', () => {
 		await expect(cards(page)).toHaveCount(60);
 		const elements = await page.evaluate(() => document.querySelectorAll('*').length);
 		const n = await glideCount(page);
+		await page.evaluate(() => {
+			const w = window as unknown as { rootStyles: number; marksGone: number };
+			w.rootStyles = w.marksGone = 0;
+			new MutationObserver((all) => (w.rootStyles += all.length)).observe(
+				document.documentElement,
+				{ attributeFilter: ['style'] }
+			);
+			// A card's marks taken out of a card that stays: built twice.
+			new MutationObserver((all) => {
+				for (const { target, removedNodes } of all)
+					if (target.isConnected && (target as Element).closest('[data-card]'))
+						for (const gone of removedNodes)
+							if ((gone as Element).querySelector?.('[data-marks]')) w.marksGone++;
+			}).observe(document.body, { childList: true, subtree: true });
+		});
 		await cards(page).first().click();
 		await readyGlide(page, n);
 		await glidesFinished(page, n);
@@ -650,6 +667,13 @@ test.describe('the overview', () => {
 			.reduce((sum, event) => sum + (event.args.elementCount ?? 0), 0);
 		expect(styled).toBeGreaterThan(0);
 		expect(styled / elements, 'times the whole page was styled').toBeLessThan(15);
+		// A property on the root restyles every card in Safari, and marks set
+		// on one line first and then on the other cost a frame of 170ms there.
+		const { rootStyles, marksGone } = await page.evaluate(() => {
+			const w = window as unknown as { rootStyles: number; marksGone: number };
+			return { rootStyles: w.rootStyles, marksGone: w.marksGone };
+		});
+		expect({ rootStyles, marksGone }).toEqual({ rootStyles: 0, marksGone: 0 });
 	});
 
 	// The glide's pictures lie over the page: opened under them by its

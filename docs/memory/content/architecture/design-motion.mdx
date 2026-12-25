@@ -39,7 +39,7 @@ This page owns how the UI moves: the reduced-motion rule, document and element v
 
 **No animation frame runs while an update is pending**, so an update callback that waits (a fetched card, a `decode()`) polls with timers. Nothing is hit-tested either: `elementFromPoint` lands on the document, so whether a photo is covered is measured from boxes (`sheetOver` in `frontend/src/lib/page-transition.ts`).
 
-**Root rules hang off an attribute set only for that transition** (`html[data-page-transition]`, `[data-theme-transition]`, `[data-switching]`). A component's styles stay loaded after it is left, and an unscoped root rule switches off every later cross-fade. A glide does not start while another's attribute is set. Never `:has()` on the root before a descendant: each copy a card measures its title on restyled the whole page, and Back froze for a second (the "does not restyle the whole page" test counts it).
+**Root rules hang off an attribute set only for that transition** (`html[data-page-transition]`, `[data-theme-transition]`, `[data-switching]`). A component's styles stay loaded after it is left, and an unscoped root rule switches off every later cross-fade. A glide does not start while another's attribute is set. Never `:has()` on the root before a descendant, nor a custom property set on it: both restyle the page, and Back froze (the "does not restyle the whole page" test counts it). `hold` dresses one picture instead.
 
 **A component's keyframes for the pseudo-elements are `@keyframes -global-name`, referenced as `name`**; written `-global-` in `animation`, the name silently matches nothing.
 

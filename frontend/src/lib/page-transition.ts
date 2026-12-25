@@ -107,6 +107,16 @@ function round(name: string, from: string, to: string): void {
 	});
 }
 
+/**
+ * Holds `style` on one part of the transition. Never as a custom property on
+ * the root, which every element inherits: Safari then styles the whole page
+ * again, 40ms each time on a list of 60 cards. Cancel it with the
+ * transition: it would dress the next one's part of that name too.
+ */
+function hold(pseudoElement: string, style: Record<string, string>): Animation {
+	return document.documentElement.animate([style, style], { fill: 'both', pseudoElement });
+}
+
 /** The newest page transition: only it may clear the root's state. */
 let current: ViewTransition | null = null;
 
@@ -270,9 +280,12 @@ function transitionFor(navigation: OnNavigate, tapped: boolean): Promise<void> |
 		glide(art, ART);
 		// The text card's cloth has no ground of its own (the card wears the tint),
 		// so only the recipe page's cloth is pictured (app.css).
-		if (card) root.style.setProperty(`--cloth-${side}`, 'none');
+		if (card) root.dataset.cardCloth = side;
 	};
 
+	/** What the transition's parts wear, once they are there (`hold`). */
+	const parts: [string, Record<string, string>][] = [];
+	let worn: Animation[] = [];
 	/**
 	 * Names the scrim and text over `el` when it is a card's photo: they
 	 * vanish as the photo leaves the card and slide up into it once the photo
@@ -284,7 +297,8 @@ function transitionFor(navigation: OnNavigate, tapped: boolean): Promise<void> |
 		const card = el?.closest<HTMLElement>('[data-card]');
 		const box = card?.querySelector<HTMLElement>('[data-cover-over]');
 		if (!card || !box) return;
-		root.style.setProperty('--cover-over-radius', corners(box).split(' ')[3]);
+		const foot = corners(box).split(' ')[3];
+		parts.push([`::view-transition-group(${OVER})`, { borderRadius: `0 0 ${foot} ${foot}` }]);
 		glide(box, OVER);
 		// The star and the tasty mark follow the scrim, fading in.
 		for (const [i, chip] of card.querySelectorAll<HTMLElement>('[data-cover-chip]').entries()) {
@@ -294,7 +308,7 @@ function transitionFor(navigation: OnNavigate, tapped: boolean): Promise<void> |
 	/** Sets the covered strip of the photo on one side of the glide. */
 	const lip = (side: 'old' | 'new', el: HTMLElement | null) => {
 		const px = el ? footCovered(el) : 0;
-		if (px > 0) root.style.setProperty(`--cover-lip-${side}`, `${px}px`);
+		if (px > 0) parts.push([`::view-transition-${side}(${COVER})`, { '--lip': `${px}px` }]);
 	};
 
 	return new Promise((resolve) => {
@@ -326,21 +340,19 @@ function transitionFor(navigation: OnNavigate, tapped: boolean): Promise<void> |
 		transition.updateCallbackDone.catch(() => {});
 		transition.ready
 			.then(() => {
+				worn = parts.map(([part, style]) => hold(part, style));
 				if (radii.length) round(drawn ? CLOTH : COVER, radii[0], radii[1] ?? radii[0]);
 			})
 			.catch(() => {});
 		transition.finished
 			.catch(() => {})
 			.finally(() => {
+				for (const style of worn) style.cancel();
 				// A transition that skipped this one has set the root up for itself.
 				if (current === transition) {
 					delete root.dataset.pageTransition;
 					delete root.dataset.coverLeaves;
-					root.style.removeProperty('--cover-lip-old');
-					root.style.removeProperty('--cover-lip-new');
-					root.style.removeProperty('--cover-over-radius');
-					root.style.removeProperty('--cloth-old');
-					root.style.removeProperty('--cloth-new');
+					delete root.dataset.cardCloth;
 				}
 				unglide();
 			});

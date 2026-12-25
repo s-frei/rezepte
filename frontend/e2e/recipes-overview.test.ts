@@ -7,6 +7,7 @@ import {
 	createUser,
 	frames,
 	holdFonts,
+	installUntil,
 	loadFixture,
 	login,
 	near,
@@ -1284,6 +1285,7 @@ test('the star is a disc on the card corner’s center', async ({ page, isMobile
 });
 
 test('back from a recipe returns to the same place in the list', async ({ page, isMobile }) => {
+	await installUntil(page);
 	const token = uniqueToken();
 	// More than a page of 24, so the list needs "Load more" and the recipe
 	// opened sits far down it.
@@ -1310,12 +1312,38 @@ test('back from a recipe returns to the same place in the list', async ({ page, 
 	await target.click();
 	await expect(page).toHaveURL(/\/recipes\//);
 
+	// The top of the page flashed until the list was in: it stays unseen, up
+	// to the skeleton a slow answer brings.
+	let answer = () => {};
+	const held = new Promise<void>((done) => (answer = done));
+	await page.route('**/api/v1/recipes?*', async (route) => {
+		await held;
+		await route.continue();
+	});
+	const seen = page.evaluate(async () => {
+		const search = await window.until(
+			() => document.querySelector('main search'),
+			'the overview after Back'
+		);
+		const section = search.closest('section')!;
+		const opacity = () => getComputedStyle(section).opacity;
+		const cards = () => section.querySelector('[data-card]');
+		await window.until(
+			() => !cards() && opacity() === '0',
+			"the page's top unseen before the list"
+		);
+		await window.until(cards, 'the list after Back');
+		return opacity();
+	});
 	// Phones have the header's back button; the desktop has the browser's.
 	if (isMobile) {
 		await page.getByRole('button', { name: 'Back', exact: true }).click();
 	} else {
 		await page.goBack();
 	}
+	await expect(page.locator('main search')).toBeAttached();
+	answer();
+	expect(await seen, 'the list is seen').toBe('1');
 
 	await expect(page).toHaveURL(new RegExp(`tags=${token}.*page=2|page=2.*tags=${token}`));
 	await expect(cards(page)).toHaveCount(30);

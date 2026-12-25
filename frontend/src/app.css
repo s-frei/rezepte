@@ -1574,7 +1574,7 @@ html[data-theme-transition]::view-transition-new(root) {
    recipe page's, stretched over the morphing box: its drawing glides on its
    own, so only the faint weave scales, and a tall card never shows a gap.
    The text card's, which has no ground of its own, is left out
-   (`--cloth-old`/`--cloth-new`). */
+   (`data-card-cloth`). */
 ::view-transition-old(recipe-cloth),
 ::view-transition-new(recipe-cloth) {
 	width: 100%;
@@ -1584,12 +1584,9 @@ html[data-theme-transition]::view-transition-new(root) {
 	mix-blend-mode: normal;
 }
 
-::view-transition-old(recipe-cloth) {
-	display: var(--cloth-old, block);
-}
-
-::view-transition-new(recipe-cloth) {
-	display: var(--cloth-new, block);
+html[data-card-cloth='old']::view-transition-old(recipe-cloth),
+html[data-card-cloth='new']::view-transition-new(recipe-cloth) {
+	display: none;
 }
 
 /* Its drawing glides as one: both stand on the floor of their box and are
@@ -1628,7 +1625,6 @@ html[data-cover-leaves]::view-transition-old(recipe-art) {
    moment; slid in during the glide, it landed before the photo had. */
 ::view-transition-group(recipe-cover-over) {
 	overflow: clip;
-	border-radius: 0 0 var(--cover-over-radius, 0px) var(--cover-over-radius, 0px);
 }
 
 ::view-transition-new(recipe-cover-over):only-child {
@@ -1668,32 +1664,25 @@ html[data-cover-leaves]::view-transition-old(recipe-art) {
 }
 
 /* The gliding photo leaves out the strip of its foot the recipe page's sheet
-   covers, rounded corners and all (features/cooking.mdx); no strip, no mask. */
-::view-transition-old(recipe-cover) {
-	--lip: var(--cover-lip-old, 0px);
-}
-
-::view-transition-new(recipe-cover) {
-	--lip: var(--cover-lip-new, 0px);
-}
-
+   covers (`--lip`, set by `lip` in page-transition.ts), rounded corners and all
+   (features/cooking.mdx); no strip, no mask. */
 ::view-transition-old(recipe-cover),
 ::view-transition-new(recipe-cover) {
 	mask:
-		linear-gradient(#000 0 0) top / 100% calc(100% - var(--lip)) no-repeat,
+		linear-gradient(#000 0 0) top / 100% calc(100% - var(--lip, 0px)) no-repeat,
 		radial-gradient(
 				circle var(--radius-3xl) at 100% 100%,
 				#0000 calc(var(--radius-3xl) - 0.5px),
 				#000 var(--radius-3xl)
 			)
-			left 0 bottom calc(var(--lip) - var(--radius-3xl)) / var(--radius-3xl) var(--radius-3xl)
+			left 0 bottom calc(var(--lip, 0px) - var(--radius-3xl)) / var(--radius-3xl) var(--radius-3xl)
 			no-repeat,
 		radial-gradient(
 				circle var(--radius-3xl) at 0 100%,
 				#0000 calc(var(--radius-3xl) - 0.5px),
 				#000 var(--radius-3xl)
 			)
-			right 0 bottom calc(var(--lip) - var(--radius-3xl)) / var(--radius-3xl) var(--radius-3xl)
+			right 0 bottom calc(var(--lip, 0px) - var(--radius-3xl)) / var(--radius-3xl) var(--radius-3xl)
 			no-repeat;
 }
 

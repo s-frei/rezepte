@@ -1204,3 +1204,51 @@ test(
 		}
 	}
 );
+
+// Motion on, for the photo's fade: read before the card knew its photo was
+// there, the style faded in once more what had just been on screen.
+test(
+	'back from the collections the photos are there at once',
+	{ tag: '@webkit-phone' },
+	async ({ page }) => {
+		const token = uniqueToken();
+		for (let i = 0; i < 6; i++) {
+			const recipe = await createRecipe(page, {
+				...loadFixture(i),
+				title: `Seen ${i} ${token}`,
+				tags: [token]
+			});
+			if (i % 2) await uploadImage(page, recipe.id, tinyPng([200, 120, 40], 400, 300));
+		}
+		await createCollection(page, { title: `${token} Seen` });
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await page.goto(`/?q=${token}`);
+		const photos = recipeCards(page).locator('[data-cover] img');
+		await expect(photos).toHaveCount(3);
+		await expect
+			.poll(() =>
+				photos.evaluateAll((all) =>
+					all.every(
+						(img) => (img as HTMLImageElement).complete && getComputedStyle(img).opacity === '1'
+					)
+				)
+			)
+			.toBe(true);
+		await scopeSwitch(page).getByRole('radio', { name: 'Collections' }).click();
+		await expect(card(page, token)).toBeVisible();
+		await expect(photos).toHaveCount(0);
+		// The first frame that has them, from inside the page.
+		const seen = await scopeSwitch(page).evaluate(async (radios) => {
+			[...radios.querySelectorAll<HTMLElement>('[role="radio"]')]
+				.find((el) => el.textContent!.includes('Recipes'))!
+				.click();
+			let imgs: HTMLImageElement[] = [];
+			while (imgs.length === 0) {
+				await new Promise(requestAnimationFrame);
+				imgs = [...document.querySelectorAll<HTMLImageElement>('main [data-cover] img')];
+			}
+			return imgs.map((img) => ({ there: img.complete, opacity: getComputedStyle(img).opacity }));
+		});
+		expect(seen).toEqual(Array(3).fill({ there: true, opacity: '1' }));
+	}
+);

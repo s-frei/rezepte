@@ -29,6 +29,8 @@ This page owns `RecipeCard`, the card the overview grid shows; how it measures i
 
 **On every card the dish stands above the title.** `placeCover` (RecipeCard) puts the cover's focus in the middle of the open part above the title, zooming in by the least that gets it there, `MAX_LIFT_ZOOM` (1.5x) at most. Where 1.5x still leaves the dish under the title, the card grows by the rest (`--lift-room`), measured in the tile without that room so it never feeds itself. It is a third of the flattest tile at most, so tall photos grow no more than wide ones. `liftPhoto` (focus.ts) keeps the transform's origin inside the box, since `object-fit` clips first. An unsized cover uses its natural size once loaded.
 
+**Only a load the card waited for fades in** (`late`), never a photo the browser already has.
+
 **No card takes a color from its photo**: a tinted scrim and ground made each card a foreign body on the cream page.
 
 No glow, shadow or `backdrop-filter` surrounds the card. A glow seams pale photos and a masked blur loses its edge in the hover tilt. Behind the photo the card is `lightbox` (`.photo-card`, `--lightbox-h`), so no rounded corner shows a light seam. Under a search's finds its foot takes their color alone (`data-finds`), and without its photo yet the card takes the waiting box's (`data-waiting`, in flight `data-glide`), or the corners showed a dark one. A hairline over the photo (`.photo-card::after`, `--card-edge`) keeps the card apart from the page: 10% text color in light, for pale photos; `border` in dark, which drops the shadow (`dark:shadow-none`). Forced colors drop box shadows, so there the hairline is an outline.

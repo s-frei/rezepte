@@ -305,8 +305,15 @@
 	let restoreY: number | null = null;
 	export const snapshot: Snapshot<number> = {
 		capture: () => window.scrollY,
-		restore: (y) => (restoreY = y)
+		restore: (y) => {
+			restoreY = y;
+			returning = !listed && y > 0;
+		}
 	};
+	/** Back to a place further down whose cards are still to come: the top of
+	 * the page, which is all there is, stays unseen. It flashed on a phone,
+	 * where no page transition holds the old page. The skeleton ends it. */
+	let returning = $state(false);
 
 	let abortController: AbortController | null = null;
 	const COLLECTIONS_PER_PAGE = 24;
@@ -793,6 +800,7 @@
 	}
 
 	function settled() {
+		returning = false;
 		loading = false;
 		loadingMore = false;
 		clearTimeout(skeletonTimer);
@@ -1958,7 +1966,7 @@
 	onresize={readStuck}
 />
 
-<section class="pt-5 md:pt-8">
+<section class={['pt-5 md:pt-8', returning && !showSkeleton && 'opacity-0']}>
 	<InstallBanner />
 	<PushBanner />
 	<UpdateBanner />

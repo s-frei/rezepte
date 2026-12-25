@@ -6,6 +6,11 @@
 	// (Firefox) and restored the scroll short. Keyed by the photo; a new
 	// width corrects it in the first pass.
 	const rooms: Record<string, { room: number; lightbox: string }> = {};
+	// Whether the last photo card and the last text card measured showed their
+	// tags' line (`tagsShown`). A new card starts from there: started from
+	// "no", every card of a list built its marks a second time, on the other
+	// line, which was the longest frame of the way back to a long list.
+	const tagLine = { photo: false, text: true };
 </script>
 
 <script lang="ts">
@@ -117,9 +122,13 @@
 	});
 	// The photo fades in once it has loaded, over the skeleton's tint that
 	// holds its place, rather than popping in as the list scrolls. One the
-	// browser already has (a way back from the recipe) is there at once and
-	// never fades. Keyed by the image id, as `failed` is.
+	// browser already has (a way back from the recipe, or from the
+	// collections) is there at once and never fades: only a load the card
+	// waited for brings the transition (`late`). There from the start, it ran
+	// for those too, wherever a style was read before `loaded` was in.
+	// Keyed by the image id, as `failed` is.
 	let loaded = $state<string | null>(null);
+	let late = $state(false);
 	function seeLoaded(img: HTMLImageElement) {
 		if (img.complete && img.naturalWidth > 0) {
 			loaded = recipe.coverImageId;
@@ -317,7 +326,7 @@
 	let shownTags = $state(Infinity);
 	// Whether the tags line shows at all (a phone's photo card hides it): the
 	// marks then sit at its end, so they always close the card at the bottom right.
-	let tagsShown = $state(false);
+	let tagsShown = $state(untrack(() => tagLine[photo ? 'photo' : 'text']));
 	function fitTags(line: HTMLElement) {
 		// Read, so the attachment runs again for a new set of tags.
 		void tags;
@@ -347,7 +356,7 @@
 				}
 				return {
 					write: () => {
-						tagsShown = showing;
+						tagsShown = tagLine[photo ? 'photo' : 'text'] = showing;
 						shownTags = shown;
 					}
 				};
@@ -893,12 +902,14 @@
 					decoding="async"
 					{@attach seeLoaded}
 					{@attach placeCover}
-					onload={(event) => seeLoaded(event.currentTarget as HTMLImageElement)}
+					onload={(event) => {
+						late = loaded !== recipe.coverImageId;
+						seeLoaded(event.currentTarget as HTMLImageElement);
+					}}
 					onerror={() => (failed = recipe.coverImageId)}
-					class="absolute inset-0 size-full object-cover transition-opacity duration-500 ease-out motion-reduce:transition-none {loaded ===
-					recipe.coverImageId
-						? ''
-						: 'opacity-0'}"
+					class="absolute inset-0 size-full object-cover {late
+						? 'transition-opacity duration-500 ease-out motion-reduce:transition-none'
+						: ''} {loaded === recipe.coverImageId ? '' : 'opacity-0'}"
 				/>
 				<!-- The shade multiplies the photo, so it darkens like a shadow and
 				     keeps the dish's contrast and colors, where a veil laid over

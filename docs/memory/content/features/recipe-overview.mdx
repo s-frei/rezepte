@@ -76,7 +76,7 @@ The overview at `/` shows the recipe list as a grid and keeps the search, the fi
 
 ### Back lands where the reader left
 
-**The overview restores its own scroll position.** The router restores it as the page mounts, or over the list being left when Back stays on the page, and the browser clamps it. The page's `snapshot` therefore keeps `scrollY` with the history entry, and `showAtOnce` scrolls back to it (`restoreY`) once the entry's list is laid out. The masonry moves cards for one more frame, in which the results take no scroll anchoring (`placing`). Any later request drops it, or "Load more" would jump there.
+**The overview restores its own scroll position.** The router restores it before the entry's list is there, and the browser clamps it. The page's `snapshot` therefore keeps `scrollY` with the history entry, and `showAtOnce` scrolls back to it (`restoreY`) once that list is laid out. The page's top stays unseen meanwhile (`returning`), or it flashes on a phone. The masonry moves cards for one more frame, in which the results take no scroll anchoring (`placing`). Any later request drops it, or "Load more" would jump there.
 
 **The recipe's back button steps back to the overview or collection rather than pushing a fresh `/`**, which would drop the filters; that is `leaveTo` ([Interaction rules](/architecture/design-app-shell#leaving-a-finished-page)).
 
