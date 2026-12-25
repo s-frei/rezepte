@@ -10,6 +10,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/s-frei/rezepte/service/internal/collection"
 	"github.com/s-frei/rezepte/service/internal/db/dbtest"
 	"github.com/s-frei/rezepte/service/internal/image"
 	"github.com/s-frei/rezepte/service/internal/recipe"
@@ -28,7 +29,9 @@ func TestImportRollsBackEverythingWhenAPhotoFailsToDecode(t *testing.T) {
 	}
 	imageDir := filepath.Join(t.TempDir(), "images")
 	recipes := recipe.NewService(conn, imageDir)
-	svc := NewService(recipes, image.NewService(conn, imageDir), t.TempDir(), checker().validate)
+	images := image.NewService(conn, imageDir)
+	colls := collection.NewService(conn, filepath.Join(imageDir, collection.DirName), images)
+	svc := NewService(recipes, images, colls, t.TempDir(), checker().validate, checker().validate)
 
 	// Cut a real JPEG right after its start-of-scan header: every header
 	// DecodeConfig reads is intact, the Huffman data the full decode needs
@@ -39,8 +42,10 @@ func TestImportRollsBackEverythingWhenAPhotoFailsToDecode(t *testing.T) {
 		t.Fatal("no SOS marker")
 	}
 	broken := slices.Concat(jpg[:sos+14], make([]byte, 16))
-	raw := zipBytes(t, []string{"a/recipe.json", "a/1.jpg", "b/recipe.json", "b/1.jpg"},
-		map[string][]byte{"a/recipe.json": recipeJSON(t, nil), "a/1.jpg": tinyJPEG(t), "b/recipe.json": recipeJSON(t, nil), "b/1.jpg": broken})
+	// The collection is never written: collections wait for every recipe.
+	cols := []byte(`{"format":"rezepte.collections","version":1,"collections":[{"slug":"k","title":"K","description":"","recipes":["a","b"]}]}`)
+	raw := zipBytes(t, []string{"a/recipe.json", "a/1.jpg", "b/recipe.json", "b/1.jpg", "collections.json"},
+		map[string][]byte{"a/recipe.json": recipeJSON(t, nil), "a/1.jpg": tinyJPEG(t), "b/recipe.json": recipeJSON(t, nil), "b/1.jpg": broken, "collections.json": cols})
 	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
 		t.Fatal(err)
@@ -60,6 +65,9 @@ func TestImportRollsBackEverythingWhenAPhotoFailsToDecode(t *testing.T) {
 	}
 	if page.Total != 0 {
 		t.Fatalf("%d recipes left behind", page.Total)
+	}
+	if cp, err := colls.List(ctx, user.User{}, collection.ListParams{}); err != nil || cp.Total != 0 {
+		t.Fatalf("collections: %+v, %v", cp, err)
 	}
 	dirs, _ := os.ReadDir(imageDir)
 	if len(dirs) != 0 {

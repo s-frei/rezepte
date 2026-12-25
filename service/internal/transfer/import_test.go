@@ -18,7 +18,7 @@ import (
 
 func exportOf(t *testing.T, e *env, ids ...string) []byte {
 	t.Helper()
-	f, err := e.svc.Export(context.Background(), ids)
+	f, err := e.svc.Export(context.Background(), ids, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,8 @@ func TestImportRoundTrip(t *testing.T) {
 	archive := exportOf(t, src, r.ID)
 
 	dst := newEnv(t)
-	created, err := dst.svc.Import(ctx, dst.admin, bytes.NewReader(archive), int64(len(archive)))
+	res, err := dst.svc.Import(ctx, dst.admin, bytes.NewReader(archive), int64(len(archive)))
+	created := res.Created
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,8 @@ func TestImportOfAnExistingTitleGetsANewSlug(t *testing.T) {
 		t.Fatal(err)
 	}
 	archive := exportOf(t, e, r.ID)
-	created, err := e.svc.Import(ctx, e.admin, bytes.NewReader(archive), int64(len(archive)))
+	res, err := e.svc.Import(ctx, e.admin, bytes.NewReader(archive), int64(len(archive)))
+	created := res.Created
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +192,8 @@ func TestImportMovesAnOldExportsCoverFirst(t *testing.T) {
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	created, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	res, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	created := res.Created
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +265,8 @@ func TestImportKeepsAStepPhotoLinkOnItsPhoto(t *testing.T) {
 	}
 
 	dst := newEnv(t)
-	created, err := dst.svc.Import(ctx, dst.admin, bytes.NewReader(archive), int64(len(archive)))
+	res, err := dst.svc.Import(ctx, dst.admin, bytes.NewReader(archive), int64(len(archive)))
+	created := res.Created
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +304,8 @@ func importFocaccia(t *testing.T, extra string) []recipe.ImageFocus {
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	created, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	res, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	created := res.Created
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +384,8 @@ func TestImportDropsBlankIngredientsAndSteps(t *testing.T) {
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	created, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	res, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	created := res.Created
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +420,8 @@ func TestImportDropsALinkBuriedInAHyphenatedWord(t *testing.T) {
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	created, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	res, err := e.svc.Import(ctx, e.admin, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	created := res.Created
 	if err != nil {
 		t.Fatal(err)
 	}

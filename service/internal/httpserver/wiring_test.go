@@ -103,7 +103,7 @@ func newFullApp(t *testing.T) fullApp {
 	}
 	image.Register(srv.API(), images)
 	image.RegisterUploadLink(srv.API(), images, links)
-	transfer.Register(srv.API(), transfer.NewService(recipes, images, dataDir, transfer.InputValidator(srv.API())))
+	transfer.Register(srv.API(), transfer.NewService(recipes, images, collections, dataDir, transfer.InputValidator(srv.API()), transfer.CollectionValidator(srv.API())))
 	pdf.Register(srv.API(), pdf.NewService(pdf.NewRenderer(dataDir, 1), recipes, images, instance, "", "test", true, slog.New(slog.DiscardHandler)))
 	settings.Register(srv.API(), instance, func(context.Context) bool { return false }, func() settings.PDFInfo { return settings.PDFInfo{} }, func(context.Context) ai.AIAvailability { return ai.AIAvailability{} })
 	preview.Register(srv.API(), previews)

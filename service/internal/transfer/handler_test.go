@@ -10,12 +10,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/collection"
 	"github.com/s-frei/rezepte/service/internal/config"
 	"github.com/s-frei/rezepte/service/internal/db/dbtest"
 	"github.com/s-frei/rezepte/service/internal/httpserver"
@@ -30,6 +32,9 @@ type harness struct {
 	tokens  *auth.TokenService
 	ids     map[string]string
 	dataDir string
+	colls   *collection.Service
+	recipes *recipe.Service
+	sam     user.User
 }
 
 // newHandler mirrors internal/image/handler_test.go's stack and adds a
@@ -60,8 +65,10 @@ func newHandler(t *testing.T) harness {
 	recipe.Register(srv.API(), recipes)
 	images := image.NewService(conn, dir)
 	image.Register(srv.API(), images)
-	transfer.Register(srv.API(), transfer.NewService(recipes, images, dataDir, transfer.InputValidator(srv.API())))
-	return harness{h: srv.Handler(), tokens: tokens, ids: map[string]string{"sam": sam.ID, "kim": kim.ID}, dataDir: dataDir}
+	colls := collection.NewService(conn, filepath.Join(dir, collection.DirName), images)
+	collection.Register(srv.API(), colls)
+	transfer.Register(srv.API(), transfer.NewService(recipes, images, colls, dataDir, transfer.InputValidator(srv.API()), transfer.CollectionValidator(srv.API())))
+	return harness{h: srv.Handler(), tokens: tokens, ids: map[string]string{"sam": sam.ID, "kim": kim.ID}, dataDir: dataDir, colls: colls, recipes: recipes, sam: sam}
 }
 
 // doReq sends a POST, the only method these operations take.
@@ -322,5 +329,102 @@ func TestImportReadsStepPhotoLinksAgainstTheInputSchema(t *testing.T) {
 	rec = doReq(env.h, "/api/v1/import", zipWith(t, "focaccia/recipe.json", mustJSON(t, m)), "application/zip", c)
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "focaccia/recipe.json: body.steps[0].photos[0].imageId\"") {
 		t.Fatalf("empty image: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestExportInputBounds(t *testing.T) {
+	env := newHandler(t)
+	ctx := context.Background()
+	c := loginCookie(t, env.h, "sam")
+	r, err := env.recipes.Create(ctx, env.sam.ID, sampleInput("Focaccia"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.colls.Create(ctx, env.sam, collection.CollectionInput{Title: "Brot", RecipeIDs: []string{r.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	many := make([]string, 101)
+	for i := range many {
+		many[i] = strconv.Itoa(i)
+	}
+	if rec := doReq(env.h, "/api/v1/export", mustJSON(t, map[string]any{"recipeIds": []string{r.ID}, "collectionIds": many}), "application/json", c); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("101 collectionIds: %d %s", rec.Code, rec.Body)
+	}
+	if rec := doReq(env.h, "/api/v1/export", mustJSON(t, map[string]any{"recipeIds": []string{r.ID}, "collectionIds": []string{"missing"}}), "application/json", c); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "collection not found") {
+		t.Fatalf("unknown collection: %d %s", rec.Code, rec.Body)
+	}
+	if rec := doReq(env.h, "/api/v1/export", mustJSON(t, map[string]any{"recipeIds": []string{r.ID}, "collectionIds": []string{}}), "application/json", loginCookie(t, env.h, "kim")); rec.Code != http.StatusForbidden {
+		t.Fatalf("member: %d", rec.Code)
+	}
+	for body, want := range map[string]bool{`{"recipeIds":["` + r.ID + `"]}`: true, `{"recipeIds":["` + r.ID + `"],"collectionIds":[]}`: false} {
+		rec := doReq(env.h, "/api/v1/export", []byte(body), "application/json", c)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+		zr, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		has := slices.ContainsFunc(zr.File, func(f *zip.File) bool { return f.Name == "collections.json" })
+		if has != want {
+			t.Fatalf("%s: collections.json %v, want %v", body, has, want)
+		}
+	}
+}
+
+func TestExportRefusesMoreThanAHundredOverHTTP(t *testing.T) {
+	env := newHandler(t)
+	ctx := context.Background()
+	r, err := env.recipes.Create(ctx, env.sam.ID, sampleInput("Focaccia"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 101 {
+		if _, err := env.colls.Create(ctx, env.sam, collection.CollectionInput{Title: "K" + strconv.Itoa(i), RecipeIDs: []string{r.ID}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec := doReq(env.h, "/api/v1/export", []byte(`{"recipeIds":["`+r.ID+`"]}`), "application/json", loginCookie(t, env.h, "sam"))
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"code":"too_many"`) || !strings.Contains(rec.Body.String(), `"location":"body.collectionIds"`) {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+	assertNoTempFiles(t, env.dataDir)
+}
+
+func TestImportHandlerAnswersCollections(t *testing.T) {
+	env := newHandler(t)
+	c := loginCookie(t, env.h, "sam")
+	plain := `{"format":"rezepte.recipe","version":1,"title":"Brot","description":"","servings":2,"prepMinutes":null,"cookMinutes":null,"sourceUrl":null,"tags":[],"steps":[],"ingredientGroups":[{"name":null,"ingredients":[{"quantity":null,"unit":null,"name":"Mehl","note":null}]}],"images":[],"cover":null}`
+	// An archive from before collections.
+	rec := doReq(env.h, "/api/v1/import", zipWith(t, "brot/recipe.json", []byte(plain)), "application/zip", c)
+	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"collections":[]`) {
+		t.Fatalf("old archive: %d %s", rec.Code, rec.Body)
+	}
+	cols := `{"format":"rezepte.collections","version":1,"collections":[{"slug":"brote","title":"Brote","description":"","picture":"collection-brote.jpg","recipes":["brot"]}]}`
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, e := range [][2]string{{"brot/recipe.json", plain}, {"collections.json", cols}, {"collection-brote.jpg", "not a picture"}} {
+		w, _ := zw.Create(e[0])
+		_, _ = w.Write([]byte(e[1]))
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rec = doReq(env.h, "/api/v1/import", buf.Bytes(), "application/zip", c)
+	var out struct {
+		Created     []transfer.Created `json:"created"`
+		Collections []struct {
+			Slug    string `json:"slug"`
+			Outcome string `json:"outcome"`
+			Error   struct {
+				Location, Code, Message string
+			} `json:"error"`
+		} `json:"collections"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusCreated {
+		t.Fatalf("every collection failed: %d %s", rec.Code, rec.Body)
+	}
+	if len(out.Created) != 1 || len(out.Collections) != 1 || out.Collections[0].Outcome != "failed" || out.Collections[0].Error.Code != "unreadable_file" {
+		t.Fatalf("out = %+v", out)
 	}
 }

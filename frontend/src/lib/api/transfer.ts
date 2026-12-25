@@ -3,9 +3,27 @@
 // import needs XMLHttpRequest because fetch cannot report upload progress.
 import { ApiError, BASE, redirectSignedOut, type Problem } from './client';
 import { forgetMostUsed } from './ingredients';
+import type { ErrorCode } from './limits.gen';
 import { uploadWithProgress } from './upload';
 
-export type ImportResult = { created: { id: string; slug: string; title: string }[] };
+/** One collection of an import: created, extended or failed on its own. */
+export type ImportCollection = {
+	slug: string;
+	title: string;
+	outcome: 'created' | 'extended' | 'failed';
+	/** How many recipes went into it. */
+	added: number;
+	/** The collection written; absent when it failed. */
+	collection?: { id: string; slug: string; title: string };
+	/** Why it failed: `location` is `collections.json: collections[i]`. */
+	error?: { location: string; code: ErrorCode; message: string };
+};
+
+export type ImportResult = {
+	created: { id: string; slug: string; title: string }[];
+	/** Empty for an archive without collections.json. */
+	collections: ImportCollection[];
+};
 
 /**
  * POSTs body as JSON to `path` under the API base and reads the file it

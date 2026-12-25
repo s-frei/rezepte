@@ -106,6 +106,13 @@ UPDATE collections
 SET picture_id = NULL, picture_width = NULL, picture_height = NULL, picture_focus_x = 0.5, picture_focus_y = 0.5
 WHERE id = ?;
 
+-- The collections holding at least one of the recipes, newest created
+-- first, for the export.
+-- name: ListCollectionIDsHolding :many
+SELECT c.id FROM collections c
+WHERE EXISTS (SELECT 1 FROM collection_recipes cr WHERE cr.collection_id = c.id AND cr.recipe_id IN (sqlc.slice(recipe_ids)))
+ORDER BY c.created_at DESC, c.id DESC;
+
 -- The collections one recipe sits in, for the recipe page.
 -- name: ListCollectionsOfRecipe :many
 SELECT c.id, c.slug, c.title, c.edit_policy, c.created_by,

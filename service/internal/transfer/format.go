@@ -1,5 +1,6 @@
 // Package transfer moves recipes between Rezepte instances as a zip: one
-// folder per recipe with a recipe.json and its photos. It is not a backup;
+// folder per recipe with a recipe.json and its photos, and at the root a
+// collections.json with the pictures it names. It is not a backup;
 // see docs/memory/content/features/import-export.mdx.
 package transfer
 
@@ -18,12 +19,31 @@ const (
 	Version = 1
 )
 
+// CollectionsFormat and CollectionsVersion identify collections.json, read
+// as strictly as recipe.json.
+const (
+	CollectionsFormat  = "rezepte.collections"
+	CollectionsVersion = 1
+	collectionsName    = "collections.json"
+	// maxCollections is how many collections one file or one export holds.
+	maxCollections = 100
+)
+
+// ErrTooManyCollections refuses an export that would carry more
+// collections than an import reads.
+var ErrTooManyCollections = fmt.Errorf("more than %d collections", maxCollections)
+
 const (
 	maxExportRecipes = 500
 	maxImportBytes   = 1 << 30
-	maxJSONBytes     = 1 << 20
-	maxPhotoBytes    = 10 << 20
-	maxPhotos        = 20
+	maxJSONBytes     = 1 << 20 // recipe.json and created.json
+	// maxCollectionsBytes caps collections.json above the largest one an
+	// export writes, about 6 MiB: 100 collections, each with 500 slugs of up
+	// to 90 bytes, a title of 200 and a description of 2000 characters that
+	// JSON may escape to 6 bytes each.
+	maxCollectionsBytes = 8 << 20
+	maxPhotoBytes       = 10 << 20
+	maxPhotos           = 20
 )
 
 // File is recipe.json: the recipe as the API accepts it, plus the format
@@ -85,3 +105,28 @@ type Error struct {
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.Location, e.Msg) }
+
+// CollectionsFile is collections.json. It names collections by slug and
+// their recipes by the folder names of the same archive; ids, creators and
+// edit policies stay behind, as they do for recipes.
+type CollectionsFile struct {
+	Format      string              `json:"format"`
+	Version     int                 `json:"version"`
+	Collections []ArchiveCollection `json:"collections"`
+}
+
+// ArchiveCollection is one entry of collections.json.
+type ArchiveCollection struct {
+	Slug        string `json:"slug"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	// Picture is a root file name, collection-<slug>.jpg; empty without one.
+	Picture string `json:"picture,omitempty"`
+	// PictureFocus is written only when the point is not the center.
+	PictureFocus *recipe.ImageFocus `json:"pictureFocus,omitempty"`
+	// Recipes are folder names of this archive, in the collection's order.
+	Recipes []string `json:"recipes"`
+}
+
+// pictureName is the root file a collection's picture travels in.
+func pictureName(slug string) string { return "collection-" + slug + ".jpg" }

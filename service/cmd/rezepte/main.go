@@ -374,7 +374,7 @@ func run() error {
 	if err := typstbin.SweepStale(os.TempDir()); err != nil {
 		logger.Warn("pdf: remove stale typst dirs failed", "err", err)
 	}
-	transfer.Register(srv.API(), transfer.NewService(recipes, images, cfg.DataDir, transfer.InputValidator(srv.API())))
+	transfer.Register(srv.API(), transfer.NewService(recipes, images, collections, cfg.DataDir, transfer.InputValidator(srv.API()), transfer.CollectionValidator(srv.API())))
 	// The probe needs typst; without one PDFs are off and the custom
 	// templates stay unchecked, a different log line than a broken template.
 	templateDir := cfg.PDFTemplateDir

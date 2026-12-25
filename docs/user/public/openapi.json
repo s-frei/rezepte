@@ -2633,6 +2633,15 @@
             "readOnly": true,
             "type": "string"
           },
+          "collectionIds": {
+            "description": "The collections to carry; those holding none of the recipes are left out. Absent: every collection holding one of them, refused above 100. Empty: none.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array",
+            "uniqueItems": true
+          },
           "recipeIds": {
             "items": {
               "type": "string"
@@ -3001,6 +3010,144 @@
         ],
         "type": "object"
       },
+      "ImportCollection": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "description": "How many recipes went into the collection; 0 when it held them all, or failed",
+            "format": "int64",
+            "type": "integer"
+          },
+          "collection": {
+            "$ref": "#/components/schemas/Created",
+            "description": "The collection written; absent when it failed"
+          },
+          "error": {
+            "$ref": "#/components/schemas/ImportCollectionError",
+            "description": "Why it failed; absent otherwise"
+          },
+          "outcome": {
+            "enum": [
+              "created",
+              "extended",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "outcome",
+          "added"
+        ],
+        "type": "object"
+      },
+      "ImportCollectionError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "What was refused; stable, and what a client picks its message by",
+            "enum": [
+              "invalid",
+              "required",
+              "blank",
+              "too_short",
+              "too_long",
+              "below_min",
+              "not_above_min",
+              "above_max",
+              "too_few",
+              "too_many",
+              "not_unique",
+              "not_one_of",
+              "not_email",
+              "not_url",
+              "not_date",
+              "not_number",
+              "wrong_type",
+              "unknown_field",
+              "taken",
+              "wrong_password",
+              "invalid_characters",
+              "unreachable",
+              "no_recipe",
+              "no_recipe_in_text",
+              "no_items",
+              "line_too_long",
+              "image_too_small",
+              "image_too_large",
+              "file_too_large",
+              "unsupported_type",
+              "unreadable_file",
+              "unauthenticated",
+              "forbidden",
+              "not_found",
+              "conflict",
+              "gone",
+              "request_too_large",
+              "rate_limited",
+              "not_allowed",
+              "nothing_to_change",
+              "needs_exactly_one",
+              "range_reversed",
+              "range_too_long",
+              "stale_link",
+              "unknown_photo",
+              "order_mismatch",
+              "bad_crop",
+              "needs_tls",
+              "bad_credentials",
+              "token_required",
+              "session_only",
+              "scope_missing",
+              "role_required",
+              "origin_not_allowed",
+              "link_expired",
+              "locked",
+              "not_author",
+              "own_recipe",
+              "sharing_off",
+              "sharing_not_allowed",
+              "already_shared",
+              "already_added",
+              "owner_protected",
+              "cannot_delete_self",
+              "own_address",
+              "no_pending_address",
+              "mail_off",
+              "ai_off",
+              "ai_refused",
+              "ai_timeout",
+              "ai_cut",
+              "needs_password",
+              "env_locked",
+              "public_url_missing",
+              "session_ended",
+              "active_account"
+            ],
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "ImportItemsBody": {
         "additionalProperties": false,
         "properties": {
@@ -3072,6 +3219,12 @@
             "readOnly": true,
             "type": "string"
           },
+          "collections": {
+            "items": {
+              "$ref": "#/components/schemas/ImportCollection"
+            },
+            "type": "array"
+          },
           "created": {
             "items": {
               "$ref": "#/components/schemas/Created"
@@ -3080,7 +3233,8 @@
           }
         },
         "required": [
-          "created"
+          "created",
+          "collections"
         ],
         "type": "object"
       },
@@ -11763,7 +11917,7 @@
                 }
               }
             },
-            "description": "The zip, one folder per recipe"
+            "description": "The zip, one folder per recipe, and collections.json with the collections' pictures at the root when it carries any"
           },
           "403": {
             "content": {
@@ -11816,7 +11970,7 @@
             ]
           }
         ],
-        "summary": "Export recipes with their photos as a zip",
+        "summary": "Export recipes with their photos and collections as a zip",
         "tags": [
           "transfer"
         ]
@@ -11824,6 +11978,7 @@
     },
     "/api/v1/import": {
       "post": {
+        "description": "Creates the recipes, all or none; then writes each collection of collections.json on its own and answers its outcome. A collection whose slug exists gains the recipes it lacks at the end. A zip with created.json and no recipe folder writes only the collections it selects, resolving folders through its recipes map.",
         "operationId": "import-recipes",
         "requestBody": {
           "content": {
@@ -11899,7 +12054,7 @@
             ]
           }
         ],
-        "summary": "Import recipes from an export zip (at most 1 GiB)",
+        "summary": "Import recipes and collections from an export zip (at most 1 GiB)",
         "tags": [
           "transfer"
         ]

@@ -468,6 +468,10 @@ export const limits = {
 		}
 	},
 	'export-recipes': {
+		collectionIds: {
+			maxItems: 100,
+			uniqueItems: true
+		},
 		recipeIds: {
 			minItems: 1,
 			maxItems: 500,

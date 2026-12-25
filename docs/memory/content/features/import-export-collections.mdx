@@ -1,0 +1,58 @@
+---
+title: Collections in the archive
+description: How an export carries collections in a root collections.json and how an import creates or extends them, each with its own outcome
+---
+
+An export carries the collections of its recipes, and an import creates them or extends the ones already there ([issue #13](https://github.com/s-frei/rezepte/issues/13)). [Import and export](/features/import-export) owns the recipe folders, access and the request flow. [Collections](/features/collections) owns `collection.Service.Import`.
+
+<Callout type="warn" title="Traps">
+
+- Collections are never rolled back, and a failing one never rolls back the recipes ([Import](#import)).
+- An older Rezepte refuses a whole archive holding `collections.json`, yet still reads its folders one by one through the Import card ([The file](#the-file)).
+
+</Callout>
+
+## How it works
+
+### The file
+
+**Collections travel in one root `collections.json`**: `format` `rezepte.collections`, `version` `1`, and per collection its `slug`, `title`, `description`, `recipes` (folder names of this archive in the collection's order) and `picture`, a root file `collection-<slug>.jpg` holding the largest variant. `pictureFocus` is written only off-center. A picture whose file is gone from the disk is left out with its focus, never a reason to refuse the export. An archive without collections has no `collections.json`.
+
+**An older Rezepte's check takes any root file for unexpected and refuses the archive**; its Import card sends one folder per request, without the root files, and so works.
+
+### Export
+
+**`collectionIds` picks the collections; absent means all of them.** Each is cut to its exported recipes and left out when none is; the file lists them as the overview does, newest first. Without the key every collection holding an exported recipe travels (`collection.Service.Holding`), and one deleted meanwhile is skipped. A named one is a `404`; the card then reloads its list and names those gone (`goneOf`). More than 100 of those is a `422` at `body.collectionIds`, since an import reads at most 100. `[]` carries none.
+
+### Checks
+
+**`check` reads `collections.json` as strictly as `recipe.json`, before anything is written.** `readCollections` refuses another format, a higher version, more than 100 collections, and a slug `collection.ValidSlug` refuses or one repeated. It also refuses more than 500 recipes, a focus that is not `{x, y}` in numbers, and a picture missing, over 10 MiB or not named `collection-<slug>.jpg`. A focus outside `0..1` is moved to the edge (`clampFocus`). Title and description go through huma's schema for `CollectionInput` (`CollectionValidator`). `editPolicy` and `recipeIds` in an entry are refused, as is a name twice in the zip. A type error answers a fixed sentence, never Go types.
+
+**A whole archive is checked in full, a closing request only in its `selected` entries.** A whole archive must hold every folder an entry lists, and a root `collection-*.jpg` no entry names refuses it. A closing request may lack folders and hold pictures of other entries, so an entry nobody selected cannot refuse the rest.
+
+### Import
+
+**Collections come after every recipe exists, each in its own transaction, and are written even when the client has gone**: a repeat would import every recipe again. `importCollections` starts with the last entry, so the overview, newest first, shows them in the file's order. It resolves each entry's folders to the recipes this request created, calls `collection.Service.Import`, and answers its outcome. A failure is that entry's `failed`, located `collections.json: collections[i]`; the others still go in and the status stays `201`. Its code is `too_many`, `unreadable_file` (the picture), `locked`, `blank` (the title) or `invalid` for the rest (`collectionFailure`). A collection none of whose folders resolves to a recipe here (`ErrNoRecipes`) is skipped and absent from the answer.
+
+**The answer carries `collections`**, `[]` for an archive without them: per entry `slug`, `title`, `outcome` (`created`, `extended`, `failed`), `added` (how many recipes went in), `collection` (`{id, slug, title}`) unless it failed, and `error` (`{location, code, message}`) when it did.
+
+### The closing request
+
+**The browser imports one recipe per request, then sends each collection in a closing request of its own** to `POST /api/v1/import`: `collections.json` as it came, the collection's picture, and `created.json`, `{"recipes": {"<folder>": "<recipe id>"}, "selected": ["<slug>"]}`. Folders resolve only through `recipes`, which may name any recipe here; a folder it lacks and an id that no longer exists are skipped. Only `selected` collections are written ([Checks](#checks)). A zip with `created.json` holds no recipe folder and needs `collections.json`.
+
+## Why it is this way
+
+**Closing requests, not `collections.json` in every row's zip.** The first row would create the collection and every later row append, so a new collection would arrive in the order the recipes were picked, not its own.
+
+**The archive's slug is the collection's identity.** A collection renamed at the source still meets itself on a second import.
+
+**Root files, not a folder.** A recipe titled "Collections" has the folder `collections/`; `collections.json` and `collection-<slug>.jpg` can never collide with a folder.
+
+## Rejected
+
+- **All collections in one closing request.** One bad entry or a proxy's size cap refuses them all, and telling which from the location needs a second, split attempt.
+- **Collection keys in each `recipe.json`.** An older Rezepte refuses unknown keys, so every archive would become unreadable for it.
+
+## Limits
+
+- At most 100 collections per export and per file, 500 recipes per collection, 8 MiB of `collections.json`, 1 MiB of `created.json` and 10 MiB per picture.

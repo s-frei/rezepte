@@ -14,6 +14,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/collection"
 	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/user"
@@ -22,12 +23,17 @@ import (
 type exportInput struct {
 	Body struct {
 		RecipeIDs []string `json:"recipeIds" minItems:"1" maxItems:"500" uniqueItems:"true" nullable:"false"`
+		// CollectionIDs absent and [] differ: absent carries every
+		// collection holding an exported recipe, [] none.
+		CollectionIDs *[]string `json:"collectionIds,omitempty" required:"false" maxItems:"100" uniqueItems:"true" doc:"The collections to carry; those holding none of the recipes are left out. Absent: every collection holding one of them, refused above 100. Empty: none."`
 	}
 }
 
 type importOutput struct {
 	Body struct {
 		Created []Created `json:"created" nullable:"false"`
+		// Collections is empty for an archive without collections.json.
+		Collections []ImportCollection `json:"collections" nullable:"false"`
 	}
 }
 
@@ -36,9 +42,17 @@ type spooledKey struct{}
 // InputValidator validates against the schema huma registered for
 // recipe.Input, so an import enforces the same rules as POST /recipes.
 // It must be called after recipe.Register, which registers that schema.
-func InputValidator(api huma.API) Validator {
+func InputValidator(api huma.API) Validator { return validator[recipe.Input](api) }
+
+// CollectionValidator is InputValidator for collection.CollectionInput,
+// the rules of POST /collections; call it after collection.Register.
+func CollectionValidator(api huma.API) Validator {
+	return validator[collection.CollectionInput](api)
+}
+
+func validator[T any](api huma.API) Validator {
 	registry := api.OpenAPI().Components.Schemas
-	schema := registry.Schema(reflect.TypeFor[recipe.Input](), true, "")
+	schema := registry.Schema(reflect.TypeFor[T](), true, "")
 	return func(raw map[string]any) []*huma.ErrorDetail {
 		res := &huma.ValidateResult{}
 		huma.Validate(registry, schema, huma.NewPathBuffer([]byte("body"), len("body")), huma.ModeWriteToServer, raw, res)
@@ -59,21 +73,27 @@ func Register(api huma.API, svc *Service) {
 		OperationID: "export-recipes",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/export",
-		Summary:     "Export recipes with their photos as a zip",
+		Summary:     "Export recipes with their photos and collections as a zip",
 		Tags:        []string{"transfer"},
 		Security:    auth.Protected(auth.ScopeRecipesRead),
 		Errors:      []int{403, 404, 422},
 		Responses: map[string]*huma.Response{"200": {
-			Description: "The zip, one folder per recipe",
+			Description: "The zip, one folder per recipe, and collections.json with the collections' pictures at the root when it carries any",
 			Content:     map[string]*huma.MediaType{"application/zip": {Schema: &huma.Schema{Type: "string", Format: "binary"}}},
 		}},
 	}, func(ctx context.Context, in *exportInput) (*huma.StreamResponse, error) {
 		if _, err := auth.RequireRole(ctx, user.RoleAdmin); err != nil {
 			return nil, err
 		}
-		f, err := svc.Export(ctx, in.Body.RecipeIDs)
-		if errors.Is(err, recipe.ErrNotFound) {
+		f, err := svc.Export(ctx, in.Body.RecipeIDs, in.Body.CollectionIDs)
+		switch {
+		case errors.Is(err, recipe.ErrNotFound):
 			return nil, huma.Error404NotFound("recipe not found")
+		case errors.Is(err, collection.ErrNotFound):
+			return nil, huma.Error404NotFound("collection not found")
+		case errors.Is(err, ErrTooManyCollections):
+			msg := "the recipes are in more than 100 collections; choose them in collectionIds"
+			return nil, huma.Error422UnprocessableEntity(msg, problem.Limited("body.collectionIds", problem.TooMany, maxCollections, msg))
 		}
 		if err != nil {
 			return nil, err
@@ -94,10 +114,13 @@ func Register(api huma.API, svc *Service) {
 	// v2.40.0: processInputType leaves hasInputBody false). spoolBody streams
 	// it to a temp file instead of holding up to 1 GiB in memory.
 	huma.Register(api, huma.Operation{
-		OperationID:   "import-recipes",
-		Method:        http.MethodPost,
-		Path:          "/api/v1/import",
-		Summary:       "Import recipes from an export zip (at most 1 GiB)",
+		OperationID: "import-recipes",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/import",
+		Summary:     "Import recipes and collections from an export zip (at most 1 GiB)",
+		Description: "Creates the recipes, all or none; then writes each collection of collections.json on its own and answers its outcome. " +
+			"A collection whose slug exists gains the recipes it lacks at the end. A zip with created.json and no recipe folder writes only the collections it selects, " +
+			"resolving folders through its recipes map.",
 		Tags:          []string{"transfer"},
 		Security:      auth.Protected(auth.ScopeRecipesWrite),
 		DefaultStatus: http.StatusCreated,
@@ -120,7 +143,7 @@ func Register(api huma.API, svc *Service) {
 		if err != nil {
 			return nil, fmt.Errorf("stat import: %w", err)
 		}
-		created, err := svc.Import(ctx, u, f, info.Size())
+		res, err := svc.Import(ctx, u, f, info.Size())
 		// errors.As, not a type switch: a failed rollback joins its delete
 		// error to the *Error, and the file is still what was wrong.
 		if te, ok := errors.AsType[*Error](err); ok {
@@ -136,7 +159,7 @@ func Register(api huma.API, svc *Service) {
 			return nil, err
 		}
 		out := &importOutput{}
-		out.Body.Created = created
+		out.Body.Created, out.Body.Collections = res.Created, res.Collections
 		return out, nil
 	})
 }

@@ -220,6 +220,47 @@ func (q *Queries) InsertCollectionRecipe(ctx context.Context, arg InsertCollecti
 	return result.RowsAffected()
 }
 
+const listCollectionIDsHolding = `-- name: ListCollectionIDsHolding :many
+SELECT c.id FROM collections c
+WHERE EXISTS (SELECT 1 FROM collection_recipes cr WHERE cr.collection_id = c.id AND cr.recipe_id IN (/*SLICE:recipe_ids*/?))
+ORDER BY c.created_at DESC, c.id DESC
+`
+
+// The collections holding at least one of the recipes, newest created
+// first, for the export.
+func (q *Queries) ListCollectionIDsHolding(ctx context.Context, recipeIds []string) ([]string, error) {
+	query := listCollectionIDsHolding
+	var queryParams []interface{}
+	if len(recipeIds) > 0 {
+		for _, v := range recipeIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", strings.Repeat(",?", len(recipeIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCollectionPreviews = `-- name: ListCollectionPreviews :many
 SELECT p.collection_id, r.id, r.slug, r.title, r.cover_image_id,
        ci.width AS cover_width, ci.height AS cover_height, ci.focus_x AS cover_focus_x, ci.focus_y AS cover_focus_y

@@ -1,6 +1,6 @@
 ---
 title: Import and export
-description: Recipes and their photos move between instances as a zip, one folder per recipe; admins only
+description: Recipes with their photos and collections move between instances as a zip, one folder per recipe; admins only
 ---
 
 An admin can export a selection of recipes with their photos as one zip and import such a zip on another instance, from Settings → Import & export. The "Import" buttons elsewhere in the app open the dialog of [Recipe import](/features/recipe-import), whose admin-only row links to the Import card there. It moves recipes between instances; it is not a backup, which is the database plus the images directory ([Images](/features/images)). `service/internal/transfer` holds the format, the export and the two-phase import; `frontend/src/lib/transfer/zip.ts` and `frontend/src/lib/api/transfer.ts` hold the browser side. [HTTP API](/architecture/api) owns the endpoints and their status codes.
@@ -8,6 +8,7 @@ An admin can export a selection of recipes with their photos as one zip and impo
 <Callout type="warn" title="Traps">
 
 - A new key in `recipe.json` makes the archive unreadable for every older Rezepte; write it only when it carries something ([The format](#the-format)).
+- The answer's `created` lists recipes only; collections answer in `collections`, each on its own ([Collections in the archive](/features/import-export-collections#import)).
 
 </Callout>
 
@@ -26,6 +27,8 @@ Comments and their photos are not exported ([Recipe comments](/features/recipe-c
 **An optional key is written only when it carries something, so older versions still read the archive.** An older Rezepte's import validates against a strict schema and refuses an unknown key (`unexpected property`). `archiveStep` in `format.go` embeds `recipe.Step` and shadows its `photos` with an `omitempty` copy, so a step without links writes no `photos` key; `imageFocus` is written only when some photo is off-center. A new key follows the same rule.
 
 **Archive file names stand in for ids.** A step photo link is written `{"phrase": …, "imageId": "3.jpg"}`, the file name kept in `ImageID` until import swaps in the uploaded photo's id, as `cover` does. `imageFocus` is a list of `{x, y}` parallel to `images`, applied after the uploads. `FocusList` decodes it leniently: photos past its end and a malformed entry stay centered, and a point outside `0..1` is clamped, so focus never refuses an archive.
+
+**Collections travel in a root `collections.json`**, written only when the export carries one ([Collections in the archive](/features/import-export-collections)).
 
 **Left out:** `editPolicy`, so the target's default applies; the author, because the importing admin becomes it; every id, because the target assigns its own.
 
@@ -76,7 +79,7 @@ Errors are located by zip path in the `location` of the `422`: `a/recipe.json: b
 
 ## Limits
 
-- At most 500 recipes per export, 1 GiB per import, 1 MiB of JSON and 10 MiB per photo, 20 photos per recipe. They are constants in `service/internal/transfer/format.go`; the import cap is mirrored by the `client_max_body_size` of the import block in the nginx snippet of `docs/user/content/(hosting)/operations/reverse-proxy.mdx`, so a change moves both.
+- At most 500 recipes and 100 collections per export, 1 GiB per import, 1 MiB per `recipe.json` and 10 MiB per photo, 20 photos per recipe. They are constants in `service/internal/transfer/format.go`; the import cap is mirrored by the `client_max_body_size` of the import block in the nginx snippet of `docs/user/content/(hosting)/operations/reverse-proxy.mdx`, so a change moves both.
 - Photos are re-encoded once on import, so a photo loses a little more quality with each round trip.
 - Duplicates are detected only by the title hint in the browser; the server creates whatever it is given.
 - A `401` during an import does not send the browser to the login page.

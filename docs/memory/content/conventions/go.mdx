@@ -16,7 +16,7 @@ description: Package layout, errors, logging, formatting
 
 Slow or fallible work runs before `db.Tx`, never inside it. A transaction holds the write lock from `BEGIN` ([Storage](/architecture/data-model#storage)), so a password hash, reference resolution (`resolveRefs`) or validation inside it blocks every other writer. `user.SetPassword` hashes first, and `recipe.Create` and `Update` resolve references first.
 
-**Side effects of a change (mail, push, notices) run after the commit**, on `context.WithoutCancel(ctx)` with a timeout and a `recover`. A client hanging up cancels nothing half-sent, and a panic with no request left to fail does not end the process. Their failure is logged and never undoes the change. `notify.detach` is the shape; `auth`'s forgot-password goroutine and `push` follow it. A cleanup that must run although the request is gone (`transfer`'s import rollback) uses `WithoutCancel` as well.
+**Side effects of a change (mail, push, notices) run after the commit**, on `context.WithoutCancel(ctx)` with a timeout and a `recover`. A client hanging up cancels nothing half-sent, and a panic with no request left to fail does not end the process. Their failure is logged and never undoes the change. `notify.detach` is the shape; `auth`'s forgot-password goroutine and `push` follow it. Work that must finish although the request is gone (`transfer`'s import rollback, and its collections once the recipes are in) uses `WithoutCancel` as well.
 
 ## Detecting change
 

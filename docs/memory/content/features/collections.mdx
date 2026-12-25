@@ -33,6 +33,10 @@ The add counts after inserting and rolls back past the cap, so a member added ag
 
 **The slug comes from the title once** through `recipe.Slugify` and `recipe.UniqueSlug`, unique among collections, `new` reserved for the route, `collection` as the base for a title without a letter or digit.
 
+**An import keeps the archive's slug.** `Import` creates a collection under the slug the archive names, checked by `ValidSlug`'s shape rather than derived from the title. When the slug exists, it appends the recipes it lacks at the end and changes nothing else; `updated_at` moves only when one was added. Extending runs `GuardEdit`; a created collection starts on the default policy. The archive's side is [Collections in the archive](/features/import-export-collections).
+
+**The lookup inside the write's transaction decides between create and extend**, so of two imports at once the later one extends, and a collection deleted meanwhile is created. The lookup before it only spares rendering a picture nobody needs, so that rare re-creation has none.
+
 ### The list
 
 **The search runs in Go.** `List` reads every collection newest created first, keeps those whose `db.Fold` of title and description holds every folded word, and cuts the page; the titles of the recipes inside are not searched. A `ponytail:` comment names the ceiling (some thousand collections) and the upgrade (SQL or an FTS table). Previews (the first five recipes, as many as a card draws) and, with `members=true`, every card's `recipeIds` are loaded for the page's collections only. Without `members` the key is absent; with it, an empty collection sends `[]`.

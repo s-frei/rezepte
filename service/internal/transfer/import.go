@@ -2,39 +2,73 @@ package transfer
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 
+	"github.com/s-frei/rezepte/service/internal/collection"
 	"github.com/s-frei/rezepte/service/internal/image"
+	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/user"
 )
 
-// Created names a recipe an import created.
+// Created names a recipe an import created, or a collection it created or
+// extended.
 type Created struct {
 	ID    string `json:"id"`
 	Slug  string `json:"slug"`
 	Title string `json:"title"`
 }
 
+// ImportCollection is what an import did with one collection of the file.
+type ImportCollection struct {
+	Slug       string                 `json:"slug"`
+	Title      string                 `json:"title"`
+	Outcome    string                 `json:"outcome" enum:"created,extended,failed"`
+	Added      int                    `json:"added" doc:"How many recipes went into the collection; 0 when it held them all, or failed"`
+	Collection *Created               `json:"collection,omitempty" required:"false" doc:"The collection written; absent when it failed"`
+	Error      *ImportCollectionError `json:"error,omitempty" required:"false" doc:"Why it failed; absent otherwise"`
+}
+
+// ImportCollectionError is why one collection failed, located in
+// collections.json.
+type ImportCollectionError struct {
+	Location string       `json:"location"`
+	Code     problem.Code `json:"code"`
+	Message  string       `json:"message"`
+}
+
+// Result is what an import created: its recipes, and one entry per
+// collection it wrote or tried to.
+type Result struct {
+	Created     []Created
+	Collections []ImportCollection
+}
+
 // Import checks the whole zip, then creates its recipes in zip order with
 // actor as author. Any failure deletes every recipe this call created, so
-// one call is all or nothing. Errors about the file are *Error.
-func (s *Service) Import(ctx context.Context, actor user.User, r io.ReaderAt, size int64) (created []Created, err error) {
+// the recipes of one call are all or nothing. Only then come the
+// collections, each on its own: a failing one is reported in
+// Result.Collections and rolls nothing back. Errors about the file are
+// *Error.
+func (s *Service) Import(ctx context.Context, actor user.User, r io.ReaderAt, size int64) (res Result, err error) {
 	if size > maxImportBytes {
-		return nil, &Error{Msg: fmt.Sprintf("larger than %d bytes", maxImportBytes)}
+		return Result{}, &Error{Msg: fmt.Sprintf("larger than %d bytes", maxImportBytes)}
 	}
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
-		return nil, &Error{Msg: "not a zip file"}
+		return Result{}, &Error{Msg: "not a zip file"}
 	}
-	folders, err := s.check(zr)
+	c, err := s.check(zr)
 	if err != nil {
-		return nil, err
+		return Result{}, err
 	}
+	created := []Created{}
 	defer func() {
 		if err == nil {
 			return
@@ -47,18 +81,102 @@ func (s *Service) Import(ctx context.Context, actor user.User, r io.ReaderAt, si
 				err = errors.Join(err, fmt.Errorf("roll back %s: %w", c.Slug, derr))
 			}
 		}
-		created = nil
+		res = Result{}
 	}()
-	for _, f := range folders {
-		c, cerr := s.create(ctx, actor, f)
-		if c.ID != "" {
-			created = append(created, c)
+	for _, f := range c.folders {
+		cr, cerr := s.create(ctx, actor, f)
+		if cr.ID != "" {
+			created = append(created, cr)
 		}
 		if cerr != nil {
-			return created, cerr
+			return Result{}, cerr
 		}
 	}
-	return created, nil
+	// The recipes are committed: a client hanging up now must not cost the
+	// collections, since a repeat would import every recipe again.
+	return Result{Created: created, Collections: s.importCollections(context.WithoutCancel(ctx), actor, c, created)}, nil
+}
+
+// importCollections writes the collections of c, the file's last one first:
+// the overview lists the newest first, so they keep the order they had where
+// the file comes from. The answers are in file order. A folder
+// resolves to the recipe this call created from it, or in a closing request
+// to the id created.json names; a collection none of whose folders resolves
+// to a recipe here is skipped.
+func (s *Service) importCollections(ctx context.Context, actor user.User, c checked, created []Created) []ImportCollection {
+	folderIDs := map[string]string{}
+	for i, f := range c.folders {
+		folderIDs[f.name] = created[i].ID
+	}
+	if c.created != nil {
+		folderIDs = c.created.Recipes
+	}
+	out := []ImportCollection{}
+	for _, e := range slices.Backward(c.collections) {
+		in := collection.ImportInput{Slug: e.Slug, Title: e.Title, Description: e.Description, Focus: e.PictureFocus}
+		for _, name := range e.Recipes {
+			if id, ok := folderIDs[name]; ok {
+				in.RecipeIDs = append(in.RecipeIDs, id)
+			}
+		}
+		result := ImportCollection{Slug: e.Slug, Title: e.Title}
+		col, err := s.importCollection(ctx, actor, e, in)
+		if errors.Is(err, collection.ErrNoRecipes) {
+			continue
+		}
+		if err != nil {
+			result.Outcome = "failed"
+			result.Error = collectionFailure(ctx, e, err)
+		} else {
+			result.Outcome = string(col.Outcome)
+			result.Added = col.Added
+			result.Collection = &Created{ID: col.ID, Slug: col.Slug, Title: col.Title}
+		}
+		out = append(out, result)
+	}
+	slices.Reverse(out)
+	return out
+}
+
+// importCollection hands one entry to the collection service, with its
+// picture read from the zip.
+func (s *Service) importCollection(ctx context.Context, actor user.User, e archiveEntry, in collection.ImportInput) (collection.Imported, error) {
+	if e.picture != nil {
+		// Read here, so a damaged entry is told apart from a full disk.
+		raw, err := readLimited(e.picture, maxPhotoBytes)
+		if err != nil {
+			return collection.Imported{}, fmt.Errorf("%w: %w", collection.ErrPicture, err)
+		}
+		in.Picture = bytes.NewReader(raw)
+	}
+	return s.collections.Import(ctx, actor, in)
+}
+
+// collectionFailure says why the collection of e failed, for the answer.
+func collectionFailure(ctx context.Context, e archiveEntry, err error) *ImportCollectionError {
+	f := &ImportCollectionError{Location: fmt.Sprintf("%s: collections[%d]", collectionsName, e.index)}
+	switch {
+	case errors.Is(err, collection.ErrFull):
+		f.Code, f.Message = problem.TooMany, fmt.Sprintf("a collection holds at most %d recipes", collection.MaxRecipes)
+	case errors.Is(err, collection.ErrPicture):
+		f.Code, f.Message = problem.UnreadableFile, "the picture "+e.Picture+" cannot be read"
+	case errors.Is(err, collection.ErrEditForbidden):
+		f.Code, f.Message = problem.Locked, "the collection here is locked"
+	default:
+		if _, ok := errors.AsType[*recipe.BlankError](err); ok {
+			f.Code, f.Message = problem.Blank, "title is blank"
+			break
+		}
+		slog.Default().ErrorContext(ctx, "transfer: import collection failed", "slug", e.Slug, "err", err)
+		f.Code, f.Message = problem.Invalid, "the collection could not be saved"
+	}
+	return f
+}
+
+// clampFocus moves a point outside 0..1 to the edge: an archive is not the
+// API, so such a point is never a reason to refuse the import.
+func clampFocus(p recipe.ImageFocus) recipe.ImageFocus {
+	return recipe.ImageFocus{X: min(max(p.X, 0), 1), Y: min(max(p.Y, 0), 1)}
 }
 
 // create writes one checked folder. A non-empty Created comes back even on
@@ -101,11 +219,8 @@ func (s *Service) create(ctx context.Context, actor user.User, f folder) (Create
 			return c, fmt.Errorf("set cover of %s: %w", f.name, err)
 		}
 	}
-	// An archive is not the API: a point outside 0..1 is clamped, never a
-	// reason to refuse the import.
 	for i, name := range f.file.Images[:min(len(f.file.Images), len(f.file.ImageFocus))] {
-		p := f.file.ImageFocus[i]
-		p = recipe.ImageFocus{X: min(max(p.X, 0), 1), Y: min(max(p.Y, 0), 1)}
+		p := clampFocus(f.file.ImageFocus[i])
 		if p == (recipe.ImageFocus{X: 0.5, Y: 0.5}) {
 			continue // the upload is centered already
 		}

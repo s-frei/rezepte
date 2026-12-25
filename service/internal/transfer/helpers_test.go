@@ -11,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/s-frei/rezepte/service/internal/collection"
 	"github.com/s-frei/rezepte/service/internal/db/dbtest"
 	"github.com/s-frei/rezepte/service/internal/image"
 	"github.com/s-frei/rezepte/service/internal/recipe"
@@ -21,6 +22,7 @@ import (
 type env struct {
 	recipes *recipe.Service
 	images  *image.Service
+	colls   *collection.Service
 	svc     *transfer.Service
 	admin   user.User
 	member  user.User
@@ -44,11 +46,12 @@ func newEnv(t *testing.T) *env {
 	imageDir := filepath.Join(dataDir, "images")
 	recipes := recipe.NewService(conn, imageDir)
 	images := image.NewService(conn, imageDir)
+	colls := collection.NewService(conn, filepath.Join(imageDir, collection.DirName), images)
 	// Unit tests do not go through huma; the handler tests cover the real validator.
 	noValidate := func(map[string]any) []*huma.ErrorDetail { return nil }
 	return &env{
-		recipes: recipes, images: images, admin: admin, member: member, dataDir: dataDir,
-		svc: transfer.NewService(recipes, images, dataDir, noValidate),
+		recipes: recipes, images: images, colls: colls, admin: admin, member: member, dataDir: dataDir,
+		svc: transfer.NewService(recipes, images, colls, dataDir, noValidate, noValidate),
 	}
 }
 

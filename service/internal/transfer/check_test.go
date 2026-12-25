@@ -82,7 +82,8 @@ func TestCheckAcceptsAFolderAndSkipsMacOSClutter(t *testing.T) {
 	zr := buildZip(t,
 		[]string{"focaccia/recipe.json", "focaccia/1.jpg", "__MACOSX/focaccia/._1.jpg", "focaccia/.DS_Store"},
 		map[string][]byte{"focaccia/recipe.json": recipeJSON(t, nil), "focaccia/1.jpg": tinyJPEG(t)})
-	folders, err := checker().check(zr)
+	got, err := checker().check(zr)
+	folders := got.folders
 	if err != nil {
 		t.Fatal(err)
 	}
