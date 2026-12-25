@@ -357,7 +357,7 @@ func run() error {
 	recipeimport.Register(srv.API(), imports)
 	uploadLinks := image.NewUploadLinks(cfg.PublicURL, users)
 	photos := mcpserver.Photos{Images: images, Links: uploadLinks, Fetch: recipeimport.NewFetcher(version, recipeimport.PublicOnly)}
-	if err := mcpserver.Register(srv.API(), recipes, shoppingSvc, planSvc, version, photos); err != nil {
+	if err := mcpserver.Register(srv.API(), recipes, shoppingSvc, planSvc, collections, version, photos); err != nil {
 		return fmt.Errorf("mcp: %w", err)
 	}
 	image.Register(srv.API(), images)

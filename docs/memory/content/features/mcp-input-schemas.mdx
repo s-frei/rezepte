@@ -15,7 +15,7 @@ Every MCP tool's input schema says exactly what the tool takes, so a model readi
 
 **Bounds stand in the schema, not only in the tool description.** `itemIDBounds` makes `itemIds` non-empty, since an empty list would succeed and change nothing while the model reports the items handled; `add_shopping_items` takes 1 to `maxShoppingLines`, and `add_recipe_to_shopping_list` servings 1 to 99 and, if given, at least one ingredient. `planBounds` gives every plan day the pattern `YYYY-MM-DD`, so `"day": ""` is refused rather than read as the tray, servings 1 to 99 and a free text up to 120 characters; `add_comment` takes 1 to `recipe.MaxCommentRunes`. REST still accepts an empty `itemIds`: the frontend never sends one, and a no-op behind a button misleads no one.
 
-**`schema.go` takes `create_recipe`'s and `update_recipe`'s schema from the huma registry, never from struct tags read twice.** `recipe.Service` validates none of `Input`'s constraints; only huma's tags do, so another schema would accept a `javascript:` `sourceUrl`. `recipeSchema` copies the recipe types out of `api.OpenAPI().Components.Schemas` and inlines them, so a rule added to `Input` reaches MCP unchanged. The lists arrive non-nullable from the registry, so `"steps": null` fails instead of deleting every step.
+**`schema.go` takes `create_recipe`'s and `update_recipe`'s schema from the huma registry, never from struct tags read twice.** `recipe.Service` validates none of `Input`'s constraints; only huma's tags do, so another schema would accept a `javascript:` `sourceUrl`. `recipeSchema` copies the recipe types out of `api.OpenAPI().Components.Schemas` and inlines them, so a rule added to `Input` reaches MCP unchanged. `collectionSchema` does the same with `CollectionInput` and adds the descriptions its tags lack. The lists arrive non-nullable from the registry, so `"steps": null` fails instead of deleting every step.
 
 **MCP requires `references`, `times` and `photos` on every step; REST does not.** `requireStepLists` adds them to `Step`'s `required` list; an empty array is still allowed. REST leaves them optional for old clients, but a model rewriting a step without them would silently drop every ingredient link, step time and photo link. The tool descriptions say `photos` go back as they were while their phrase still occurs.
 
@@ -31,5 +31,5 @@ Every MCP tool's input schema says exactly what the tool takes, so a model readi
 
 ## Limits
 
-- The bounds in a `tune` are copies of what REST or the service enforces (`searchBounds` of `listInput`, `maxItemIDs` of REST's `maxItems`, the 120-character plan title), so a change there needs the copy changed too.
+- The bounds in a `tune` are copies of what REST or the service enforces, so a change there needs the copy changed too. `searchBounds` and `collectionListBounds` copy the two `listInput`s, `maxItemIDs` REST's `maxItems`, `planBounds` the 120-character plan title; the numbers in the text of `collectionHelp` repeat `CollectionInput`.
 - Rules across fields, such as exactly one of `recipeId` or `slug`, stay in the handlers: `oneOf` and its kin are what clients render worst.

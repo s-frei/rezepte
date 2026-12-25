@@ -98,7 +98,7 @@ func newFullApp(t *testing.T) fullApp {
 	mealplan.Register(srv.API(), planSvc)
 	mealplan.RegisterFeed(srv.API(), mealplan.NewFeeds(conn, ""))
 	links := image.NewUploadLinks(wiringPublicURL, users)
-	if err := mcpserver.Register(srv.API(), recipes, shoppingSvc, planSvc, "test", mcpserver.Photos{Images: images, Links: links, Fetch: recipeimport.NewFetcher("test", recipeimport.PublicOnly)}); err != nil {
+	if err := mcpserver.Register(srv.API(), recipes, shoppingSvc, planSvc, collections, "test", mcpserver.Photos{Images: images, Links: links, Fetch: recipeimport.NewFetcher("test", recipeimport.PublicOnly)}); err != nil {
 		t.Fatal(err)
 	}
 	image.Register(srv.API(), images)
@@ -555,8 +555,8 @@ func TestMCPSpeaksTheProtocol(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 15 {
-		t.Fatalf("%d tools, want 15", len(tools.Tools))
+	if len(tools.Tools) != 22 {
+		t.Fatalf("%d tools, want 22", len(tools.Tools))
 	}
 
 	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "create_recipe", Arguments: map[string]any{"recipe": map[string]any{

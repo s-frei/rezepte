@@ -31,9 +31,9 @@ func TestToolListsPerScope(t *testing.T) {
 		scopes []string
 		want   int
 	}{
-		{[]string{auth.ScopeRecipesRead}, 5},
-		{[]string{auth.ScopeRecipesRead, auth.ScopeRecipesWrite}, 14},
-		{full, 15},
+		{[]string{auth.ScopeRecipesRead}, 7},
+		{[]string{auth.ScopeRecipesRead, auth.ScopeRecipesWrite}, 20},
+		{full, 22},
 	}
 	for _, tc := range cases {
 		if got := toolNames(t, e.connect(t, tc.scopes...)); len(got) != tc.want {
@@ -219,8 +219,8 @@ func TestToolsAreClosedWorld(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 15 {
-		t.Fatalf("%d tools, want 15", len(res.Tools))
+	if len(res.Tools) != 22 {
+		t.Fatalf("%d tools, want 22", len(res.Tools))
 	}
 	for _, tl := range res.Tools {
 		want := tl.Name == "add_photo"

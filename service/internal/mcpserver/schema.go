@@ -22,7 +22,7 @@ var recipeDefs = []string{"Input", "IngredientGroup", "Ingredient", "Step", "Ing
 // SDK validates every call against it, which is what keeps a 10,000-character
 // title or a javascript: source URL out through MCP as well.
 func recipeSchema(api huma.API, withID bool) (*jsonschema.Schema, error) {
-	defs, err := componentDefs(api)
+	defs, err := componentDefs(api, recipeDefs)
 	if err != nil {
 		return nil, err
 	}
@@ -50,26 +50,63 @@ func recipeSchema(api huma.API, withID bool) (*jsonschema.Schema, error) {
 		"required":             required,
 		"additionalProperties": false,
 	}
+	return toSchema(doc)
+}
+
+// collectionHelp describes the fields of collection.CollectionInput, whose
+// huma schema carries the bounds but no descriptions.
+var collectionHelp = map[string]string{
+	"title":       "The collection's title, 1-200 characters",
+	"description": `What the collection is about, up to 2000 characters; "" when none`,
+	"recipeIds":   "Recipe ids in the collection's order, at most 500; repeated ids are dropped; an id no recipe has, such as a slug, refuses the call",
+	"editPolicy": "Optional: default follows the general setting for collections, open lets every member edit, " +
+		"locked keeps the collection to its creator and admins; left out on update, the stored policy stays",
+}
+
+// collectionSchema is create_collection's input schema, the fields of
+// collection.CollectionInput, and with withID update_collection's, the
+// same fields and "id". It is taken from the huma registry for the reason
+// recipeSchema is: the collection service checks no length or count bound
+// but the 500 recipes.
+func collectionSchema(api huma.API, withID bool) (*jsonschema.Schema, error) {
+	defs, err := componentDefs(api, []string{"CollectionInput"})
+	if err != nil {
+		return nil, err
+	}
+	doc := defs["CollectionInput"].(map[string]any)
+	props := prop(defs, "CollectionInput")
+	delete(props, "$schema")
+	for name, help := range collectionHelp {
+		props[name].(map[string]any)["description"] = help
+	}
+	if withID {
+		props["id"] = map[string]any{"type": "string", "minLength": 1, "description": "The collection's id, as list_collections and get_collection return it"}
+		doc["required"] = append(doc["required"].([]any), "id")
+	}
+	return toSchema(doc)
+}
+
+func toSchema(doc map[string]any) (*jsonschema.Schema, error) {
 	raw, err := json.Marshal(doc)
 	if err != nil {
-		return nil, fmt.Errorf("marshal recipe schema: %w", err)
+		return nil, fmt.Errorf("marshal schema: %w", err)
 	}
 	var s jsonschema.Schema
 	if err := json.Unmarshal(raw, &s); err != nil {
-		return nil, fmt.Errorf("unmarshal recipe schema: %w", err)
+		return nil, fmt.Errorf("unmarshal schema: %w", err)
 	}
 	return &s, nil
 }
 
-// componentDefs copies the recipe components out of the huma registry as
+// componentDefs copies the named components out of the huma registry as
 // plain JSON maps; inline replaces their $refs.
-func componentDefs(api huma.API) (map[string]any, error) {
+func componentDefs(api huma.API, names []string) (map[string]any, error) {
 	all := api.OpenAPI().Components.Schemas.Map()
-	defs := make(map[string]any, len(recipeDefs))
-	for _, name := range recipeDefs {
+	defs := make(map[string]any, len(names))
+	for _, name := range names {
 		s, ok := all[name]
 		if !ok {
-			return nil, fmt.Errorf("schema %q not registered; call recipe.Register first", name)
+			return nil, fmt.Errorf("schema %q not registered; call recipe.Register and collection.Register first", name)
 		}
 		raw, err := json.Marshal(s)
 		if err != nil {

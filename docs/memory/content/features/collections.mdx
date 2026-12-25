@@ -3,7 +3,7 @@ title: Collections
 description: Hand-kept, ordered lists of recipes with a title, a description and one picture, guarded by the recipe's editing rule under a switch of their own
 ---
 
-A collection is a hand-kept, ordered list of recipes with a title, a description and one picture ([issue #13](https://github.com/s-frei/rezepte/issues/13)). It owns none of them; the cascades that keep it so are in [Data model](/architecture/data-model#deleting-rows). The package is `service/internal/collection`; [HTTP API](/architecture/api) the routes' conventions. The overview lists them ([The overview](/features/collections-overview)); the recipe page shows the ones a recipe is in ([Recipe page](/features/recipe-page#the-head)).
+A collection is a hand-kept, ordered list of recipes with a title, a description and one picture ([issue #13](https://github.com/s-frei/rezepte/issues/13)). It owns none of them; the cascades that keep it so are in [Data model](/architecture/data-model#deleting-rows). The package is `service/internal/collection`; [HTTP API](/architecture/api) the routes' conventions; [MCP server](/features/mcp) the tools. The overview lists them ([The overview](/features/collections-overview)); the recipe page shows the ones a recipe is in ([Recipe page](/features/recipe-page#the-head)).
 
 <Callout type="warn" title="Traps">
 
@@ -27,7 +27,7 @@ A collection is a hand-kept, ordered list of recipes with a title, a description
 
 #### One recipe at a time
 
-**The one-recipe `PUT` takes an optional `?position=`**, the 0-based index in the collection's `recipes`, so an Undo can put a recipe back where it stood. Absent or past the last, the recipe goes to the end; in the middle, `moveLast` rewrites the members as a save does. The default is `500`, an index no member can have.
+**The one-recipe `PUT` takes an optional `?position=`**, the 0-based index in the collection's `recipes`, so an Undo can put a recipe back where it stood. Absent or past the last, the recipe goes to the end; in the middle, `moveLast` rewrites the members as a save does. The default is `500`, an index no member can have. The MCP tool always appends.
 
 The add counts after inserting and rolls back past the cap, so a member added again into a full collection still answers `204`, at its old place. Add and remove move `updated_at` only when a row changed.
 

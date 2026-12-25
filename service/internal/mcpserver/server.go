@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/collection"
 	"github.com/s-frei/rezepte/service/internal/mealplan"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/shopping"
@@ -27,7 +28,10 @@ type caller struct {
 	svc   *recipe.Service
 	lists *shopping.Service
 	plans *mealplan.Service
-	user  user.User
+	// collections is reached only through its Service, whose guards decide
+	// what the token's user may change, as over HTTP.
+	collections *collection.Service
+	user        user.User
 	// in holds the input schemas built from inputs, by tool name.
 	in     map[string]*jsonschema.Schema
 	photos Photos
@@ -76,9 +80,9 @@ func also(scope string, add func(s *mcp.Server, c caller)) func(s *mcp.Server, c
 // Only POST is documented: the handler is stateless, so GET and DELETE
 // answer 405 once authenticated. They are registered hidden all the same,
 // so they are refused like POST instead of falling through to the SPA.
-// api must already have recipe.Register applied.
-func Register(api huma.API, svc *recipe.Service, lists *shopping.Service, plans *mealplan.Service, version string, photos Photos) error {
-	h, err := Handler(svc, lists, plans, api, version, photos)
+// api must already have recipe.Register and collection.Register applied.
+func Register(api huma.API, svc *recipe.Service, lists *shopping.Service, plans *mealplan.Service, collections *collection.Service, version string, photos Photos) error {
+	h, err := Handler(svc, lists, plans, collections, api, version, photos)
 	if err != nil {
 		return err
 	}
@@ -116,8 +120,9 @@ func Register(api huma.API, svc *recipe.Service, lists *shopping.Service, plans 
 
 // Handler serves MCP over stateless Streamable HTTP; Register mounts it. It
 // reads the caller from auth.UserFrom and the token's scopes from
-// auth.ScopesFrom. api must already have recipe.Register applied.
-func Handler(svc *recipe.Service, lists *shopping.Service, plans *mealplan.Service, api huma.API, version string, photos Photos) (http.Handler, error) {
+// auth.ScopesFrom. api must already have recipe.Register and
+// collection.Register applied.
+func Handler(svc *recipe.Service, lists *shopping.Service, plans *mealplan.Service, collections *collection.Service, api huma.API, version string, photos Photos) (http.Handler, error) {
 	in, err := buildInputs(api)
 	if err != nil {
 		return nil, err
@@ -133,7 +138,7 @@ func Handler(svc *recipe.Service, lists *shopping.Service, plans *mealplan.Servi
 		}
 		scopes := auth.ScopesFrom(r.Context())
 		s := mcp.NewServer(impl, &mcp.ServerOptions{SchemaCache: cache})
-		c := caller{svc: svc, lists: lists, plans: plans, user: u, in: in, photos: photos, scopes: scopes}
+		c := caller{svc: svc, lists: lists, plans: plans, collections: collections, user: u, in: in, photos: photos, scopes: scopes}
 		for _, t := range tools {
 			if slices.Contains(scopes, t.scope) {
 				t.add(s, c)

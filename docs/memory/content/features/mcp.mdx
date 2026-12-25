@@ -1,9 +1,9 @@
 ---
 title: MCP server
-description: Search, read, create, edit, delete, favorite, mark recipes tasty, read and write their comments and work with shopping lists and meal plans from an AI assistant, over the Model Context Protocol
+description: Search, read, create, edit, delete, favorite, mark recipes tasty, read and write their comments and work with collections, shopping lists and meal plans from an AI assistant, over the Model Context Protocol
 ---
 
-An AI assistant reaches the recipe collection over the Model Context Protocol: stateless Streamable HTTP at `POST /mcp`, served by `service/internal/mcpserver` and authenticated by `auth.TokenOnly`, bearer only, never a session cookie. Each tool is gated by one scope, except `put_meal_plan_on_list`, which needs two. The `tools_*.go` files hold the tools; the table below lists only what their code would not make you guess.
+An AI assistant reaches the recipes over the Model Context Protocol: stateless Streamable HTTP at `POST /mcp`, served by `service/internal/mcpserver` and authenticated by `auth.TokenOnly`, bearer only, never a session cookie. Each tool is gated by one scope, except `put_meal_plan_on_list`, which needs two. The `tools_*.go` files hold the tools; the table below lists only what their code would not make you guess.
 
 <Callout type="warn" title="Traps">
 
@@ -18,9 +18,14 @@ An AI assistant reaches the recipe collection over the Model Context Protocol: s
 
 | Tool | Scope | What the code would not make you guess |
 |---|---|---|
-| `search_recipes` | `recipes:read` | the term is `query`, not REST's `q`; `ingredients` and `have` rank as the [ingredient search](/features/ingredient-search) does |
+| `search_recipes` | `recipes:read` | the term is `query`, not REST's `q`; `ingredients` and `have` rank as the [ingredient search](/features/ingredient-search) does; `collection` and the order `collection` as REST's ([The recipe side](/features/collections#the-recipe-side)), but an unknown collection is refused, since an empty page would read as an empty collection |
 | `get_recipe` | `recipes:read` | exactly one of `id`, `slug` |
 | `list_tags` | `recipes:read` | |
+| `list_collections`, `get_collection` | `recipes:read` | `get_collection` takes exactly one of `id`, `slug` ([Collections](/features/collections)) |
+| `create_collection` | `recipes:write` | refuses ids no recipe has before it writes, naming them; REST drops them |
+| `update_collection` | `recipes:write` | `recipeIds` replaces the membership, and its description says so; unknown ids as in `create_collection`, or a list of slugs would empty the collection |
+| `add_recipe_to_collection`, `remove_recipe_from_collection` | `recipes:write` | one recipe each, so neither needs a replace that could lose a concurrent change; the collection is `collectionId`, and the add takes exactly one of `recipeId`, `slug` |
+| `delete_collection` | `recipes:delete` | keeps the recipes |
 | `create_recipe` | `recipes:write` | `Service.CreateAnnounced`, so it is [announced](/features/notifications#announcing-a-recipe) |
 | `update_recipe` | `recipes:write` | replaces the whole document |
 | `delete_recipe` | `recipes:delete` | |
@@ -52,7 +57,7 @@ An AI assistant reaches the recipe collection over the Model Context Protocol: s
 
 **One registration serves both `tools/list` and `tools/call`.** `Handler` in `server.go` builds a fresh `mcp.Server` per request from the package-level `tools` table and registers only the entries whose scope is in `auth.ScopesFrom(ctx)`. A tool that writes a second resource wraps its `add` in `also(scope, add)`. So `tools/list` shows exactly what a call may reach, and a call outside the scopes is a JSON-RPC "unknown tool" error, not a check someone could bypass.
 
-**Tools call `recipe.Service` directly, as the token's owner.** The per-request `caller` holds the user from `auth.UserFrom`, so `update_recipe` and `delete_recipe` run under the same [editing rights](/features/editing-rights) as REST. `caller.fill` sets `favorite`, `tasty`, `locked` and the `can*` flags on every returned recipe, as REST's `fillCaller` does.
+**Tools call `recipe.Service` and `collection.Service` directly, as the token's owner.** The per-request `caller` holds the user from `auth.UserFrom`, so the update and delete tools run under the same [editing rights](/features/editing-rights) as REST, a collection's lock included. `caller.fill` sets `favorite`, `tasty`, `locked` and the `can*` flags on every returned recipe, as REST's `fillCaller` does.
 
 ### Input schemas
 
@@ -60,11 +65,11 @@ Every tool's input schema follows one rule, built in one place: [MCP input schem
 
 ### Annotations, photos and errors
 
-**Annotations say what a tool does, not what the SDK defaults to.** Non-read-only tools that remove nothing set `DestructiveHint: false`; `update_recipe` keeps the default `true`, since replacing the document can drop fields. Read-only tools set `ReadOnlyHint`. `openWorldHint` is `false` on every tool but `add_photo`, which downloads from the web.
+**Annotations say what a tool does, not what the SDK defaults to.** Non-read-only tools that remove nothing set `DestructiveHint: false`; `update_recipe` and `update_collection` keep the default `true`, since replacing the document can drop fields or members. Read-only tools set `ReadOnlyHint`. `openWorldHint` is `false` on every tool but `add_photo`, which downloads from the web.
 
 **A photo's bytes never pass through the model.** Base64 written out by a model costs megabytes of output tokens and breaks on one wrong character. Both paths in `tools_photos.go` end in `image.Service.Upload` under REST's rights and limits. `add_photo` downloads through a `recipeimport.Fetcher` built with `recipeimport.PublicOnly` ([The fetcher](/features/recipe-import-pages#the-fetcher)). `photo_upload_link` returns a `curl -F file=@<path>` line with a signed upload link from `image.UploadLinks` ([Images](/features/images)), so the bearer token, which writes every recipe, never enters a shell the model reads. It needs `REZEPTE_PUBLIC_URL` and says so in its error. The first upload becomes the cover, so the descriptions say to add the best photo first.
 
-**Refusals become tool errors, never protocol errors.** `toolError` in `tools_read.go` maps service errors (`recipe.ErrNotFound`, `ErrEditForbidden`, `*recipe.RefError`, image and fetch errors) to sentences a model can act on, and anything else to a logged "internal error", all as `isError: true` results. Outputs are typed `any`, so the SDK sets no output schema and a JSON `null` slice cannot fail one.
+**Refusals become tool errors, never protocol errors.** `toolError` in `tools_read.go` maps service errors (`recipe.ErrNotFound`, `ErrEditForbidden`, `*recipe.RefError`, image and fetch errors, a collection's through `collectionError`) to sentences a model can act on, and anything else to a logged "internal error", all as `isError: true` results. Outputs are typed `any`, so the SDK sets no output schema and a JSON `null` slice cannot fail one.
 
 ### Transport and auth
 
@@ -80,7 +85,7 @@ Every tool's input schema follows one rule, built in one place: [MCP input schem
 
 **The official SDK, per the Go dependency rule** ([Go conventions](/conventions/go)): the protocol keeps moving, and its reference implementation follows every revision.
 
-**Stateless Streamable HTTP**: every call is one request against `recipe.Service`, and a stateless handler works behind any reverse proxy without sticky routing.
+**Stateless Streamable HTTP**: every call stands alone, and a stateless handler works behind any reverse proxy without sticky routing.
 
 **Bearer only**: another site can make a browser send a cookie, never an `Authorization` header.
 
@@ -99,7 +104,7 @@ Every tool's input schema follows one rule, built in one place: [MCP input schem
 
 - Over MCP the editing rights refuse nothing, since only admins hold tokens; `connectAs` in `harness_test.go` pins that they would refuse a member.
 - No OAuth, so no claude.ai custom connectors: an instance should not invite generated recipes from every member's phone. Were it built, Rezepte would be its own authorization server. OAuth discovery gets a `404` under `/.well-known/` ([Overview](/architecture/overview)).
-- Photos can be added and looked at, never reordered, deleted or made the cover; comment photos show only as a count.
+- Photos can be added and looked at, never reordered, deleted or made the cover; comment photos show only as a count. A collection's picture is app-only, since the photo tools are built around a recipe id.
 - Local files need a client with a shell and `REZEPTE_PUBLIC_URL`.
 - Tools only, no MCP resources or prompts, and no rate limiting.
 - `update_recipe` replaces the whole document; a model that omits a field changes it, except the required step lists.

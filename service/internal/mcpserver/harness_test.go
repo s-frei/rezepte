@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/collection"
 	"github.com/s-frei/rezepte/service/internal/db/dbtest"
 	"github.com/s-frei/rezepte/service/internal/image"
 	"github.com/s-frei/rezepte/service/internal/mealplan"
@@ -28,6 +30,7 @@ type env struct {
 	svc    *recipe.Service
 	lists  *shopping.Service
 	plans  *mealplan.Service
+	colls  *collection.Service
 	users  *user.Service
 	tokens *auth.TokenService
 	owner  user.User
@@ -69,11 +72,13 @@ func newEnvWith(t *testing.T, publicURL string, allow func(netip.Addr) bool) env
 	api := humago.New(mux, huma.DefaultConfig("test", "0"))
 	api.UseMiddleware(auth.Middleware(auth.NewService(conn, users), tokens, false)(api))
 	recipe.Register(api, svc)
+	colls := collection.NewService(conn, filepath.Join(dir, collection.DirName), photos.Images)
+	collection.Register(api, colls)
 	owner, err := users.Create(t.Context(), user.CreateParams{Username: "cook", Password: "secret123", Role: user.RoleAdmin})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Register(api, svc, lists, plans, "test", photos); err != nil {
+	if err := Register(api, svc, lists, plans, colls, "test", photos); err != nil {
 		t.Fatal(err)
 	}
 	ts := httptest.NewServer(mux)
@@ -82,8 +87,8 @@ func newEnvWith(t *testing.T, publicURL string, allow func(netip.Addr) bool) env
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := caller{svc: svc, lists: lists, plans: plans, in: in, photos: photos}
-	return env{conn: conn, svc: svc, lists: lists, plans: plans, users: users, tokens: tokens, owner: owner, url: ts.URL + "/mcp", photos: photos, base: base}
+	base := caller{svc: svc, lists: lists, plans: plans, collections: colls, in: in, photos: photos}
+	return env{conn: conn, svc: svc, lists: lists, plans: plans, colls: colls, users: users, tokens: tokens, owner: owner, url: ts.URL + "/mcp", photos: photos, base: base}
 }
 
 // member creates a plain user, whose editing rights are narrower than the
@@ -176,6 +181,19 @@ func (e env) seedAs(t *testing.T, author user.User, policy recipe.Policy, title 
 		t.Fatal(err)
 	}
 	return r
+}
+
+// seedCollection creates a collection of recipeIDs authored by author under policy.
+func (e env) seedCollection(t *testing.T, author user.User, policy recipe.Policy, title string, recipeIDs ...string) collection.Collection {
+	t.Helper()
+	if recipeIDs == nil {
+		recipeIDs = []string{}
+	}
+	c, err := e.colls.Create(t.Context(), author, collection.CollectionInput{Title: title, RecipeIDs: recipeIDs, EditPolicy: policy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
 
 func toolNames(t *testing.T, cs *mcp.ClientSession) []string {

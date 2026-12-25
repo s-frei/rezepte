@@ -36,7 +36,8 @@ type searchIn struct {
 	MaxMinutes  int      `json:"maxMinutes,omitempty" jsonschema:"Only recipes whose prep plus cook time is at most this many minutes, 0-1440; 0 is off"`
 	Favorites   bool     `json:"favorites,omitempty" jsonschema:"Only the token owner's favorites"`
 	Author      string   `json:"author,omitempty" jsonschema:"Only recipes written by this username (createdBy.username in get_recipe), max 50 characters"`
-	Sort        string   `json:"sort,omitempty" jsonschema:"Result order: updated (default; with a query, best matches first), created, title or tasty (most tasty marks first)"`
+	Collection  string   `json:"collection,omitempty" jsonschema:"Only the recipes of this collection: the collection's id (see list_collections), not its slug or title, max 64 characters"`
+	Sort        string   `json:"sort,omitempty" jsonschema:"Result order: updated (default; with a query, best matches first), created, title, tasty (most tasty marks first) or collection (the order of the collection named by collection; updated without one)"`
 	Page        int      `json:"page,omitempty" jsonschema:"1-based page, default 1"`
 	Limit       int      `json:"limit,omitempty" jsonschema:"Page size, 1-100, default 24"`
 }
@@ -61,7 +62,8 @@ func searchBounds(p map[string]*jsonschema.Schema) {
 	p["maxMinutes"].Minimum, p["maxMinutes"].Maximum = new(0.0), new(1440.0)
 	// "" is the default, as REST's ?sort= is: huma applies the default
 	// before validating, the service maps "" to updated.
-	p["sort"].Enum = []any{"", "updated", "created", "title", "tasty"}
+	p["collection"].MaxLength = new(64)
+	p["sort"].Enum = []any{"", "updated", "created", "title", "tasty", "collection"}
 	p["page"].Minimum, p["page"].Maximum = new(1.0), new(float64(maxSearchPage))
 	p["limit"].Minimum, p["limit"].Maximum = new(1.0), new(100.0)
 }
@@ -69,10 +71,17 @@ func searchBounds(p map[string]*jsonschema.Schema) {
 func addSearchRecipes(s *mcp.Server, c caller) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "search_recipes",
-		Description: "Search the recipe collection. Returns one page of recipe cards (id, slug, title, tags, total time) and the total number of matches. With ingredients (what the user has), the best match uses most of them, and each card's pantry lists the ingredients it uses and still misses; have marks more as at hand. Use get_recipe for ingredients and steps.",
+		Description: "Search the recipes. Returns one page of recipe cards (id, slug, title, tags, total time) and the total number of matches. With ingredients (what the user has), the best match uses most of them, and each card's pantry lists the ingredients it uses and still misses; have marks more as at hand. With collection, only that collection's recipes; sort collection gives them in the collection's order. Use get_recipe for ingredients and steps.",
 		InputSchema: c.in["search_recipes"],
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in searchIn) (*mcp.CallToolResult, any, error) {
+		// REST answers an unknown collection with an empty page; a model
+		// would read that as an empty collection.
+		if in.Collection != "" {
+			if _, err := c.collections.ByID(ctx, c.user, in.Collection); err != nil {
+				return nil, nil, toolError(ctx, fmt.Errorf("get collection: %w", err))
+			}
+		}
 		page, err := c.svc.List(ctx, recipe.ListParams{
 			Query:         in.Query,
 			Tags:          in.Tags,
@@ -81,6 +90,7 @@ func addSearchRecipes(s *mcp.Server, c caller) {
 			MaxMinutes:    in.MaxMinutes,
 			FavoritesOnly: in.Favorites,
 			Author:        in.Author,
+			Collection:    in.Collection,
 			Sort:          in.Sort,
 			Page:          in.Page,
 			Limit:         in.Limit,
@@ -101,7 +111,7 @@ type getIn struct {
 func addGetRecipe(s *mcp.Server, c caller) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_recipe",
-		Description: "Read one recipe completely: ingredient groups, steps with their ingredient references, times and photo links (a step's photos name phrases of its text and the image ids they open), tags, authors, whether the token owner starred it and whether they may edit or delete it, and its photos (images, in display order, and coverImageId; look at one with get_photo). Pass exactly one of id or slug.",
+		Description: "Read one recipe completely: ingredient groups, steps with their ingredient references, times and photo links (a step's photos name phrases of its text and the image ids they open), tags, the collections it is in, authors, whether the token owner starred it and whether they may edit or delete it, and its photos (images, in display order, and coverImageId; look at one with get_photo). Pass exactly one of id or slug.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in getIn) (*mcp.CallToolResult, any, error) {
 		if (in.ID == "") == (in.Slug == "") {
@@ -145,7 +155,13 @@ func addListTags(s *mcp.Server, c caller) {
 // so these never become protocol errors. Anything unexpected is logged and
 // reported as a generic error: its text may carry database internals.
 func toolError(ctx context.Context, err error) error {
-	var ref *recipe.RefError
+	if c := collectionError(err); c != nil {
+		return c
+	}
+	var (
+		ref   *recipe.RefError
+		blank *recipe.BlankError
+	)
 	switch {
 	case errors.Is(err, recipe.ErrNotFound):
 		return errors.New("recipe not found")
@@ -159,6 +175,8 @@ func toolError(ctx context.Context, err error) error {
 		return recipe.ErrInvalidComment
 	case errors.As(err, &ref):
 		return errors.New(ref.Error())
+	case errors.As(err, &blank):
+		return errors.New(blank.Error())
 	case errors.Is(err, image.ErrNotFound):
 		return errors.New("recipe or photo not found")
 	case errors.Is(err, image.ErrUnsupported), errors.Is(err, image.ErrInvalid):
