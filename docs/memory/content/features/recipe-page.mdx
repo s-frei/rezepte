@@ -45,6 +45,8 @@ A recipe needs only a title, so `RecipeView.svelte` (`frontend/src/lib/component
 
 **The star sits with the circles on a phone and at the title's end on desktop.** The phone's top bar holds it beside share and more, also once scrolled; `titleEnd` floats it at the first title line's end from `md`, so the title never gives up width on a phone. The two stars share the page's writable `favorite`, so one set on a phone shows at the title after a rotation.
 
+**The collections a recipe is in show as one quiet pill under the source line** (`CollectionsPill.svelte` in `RecipeView`'s `belowSource`), fed by `recipe.collections` alone, which the service sends by title ([Collections](/features/collections#the-recipe-side)). None shows nothing; one links to it ("In Sunday roasts"); several open a `LinkListDialog` of them with "Add to collection" pinned at its foot. Up to three faces, those with a picture first.
+
 ## Why it is this way
 
 **A drawn cover over a gap or a collapsed column**: the page looks intended, and the card's drawing arrives with the page change. **A card per empty list, not a checklist**: it fills the column the content would, and says what to do only to someone who can.

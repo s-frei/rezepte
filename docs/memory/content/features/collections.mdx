@@ -3,7 +3,7 @@ title: Collections
 description: Hand-kept, ordered lists of recipes with a title, a description and one picture, guarded by the recipe's editing rule under a switch of their own
 ---
 
-A collection is a hand-kept, ordered list of recipes with a title, a description and one picture ([issue #13](https://github.com/s-frei/rezepte/issues/13)). It owns none of them; the cascades that keep it so are in [Data model](/architecture/data-model#deleting-rows). The package is `service/internal/collection`; [HTTP API](/architecture/api) the routes' conventions. The overview lists them ([The overview](/features/collections-overview)).
+A collection is a hand-kept, ordered list of recipes with a title, a description and one picture ([issue #13](https://github.com/s-frei/rezepte/issues/13)). It owns none of them; the cascades that keep it so are in [Data model](/architecture/data-model#deleting-rows). The package is `service/internal/collection`; [HTTP API](/architecture/api) the routes' conventions. The overview lists them ([The overview](/features/collections-overview)); the recipe page shows the ones a recipe is in ([Recipe page](/features/recipe-page#the-head)).
 
 <Callout type="warn" title="Traps">
 
@@ -42,6 +42,14 @@ The add counts after inserting and rolls back past the cap, so a member added ag
 **`GET /api/v1/recipes` takes `collection=<id>` and `sort=collection`.** `RecipeFilter.Collection` adds one `IN` on `collection_recipes`; an unknown id matches nothing, and `GET /api/v1/tags` does not take it. The order needs the id bound, so it cannot sit in `recipeOrderBy`: `ListRecipes` appends `(SELECT position …), r.id` and binds the id after the `WHERE` arguments. It never ranks and sends no `Sections`, and the pantry path keeps it. Without `collection`, `normalizeSort` makes it `updated`. The SPA widens only `listRecipes`' type; `query.ts` keeps it out of `SORTS`.
 
 **Every loaded recipe carries `collections`** (`recipe.CollectionRef`: id, slug, title, picture, count, lock), by title under `COLLATE unicode`, `[]` for none. `recipe` reads them through `ListCollectionsOfRecipe` and owns `CollectionPicture`, which `collection` uses too. `share.PublicRecipe` is built field by field, so a public link does not carry them.
+
+### Adding from the recipe page
+
+**"Add to collection" offers only the cards the list answers with `canEdit`.** `CollectionPicker.svelte` reads every page of `GET /api/v1/collections` (100 a page) each time it opens, since the service has no "editable by me" filter; past 8 a title search runs over what was loaded. A `ponytail:` comment names the ceiling (a few hundred collections) and the upgrade (a filter in the service).
+
+**The collections that hold the recipe lead the picker, sorted once per opening**: a tick moves no row, and a search keeps the order within its hits. While a new title is typed, "Cancel" and Escape lead back to the list, and "Done" or "Close" waits there. "New collection …" makes one that holds the recipe; a search without a hit becomes its title. Its Undo deletes it, or only takes the recipe out once someone worked on it (`untouched`).
+
+**A tick sends the one-recipe `PUT` or `DELETE` at once**, puts the box back to what the service holds on a refusal (`locked`, `404`, a full collection) and offers Undo, which sends the opposite write. For a recipe taken out it names the place it stood at (`position`), read from the row's `recipeIds` before the `DELETE`. Undo may come after the page is left, when `recipe` is gone, so a write uses the id it started with. Once the last of a row of quick ticks is answered, the recipe reloads, so the pill follows. A write that lands while the list loads reloads the list.
 
 ### The picture
 

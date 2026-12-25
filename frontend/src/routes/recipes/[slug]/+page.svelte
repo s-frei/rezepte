@@ -11,6 +11,7 @@
 	import ChefHat from '@lucide/svelte/icons/chef-hat';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import Globe from '@lucide/svelte/icons/globe';
+	import LibraryBig from '@lucide/svelte/icons/library-big';
 	import Link from '@lucide/svelte/icons/link';
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import Command from '@lucide/svelte/icons/command';
@@ -34,6 +35,8 @@
 	import Lightbox from '#lib/components/ui/Lightbox.svelte';
 	import KitchenDiary from '#lib/components/recipe/KitchenDiary.svelte';
 	import FavoriteStar from '#lib/components/recipe/FavoriteStar.svelte';
+	import CollectionPicker from '#lib/components/recipe/CollectionPicker.svelte';
+	import CollectionsPill from '#lib/components/recipe/CollectionsPill.svelte';
 	import RecipeColophon from '#lib/components/recipe/RecipeColophon.svelte';
 	import RecipeByline from '#lib/components/recipe/RecipeByline.svelte';
 	import { HIT44 } from '#lib/components/recipe/TastyButton.svelte';
@@ -47,7 +50,7 @@
 	import { servingsParam } from '#lib/recipe/servings.js';
 	import { copyLink, ShareLink } from '#lib/recipe/share.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { leaveTo } from '#lib/history.js';
+	import { leaveTo, previousUrl } from '#lib/history.js';
 	import { shell } from '#lib/shell.svelte.js';
 	import type { PageProps } from './$types';
 
@@ -223,6 +226,8 @@
 	$effect(() => onNewDay(newDay));
 
 	let deleteOpen = $state(false);
+	// "Add to collection", from the menu and from the collections' list.
+	let pickerOpen = $state(false);
 	let lightboxOpen = $state(false);
 	let lightboxIndex = $state(0);
 	// Drives the mobile header's second state: the bar fills in once it stops
@@ -315,6 +320,28 @@
 		}
 	}
 
+	// A tick in the picker changes only the recipe's collections; the pill
+	// follows. Ticks in a row start reloads in a row; only the newest lands.
+	let collectionReloads = 0;
+	async function reloadCollections() {
+		// An Undo on the toast may come after this page is left.
+		if (!recipe) return;
+		const id = recipe.id;
+		const run = ++collectionReloads;
+		try {
+			const { collections } = await getRecipeBySlug(recipe.slug);
+			if (run === collectionReloads && recipe?.id === id) recipe = { ...recipe, collections };
+		} catch {
+			// The pill catches up on the next visit.
+		}
+	}
+
+	/** Where the phone's back button goes: the collection the recipe was opened from, else the overview. */
+	function backHref() {
+		const from = previousUrl()?.pathname;
+		return from && /\/collections\/[^/]+$/.test(from) ? from : resolve('/');
+	}
+
 	function copyRecipeLink() {
 		return copyLink(shareable?.url ?? location.href);
 	}
@@ -383,6 +410,10 @@
 			{m.detail_edit()}
 		</MenuItem>
 	{/if}
+	<MenuItem onSelect={() => (pickerOpen = true)}>
+		<LibraryBig class="size-4" aria-hidden="true" />
+		{m.recipe_collections_add()}
+	</MenuItem>
 	<MenuItem onSelect={copyRecipeLink}>
 		<Link class="size-4" aria-hidden="true" />
 		{m.detail_copy_link()}
@@ -442,7 +473,7 @@
 		>
 			{@render menuIcon()}
 		</DropdownMenu.Trigger>
-		<MenuContent sideOffset={8} align="end" class="w-52">
+		<MenuContent sideOffset={8} align="end" class="w-60">
 			{@render menuItems()}
 		</MenuContent>
 	</DropdownMenu.Root>
@@ -477,13 +508,13 @@
 			? 'h-16 items-center border-border bg-background/80 px-[min(1.25rem,20px)] backdrop-blur'
 			: 'pointer-events-none h-28 items-start border-transparent px-5 pt-5'}"
 	>
-		<!-- Opened from the overview, the back button steps back to it, so it
-		     comes back with its search, filters and place in the list; a fresh
-		     `/` would start over at the top. Entered directly, `/` replaces the
+		<!-- Opened from the overview or a collection, the back button steps back
+		     to it, so it comes back with its search, filters and place in the
+		     list; a fresh `/` would start over at the top. Entered directly, `/` replaces the
 		     recipe. -->
 		<IconButton
 			label={m.detail_back()}
-			onclick={() => leaveTo(resolve('/'))}
+			onclick={() => leaveTo(backHref())}
 			class="pointer-events-auto {headerCircle} {scrolled ? '' : 'shadow-card'}"
 		>
 			<ArrowLeft class="size-5" aria-hidden="true" />
@@ -535,7 +566,7 @@
 			it 8px below the bar's edge instead of 2px inside it; `MenuContent`'s
 			`z-50` keeps it above the `z-40` bar and its backdrop blur.
 			-->
-			<MenuContent sideOffset={scrolled ? 18 : 8} align="end" class="w-52">
+			<MenuContent sideOffset={scrolled ? 18 : 8} align="end" class="w-60">
 				{@render menuItems()}
 			</MenuContent>
 		</DropdownMenu.Root>
@@ -605,6 +636,13 @@
 					</button>
 				{/if}
 			{/snippet}
+			{#snippet belowSource()}
+				{#if recipe.collections.length}
+					<div class="mt-4 flex flex-wrap gap-2 max-md:flex-col">
+						<CollectionsPill collections={recipe.collections} onadd={() => (pickerOpen = true)} />
+					</div>
+				{/if}
+			{/snippet}
 			{#snippet belowMeta()}
 				<!-- On phones the primary action lives in the flow, at the head's foot
 			     (under the servings it scales, when there are any); the desktop
@@ -626,6 +664,8 @@
 			{/snippet}
 		</RecipeView>
 	</article>
+
+	<CollectionPicker bind:open={pickerOpen} {recipe} onchange={reloadCollections} />
 
 	<ConfirmDialog
 		bind:open={deleteOpen}
