@@ -135,7 +135,8 @@
 	// The list import lives here, above every page, so it closes as a page
 	// would have taken it along; a page rewriting its own query is not left.
 	afterNavigate(({ from, to, type }) => {
-		if (type === 'goto' && from?.url.pathname === to?.url.pathname) return;
+		// `url` is null, whatever its type says, when the first load redirects (to the login).
+		if (type === 'goto' && from?.url?.pathname === to?.url.pathname) return;
 		listImport.open = false;
 	});
 

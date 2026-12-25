@@ -84,6 +84,8 @@
 	function fitLabel(box: HTMLElement) {
 		const row = box.firstElementChild as HTMLElement;
 		const fit = () => {
+			// Hidden (below md) everything is 0 wide, which is no measure.
+			if (!box.clientWidth) return;
 			if (shell.fold < 2) widths[shell.fold] = row.offsetWidth;
 			const fits = (width: number) => width > 0 && width <= box.clientWidth;
 			// A fold not measured yet is tried, and measured right away: a fold

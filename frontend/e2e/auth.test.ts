@@ -28,6 +28,23 @@ test('redirects anonymous users to login', { tag: '@desktop-only' }, async ({ pa
 	await expect(page).toHaveURL(/\/login\?next=%2F/);
 });
 
+test(
+	'a page opened while signed out goes to the login without an error',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(error.message));
+		for (const path of ['/recipes/pie', '/collections/pies']) {
+			await page.goto(path);
+			await expect(page).toHaveURL(`/login?next=${encodeURIComponent(path)}`);
+			// The login page stands, so what runs after the navigation has run.
+			await expect(page.getByRole('button', { name: 'Sign in' }).first()).toBeVisible();
+			await frames(page);
+		}
+		expect(errors).toEqual([]);
+	}
+);
+
 // SvelteKit 3's goto rejects a path without a route, and the login form read
 // that rejection as a failed sign-in: signed in, yet told it went wrong.
 test(

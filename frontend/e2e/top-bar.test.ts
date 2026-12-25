@@ -137,6 +137,18 @@ for (const locale of ['en', 'de'] as const) {
 	});
 }
 
+test('a window that was narrow gets the labels of the ticket back', async ({ page }) => {
+	await login(page);
+	const stub = page.getByRole('banner').locator('[data-import]');
+	await expect(stub).toHaveText('Import');
+	// The phone's width hides the bar.
+	await page.setViewportSize({ width: 390, height: 700 });
+	await expect(stub).toBeHidden();
+	await frames(page);
+	await page.setViewportSize({ width: 1440, height: 700 });
+	await expect(stub).toHaveText('Import');
+});
+
 test('the own avatar wears the signed-in person’s color, ringed', async ({ page }) => {
 	const name = `bar${uniqueToken()}`.toLowerCase();
 	await login(page);
