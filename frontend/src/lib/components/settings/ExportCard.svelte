@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
 	import FileText from '@lucide/svelte/icons/file-text';
@@ -13,15 +14,25 @@
 	import { requestPdf } from '#lib/api/pdf.js';
 	import type { Settings } from '#lib/api/settings.js';
 	import { exportRecipes, saveBlob } from '#lib/api/transfer.js';
-	import { isSignedOut } from '#lib/api/client.js';
+	import { listCollections, type CollectionCard } from '#lib/api/collections.js';
+	import { comesAlong, tickedOf, type TransferCollection } from '#lib/transfer/collections.js';
+	import { ApiError, isSignedOut } from '#lib/api/client.js';
+	import { allPages } from '#lib/recipe/paging.js';
 	import { bulkPdfRequest } from '#lib/recipe/bulk-pdf.js';
 	import { printOptions } from '#lib/recipe/print-options.svelte.js';
 	import ExportPdfDialog from './ExportPdfDialog.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
+	import { slipGutter } from './TransferList.svelte';
 	import TransferRow from './TransferRow.svelte';
+	import TransferSlip from './TransferSlip.svelte';
+	import TransferFoot from './TransferFoot.svelte';
+	import TransferCollections from './TransferCollections.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { collectionsCount } from '#lib/collections/counts.js';
+	import { failureHint } from '#lib/recipe/access.js';
+	import { dismissErrors, shortTitle } from '#lib/ui/toast.js';
 	import { rules } from '#lib/validation/fields.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 
@@ -46,6 +57,15 @@
 	// One export at a time; `kind` names the button that shows its progress.
 	let progress = $state<null | { kind: 'zip' | 'pdf'; loaded: number; total: number | null }>(null);
 	let pdfOpen = $state(false);
+	/** Every collection here with its members; null until loaded. */
+	let stored = $state.raw<CollectionCard[] | null>(null);
+	let storedFailed = $state(false);
+	let retrying = $state(false);
+	let section = $state<HTMLElement>();
+	/** Whether each collection comes along once a recipe of it is ticked, by slug; it does by default. */
+	let take = $state<Record<string, boolean>>({});
+	/** Those of `take` that ticking another collection held back, not the user. */
+	const held = new SvelteSet<string>();
 
 	const sortOptions = [
 		{ value: 'title', label: m.settings_transfer_sort_title() },
@@ -56,15 +76,7 @@
 		loading = true;
 		loadFailed = false;
 		try {
-			// By id: a recipe saved while the pages load pushes the last row of
-			// one page onto the next, and a row twice breaks the keyed list.
-			const byId: Record<string, RecipeCard> = {};
-			for (let page = 1; ; page++) {
-				const res = await listRecipes({ page, limit: 100 });
-				for (const r of res.items) byId[r.id] = r;
-				if (Object.keys(byId).length >= res.total || res.items.length === 0) break;
-			}
-			const all = Object.values(byId);
+			const all = await allPages((page) => listRecipes({ page, limit: 100 }));
 			// Every row gets its key before it renders: binding a checkbox to an
 			// undefined entry would trip the prop's fallback.
 			ticked = Object.fromEntries(all.map((r) => [r.id, ticked[r.id] ?? false]));
@@ -76,7 +88,32 @@
 			loading = false;
 		}
 	}
-	onMount(load);
+	onMount(() => {
+		void load();
+		void loadCollections();
+	});
+
+	// ponytail: every page at once, as the recipes are loaded; a household has
+	// tens of collections.
+	async function loadCollections() {
+		try {
+			stored = await allPages((page) => listCollections({ members: true, page, limit: 100 }));
+			storedFailed = false;
+		} catch (error) {
+			storedFailed = !isSignedOut(error);
+		}
+	}
+
+	async function retryCollections() {
+		if (retrying) return;
+		retrying = true;
+		await loadCollections();
+		retrying = false;
+		if (storedFailed) return;
+		// The button went with its line; the section now there takes the focus.
+		await tick();
+		section?.focus();
+	}
 
 	const shown = $derived.by(() => {
 		const q = query.trim().toLocaleLowerCase();
@@ -119,29 +156,119 @@
 		progress?.total ? Math.min(99, Math.floor((progress.loaded / progress.total) * 100)) : null
 	);
 
+	/** Each collection holding a recipe of the list, with those recipes in its order. */
+	const collections = $derived.by((): TransferCollection[] => {
+		const byId = new Map(recipes.map((r) => [r.id, r]));
+		const all = (stored ?? []).flatMap((c) => {
+			const rows = (c.recipeIds ?? []).flatMap((id) => {
+				const r = byId.get(id);
+				if (!r) return [];
+				return [
+					{
+						key: r.id,
+						title: r.title,
+						thumb: r.coverImageId ? imageUrl(r.id, r.coverImageId, 'thumb') : null,
+						crop: { focus: r.coverFocus, width: r.coverWidth, height: r.coverHeight },
+						reason: ticked[r.id] ? null : m.settings_transfer_collection_not_ticked()
+					}
+				];
+			});
+			if (rows.length === 0) return [];
+			return [
+				{
+					slug: c.slug,
+					title: c.title,
+					cover: { collectionId: c.id, picture: c.picture },
+					recipes: rows
+				}
+			];
+		});
+		return [...all.filter((c) => front.has(c.slug)), ...all.filter((c) => !front.has(c.slug))];
+	});
+	/** Those with a ticked recipe when a recipe row was last ticked. They come
+	 * first; ticking the collections themselves moves none from under the pointer. */
+	let front = $state.raw(new Set<string>());
+	function tickRecipes(ids: string[], on: boolean) {
+		for (const id of ids) ticked[id] = on;
+		if (on)
+			for (const c of collections)
+				if (held.has(c.slug) && c.recipes.some((r) => ids.includes(r.key))) {
+					held.delete(c.slug);
+					delete take[c.slug];
+				}
+		front = new Set(collections.filter((c) => tickedOf(c) > 0).map((c) => c.slug));
+		// Nothing left to export: the next pick starts over.
+		if (selected.length === 0) {
+			take = {};
+			held.clear();
+		}
+	}
+	/** Ticks the recipes of `c`. Another collection sharing one is held back:
+	 * one was picked here, not whatever overlaps with it. Ticking one of its
+	 * recipes by hand lets it come along again. */
+	function tickCollection(c: TransferCollection) {
+		held.delete(c.slug);
+		for (const other of collections) {
+			if (other.slug === c.slug || take[other.slug] === false || tickedOf(other) > 0) continue;
+			if (!other.recipes.some((o) => c.recipes.some((r) => r.key === o.key))) continue;
+			take[other.slug] = false;
+			held.add(other.slug);
+		}
+		for (const r of c.recipes) ticked[r.key] = true;
+	}
+	// The service refuses more; the first ones go and a line says so.
+	const maxCollections = rules.transfer.collections.maxItems;
+	const ticking = $derived(collections.filter((c) => comesAlong(c, take)));
+	/** The collections the export carries; none when the list did not load. */
+	const along = $derived(ticking.slice(0, maxCollections));
+
 	function tickAll(on: boolean) {
-		for (const r of shown) ticked[r.id] = on;
+		tickRecipes(
+			shown.map((r) => r.id),
+			on
+		);
 	}
 
 	async function run() {
+		dismissErrors();
 		progress = { kind: 'zip', loaded: 0, total: null };
+		const sent = along;
 		try {
 			const { blob, filename } = await exportRecipes(
 				selected.map((r) => r.id),
-				(loaded, total) => (progress = { kind: 'zip', loaded, total })
+				(loaded, total) => (progress = { kind: 'zip', loaded, total }),
+				sent.map((c) => c.cover!.collectionId)
 			);
 			saveBlob(blob, filename);
 		} catch (error) {
-			if (!isSignedOut(error)) toast.error(m.settings_transfer_export_failed());
+			if (isSignedOut(error)) return;
+			// A 404 names nothing: what is gone shows in the list loaded anew,
+			// which the next export goes by.
+			const gone = error instanceof ApiError && error.status === 404 ? await goneOf(sent) : [];
+			if (gone.length === 1)
+				toast.error(m.settings_transfer_export_gone_one({ title: shortTitle(gone[0]) }));
+			else if (gone.length) {
+				const titles = new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(gone);
+				toast.error(m.settings_transfer_export_gone({ titles: shortTitle(titles) }));
+			} else toast.error(m.settings_transfer_export_failed(), { description: failureHint(error) });
 		} finally {
 			progress = null;
 		}
+	}
+
+	/** Loads the collections anew; the titles of those in `sent` that are gone. */
+	async function goneOf(sent: TransferCollection[]): Promise<string[]> {
+		await loadCollections();
+		if (storedFailed) return [];
+		const left = new Set(stored?.map((c) => c.id));
+		return sent.filter((c) => !left.has(c.cover!.collectionId)).map((c) => c.title);
 	}
 
 	// The PDF needs each recipe in full; ten requests at a time keep a large
 	// pick from opening hundreds at once. The order is the list's, whatever
 	// the search hides.
 	async function runPdf() {
+		dismissErrors();
 		progress = { kind: 'pdf', loaded: 0, total: null };
 		try {
 			const ids = [...selected].sort(compare).map((r) => r.id);
@@ -155,7 +282,8 @@
 			);
 			saveBlob(blob, filename);
 		} catch (error) {
-			if (!isSignedOut(error)) toast.error(m.settings_transfer_pdf_failed());
+			if (!isSignedOut(error))
+				toast.error(m.settings_transfer_pdf_failed(), { description: failureHint(error) });
 		} finally {
 			progress = null;
 		}
@@ -185,18 +313,14 @@
 	{:else if recipes.length === 0}
 		<p class="py-6 text-body-sm text-text-muted">{m.settings_transfer_empty()}</p>
 	{:else}
-		{@const searchLabel =
-			recipes.length === 1
-				? m.settings_transfer_search_one()
-				: m.settings_transfer_search({ count: recipes.length })}
 		<div class="mb-2 flex flex-wrap gap-2">
 			<input
 				type="search"
 				bind:value={query}
-				placeholder={searchLabel}
-				aria-label={searchLabel}
+				placeholder={m.overview_search_label()}
+				aria-label={m.overview_search_label()}
 				autocomplete="off"
-				class="h-11 min-w-48 flex-1 rounded-pill border border-border bg-surface-elevated px-4 text-input placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+				class="h-11 min-w-48 flex-1 rounded-pill border border-border bg-surface-elevated px-4 text-input text-ellipsis placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
 			/>
 			<Select
 				bind:value={sort}
@@ -205,50 +329,77 @@
 				class="rounded-pill bg-surface-elevated"
 			/>
 		</div>
-		<!-- Bounded, so the import card below stays in reach (and the top bar's
-		     #import link lands on it) however long the collection grows. -->
-		<ul
-			aria-labelledby="transfer-export"
-			class="max-h-[60vh] [scrollbar-gutter:stable] overflow-y-auto overscroll-contain pr-3 md:pr-2"
+		<TransferSlip
+			labelledby="transfer-export"
+			stamp={selected.length === 0
+				? m.settings_transfer_selected_none()
+				: selected.length === 1
+					? m.settings_transfer_selected_one()
+					: m.settings_transfer_selected({ count: selected.length })}
 		>
-			{#each shown as r (r.id)}
-				<TransferRow
-					bind:checked={ticked[r.id]}
-					title={r.title}
-					tags={r.tags}
-					thumb={r.coverImageId ? imageUrl(r.id, r.coverImageId, 'thumb') : null}
-					crop={{ focus: r.coverFocus, width: r.coverWidth, height: r.coverHeight }}
-					href={resolve('/recipes/[slug]', { slug: r.slug })}
-					hrefLabel={m.settings_transfer_open({ title: r.title })}
-				>
-					{#snippet trailing()}
-						<span class="text-micro whitespace-nowrap text-text-muted">
-							{r.imageCount === 1
-								? m.settings_transfer_photos_one()
-								: m.settings_transfer_photos({ count: r.imageCount })}
-						</span>
-					{/snippet}
-				</TransferRow>
-			{:else}
-				<li class="py-6 text-body-sm text-text-muted">{m.settings_transfer_no_match()}</li>
-			{/each}
-		</ul>
-		<div
-			class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3 text-caption text-text-muted"
-		>
-			<!-- The count and the pair that changes it: the pair wraps as one, and
-			     no separator stands between them, so none is left at a line's end. -->
-			<span class="flex flex-wrap items-center gap-x-3 gap-y-1">
-				<!-- No size before anything is ticked: "~0 MB" reads as a fact. -->
-				<span>
-					{selected.length === 0
-						? m.settings_transfer_import_summary({ ticked: 0, total: recipes.length })
-						: m.settings_transfer_export_summary({
-								ticked: selected.length,
-								total: recipes.length,
-								size
-							})}
-				</span>
+			{#snippet list()}
+				{#each shown as r (r.id)}
+					<TransferRow
+						bind:checked={() => ticked[r.id], (v) => tickRecipes([r.id], v)}
+						title={r.title}
+						recipeId={r.id}
+						tags={r.tags}
+						thumb={r.coverImageId ? imageUrl(r.id, r.coverImageId, 'thumb') : null}
+						crop={{ focus: r.coverFocus, width: r.coverWidth, height: r.coverHeight }}
+						href={resolve('/recipes/[slug]', { slug: r.slug })}
+						hrefLabel={m.settings_transfer_open({ title: r.title })}
+					>
+						{#snippet trailing()}
+							<span class="text-micro whitespace-nowrap text-text-muted">
+								{r.imageCount === 1
+									? m.settings_transfer_photos_one()
+									: m.settings_transfer_photos({ count: r.imageCount })}
+							</span>
+						{/snippet}
+					</TransferRow>
+				{:else}
+					<li class="py-6 text-body-sm text-text-muted">{m.settings_transfer_no_match()}</li>
+				{/each}
+			{/snippet}
+			{#snippet sections()}
+				{#if storedFailed || collections.length > 0}
+					<div bind:this={section} tabindex="-1" class="outline-none">
+						{#if storedFailed}
+							<div class={slipGutter}><div class="border-t border-border"></div></div>
+							<p class="flex flex-wrap items-baseline gap-x-3 py-3 text-caption text-text-muted">
+								{m.settings_transfer_collections_load_error()}
+								<Button variant="text" size="sm" busy={retrying} onclick={retryCollections}>
+									{m.common_retry()}
+								</Button>
+							</p>
+						{:else}
+							<TransferCollections
+								{collections}
+								bind:take
+								locked={progress !== null}
+								max={maxCollections}
+								ontick={tickCollection}
+							/>
+						{/if}
+					</div>
+				{/if}
+			{/snippet}
+		</TransferSlip>
+		<TransferFoot>
+			{#snippet count()}
+				<!-- The ticked count is the slip's stamp; here what the file weighs
+				     and the collections it carries.
+				     Nothing before anything is ticked: "~0 MB" reads as a fact. The
+				     pair wraps as one, with no separator between it and the size, so
+				     none is left at a line's end. -->
+				{#if selected.length > 0}
+					<span>
+						{m.settings_transfer_export_summary({ size })}
+						{#if along.length}
+							<span class="whitespace-nowrap">· {collectionsCount(along.length)}</span>
+						{/if}
+					</span>
+				{/if}
 				<span class="inline-flex gap-x-1 whitespace-nowrap">
 					<Button variant="text" size="sm" onclick={() => tickAll(true)}>
 						{m.settings_transfer_tick_all()}
@@ -258,15 +409,20 @@
 						{m.settings_transfer_clear()}
 					</Button>
 				</span>
-			</span>
-			{#if tooMany !== null}
-				<span role="status" class="w-full text-destructive">
-					{m.settings_transfer_too_many({ max: tooMany })}
-				</span>
-			{/if}
-			<!-- ml-auto: wrapped below the summary, the buttons stay on the right;
-			     on a phone they fill the line, so neither is left alone on one. -->
-			<div class="ml-auto flex w-full flex-wrap justify-end gap-2 *:grow md:w-auto md:*:grow-0">
+			{/snippet}
+			{#snippet note()}
+				{#if tooMany !== null}
+					<span role="status" class="w-full text-destructive">
+						{m.settings_transfer_too_many({ max: tooMany })}
+					</span>
+				{/if}
+				{#if ticking.length > maxCollections}
+					<span role="status" class="w-full">
+						{m.settings_transfer_collections_too_many({ max: maxCollections })}
+					</span>
+				{/if}
+			{/snippet}
+			{#snippet actions()}
 				{#if settings?.pdf.available}
 					<Button
 						variant="secondary"
@@ -279,13 +435,16 @@
 				{/if}
 				<Button
 					variant="primary"
-					disabled={selected.length === 0 || tooManyZip || progress !== null}
+					disabled={selected.length === 0 ||
+						tooManyZip ||
+						progress !== null ||
+						(stored === null && !storedFailed)}
 					onclick={run}
 				>
 					{@render state('zip', m.settings_transfer_export_button())}
 				</Button>
-			</div>
-		</div>
+			{/snippet}
+		</TransferFoot>
 		<ExportPdfDialog bind:open={pdfOpen} count={selected.length} oncreate={() => void runPdf()} />
 	{/if}
 </section>

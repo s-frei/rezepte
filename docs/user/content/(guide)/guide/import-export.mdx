@@ -1,12 +1,12 @@
 ---
 title: Import and export
-description: Pass recipes with their photos to another Rezepte
+description: Pass recipes and collections to another Rezepte
 audience: admin
 ---
 
 import { NewIn } from '@/components/new-in';
 
-Move recipes with their photos from one Rezepte to another, in **Settings → Import & export** (admins only). To take a single recipe from a website or copied text, see [Importing a recipe](/guide/importing).
+Move recipes with their photos, and the collections they are in, from one Rezepte to another, in **Settings → Import & export** (admins only). To take a single recipe from a website or copied text, see [Importing a recipe](/guide/importing).
 
 <Callout type="warn" title="Not a backup">
   An export leaves out comments and their photos, authors, editing settings, favorites, tasty marks and public links. To back up an instance, see [Data and backup](/operations/data-and-backup).
@@ -17,9 +17,18 @@ Move recipes with their photos from one Rezepte to another, in **Settings → Im
 ## Export
 
 1. Tick the recipes to pass on. Search, sort and **Tick all**, which ticks what the search shows, help with long lists.
-2. Choose **Export .zip**.
+2. To pass on a whole [collection](/guide/collections), tick it under **Collections**. That ticks all its recipes.
+3. Look through **Collections** and untick any you want to leave behind. Its recipes stay ticked.
+4. Choose **Export .zip**.
 
-The file holds one folder per recipe, with its text and photos.
+The file holds one folder per recipe, with its text and photos. A collection travels with its title, description, picture and order, but only with the recipes you ticked. Choose its count, such as **2 of 4 recipes**, to see which. A collection without recipes is not listed and cannot be exported.
+
+What you tick decides which collections go along:
+
+| You tick | Collections that go along |
+|---|---|
+| A recipe, or **Tick all** | Every collection holding a ticked recipe, except those you unticked |
+| A collection | That one. Others sharing a recipe with it stay out until you tick them or one of their recipes. |
 
 ## As PDF<NewIn release="v1.7.0" />
 
@@ -36,33 +45,52 @@ The recipes follow the order of the list. **As in recipe** keeps each recipe's o
 
 1. Choose or drop a `.zip` exported from Rezepte. Rezepte lists its recipes before it imports anything.
 2. Check the list. A recipe whose title you already have is marked **already here** and left unticked. Tick it to import it as a second recipe; the arrow beside it opens your copy.
-3. Choose the import button, such as **Import 3 recipes**.
+3. Under **Collections**, untick any collection the file brings that you do not want. Its recipes still import. A collection stays behind when none of its recipes is ticked or already here.
+4. Choose the import button, such as **Import 3 recipes and 1 collection**.
+5. Stay on the page until it says **Imported**.
+
+You become the author of every recipe and the creator of every collection the import creates.
 
 <Screenshot name="import-export-import" caption="A file's recipes before the import, some of them already here" />
 
 If a recipe fails, the ones before it stay. Its reason appears under its title. Read it, then choose **Import remaining**.
 
-You become the author of every recipe you import.
+Leaving during an import asks **Stop the import?** first. After **Stop and leave**, the recipes that made it stay, but their collections may be missing. To finish, choose the same file again: those recipes are now **already here**, and the import adds the rest and the collections.
+
+### Collections in the file
+
+Before the import, each collection says whether it **will be created** or how many **new** recipes it gets. One marked **already here** has nothing new and starts unticked. After the recipes, each ticked one shows what became of it:
+
+| Shows | What it means |
+|---|---|
+| **Created** | The collection is new here, with the imported recipes in its order. |
+| **Extended** | A collection with the same address was here already, from an earlier import or made by you. The recipes it lacked join it at the end; nothing else about it changes. |
+| **Unchanged** | It was here already and lacked none of the recipes. |
+| **Failed** | Its reason appears under its title. Choose **Try again**. It is missing where the same file can only fail again, such as for a full collection. |
+
+A recipe marked **already here** joins the collection as the one you have; it is not imported again. Any other recipe left unticked stays out. One imported later, with **Import remaining**, joins at the end; [drag it into place](/guide/collections#change-a-collection) in the collection's editor.
 
 ### When a file is refused
 
 | Message | What it means |
 |---|---|
-| **This file is not a zip**, **No Rezepte recipes in this file**, **Not a Rezepte export** | The file, or that recipe in it, is not an export from Rezepte. |
+| **This file is not a zip, or it is incomplete**, **No Rezepte recipes in this file**, **Not a Rezepte export** | The file, or that recipe in it, is not an export from Rezepte. |
 | **Made by a newer Rezepte; update this one first** | Update this instance, then import again. |
 | **Unsupported format version**, **recipe.json cannot be read** | The file was changed or damaged after the export. |
+| **The collections in this file cannot be read.** | That part of the file is damaged. The recipes still import. |
+| **The collections in this file come from a newer Rezepte; update this one first.** | The recipes still import. For the collections, update this instance and choose the file again. |
 | **This recipe is larger than 1 GiB.** | The recipe is over the limit, or a [reverse proxy](/operations/reverse-proxy) in front of Rezepte allows less. |
 
 A photo that cannot be read fails its recipe, and nothing of that recipe is kept.
 
 ## Limits
 
-- An export holds at most 500 recipes, as a zip or as PDF.
+- An export holds at most 500 recipes, as a zip or as PDF, and 100 collections.
 - On this page, each recipe in an import file may be at most 1 GiB; through the API, the limit is for the whole file.
 - Photos follow the [photo limits](/guide/images#formats-and-limits).
 - Photos travel at 2400 px on the long side and are prepared again on import, so they lose a little quality each round trip.
 - A file with a [photo focus](/guide/images#choose-what-a-photo-shows) away from the center imports only into a Rezepte that knows the photo focus; update an older one first.
-- Recipes are matched by title only, so two different recipes with the same name are both **already here**.
+- Recipes are matched by title only, so a different recipe with the same name counts as **already here**. Each recipe here counts for one recipe in the file.
 
 ## From a program
 

@@ -32,10 +32,18 @@ describe('exportRecipes', () => {
 			)
 		);
 		const seen: [number, number | null][] = [];
-		const out = await exportRecipes(['a'], (loaded, total) => seen.push([loaded, total]));
+		const out = await exportRecipes(['a'], (loaded, total) => seen.push([loaded, total]), []);
 		expect(out.filename).toBe('rezepte-2026-09-30.zip');
 		expect(out.blob.size).toBe(10);
 		expect(seen.at(-1)).toEqual([10, 10]);
+	});
+
+	it('sends an empty collectionIds too, since a missing one means every collection', async () => {
+		const fetch = vi.fn(async () => new Response(new Uint8Array(1), { status: 200 }));
+		vi.stubGlobal('fetch', fetch);
+		await exportRecipes(['a'], () => {}, []);
+		const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+		expect(JSON.parse(init.body as string)).toEqual({ recipeIds: ['a'], collectionIds: [] });
 	});
 
 	it('throws an ApiError with the problem on failure', async () => {
@@ -46,7 +54,7 @@ describe('exportRecipes', () => {
 					new Response(JSON.stringify({ title: 'Not Found', status: 404 }), { status: 404 })
 			)
 		);
-		await expect(exportRecipes(['a'], () => {})).rejects.toBeInstanceOf(ApiError);
+		await expect(exportRecipes(['a'], () => {}, [])).rejects.toBeInstanceOf(ApiError);
 		expect(redirect).not.toHaveBeenCalled();
 	});
 
@@ -55,7 +63,7 @@ describe('exportRecipes', () => {
 			'fetch',
 			vi.fn(async () => new Response('{}', { status: 401 }))
 		);
-		await expect(exportRecipes(['a'], () => {})).rejects.toBeInstanceOf(ApiError);
+		await expect(exportRecipes(['a'], () => {}, [])).rejects.toBeInstanceOf(ApiError);
 		expect(redirect).toHaveBeenCalledOnce();
 	});
 });
@@ -76,6 +84,9 @@ class FakeXhr {
 	open() {}
 	setRequestHeader() {}
 	send() {}
+	abort() {
+		this.onabort?.();
+	}
 }
 
 describe('importZip', () => {
@@ -84,9 +95,9 @@ describe('importZip', () => {
 		const seen: number[] = [];
 		const done = importZip(new Uint8Array(1), (f) => seen.push(f));
 		FakeXhr.last.upload.onload!();
-		Object.assign(FakeXhr.last, { status: 201, responseText: '{"created":[]}' });
+		Object.assign(FakeXhr.last, { status: 201, responseText: '{"created":[],"collections":[]}' });
 		FakeXhr.last.onload!();
-		await expect(done).resolves.toEqual({ created: [] });
+		await expect(done).resolves.toEqual({ created: [], collections: [] });
 		expect(seen).toEqual([1]);
 	});
 
@@ -95,6 +106,14 @@ describe('importZip', () => {
 		const done = importZip(new Uint8Array(1), () => {});
 		FakeXhr.last[event]!();
 		await expect(done).rejects.toBeInstanceOf(ApiError);
+	});
+
+	it('gives the request up with its signal', async () => {
+		vi.stubGlobal('XMLHttpRequest', FakeXhr);
+		const left = new AbortController();
+		const done = importZip(new Uint8Array(1), () => {}, left.signal);
+		left.abort();
+		await expect(done).rejects.toMatchObject({ status: 0 });
 	});
 });
 

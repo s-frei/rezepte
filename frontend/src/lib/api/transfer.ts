@@ -77,20 +77,33 @@ export async function postForFile(
 	return { blob: new Blob(chunks, { type }), filename };
 }
 
+/**
+ * Exports the recipes `ids` with the collections `collectionIds`; `[]`
+ * carries none.
+ */
 export function exportRecipes(
 	ids: string[],
-	onProgress: (loaded: number, total: number | null) => void
+	onProgress: (loaded: number, total: number | null) => void,
+	collectionIds: string[]
 ): Promise<{ blob: Blob; filename: string }> {
-	return postForFile('/export', { recipeIds: ids }, 'application/zip', 'rezepte.zip', onProgress);
+	return postForFile(
+		'/export',
+		{ recipeIds: ids, collectionIds },
+		'application/zip',
+		'rezepte.zip',
+		onProgress
+	);
 }
 
 export function importZip(
 	zip: Uint8Array,
-	onUpload: (fraction: number) => void
+	onUpload: (fraction: number) => void,
+	signal?: AbortSignal
 ): Promise<ImportResult> {
 	return uploadWithProgress<ImportResult>('/import', zip, {
 		contentType: 'application/zip',
-		onProgress: onUpload
+		onProgress: onUpload,
+		signal
 	}).finally(forgetMostUsed);
 }
 

@@ -9,6 +9,7 @@ An export carries the collections of its recipes, and an import creates them or 
 
 - Collections are never rolled back, and a failing one never rolls back the recipes ([Import](#import)).
 - An older Rezepte refuses a whole archive holding `collections.json`, yet still reads its folders one by one through the Import card ([The file](#the-file)).
+- An import left before its closing step writes no collection, one left during it some. The same file again finishes it, but only through recipes whose titles still match ([The Import card](#the-import-card)).
 
 </Callout>
 
@@ -23,6 +24,10 @@ An export carries the collections of its recipes, and an import creates them or 
 ### Export
 
 **`collectionIds` picks the collections; absent means all of them.** Each is cut to its exported recipes and left out when none is; the file lists them as the overview does, newest first. Without the key every collection holding an exported recipe travels (`collection.Service.Holding`), and one deleted meanwhile is skipped. A named one is a `404`; the card then reloads its list and names those gone (`goneOf`). More than 100 of those is a `422` at `body.collectionIds`, since an import reads at most 100. `[]` carries none.
+
+**The Export card lists every collection holding a recipe of its list**, from all pages of `GET /collections?members=true` loaded with the card. Ticking one ticks all its recipes, also hidden ones; unticking it leaves them ticked. A recipe ticked by hand or by "Tick all" brings its collections along, each cut to its ticked recipes. Ticked through a collection it does not: `tickCollection` holds back the others sharing a recipe (`held`), until one of their recipes is ticked by hand. One the user unticked stays behind until ticked again, or until nothing is ticked. The collections with a ticked recipe come first, sorted when a recipe row is ticked, so ticking a collection moves nothing (`front`).
+
+`TransferCollections` (rows) and `#lib/transfer/collections.ts` (`comesAlong`) decide what comes along: ticked, and at least one ticked recipe. The card sends those ids, the first 100 past the cap, and `[]` when none comes along. "Export .zip" waits for the list. When it fails to load, a line with "Try again" stands in the section's place and the export sends `[]`, never the service's silent default.
 
 ### Checks
 
@@ -39,6 +44,22 @@ An export carries the collections of its recipes, and an import creates them or 
 ### The closing request
 
 **The browser imports one recipe per request, then sends each collection in a closing request of its own** to `POST /api/v1/import`: `collections.json` as it came, the collection's picture, and `created.json`, `{"recipes": {"<folder>": "<recipe id>"}, "selected": ["<slug>"]}`. Folders resolve only through `recipes`, which may name any recipe here; a folder it lacks and an id that no longer exists are skipped. Only `selected` collections are written ([Checks](#checks)). A zip with `created.json` holds no recipe folder and needs `collections.json`.
+
+### The Import card
+
+**The card reads `collections.json` only for its rows**: `readCollections` in `zip.ts` takes titles and folder lists, `readPicture` each picture. When the file cannot be read as a whole (a damaged zip entry, over the limit, another format or a newer version), a warning in the section's place says so; the recipes still import. It keeps the first of a repeated slug or folder, the rows' keys. A folder that stays out carries its reason (not ticked, unreadable); a collection with no folder left is disabled. Once a collection is written, its row keeps the count and list of that moment (`recipes` in `written`).
+
+**A row says what the import will do with its collection**: create it, or add how many recipes to the one here. The service matches by slug, so the card loads every page of `GET /collections?members=true` as the file is opened (`stored`) and compares slugs and ids (`planOf`). Without it only the count shows. `extended` with `added` at 0 reads "Unchanged", or "Created" when its first answer was lost.
+
+**A recipe already here joins without being imported again.** `members` maps each folder to the recipe imported from it or, while its row is unticked, to the one with the same title (`twinsOf`, the rule behind "already here"), of several the one its collection here holds. A recipe here stands for one folder only, so two recipes of one title both keep their place. A ticked row brings its own copy instead. An extension that involves a recipe already here says "are in", not "added", since it may have been a member before.
+
+**A collection starts ticked unless it is here with all its recipes** (`nothingNew`). So the same file finishes an interrupted import.
+
+**After each run, `closeCollections` sends every pending collection**, the last one first like the service: ticked, and lacking a recipe `members` has for it (`isPending`, against the ids in `written`). So a retried recipe, or one unticked after the run, lands at the end and the row turns to extended. A collection ticked after every recipe is in goes out in a run of its own. `written` outlives a later failure, so the row keeps its link.
+
+**A failure shows catalog copy by its `code`** and stays with its collection, a picture `packClosing` cannot read included. Only a `422` located at `collections.json` or `created.json` itself ends the step: the rest fail with that reason, unsent (`whole` of `closingFailure`). "Try again" sends one slug and is missing where the same file can only fail again: any `422`, `too_many` and `unreadable_file`.
+
+**Leaving the page during a run asks first** (`leaveGuard`, as the editors do). "Stop and leave" aborts the request that is out and sends nothing more: `run` ends there, so recipes from half a run reach no collection. A closing request whose body has arrived is still written ([Import](#import)).
 
 ## Why it is this way
 

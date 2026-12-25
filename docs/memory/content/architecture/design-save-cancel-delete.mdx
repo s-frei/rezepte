@@ -17,7 +17,7 @@ This page owns the three flows every form and list ends in: a Save, a Cancel and
 
 **A failure never turns the button red.** It is Save again, and the error stays on the field through `v.server` or `problem`, or in a toast that gives the reason; a 401 says nothing, since the client is already on its way to the login. A toast after a save is kept only for what the button cannot say, such as the address a confirmation mail went to. `e2e/shopping-lists.test.ts` ("a rename shows Saved…") holds the success half. It alone asserts the green state, with a paused clock, since 420ms is too short to poll. The other specs assert the durable outcome (dialog closed, new value shown). `e2e/settings.test.ts` ("a wrong current password…") the failure.
 
-**A new try takes the last one's error away** (`dismissErrors`, `#lib/ui/toast.ts`), as does another picture picked. A failed write on a collection and a failed save of a recipe add why and what to do (`failureHint`).
+**A new try takes the last one's error away** (`dismissErrors`, `#lib/ui/toast.ts`), as does another picture picked. A failed write on a collection, a failed save of a recipe, a failed export and a refused editing-rights switch add why and what to do (`failureHint`). That switch gives its toast one `id`, so two quick flips never leave opposite ones standing.
 
 **A dialog that saves stays open until the server answered.** The servings dialogs of a list or plan entry wait for it; the plan still shows the new count at once and takes it back on a failure (`e2e/meal-plan.test.ts`, "an entry's servings change…").
 

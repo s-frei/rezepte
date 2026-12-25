@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { ApiError } from '#lib/api/client.js';
 import { m } from '#lib/paraglide/messages.js';
 import { overwriteGetLocale } from '#lib/paraglide/runtime.js';
-import { importFailure } from './import-failure';
+import { closingFailure, importFailure } from './import-failure';
 
 overwriteGetLocale(() => 'en');
 
@@ -40,4 +40,26 @@ test('another refusal is never "the file is invalid"', () => {
 	expect(importFailure(new ApiError(500, {}))).toBe(m.settings_transfer_import_error_failed());
 	expect(importFailure(new ApiError(0, {}))).toBe(m.settings_transfer_import_error_network());
 	expect(importFailure(new TypeError('boom'))).toBe(m.settings_transfer_import_error_failed());
+});
+
+const says = (error: unknown) => closingFailure(error).message;
+
+test('a closing request that fails never speaks of a recipe', () => {
+	// The file itself: the same one can only be refused again.
+	const at = (location: string) =>
+		closingFailure(new ApiError(422, { errors: [{ location, code: 'unreadable_file' }] }));
+	const final = { message: m.settings_transfer_closing_error_invalid(), final: true };
+	expect(at('collections.json')).toEqual({ ...final, whole: true });
+	expect(at('created.json')).toEqual({ ...final, whole: true });
+	expect(at('collections.json: collections[1]')).toEqual({ ...final, whole: false });
+	expect(at('collection-soups.jpg')).toEqual({ ...final, whole: false });
+	expect(closingFailure(new ApiError(500, {})).final).toBe(false);
+	expect(says(new ApiError(500, {}))).toBe(m.settings_transfer_closing_error_failed());
+	expect(says(new Error('x'))).toBe(m.settings_transfer_closing_error_failed());
+	expect(says(new ApiError(413, {}))).toBe(m.settings_transfer_closing_error_too_large());
+	expect(says(refused(413, 'request_too_large', 2 ** 30))).toBe(
+		m.settings_transfer_closing_error_too_large()
+	);
+	expect(says(new ApiError(0, {}))).toBe(m.settings_transfer_import_error_network());
+	expect(says(refused(403, 'role_required'))).toBe(m.settings_transfer_import_error_forbidden());
 });

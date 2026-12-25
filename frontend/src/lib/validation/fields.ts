@@ -59,8 +59,12 @@ export const rules = {
 		/** How many recipes one collection holds. */
 		recipes: limits['create-collection'].recipeIds
 	},
-	/** How many recipes one export or one PDF takes. */
-	transfer: { export: limits['export-recipes'].recipeIds, pdf: limits['create-pdf'].recipes },
+	/** How many recipes one export or one PDF takes, and how many collections an export carries. */
+	transfer: {
+		export: limits['export-recipes'].recipeIds,
+		collections: limits['export-recipes'].collectionIds,
+		pdf: limits['create-pdf'].recipes
+	},
 	settings: {
 		displayName: limits['update-own-profile'].displayName,
 		email: limits['update-own-profile'].email,

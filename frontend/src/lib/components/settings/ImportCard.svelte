@@ -1,16 +1,44 @@
 <script lang="ts">
-	import { importFailure } from '#lib/settings/import-failure.js';
+	import { closingFailure, importFailure } from '#lib/settings/import-failure.js';
 	import { onDestroy } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { SvelteMap } from 'svelte/reactivity';
 	import type { RecipeCard } from '#lib/api/recipes.js';
+	import { listCollections } from '#lib/api/collections.js';
 	import { importZip } from '#lib/api/transfer.js';
-	import { normalizeTitle, packFolder, readExport, type ImportRow } from '#lib/transfer/zip.js';
+	import { allPages } from '#lib/recipe/paging.js';
+	import {
+		packClosing,
+		packFolder,
+		readCollections,
+		readExport,
+		readPicture,
+		twinsOf,
+		type ImportCollection,
+		type ImportRow
+	} from '#lib/transfer/zip.js';
+	import {
+		comesAlong,
+		didText,
+		nothingNew,
+		type CollectionOutcome,
+		type TransferCollection,
+		type WrittenCollection
+	} from '#lib/transfer/collections.js';
+	import Check from '@lucide/svelte/icons/check';
 	import Button from '#lib/components/ui/Button.svelte';
+	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import FieldBubble from '#lib/components/ui/FieldBubble.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
+	import { slipGutter } from './TransferList.svelte';
+	import HereStamp from './HereStamp.svelte';
 	import TransferRow from './TransferRow.svelte';
+	import TransferSlip from './TransferSlip.svelte';
+	import TransferFoot from './TransferFoot.svelte';
+	import TransferCollections from './TransferCollections.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { leaveGuard, proceed, type Blocked } from '#lib/ui/leave-guard.js';
+	import { collectionsCount, recipesCount } from '#lib/collections/counts.js';
 
 	/** The recipes already here, to mark a title that would arrive twice. */
 	let {
@@ -32,46 +60,207 @@
 
 	let fileName = $state('');
 	let fileError = $state('');
-	/** The opened zip, unread past each recipe.json and cover until import. */
+	/** The opened zip; past each recipe.json and the pictures the rows show, unread until import. */
 	let bytes = $state.raw(new Uint8Array());
 	let rows = $state.raw<ImportRow[]>([]);
-	let thumbs = $state.raw<Record<string, string>>({});
+	let thumbs = $state.raw(new Map<string, string>());
 	let ticked = $state<Record<string, boolean>>({});
-	let status = $state<Record<string, RowState>>({});
+	// A folder or slug can be any word, `constructor` too: Maps, whose lookups
+	// know no built-in names.
+	const status = new SvelteMap<string, RowState>();
 	let running = $state(false);
+	/** A chosen file is being read; the slip still shows the one before. */
+	let opening = $state(false);
+	const locked = $derived(running || opening);
 	let input = $state<HTMLInputElement>();
+	/** The collections the archive's collections.json names. */
+	let collections = $state.raw<ImportCollection[]>([]);
+	/** Why collections.json cannot be read as a whole. */
+	let collectionsError = $state<ImportRow['error']>(null);
+	/** Their pictures in the archive, by slug. */
+	let pictures = $state.raw(new Map<string, string>());
+	/** Each collection here as the file was opened, with its recipe ids, by
+	 * slug; null when they did not load. */
+	let stored = $state.raw<Map<string, { id: string; held: Set<string> }> | null>(null);
+	/** The collections ticked or unticked by hand, by slug (`comesAlong`). */
+	let take = $state<Record<string, boolean>>({});
+	const outcomes = new SvelteMap<string, CollectionOutcome>();
+	/** The collections this card wrote from this file, by slug. */
+	const written = new SvelteMap<string, WrittenCollection>();
 	/** What a screen reader hears: each row's state change, never its percent. */
 	let announcement = $state('');
 
+	/** Aborted once the page is left: it takes the request that is out along, and ends the run. */
+	const left = new AbortController();
 	onDestroy(() => {
-		for (const url of Object.values(thumbs)) URL.revokeObjectURL(url);
+		left.abort();
+		revokeUrls();
 	});
 
-	const byTitle = $derived(new Map(existing.map((r) => [normalizeTitle(r.title), r.slug])));
-	/** Titles imported this session, which `existing` does not hold yet. */
-	const imported = new SvelteMap<string, string>();
-	/** The slug of a recipe here with the same title, or undefined. */
-	const twinOf = (title: string) =>
-		byTitle.get(normalizeTitle(title)) ?? imported.get(normalizeTitle(title));
-	const pending = $derived(
-		rows.filter((r) => ticked[r.folder] && status[r.folder]?.kind !== 'done')
+	function revokeUrls() {
+		for (const url of [...thumbs.values(), ...pictures.values()]) URL.revokeObjectURL(url);
+	}
+	const jpegUrl = (jpeg: Uint8Array) =>
+		URL.createObjectURL(new Blob([jpeg as BlobPart], { type: 'image/jpeg' }));
+
+	/** Recipes imported this session by id, which `existing` does not hold yet. */
+	const imported = new SvelteMap<string, { id: string; slug: string; title: string }>();
+	/** The recipe imported from each folder of this file. Beside `status`, so
+	 * what follows from it is not worked out again on every upload progress. */
+	const done = new SvelteMap<string, string>();
+	/** Whether a collection here that lists `folder` in the file holds the recipe `id`. */
+	const inItsCollection = (folder: string, id: string) =>
+		collections.some((c) => stored?.get(c.slug)?.held.has(id) && c.folders.includes(folder));
+	/** The recipe here with the same title, by folder; one a row of this file
+	 * brought is that row's own. */
+	const twins = $derived(
+		twinsOf(
+			rows.filter((r) => !r.error && !done.has(r.folder)),
+			[...existing, ...imported.values()],
+			done.values(),
+			inItsCollection
+		)
 	);
-	const anyDone = $derived(rows.some((r) => status[r.folder]?.kind === 'done'));
+	const pending = $derived(rows.filter((r) => ticked[r.folder] && !done.has(r.folder)));
+	/** A count keeps to its noun when the button's label takes two lines. */
+	const unbroken = (count: string) => count.replace(' ', '\u00a0');
+	const tickedRows = $derived(rows.filter((r) => ticked[r.folder]).length);
+	const anyDone = $derived(done.size > 0);
+	/**
+	 * The recipe each folder stands for in a collection: the one imported from
+	 * it, or the one already here when its row stays unticked. The latter is
+	 * what lets the same file finish an import that was interrupted.
+	 */
+	const members = $derived(
+		new Map(
+			rows.flatMap((r): [string, string][] => {
+				const id = done.get(r.folder);
+				if (id) return [[r.folder, id]];
+				const twin = ticked[r.folder] ? undefined : twins.get(r.folder);
+				return twin ? [[r.folder, twin.id]] : [];
+			})
+		)
+	);
+	/** The archive's collections, each with the recipes of this file in its order. */
+	const live = $derived.by((): TransferCollection[] => {
+		const byFolder = new Map(rows.map((r) => [r.folder, r]));
+		return collections.flatMap((c) => {
+			const recipes = c.folders.flatMap((f) => {
+				const row = byFolder.get(f);
+				if (!row) return [];
+				let reason: string | null = null;
+				if (row.error) reason = errorText(row.error);
+				else if (!ticked[f] && !members.has(f))
+					reason = m.settings_transfer_collection_not_ticked();
+				const here = reason === null && members.has(f) && !done.has(f);
+				return [{ key: f, title: row.title, thumb: thumbs.get(f) ?? null, reason, here }];
+			});
+			return recipes.length ? [{ slug: c.slug, title: c.title, recipes }] : [];
+		});
+	});
+	/** A collection with what the imports made of it. */
+	const withOutcome = (c: TransferCollection): TransferCollection => ({
+		...c,
+		outcome: outcomes.get(c.slug),
+		written: written.get(c.slug),
+		plan: planOf(c)
+	});
+	/** The rows on screen: a written collection stays as its import left it. */
+	const parts = $derived(
+		live.map(withOutcome).map((c) => {
+			const here = stored?.get(c.slug);
+			return {
+				...c,
+				recipes: c.written?.recipes ?? c.recipes,
+				thumb: pictures.get(c.slug) ?? null,
+				// The placeholder's tint is the collection's own.
+				cover: here && { collectionId: here.id, picture: null }
+			};
+		})
+	);
+	/** What the import will do with `c`; not known without the collections here. */
+	function planOf(c: TransferCollection): TransferCollection['plan'] {
+		if (!stored) return undefined;
+		const held = stored.get(c.slug)?.held;
+		const added = c.recipes.filter(
+			(r) => r.reason === null && !held?.has(members.get(r.key) ?? '')
+		);
+		return { exists: held !== undefined, added: added.length };
+	}
+	/** Ticked, may still go in, and lacks a recipe `members` has for it. */
+	function isPending(c: TransferCollection) {
+		if (!comesAlong(c, take) || (c.outcome?.kind === 'failed' && c.outcome.final)) return false;
+		const held = c.written?.held;
+		return (
+			!held ||
+			c.recipes.some((r) => {
+				const id = members.get(r.key);
+				return id !== undefined && !held.includes(id);
+			})
+		);
+	}
+	const collectionsPending = $derived(parts.filter(isPending).length);
+	/** Those with a tick, for the footer: a written one keeps its own. */
+	const along = $derived(parts.filter((c) => comesAlong(c, take)).length);
+	/** Something went in, and nothing of the file is left out. */
+	const allIn = $derived(
+		(anyDone || written.size > 0) &&
+			rows.every((r) => members.has(r.folder)) &&
+			parts.every((c) => (c.outcome?.kind === 'done' || nothingNew(c)) && !isPending(c))
+	);
+
+	// Leaving midway leaves out the rest, the collections first of all.
+	let leaveOpen = $state(false);
+	let headed: Blocked | null = null;
+	const guard = leaveGuard(
+		() => running,
+		(to) => {
+			headed = to;
+			leaveOpen = true;
+		}
+	);
+	function leave() {
+		guard.bypass();
+		proceed(headed, resolve('/settings'));
+	}
 
 	async function open(file: File) {
-		for (const url of Object.values(thumbs)) URL.revokeObjectURL(url);
-		thumbs = {};
-		fileName = file.name;
-		fileError = '';
-		status = {};
+		if (locked) return;
+		opening = true;
+		let raw = new Uint8Array();
 		let found: ImportRow[] | null = null;
+		let read: ReturnType<typeof readCollections> = { collections: [], error: null };
+		let here: typeof stored = null;
 		try {
-			const raw = new Uint8Array(await file.arrayBuffer());
+			raw = new Uint8Array(await file.arrayBuffer());
 			found = readExport(raw);
-			bytes = raw;
 		} catch {
 			// not a zip; handled below
 		}
+		if (found?.length) read = readCollections(raw);
+		if (read.collections.length) {
+			try {
+				const all = await allPages((page) => listCollections({ members: true, page, limit: 100 }));
+				here = new Map(all.map((c) => [c.slug, { id: c.id, held: new Set(c.recipeIds) }]));
+			} catch {
+				// The rows then leave out what will become of them.
+			}
+		}
+		opening = false;
+		if (left.signal.aborted) return;
+		// Only now: until the file was read, the slip was the last one's.
+		revokeUrls();
+		thumbs = new Map();
+		pictures = new Map();
+		fileName = file.name;
+		fileError = '';
+		status.clear();
+		done.clear();
+		({ collections, error: collectionsError } = read);
+		stored = here;
+		outcomes.clear();
+		written.clear();
+		bytes = raw;
 		// A zip that is not an export at all - no folder with a recipe.json -
 		// says so too, rather than leaving the drop zone as if nothing happened.
 		if (found === null || found.length === 0) {
@@ -84,21 +273,19 @@
 			return;
 		}
 		rows = found;
-		thumbs = Object.fromEntries(
-			rows.flatMap((r) =>
-				r.cover
-					? [
-							[
-								r.folder,
-								URL.createObjectURL(new Blob([r.cover as BlobPart], { type: 'image/jpeg' }))
-							]
-						]
-					: []
-			)
+		take = {};
+		thumbs = new Map(
+			rows.flatMap((r): [string, string][] => (r.cover ? [[r.folder, jpegUrl(r.cover)]] : []))
+		);
+		pictures = new Map(
+			collections.flatMap(({ slug }): [string, string][] => {
+				const picture = readPicture(bytes, slug);
+				return picture ? [[slug, jpegUrl(picture)]] : [];
+			})
 		);
 		// A title already here stays unticked: importing it makes a second copy.
 		ticked = Object.fromEntries(
-			rows.map((r) => [r.folder, r.error === null && twinOf(r.title) === undefined])
+			rows.map((r) => [r.folder, r.error === null && !twins.has(r.folder)])
 		);
 	}
 
@@ -109,37 +296,143 @@
 		if (file) void open(file);
 	}
 
+	/** Runs `work` with the card locked and leaving the page held back. */
+	async function exclusively(work: () => Promise<void>) {
+		running = true;
+		// Emptied, so an outcome in the same words as the last is said again.
+		announcement = '';
+		await work();
+		running = false;
+		// It ended while the question stood: there is nothing left to stop.
+		leaveOpen = false;
+	}
+
 	// One request per recipe, in order: each lands or fails on its own, and the
 	// first failure stops the run so its message can be read before carrying on.
+	// With every recipe in, a run sends only the closing request.
 	async function run() {
-		running = true;
 		const queue = pending;
-		for (const r of queue) status[r.folder] = { kind: 'waiting' };
+		for (const r of queue) status.set(r.folder, { kind: 'waiting' });
 		for (const r of queue) {
-			status[r.folder] = { kind: 'uploading', percent: 0 };
+			if (left.signal.aborted) return;
+			status.set(r.folder, { kind: 'uploading', percent: 0 });
 			try {
-				const res = await importZip(packFolder(bytes, r.folder), (f) => {
-					if (f < 1) {
-						status[r.folder] = { kind: 'uploading', percent: Math.floor(f * 100) };
-					} else if (status[r.folder]?.kind !== 'processing') {
-						status[r.folder] = { kind: 'processing' };
-						announcement = `${r.title}: ${m.settings_transfer_state_processing()}`;
-					}
-				});
-				const slug = res.created[0].slug;
-				status[r.folder] = { kind: 'done', slug };
-				imported.set(normalizeTitle(r.title), slug);
+				const res = await importZip(
+					packFolder(bytes, r.folder),
+					(f) => {
+						if (f < 1) {
+							status.set(r.folder, { kind: 'uploading', percent: Math.floor(f * 100) });
+						} else if (status.get(r.folder)?.kind !== 'processing') {
+							status.set(r.folder, { kind: 'processing' });
+							announcement = `${r.title}: ${m.settings_transfer_state_processing()}`;
+						}
+					},
+					left.signal
+				);
+				const { slug, id } = res.created[0];
+				status.set(r.folder, { kind: 'done', slug });
+				done.set(r.folder, id);
+				imported.set(id, { id, slug, title: r.title });
 				announcement = `${r.title}: ${m.settings_transfer_state_done()}`;
 			} catch (error) {
 				const message = importFailure(error);
-				status[r.folder] = { kind: 'failed', message };
+				status.set(r.folder, { kind: 'failed', message });
 				announcement = `${r.title}: ${m.settings_transfer_state_failed()} – ${message}`;
 				for (const rest of queue)
-					if (status[rest.folder]?.kind === 'waiting') status[rest.folder] = { kind: 'idle' };
+					if (status.get(rest.folder)?.kind === 'waiting') status.delete(rest.folder);
 				break;
 			}
 		}
-		running = false;
+		if (left.signal.aborted) return;
+		await closeCollections();
+	}
+
+	/**
+	 * The closing step: a request for each pending collection, or for the one
+	 * `only` names, so one that fails leaves the others and the recipes alone.
+	 */
+	async function closeCollections(only?: string) {
+		const due = live.filter((c) =>
+			only
+				? c.slug === only
+				: // A run that stopped early may have left none of its recipes here.
+					c.recipes.some((r) => members.has(r.key)) && isPending(withOutcome(c))
+		);
+		for (const c of due) outcomes.set(c.slug, { kind: 'sending' });
+		let refused: CollectionOutcome | undefined;
+		// The last one first: the overview lists the newest first, so they keep
+		// the order they had where the file comes from.
+		for (const c of due.toReversed()) {
+			const out = refused ?? (await send(c));
+			if (left.signal.aborted) return;
+			if (out?.kind === 'failed' && out.whole) refused = out;
+			if (out) outcomes.set(c.slug, out);
+			else outcomes.delete(c.slug);
+		}
+		// One string: a live region set twice in a row speaks only the last, so
+		// what the last recipe said leads it.
+		const said = due.flatMap((c) => {
+			const out = outcomes.get(c.slug);
+			if (out?.kind === 'done') return `${c.title}: ${didText(out.did)}`;
+			if (out?.kind === 'failed')
+				return `${c.title}: ${m.settings_transfer_state_failed()} – ${out.message}`;
+			return [];
+		});
+		announcement = [announcement, ...said].filter(Boolean).join('; ');
+	}
+
+	/** Sends `c` in a closing request of its own and notes what is in it then. */
+	async function send(c: TransferCollection): Promise<CollectionOutcome | undefined> {
+		let zip: Uint8Array;
+		try {
+			zip = packClosing(bytes, members, c.slug);
+		} catch {
+			const message = m.settings_transfer_collection_error_picture();
+			return { kind: 'failed', message, final: true };
+		}
+		try {
+			const [answer] = (await importZip(zip, () => {}, left.signal)).collections;
+			// Absent: none of its recipes is here, so the service skipped it.
+			if (!answer) return undefined;
+			if (answer.outcome === 'failed' || !answer.collection)
+				return {
+					kind: 'failed',
+					message: collectionFailure(c.title, answer.error?.code),
+					final: refusedWithFile(answer.error?.code)
+				};
+			const before = written.get(c.slug);
+			const sent = c.recipes.flatMap((r) => members.get(r.key) ?? []);
+			written.set(c.slug, {
+				href: resolve('/collections/[slug]', { slug: answer.collection.slug }),
+				held: [...(before?.held ?? []), ...sent],
+				recipes: c.recipes.map((r) => {
+					if (members.has(r.key)) return r;
+					const was = before?.recipes.find((b) => b.key === r.key);
+					if (was?.reason === null) return was;
+					return { ...r, reason: r.reason ?? m.settings_transfer_collection_not_imported() };
+				})
+			});
+			// The service says "extended" for one that lacked nothing, too.
+			const same = answer.outcome === 'extended' && answer.added === 0;
+			// New since the file was opened and never answered: an earlier try
+			// created it, and its answer was lost.
+			const created = same && !before && stored?.has(c.slug) === false;
+			return { kind: 'done', did: created ? 'created' : same ? 'unchanged' : answer.outcome };
+		} catch (error) {
+			return { kind: 'failed', ...closingFailure(error) };
+		}
+	}
+
+	/** Refusals the same file can only meet again. */
+	const refusedWithFile = (code: string | undefined) =>
+		code === 'too_many' || code === 'unreadable_file';
+
+	/** Catalog copy by the refusal's code, never the service's English text. */
+	function collectionFailure(title: string, code: string | undefined) {
+		if (code === 'too_many') return m.recipe_collections_error_full({ title });
+		if (code === 'locked') return m.recipe_collections_error_locked({ title });
+		if (code === 'unreadable_file') return m.settings_transfer_collection_error_picture();
+		return m.settings_transfer_import_error_failed();
 	}
 
 	function errorText(e: ImportRow['error']) {
@@ -207,32 +500,27 @@
 			{/if}
 		{:else}
 			<!-- The delivery slip: what arrived, on paper, before any of it is kept. -->
-			<div
-				class="rounded-word border border-border bg-surface-elevated px-3 pt-3 pb-1 shadow-cover md:px-4"
+			<TransferSlip
+				labelledby="transfer-import"
+				stamp={rows.length === 1
+					? m.settings_transfer_received_one({ file: fileName })
+					: m.settings_transfer_received({ file: fileName, count: rows.length })}
 			>
-				<!-- The stamp is the slip's header: ruled off from the list, so rows
-				     scrolling up under it end at a line instead of at its letters. -->
-				<p class="border-b border-border pb-2 text-label break-words text-text-muted uppercase">
-					{rows.length === 1
-						? m.settings_transfer_received_one({ file: fileName })
-						: m.settings_transfer_received({ file: fileName, count: rows.length })}
-				</p>
-				<ul
-					class="max-h-[60vh] [scrollbar-gutter:stable] overflow-y-auto overscroll-contain pr-3 md:pr-2"
-				>
+				{#snippet list()}
 					{#each rows as r (r.folder)}
-						{@const st = status[r.folder] ?? { kind: 'idle' }}
-						{@const twin = twinOf(r.title)}
+						{@const st = status.get(r.folder) ?? { kind: 'idle' }}
+						{@const twin = twins.get(r.folder)}
 						<TransferRow
 							bind:checked={ticked[r.folder]}
-							disabled={r.error !== null || running || st.kind === 'done'}
+							disabled={r.error !== null || locked || st.kind === 'done'}
 							title={r.title}
 							tags={r.tags}
-							thumb={thumbs[r.folder] ?? null}
+							thumb={thumbs.get(r.folder) ?? null}
+							recipeId={twin?.id ?? r.folder}
 							href={st.kind === 'done'
 								? resolve('/recipes/[slug]', { slug: st.slug })
 								: twin
-									? resolve('/recipes/[slug]', { slug: twin })
+									? resolve('/recipes/[slug]', { slug: twin.slug })
 									: null}
 							note={r.error ? errorText(r.error) : st.kind === 'failed' ? st.message : null}
 							hrefLabel={st.kind === 'done'
@@ -255,11 +543,7 @@
 									{:else if st.kind === 'failed'}
 										<span class="text-destructive">✗ {m.settings_transfer_state_failed()}</span>
 									{:else if twin}
-										<span
-											class="rounded-pill bg-accent px-2 py-0.5 text-label text-accent-foreground uppercase"
-										>
-											{m.settings_transfer_already_here()}
-										</span>
+										<HereStamp />
 									{:else if r.imageCount === 1}
 										{m.settings_transfer_photos_one()}
 									{:else}
@@ -269,28 +553,101 @@
 							{/snippet}
 						</TransferRow>
 					{/each}
-				</ul>
-			</div>
-			<div
-				class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3 text-caption text-text-muted"
-			>
-				<span>
-					{m.settings_transfer_import_summary({ ticked: pending.length, total: rows.length })}
-					·
-					<Button variant="text" size="sm" disabled={running} onclick={() => input?.click()}>
+				{/snippet}
+				{#snippet sections()}
+					{#if parts.length}
+						<TransferCollections
+							collections={parts}
+							bind:take
+							{locked}
+							onretry={(slug) => void exclusively(() => closeCollections(slug))}
+						/>
+					{:else if collectionsError}
+						<div class={slipGutter}><div class="border-t border-border"></div></div>
+						<div role="alert" class="py-3">
+							<FieldBubble
+								id="import-collections-error"
+								arrow="none"
+								problem={{
+									kind: 'app',
+									severity: 'error',
+									why:
+										collectionsError === 'newer-version'
+											? m.settings_transfer_collections_newer()
+											: m.settings_transfer_collections_unreadable(),
+									how: m.settings_transfer_collections_error_how()
+								}}
+							/>
+						</div>
+					{/if}
+				{/snippet}
+			</TransferSlip>
+			<TransferFoot>
+				{#snippet count()}
+					<span>
+						{rows.length === 1
+							? m.settings_transfer_import_summary_one({ ticked: tickedRows })
+							: m.settings_transfer_import_summary({ ticked: tickedRows, total: rows.length })}
+						{#if parts.length}
+							·
+							<span class="whitespace-nowrap"
+								>{parts.length === 1
+									? m.settings_transfer_import_summary_collections_one({ ticked: along })
+									: m.settings_transfer_import_summary_collections({
+											ticked: along,
+											total: parts.length
+										})}</span
+							>
+						{/if}
+					</span>
+					<Button variant="text" size="sm" disabled={locked} onclick={() => input?.click()}>
 						{m.settings_transfer_other_file()}
 					</Button>
-				</span>
-				<Button variant="primary" disabled={pending.length === 0 || running} onclick={run}>
-					{#if anyDone}
-						{m.settings_transfer_import_remaining()}
-					{:else if pending.length === 1}
-						{m.settings_transfer_import_button_one()}
-					{:else}
-						{m.settings_transfer_import_button({ count: pending.length })}
-					{/if}
-				</Button>
-			</div>
+				{/snippet}
+				{#snippet actions()}
+					<!-- Both counts take two lines on a small phone. -->
+					<Button
+						variant="primary"
+						class="text-center text-balance max-md:h-auto! max-md:min-h-11 max-md:max-w-full max-md:py-2 max-md:whitespace-normal"
+						disabled={locked || pending.length + collectionsPending === 0}
+						onclick={() => void exclusively(run)}
+					>
+						{#if allIn}
+							<Check class="size-4" aria-hidden="true" />
+							{!collectionsError
+								? m.settings_transfer_state_done()
+								: rows.length === 1
+									? m.settings_transfer_recipes_done_one()
+									: m.settings_transfer_recipes_done()}
+						{:else if anyDone}
+							{m.settings_transfer_import_remaining()}
+						{:else if pending.length > 0 && collectionsPending > 0}
+							{m.settings_transfer_import_button_both({
+								recipes: unbroken(recipesCount(pending.length)),
+								collections: unbroken(collectionsCount(collectionsPending))
+							})}
+						{:else if pending.length === 0 && collectionsPending === 1}
+							{m.settings_transfer_import_button_collections_one()}
+						{:else if pending.length === 0 && collectionsPending > 1}
+							{m.settings_transfer_import_button_collections({ count: collectionsPending })}
+						{:else if pending.length === 1}
+							{m.settings_transfer_import_button_one()}
+						{:else}
+							{m.settings_transfer_import_button({ count: pending.length })}
+						{/if}
+					</Button>
+				{/snippet}
+			</TransferFoot>
 		{/if}
 	{/if}
 </section>
+
+<ConfirmDialog
+	bind:open={leaveOpen}
+	title={m.settings_transfer_leave_title()}
+	text={m.settings_transfer_leave_text()}
+	confirmLabel={m.settings_transfer_leave_confirm()}
+	cancelLabel={m.settings_transfer_leave_stay()}
+	destructive
+	onconfirm={leave}
+/>

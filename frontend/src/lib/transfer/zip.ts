@@ -1,7 +1,7 @@
 // Reads and repacks the zip format of service/internal/transfer in the
 // browser, so the import list needs no upload and only the chosen recipes
 // are sent.
-import { strFromU8, unzipSync, zipSync, type Zippable } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 
 export const FORMAT = 'rezepte.recipe';
 export const VERSION = 1;
@@ -63,10 +63,19 @@ function toRow(folder: string, json: Uint8Array): { row: ImportRow; cover: strin
 	if (Array.isArray(data.tags)) row.tags = data.tags.filter((t) => typeof t === 'string');
 	if (Array.isArray(data.images)) row.imageCount = data.images.length;
 	const cover = typeof data.cover === 'string' ? data.cover : null;
-	if (data.format !== FORMAT) row.error = 'unknown-format';
-	else if (typeof data.version !== 'number' || data.version < 1) row.error = 'unsupported-version';
-	else if (data.version > VERSION) row.error = 'newer-version';
+	row.error = headError(data, FORMAT, VERSION);
 	return { row, cover };
+}
+
+/** What a file's `format` and `version` say against it, or null. */
+function headError(
+	data: Record<string, unknown>,
+	format: string,
+	version: number
+): ImportRow['error'] {
+	if (data.format !== format) return 'unknown-format';
+	if (typeof data.version !== 'number' || data.version < 1) return 'unsupported-version';
+	return data.version > version ? 'newer-version' : null;
 }
 
 /**
@@ -80,7 +89,129 @@ export function packFolder(bytes: Uint8Array, folder: string): Uint8Array {
 	return zipSync(pick);
 }
 
-/** What "already here" compares: the title, trimmed, case-insensitive. */
-export function normalizeTitle(title: string): string {
-	return title.trim().toLocaleLowerCase();
+/** A collection an archive brings: its title and its folders, in its order. */
+export type ImportCollection = { slug: string; title: string; folders: string[] };
+
+const COLLECTIONS_JSON = 'collections.json';
+const COLLECTIONS_FORMAT = 'rezepte.collections';
+const COLLECTIONS_VERSION = 1;
+/** A collection's picture, which the format names after its slug. */
+const pictureName = (slug: string) => `collection-${slug}.jpg`;
+
+/** The service's cap on collections.json (`maxCollectionsBytes` in format.go). */
+const MAX_COLLECTIONS_JSON = 8 << 20;
+
+/**
+ * The collections of an export's root collections.json, for the Import
+ * card's rows: titles and folder lists only. The service validates the file;
+ * an entry that cannot be read here just shows no row, and `error` says when
+ * the whole file cannot, down to a damaged zip entry.
+ * Slugs and folders come back once each, since the rows are keyed by them.
+ */
+export function readCollections(bytes: Uint8Array): {
+	collections: ImportCollection[];
+	error: ImportRow['error'];
+} {
+	const found = new Map<string, ImportCollection>();
+	const refused = (error: ImportRow['error']) => ({ collections: [], error });
+	try {
+		let there = false;
+		const raw = unzipSync(bytes, {
+			filter: (f) => {
+				if (f.name !== COLLECTIONS_JSON) return false;
+				there = true;
+				return f.originalSize <= MAX_COLLECTIONS_JSON;
+			}
+		})[COLLECTIONS_JSON];
+		if (!raw) return refused(there ? 'unreadable' : null);
+		const data = JSON.parse(strFromU8(raw)) as Record<string, unknown> | null;
+		if (typeof data !== 'object' || data === null) return refused('unreadable');
+		const error = headError(data, COLLECTIONS_FORMAT, COLLECTIONS_VERSION);
+		if (error) return refused(error);
+		if (!Array.isArray(data.collections)) return refused('unreadable');
+		for (const c of data.collections) {
+			if (typeof c?.slug !== 'string' || !c.slug || found.has(c.slug)) continue;
+			if (typeof c.title !== 'string' || !Array.isArray(c.recipes)) continue;
+			const folders = c.recipes.filter((f: unknown) => typeof f === 'string') as string[];
+			found.set(c.slug, { slug: c.slug, title: c.title, folders: [...new Set(folders)] });
+		}
+	} catch {
+		return refused('unreadable');
+	}
+	return { collections: [...found.values()], error: null };
+}
+
+/** The service's cap on one picture (`maxPhotoBytes` in check.go). */
+const MAX_PICTURE = 10 << 20;
+
+/** The picture of the collection `slug`, null without one that can be read. */
+export function readPicture(bytes: Uint8Array, slug: string): Uint8Array | null {
+	const name = pictureName(slug);
+	try {
+		return (
+			unzipSync(bytes, { filter: (f) => f.name === name && f.originalSize <= MAX_PICTURE })[name] ??
+			null
+		);
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * The closing request for the collection `slug`: the archive's
+ * collections.json as it is, the collection's picture, and created.json
+ * naming the recipe each folder stands for and the collection to write. No
+ * recipe folder. Throws when the picture cannot be read.
+ */
+export function packClosing(
+	bytes: Uint8Array,
+	recipes: ReadonlyMap<string, string>,
+	slug: string
+): Uint8Array {
+	const wanted = [COLLECTIONS_JSON, pictureName(slug)];
+	const files = unzipSync(bytes, { filter: (f) => wanted.includes(f.name) });
+	const pick: Zippable = {};
+	for (const [name, data] of Object.entries(files)) pick[name] = [data, { level: 0 }];
+	pick['created.json'] = strToU8(
+		JSON.stringify({ recipes: Object.fromEntries(recipes), selected: [slug] })
+	);
+	return zipSync(pick);
+}
+
+/**
+ * The recipe here with the title of each row, by folder; titles compare
+ * trimmed and case-insensitive. A recipe stands for one folder only: of two
+ * rows with one title, a single recipe here leaves the second without a
+ * twin. `taken` holds the ids that stand for no other row. Of several recipes
+ * with a row's title, one that `prefer` picks for its folder goes first.
+ */
+export function twinsOf<T extends { id: string; title: string }>(
+	rows: { folder: string; title: string }[],
+	here: T[],
+	taken: Iterable<string>,
+	prefer: (folder: string, id: string) => boolean = () => false
+): Map<string, T> {
+	const normalize = (title: string) => title.trim().toLocaleLowerCase();
+	const byTitle = new Map<string, T[]>();
+	for (const recipe of here) {
+		const key = normalize(recipe.title);
+		const same = byTitle.get(key);
+		if (same) same.push(recipe);
+		else byTitle.set(key, [recipe]);
+	}
+	const used = new Set(taken);
+	const found = new Map<string, T>();
+	const match = (fits: typeof prefer) => {
+		for (const { folder, title } of rows) {
+			if (found.has(folder)) continue;
+			const same = byTitle.get(normalize(title));
+			const twin = same?.find((r) => !used.has(r.id) && fits(folder, r.id));
+			if (!twin) continue;
+			used.add(twin.id);
+			found.set(folder, twin);
+		}
+	};
+	match(prefer);
+	match(() => true);
+	return found;
 }

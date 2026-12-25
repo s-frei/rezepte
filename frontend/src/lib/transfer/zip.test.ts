@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { strToU8, unzipSync, zipSync, type UnzipOptions } from 'fflate';
-import { normalizeTitle, packFolder, readExport } from './zip';
+import { twinsOf, packClosing, packFolder, readCollections, readExport, readPicture } from './zip';
 
 // Records every entry the code under test lets fflate inflate.
 const inflated: string[] = [];
@@ -125,8 +125,200 @@ describe('packFolder', () => {
 	});
 });
 
-describe('normalizeTitle', () => {
-	it('ignores case and surrounding space', () => {
-		expect(normalizeTitle('  Äpfel Kuchen ')).toBe(normalizeTitle('äpfel kuchen'));
+const collections = (value: unknown) => strToU8(JSON.stringify(value));
+
+const head = { format: 'rezepte.collections', version: 1 };
+const listed = (zip: Uint8Array) => readCollections(zip).collections;
+
+describe('readCollections', () => {
+	it('reads titles and folders of collections.json', () => {
+		const zip = zipSync({
+			'a/recipe.json': recipe(),
+			'collections.json': collections({
+				format: 'rezepte.collections',
+				version: 1,
+				collections: [
+					{ slug: 'k', title: 'K', description: '', recipes: ['b', 'a'] },
+					{ slug: 'l', title: 'L', description: '', recipes: ['a'] }
+				]
+			})
+		});
+		expect(listed(zip)).toEqual([
+			{ slug: 'k', title: 'K', folders: ['b', 'a'] },
+			{ slug: 'l', title: 'L', folders: ['a'] }
+		]);
+	});
+
+	it('says when collections.json cannot be read as a whole, and nothing when it is missing', () => {
+		const error = (value: Uint8Array) =>
+			readCollections(zipSync({ 'collections.json': value })).error;
+		expect(readCollections(zipSync({ 'a/recipe.json': recipe() }))).toEqual({
+			collections: [],
+			error: null
+		});
+		expect(error(strToU8('not json'))).toBe('unreadable');
+		expect(error(collections(null))).toBe('unreadable');
+		expect(error(collections({ ...head, collections: 5 }))).toBe('unreadable');
+		expect(error(collections({ ...head, version: 2, collections: [] }))).toBe('newer-version');
+		expect(error(collections({ ...head, format: 'x', collections: [] }))).toBe('unknown-format');
+	});
+
+	it('skips an entry that is no collection', () => {
+		const skipped = zipSync({
+			'collections.json': collections({
+				...head,
+				collections: [{ slug: 'x', recipes: ['a'] }, null, { slug: 'k', title: 'K', recipes: [] }]
+			})
+		});
+		expect(listed(skipped)).toEqual([{ slug: 'k', title: 'K', folders: [] }]);
+	});
+
+	/** `zip` with the compression method of its collections.json replaced. */
+	const unknownMethod = (zip: Uint8Array) => {
+		const out = Buffer.from(zip);
+		// The entry's record in the central directory: its name starts 46
+		// bytes in, the method is at 10.
+		const at = out.lastIndexOf('collections.json') - 46;
+		out.writeUInt16LE(99, at + 10);
+		return new Uint8Array(out);
+	};
+	const one = { ...head, collections: [{ slug: 'k', title: 'K', recipes: ['a'] }] };
+
+	it('reads nothing from an entry that cannot be inflated', () => {
+		const zip = zipSync({ 'a/recipe.json': recipe(), 'collections.json': collections(one) });
+		expect(listed(zip)).toHaveLength(1);
+		expect(readCollections(unknownMethod(zip))).toEqual({ collections: [], error: 'unreadable' });
+		// Deflated bytes that are none.
+		const bad = Buffer.from(zip);
+		const data = bad.indexOf('collections.json') + 'collections.json'.length;
+		bad.fill(0xff, data, data + 8);
+		expect(readCollections(new Uint8Array(bad)).error).toBe('unreadable');
+	});
+
+	it('skips an entry without a usable slug or with one already seen', () => {
+		const zip = zipSync({
+			'collections.json': collections({
+				...head,
+				collections: [
+					{ title: 'No slug', recipes: ['a'] },
+					{ slug: '', title: 'Empty', recipes: ['a'] },
+					{ slug: 7, title: 'Number', recipes: ['a'] },
+					{ slug: 'k', title: 'First', recipes: ['a'] },
+					{ slug: 'k', title: 'Second', recipes: ['b'] }
+				]
+			})
+		});
+		expect(listed(zip)).toEqual([{ slug: 'k', title: 'First', folders: ['a'] }]);
+	});
+
+	it('lists a folder once', () => {
+		const zip = zipSync({
+			'collections.json': collections({
+				...head,
+				collections: [{ slug: 'k', title: 'K', recipes: ['b', 'a', 'b'] }]
+			})
+		});
+		expect(listed(zip)[0].folders).toEqual(['b', 'a']);
+	});
+
+	it('does not inflate a collections.json over 8 MiB', () => {
+		const pad = (n: number) => collections({ ...one, pad: 'x'.repeat(n) });
+		expect(listed(zipSync({ 'collections.json': pad(1 << 21) }))).toHaveLength(1);
+		inflated.length = 0;
+		expect(readCollections(zipSync({ 'collections.json': pad(8 << 20) })).error).toBe('unreadable');
+		expect(inflated).toEqual([]);
+	});
+});
+
+describe('readPicture', () => {
+	it('is null without a picture and for one that cannot be read', () => {
+		const picture = new Uint8Array(99).fill(7);
+		const zip = Buffer.from(
+			zipSync({
+				'collection-k.jpg': picture,
+				'collection-l.jpg': picture,
+				'collection-big.jpg': new Uint8Array((10 << 20) + 1)
+			})
+		);
+		zip.writeUInt16LE(99, zip.lastIndexOf('collection-l.jpg') - 36);
+		const read = (slug: string) => readPicture(new Uint8Array(zip), slug);
+		expect(read('k')).toEqual(picture);
+		expect(read('l')).toBeNull();
+		expect(read('big')).toBeNull();
+		expect(read('none')).toBeNull();
+	});
+});
+
+describe('packClosing', () => {
+	it('packs the closing request', () => {
+		const list = collections({ format: 'rezepte.collections', version: 1, collections: [] });
+		const picture = new Uint8Array([7, 8, 9]);
+		const zip = zipSync({
+			'a/recipe.json': recipe(),
+			'b/recipe.json': recipe(),
+			'collections.json': list,
+			'collection-k.jpg': picture,
+			'collection-l.jpg': picture,
+			'other.txt': strToU8('x')
+		});
+		const out = unzipSync(packClosing(zip, new Map([['a', 'id-a']]), 'k'));
+		expect(Object.keys(out).sort()).toEqual([
+			'collection-k.jpg',
+			'collections.json',
+			'created.json'
+		]);
+		expect(out['collections.json']).toEqual(list);
+		expect(out['collection-k.jpg']).toEqual(picture);
+		expect(JSON.parse(new TextDecoder().decode(out['created.json']))).toEqual({
+			recipes: { a: 'id-a' },
+			selected: ['k']
+		});
+	});
+
+	it('throws for its own damaged picture, not for another', () => {
+		const zip = Buffer.from(
+			zipSync({ 'collection-k.jpg': new Uint8Array(99), 'collection-l.jpg': new Uint8Array(99) })
+		);
+		zip.writeUInt16LE(99, zip.lastIndexOf('collection-k.jpg') - 36);
+		expect(() => packClosing(new Uint8Array(zip), new Map(), 'k')).toThrow();
+		expect(() => packClosing(new Uint8Array(zip), new Map(), 'l')).not.toThrow();
+	});
+});
+
+describe('twinsOf', () => {
+	const rows = [
+		{ folder: 'soup', title: 'Soup' },
+		{ folder: 'soup-2', title: ' soup' },
+		{ folder: 'bread', title: 'Bread' }
+	];
+	const one = { id: '1', title: 'SOUP' };
+	const two = { id: '2', title: 'Soup' };
+
+	it('compares titles without case and surrounding space', () => {
+		const cake = { id: '3', title: '  Äpfel Kuchen ' };
+		expect(twinsOf([{ folder: 'cake', title: 'äpfel kuchen' }], [cake], [])).toEqual(
+			new Map(Object.entries({ cake }))
+		);
+	});
+
+	it('lets a recipe here stand for one of two rows with its title', () => {
+		expect(twinsOf(rows, [one], [])).toEqual(new Map(Object.entries({ soup: one })));
+		expect(twinsOf(rows, [one, two], [])).toEqual(
+			new Map(Object.entries({ soup: one, 'soup-2': two }))
+		);
+	});
+
+	it('skips a recipe that is taken or listed twice', () => {
+		expect(twinsOf(rows, [one, one, two], [])).toEqual(
+			new Map(Object.entries({ soup: one, 'soup-2': two }))
+		);
+		expect(twinsOf(rows, [one, two], ['1'])).toEqual(new Map(Object.entries({ soup: two })));
+	});
+
+	it('prefers the recipe its collection holds, whatever row comes first', () => {
+		const soup = [{ folder: 'soup', title: 'Soup' }];
+		expect(twinsOf(soup, [one, two], [], (_, id) => id === '2').get('soup')).toBe(two);
+		const both = twinsOf(rows, [one, two], [], (f, id) => f === 'soup-2' && id === '1');
+		expect([both.get('soup'), both.get('soup-2')]).toEqual([two, one]);
 	});
 });

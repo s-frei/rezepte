@@ -51,6 +51,7 @@ Errors are located by zip path in the `location` of the `422`: `a/recipe.json: b
 
 - `readExport` uses `fflate` to list the chosen file's recipes, inflating only each folder's `recipe.json` and then its cover photo; the other photos stay unread until import. The card keeps the raw bytes, and `packFolder` inflates one folder from them and repacks it, stored rather than deflated.
 - A missing, non-number or zero `version` reads as an unsupported version, a higher one as made by a newer Rezepte, on both sides.
+- Both cards lay their list on one slip: `TransferSlip` (the stamp, the rows in a bounded `TransferList` that fades where it goes on, room for sections under them), `TransferRow` and `TransferFoot` (the count line and the buttons). A rule outside the rows goes in a `slipGutter` box, so it ends where theirs do, scrollbar or not. The export's stamp counts the ticked recipes; its foot line carries the size and the number of collections.
 - The Import card sends one request per recipe, so each row shows its own progress and failure. A screen reader hears only the state changes, through one live region for the card, never the percentages.
 - Rows whose normalized title (trimmed, case-insensitive) matches a recipe already here start unticked; the card waits until the whole recipe list has loaded so that default is right.
 - The Export card loads that list in pages and dedupes it by id: a recipe saved meanwhile pushes a row onto the next page, and a row twice would break the keyed list.
