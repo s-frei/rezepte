@@ -208,7 +208,7 @@
 						<!-- eslint-disable-next-line design/raw-button-look -- an inline link inside a sentence, sized to the sentence -->
 						{m.welcome_invalid_hint_reset_before()}<a
 							href={resolve('/forgot-password')}
-							class="relative font-semibold text-primary underline after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+							class="relative font-semibold text-accent-foreground underline after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary dark:text-primary"
 							>{m.welcome_invalid_hint_reset_link()}</a
 						>{m.welcome_invalid_hint_reset_after()}
 					{:else}

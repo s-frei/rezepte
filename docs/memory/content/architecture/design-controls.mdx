@@ -86,9 +86,9 @@ This page owns the controls a person taps: `Button`, `IconButton`, `SaveButton`,
 
 **A text action never wraps onto a line alone.** Beside a heading, the heading's text wraps and the action keeps its place; a pair in running text wraps as one.
 
-**Small orange text stands on `surface`, never on `background`.** Light `primary` misses 4.5:1 on the page ground at caption and small-body size; on a phone sheet's `background` a label takes `text`, or the action moves onto a card. On sand (a `ReviewNotice`) an action in the sentence keeps the notice's ink, underlined as a link, since orange misses AA there.
+**Small orange text is `text-accent-foreground dark:text-primary`, on a card too**: a text action, a head's kicker, an amount, "Today", "Please check". Light `primary` misses 4.5:1 on `background` (4.32:1), and two oranges side by side read as a mistake; it stays for icons, big letters, and group headings on a card. In a menu or popover the text is `accent-foreground` in dark too. A group heading in a phone sheet takes `text`. On a person's tint a link is `accent-foreground` in dark too. On sand (a `ReviewNotice`) an action in the sentence keeps the notice's ink, underlined as a link, since orange misses AA there.
 
-**Copy has two looks.** Beside a label or heading it is a text action with `CopyIcon`; beside a code box or link field (a token, a setup link, the calendar feed) it is a `secondary` pill. A link inside a sentence is a plain `<a>` in `primary`, underlined, the one text link that is not a `Button`; an outbound link with an arrow underlines on hover.
+**Copy has two looks.** Beside a label or heading it is a text action with `CopyIcon`; beside a code box or link field (a token, a setup link, the calendar feed) it is a `secondary` pill. A link inside a sentence is a plain `<a>` in the same ink, underlined, the one text link that is not a `Button`; an outbound link with an arrow underlines on hover.
 
 ## Menus
 

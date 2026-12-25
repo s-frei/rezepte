@@ -156,7 +156,8 @@
 											: m.scan_capsule_photos({ count: job.photos })}</span
 						>
 					</span>
-					<span class="ml-1 shrink-0 text-body-sm font-bold text-primary"
+					<span
+						class="ml-1 shrink-0 text-body-sm font-bold text-accent-foreground dark:text-primary"
 						>{m.scan_capsule_view()}</span
 					>
 				{/if}

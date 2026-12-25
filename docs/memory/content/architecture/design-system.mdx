@@ -42,7 +42,7 @@ The UI is warm and calm so that the food is the loudest thing on the page: paper
 | A setting's value, one of a few | `SegmentedControl`, the raised `primary` pill |
 | A view switch (Lists / Plans) | `SegmentedControl` with `view`, the flat `accent` pill ([Choices](/architecture/design-choices)) |
 | One of many values | `Select` |
-| A link inside a sentence | a plain `<a>` in `primary`, the one exception to the Button rule |
+| A link inside a sentence | a plain `<a>` in the text action's ink, the one exception to the Button rule |
 
 A green button is `success`, only for a finished action or `SaveButton`. Sign out is red wherever it appears.
 
@@ -50,7 +50,7 @@ A green button is `success`, only for a finished action or `SaveButton`. Sign ou
 
 - **44px on a phone comes from the component.** Never give a `Button` a height or padding; a small hand-made control reaches 44px through an overhanging `::after` ([Targets](/architecture/design-controls#targets)).
 - **A label never wraps**, and a row that cannot fit its buttons side by side on a phone stacks them full-width ([Rows of buttons](/architecture/design-controls#rows-of-buttons)).
-- **Small orange text goes on `surface`.** On the page ground light `primary` is below AA at caption and small-body size ([Text actions](/architecture/design-controls#text-actions)).
+- **Small orange text is `text-accent-foreground dark:text-primary`.** Light `primary` is below AA on the page ground ([Text actions](/architecture/design-controls#text-actions)).
 - **Every pale fill carries a faint inset ring in its own tint**, as a ring, never a border ([Pale fills](/architecture/design-controls#pale-fills-carry-a-ring)).
 
 ## Where each rule lives

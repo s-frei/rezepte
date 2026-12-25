@@ -311,7 +311,9 @@
 		<!-- A link the pick would lose, in the editor's warning look, as "Please check". -->
 		<p
 			data-lost-link
-			class="flex items-start gap-1.5 {risky && !link.removed ? 'font-medium text-primary' : ''}"
+			class="flex items-start gap-1.5 {risky && !link.removed
+				? 'font-medium text-accent-foreground dark:text-primary'
+				: ''}"
 		>
 			<Unlink class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
 			<span class="min-w-0 flex-1">{lostText(link, p.kind === 'change')}</span>

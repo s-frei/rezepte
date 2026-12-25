@@ -485,7 +485,11 @@
 						{@attach measure}
 					>
 						{#if !long && !reading}
-							<h1 class="mb-4 font-display text-body-lg text-primary italic">{recipe.title}</h1>
+							<h1
+								class="mb-4 font-display text-body-lg text-accent-foreground italic dark:text-primary"
+							>
+								{recipe.title}
+							</h1>
 						{/if}
 						<!-- Hyphenation only for words of twelve characters or more, split no
 						     closer than four from either end: a long German compound

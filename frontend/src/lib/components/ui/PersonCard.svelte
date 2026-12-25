@@ -75,7 +75,8 @@
 			strong={colored}
 			ownGround={colored}
 		/>
-		<div class="max-w-full min-w-0">
+		<!-- On a tint the dark orange of a link falls under 4.5:1 as well. -->
+		<div class="max-w-full min-w-0 {colored ? 'dark:[&_a]:text-accent-foreground' : ''}">
 			{#if asTitle}
 				<Dialog.Title class={nameClass}>{person.displayName}</Dialog.Title>
 			{:else}

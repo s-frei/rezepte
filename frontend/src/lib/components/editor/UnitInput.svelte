@@ -225,7 +225,7 @@
 		     frame's 7px of border and padding. In a counted box the list
 		     opens below the count's room (see the styles). -->
 		<div
-			class="list absolute z-30 overflow-hidden rounded-2xl border border-popover-border bg-popover px-1.5 py-2 shadow-dialog {labeled
+			class="list absolute z-30 overflow-hidden rounded-2xl border border-popover-border bg-popover px-1.5 py-2 text-text shadow-dialog {labeled
 				? '-inset-x-0.5 top-full mt-2'
 				: 'inset-x-0 top-full mt-1.5'}"
 		>

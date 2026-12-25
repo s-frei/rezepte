@@ -183,7 +183,7 @@
 				{#each days as day (day.key)}
 					<div class="mt-4.5 flex items-baseline gap-2.5 first:mt-3">
 						<h4
-							class="shrink-0 font-display text-body-lg font-medium whitespace-nowrap text-primary italic"
+							class="shrink-0 font-display text-body-lg font-medium whitespace-nowrap text-accent-foreground italic dark:text-primary"
 						>
 							{day.label}
 						</h4>

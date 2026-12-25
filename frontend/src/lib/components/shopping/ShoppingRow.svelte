@@ -137,7 +137,7 @@
 				<span
 					class="shrink-0 font-bold {shop ? 'text-body' : 'text-body-sm'} {row.checked
 						? 'text-text-muted line-through'
-						: 'text-primary'}">{total}</span
+						: 'text-accent-foreground dark:text-primary'}">{total}</span
 				>
 			{/if}
 		</div>
@@ -163,7 +163,7 @@
 									? 'text-text-muted line-through'
 									: total
 										? ''
-										: 'text-primary'}">{pair.amount}</span
+										: 'text-accent-foreground dark:text-primary'}">{pair.amount}</span
 							>
 						{/if}
 						{#if pair.origin && pair.adder}

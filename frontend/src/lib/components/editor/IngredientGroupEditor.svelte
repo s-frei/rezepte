@@ -230,7 +230,7 @@
 
 <div class="@container space-y-5" onfocusin={startEditing} onfocusout={() => (editing = null)}>
 	{#if toCheck > 0}
-		<p class="text-caption text-primary">
+		<p class="text-caption text-accent-foreground dark:text-primary">
 			{toCheck === 1
 				? m.editor_ingredients_to_check_one()
 				: m.editor_ingredients_to_check({ count: toCheck })}

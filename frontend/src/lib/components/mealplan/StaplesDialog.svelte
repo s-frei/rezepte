@@ -297,7 +297,8 @@
 				class="flex min-h-11 w-full items-center justify-between rounded-md border border-border bg-surface-elevated px-4 py-1.5 text-left text-body-sm text-text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
 			>
 				<span class="min-w-0 text-caption leading-tight">{m.plan_staples_error()}</span>
-				<span class="shrink-0 pl-3 font-semibold whitespace-nowrap text-primary"
+				<span
+					class="shrink-0 pl-3 font-semibold whitespace-nowrap text-accent-foreground dark:text-primary"
 					>{m.add_to_list_retry()}</span
 				>
 			</button>

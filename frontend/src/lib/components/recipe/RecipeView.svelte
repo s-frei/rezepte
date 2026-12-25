@@ -436,7 +436,9 @@
 						<Tabs.Trigger value="diary" class={tabClass}>
 							{m.diary_title()}
 							{#if diaryCount > 0}
-								<span aria-hidden="true" class="text-card-sm font-normal text-primary italic"
+								<span
+									aria-hidden="true"
+									class="text-card-sm font-normal text-accent-foreground italic dark:text-primary"
 									>{diaryCount}</span
 								>
 							{/if}

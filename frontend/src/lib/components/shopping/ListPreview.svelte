@@ -201,7 +201,9 @@
 
 <!-- The amounts stand out while the row is ticked, as on the list. -->
 {#snippet strong(text: string, on: boolean)}<b
-		class="whitespace-nowrap {on ? 'font-semibold text-primary' : 'font-normal'}">{text}</b
+		class="whitespace-nowrap {on
+			? 'font-semibold text-accent-foreground dark:text-primary'
+			: 'font-normal'}">{text}</b
 	>{/snippet}
 
 <!-- What adding `row` does to the list, `all` the preview's rows with it;

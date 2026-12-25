@@ -628,7 +628,7 @@
 						onclick={manageShare}
 						class="{HIT44} inline-flex items-center gap-1.5 rounded-pill border px-3 py-0.5 text-caption font-semibold transition hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary {share.status ===
 						'active'
-							? 'border-primary text-primary'
+							? 'border-primary text-accent-foreground dark:text-primary'
 							: 'border-border text-text-muted'}"
 					>
 						<Globe class="size-3.5" aria-hidden="true" />

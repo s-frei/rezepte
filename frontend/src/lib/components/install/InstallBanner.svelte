@@ -26,7 +26,9 @@
 		class="mb-5 rounded-2xl bg-surface px-4 pt-3 pb-4 shadow-card"
 	>
 		<div class="flex items-center gap-2.5">
-			<span class="font-display text-body-sm font-medium text-primary italic">
+			<span
+				class="font-display text-body-sm font-medium text-accent-foreground italic dark:text-primary"
+			>
 				{m.install_banner_label()}
 			</span>
 			<span

@@ -36,7 +36,8 @@
 		aria-hidden="true"
 	/>
 	<span class="min-w-0 flex-1 break-words"
-		><span class="font-medium text-primary">{m.editor_ingredient_check()}</span
+		><span class="font-medium text-accent-foreground dark:text-primary"
+			>{m.editor_ingredient_check()}</span
 		>{#if tail}{` · ${tail}`}{/if}</span
 	>
 	{@render action?.()}

@@ -129,13 +129,14 @@
 	const busyClasses =
 		'relative overflow-hidden motion-safe:after:absolute motion-safe:after:inset-0 motion-safe:after:bg-linear-[105deg] motion-safe:after:from-transparent motion-safe:after:from-30% motion-safe:after:via-current/40 motion-safe:after:to-transparent motion-safe:after:to-70% motion-safe:after:bg-size-[220%_100%] motion-safe:after:animate-sheen motion-safe:before:absolute motion-safe:before:inset-x-0 motion-safe:before:bottom-0 motion-safe:before:h-0.75 motion-safe:before:origin-left motion-safe:before:bg-current/50 motion-safe:before:animate-progress';
 
-	// The orange text action, for an action that belongs to a heading or a
+	// The orange text action, darker in light, since it stands on the page as
+	// often as on a card, for an action that belongs to a heading or a
 	// line of text: semibold, underlined only on hover, in the line's size
 	// (`sm` a caption, `md` small body text, `lg` body text).
 	// The `::after` grows the target to 44px tall on a phone without moving
 	// the line. `busy` dims it instead of the sheen, which needs a pill.
 	const textClasses =
-		'relative inline-flex items-center gap-1.5 rounded-sm font-semibold whitespace-nowrap text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-busy:opacity-60 max-md:after:absolute max-md:after:inset-x-0 max-md:after:top-1/2 max-md:after:h-11 max-md:after:-translate-y-1/2';
+		'relative inline-flex items-center gap-1.5 rounded-sm font-semibold whitespace-nowrap text-accent-foreground dark:text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-busy:opacity-60 max-md:after:absolute max-md:after:inset-x-0 max-md:after:top-1/2 max-md:after:h-11 max-md:after:-translate-y-1/2';
 
 	const textSizes: Record<Size, string> = {
 		sm: 'text-caption',

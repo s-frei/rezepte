@@ -22,7 +22,7 @@
 	import { phone } from '#lib/ui/phone.svelte.js';
 
 	const LOOK = {
-		positive: 'text-primary hover:bg-surface',
+		positive: 'text-accent-foreground hover:bg-surface',
 		danger: 'text-destructive hover:bg-destructive-soft',
 		plain: 'text-text hover:bg-surface'
 	} as const;

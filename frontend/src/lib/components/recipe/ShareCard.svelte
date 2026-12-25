@@ -134,7 +134,7 @@
 			<Lockup variant="horizontal" class="h-10" />
 			<p class="text-right text-caption text-text-muted">
 				{m.share_card_footer()}<br />
-				<span class="font-semibold text-primary">{source}</span>
+				<span class="font-semibold text-accent-foreground dark:text-primary">{source}</span>
 			</p>
 		</footer>
 	{/if}

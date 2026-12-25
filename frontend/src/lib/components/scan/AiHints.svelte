@@ -21,7 +21,11 @@
 </script>
 
 {#if hints.length}
-	<div role="status" data-ai-hints class="grid gap-1 text-caption text-primary {extra}">
+	<div
+		role="status"
+		data-ai-hints
+		class="grid gap-1 text-caption text-accent-foreground dark:text-primary {extra}"
+	>
 		{#each hints as hint (hint)}
 			<CheckMark as="p" class="text-pretty" tail={hintText(hint)}>
 				{#snippet action()}

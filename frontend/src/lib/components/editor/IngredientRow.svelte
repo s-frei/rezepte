@@ -442,7 +442,7 @@
 			<CheckMark
 				as="p"
 				center
-				class="mt-1 pl-6.5 text-caption text-primary @xl:pl-7"
+				class="mt-1 pl-6.5 text-caption text-accent-foreground @xl:pl-7 dark:text-primary"
 				tail={row.invented
 					? m.editor_ingredient_invented()
 					: m.editor_ingredient_original({ line: row.source })}

@@ -108,7 +108,7 @@
 		<!-- A pointer's hint only: the whole card is the link, and touch never shows it. -->
 		<span
 			aria-hidden="true"
-			class="ml-auto hidden shrink-0 -translate-x-1.5 items-center gap-1 font-semibold whitespace-nowrap text-primary opacity-0 transition-[opacity,translate] duration-420 ease-spring group-hover:translate-x-0 group-hover:opacity-100 motion-reduce:transition-none pointer-fine:inline-flex"
+			class="ml-auto hidden shrink-0 -translate-x-1.5 items-center gap-1 font-semibold whitespace-nowrap text-accent-foreground opacity-0 transition-[opacity,translate] duration-420 ease-spring group-hover:translate-x-0 group-hover:opacity-100 motion-reduce:transition-none dark:text-primary pointer-fine:inline-flex"
 		>
 			{m.lists_card_open()}<ArrowRight class="size-3.5" />
 		</span>

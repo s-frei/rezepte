@@ -45,7 +45,9 @@
 	<div out:collapse={() => folding} class="@container mb-5">
 		<div class="@container rounded-2xl bg-surface px-4 pt-3 pb-4 shadow-card @min-[40rem]:px-5">
 			<div class="flex items-center gap-2.5">
-				<span class="font-display text-body-sm font-medium text-primary italic">
+				<span
+					class="font-display text-body-sm font-medium text-accent-foreground italic dark:text-primary"
+				>
 					{m.update_note_label()}
 				</span>
 				<span

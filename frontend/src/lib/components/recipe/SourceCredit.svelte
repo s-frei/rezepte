@@ -26,7 +26,7 @@
 				href={url}
 				target="_blank"
 				rel="noreferrer noopener external"
-				class="text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+				class="text-accent-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary dark:text-primary"
 				>{label}<ExternalLink class="ml-1 inline size-3.5 align-[-0.125em]" aria-hidden="true" /></a
 			>
 		{:else}

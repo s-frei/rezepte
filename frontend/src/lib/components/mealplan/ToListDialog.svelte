@@ -375,7 +375,8 @@
 {#snippet retry(text: string, again: () => void)}
 	<button type="button" onclick={again} class="{field} justify-between text-text-muted">
 		<span class="min-w-0 text-caption leading-tight">{text}</span>
-		<span class="shrink-0 pl-3 font-semibold whitespace-nowrap text-primary"
+		<span
+			class="shrink-0 pl-3 font-semibold whitespace-nowrap text-accent-foreground dark:text-primary"
 			>{m.add_to_list_retry()}</span
 		>
 	</button>

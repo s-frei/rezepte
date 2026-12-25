@@ -15,7 +15,7 @@
 
 	const tone = {
 		default: 'text-text data-highlighted:bg-popover-highlight',
-		primary: 'text-primary data-highlighted:bg-popover-highlight',
+		primary: 'text-accent-foreground data-highlighted:bg-popover-highlight',
 		destructive: 'text-destructive data-highlighted:bg-destructive-soft'
 	};
 </script>

@@ -78,8 +78,14 @@
 			? 'border-b border-border'
 			: ''}"
 	>
-		<span class={highlight ? 'font-semibold text-primary' : ''}>{m.access_token_one()}</span>
-		<div class="text-micro {highlight ? 'font-semibold text-primary' : 'text-text-muted'}">
+		<span class={highlight ? 'font-semibold text-accent-foreground dark:text-primary' : ''}
+			>{m.access_token_one()}</span
+		>
+		<div
+			class="text-micro {highlight
+				? 'font-semibold text-accent-foreground dark:text-primary'
+				: 'text-text-muted'}"
+		>
 			{#if !isAdmin}
 				{m.access_token_from_admin()}
 			{:else if loading}
@@ -115,7 +121,7 @@
 		{href}
 		target="_blank"
 		rel="noreferrer"
-		class="relative inline-flex items-center gap-0.5 font-semibold text-primary underline-offset-4 after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+		class="relative inline-flex items-center gap-0.5 font-semibold text-accent-foreground underline-offset-4 after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary dark:text-primary"
 	>
 		{label}<ArrowUpRight aria-hidden="true" class="size-3.5" />
 	</a>

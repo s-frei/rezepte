@@ -27,7 +27,7 @@ description: What each color, type, radius and shadow token is for, the AI and t
 | `popover` / `popover-border` | lists and menus that open over fields or the page, and a field's bubble and the problem bar |
 | `popover-highlight` | the highlighted row in every such list or menu (`data-highlighted`, `data-selected`), never `background`, which cuts a black bar into a dark popover |
 | `text` / `text-muted` | body text / secondary text and labels |
-| `primary` | primary buttons, links, focus outlines, group headings, one figure per row. **Small primary text sits on `surface`, never on `background`** |
+| `primary` | primary buttons, links, focus outlines, group headings, one figure per row. **Small text only on `surface`** ([Text actions](/architecture/design-controls#text-actions)) |
 | `accent` | display tag chips, step numbers, accent buttons, the "you are here" pill. **Never a success state**: amber reads as a warning |
 | `destructive` / `-soft` | delete actions, error text and banners; the text clears 4.5:1 on `destructive-soft` and `surface-elevated` in both themes |
 | `plan-soft` / `plan-foreground` | a plan stamp and the plan marks beside it: honey, apart from `accent`, which marks what is selected |
@@ -43,7 +43,7 @@ description: What each color, type, radius and shadow token is for, the AI and t
 | `overlay` | the scrim behind dialogs and sheets; black in dark, or a sheet and a dialog read as the page around them |
 | `scene-ink` / `scene-muted` | text set on a painting (the wordmark on the kitchen scene); theme-independent |
 
-**`primary` text on `background` is below 4.5:1 in light**, so on a phone sheet's `background` a label takes `text`. Skeletons, border and the `--color-art-*` cover tokens are named for what they are.
+Skeletons, border and the `--color-art-*` cover tokens are named for what they are.
 
 ## Time and AI colors
 

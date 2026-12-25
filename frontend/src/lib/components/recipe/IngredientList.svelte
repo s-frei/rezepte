@@ -59,7 +59,7 @@
 	const key =
 		'flex min-w-0 items-center justify-center rounded-xl text-center leading-tight font-semibold text-balance transition active:scale-[.98]';
 	const quiet =
-		'min-h-11 flex-1 gap-1.5 bg-surface px-2 py-1.5 text-body-sm text-primary shadow-card hover-tint';
+		'min-h-11 flex-1 gap-1.5 bg-surface px-2 py-1.5 text-body-sm text-accent-foreground shadow-card hover-tint dark:text-primary';
 	let adding = $state(false);
 	let planning = $state(false);
 	const scaled = $derived(servings !== baseServings);
@@ -108,8 +108,8 @@
 	{#snippet scaledHint(factor: string)}
 		{@const hint = m.servings_scaled_hint({ servings: formatServings(servings), factor })}
 		{@const at = hint.lastIndexOf(`×${factor}`)}
-		{#if at < 0}{hint}{:else}{hint.slice(0, at)}<span class="font-semibold text-primary"
-				>×{factor}</span
+		{#if at < 0}{hint}{:else}{hint.slice(0, at)}<span
+				class="font-semibold text-accent-foreground dark:text-primary">×{factor}</span
 			>{hint.slice(at + factor.length + 1)}{/if}
 	{/snippet}
 	{#snippet column(parts: ColumnPart[], right: boolean)}
@@ -132,7 +132,7 @@
 					{@const rowChecked = isChecked(key)}
 					{@const amountInk = rowChecked
 						? 'text-text-muted transition-colors duration-220 ease-glide'
-						: 'text-primary'}
+						: 'text-accent-foreground dark:text-primary'}
 					{@const amount = formatQuantityFor(ingredient.quantity, baseServings, servings)}
 					<!-- The ink fades to muted with the strike and snaps back without it.
 						 The number gets the shared column; the unit leads the name, so a
@@ -266,7 +266,7 @@
 									onclick={() => (adding = true)}
 									class="relative {key} min-h-12 gap-2 px-3 py-1.5 text-body-sm md:min-h-11 {open ===
 									0
-										? 'text-primary'
+										? 'text-accent-foreground dark:text-primary'
 										: 'text-primary-foreground drop-shadow-lift'} {focus}"
 								>
 									<!-- Everything at home: nothing is left to add, so the ticket

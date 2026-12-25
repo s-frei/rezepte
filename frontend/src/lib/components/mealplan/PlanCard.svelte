@@ -156,8 +156,9 @@
 			>
 				<span
 					aria-hidden="true"
-					class="text-micro {isToday ? 'font-bold text-primary' : 'font-semibold text-text-muted'}"
-					>{dn.weekday}</span
+					class="text-micro {isToday
+						? 'font-bold text-accent-foreground dark:text-primary'
+						: 'font-semibold text-text-muted'}">{dn.weekday}</span
 				>
 				<span aria-hidden="true" class="relative block aspect-square w-full max-w-12">
 					<!-- Dashed: a day still to plan. A free day gone by is just a dot. -->
@@ -205,7 +206,8 @@
 			<span aria-hidden="true" class="block size-7 shrink-0 overflow-hidden rounded-md"
 				>{@render thumb(next)}</span
 			>
-			<span class="shrink-0 font-semibold whitespace-nowrap text-primary"
+			<span
+				class="shrink-0 font-semibold whitespace-nowrap text-accent-foreground dark:text-primary"
 				>{dn.weekday} {dn.date}</span
 			>
 			<span class="title min-w-0 truncate font-semibold text-text">{next.title}</span>
@@ -218,7 +220,9 @@
 				: m.plans_card_today_label({ title: now[0].title })}
 			class="relative z-10 mt-3 flex max-w-full min-w-0 items-baseline gap-2 self-start justify-self-start rounded-md text-body-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-3 [&:hover_.title]:underline"
 		>
-			<span class="shrink-0 font-semibold text-primary">{m.week_today()}</span>
+			<span class="shrink-0 font-semibold text-accent-foreground dark:text-primary"
+				>{m.week_today()}</span
+			>
 			<span class="title min-w-0 truncate font-semibold text-text">{now[0].title}</span>
 			{#if now.length > 1}
 				<span class="-ml-1 shrink-0 text-caption whitespace-nowrap text-text-muted"

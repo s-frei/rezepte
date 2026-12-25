@@ -77,7 +77,7 @@
 							open = false;
 							void startInstall();
 						}}
-						class="{row} text-primary"
+						class="{row} text-accent-foreground dark:text-primary"
 					>
 						<Download class="size-5 shrink-0" aria-hidden="true" />
 						{m.install_menu_row()}

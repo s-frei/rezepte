@@ -181,7 +181,8 @@
 	>
 		<div class="flex min-h-7 min-w-0 items-center gap-x-1.5 text-body-sm lg:min-h-10 lg:shrink-0">
 			<span id="{id}-label" class="min-w-0 truncate font-bold lg:overflow-visible">
-				{focusText[0]}<em class="font-display text-body font-semibold text-primary italic"
+				{focusText[0]}<em
+					class="font-display text-body font-semibold text-accent-foreground italic dark:text-primary"
 					>{focus.title}</em
 				>{focusText[1]}
 			</span>

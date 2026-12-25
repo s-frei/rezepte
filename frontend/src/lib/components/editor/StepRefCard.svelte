@@ -160,14 +160,10 @@
 				<Keyboard class="size-5" aria-hidden="true" />
 			</button>
 		</div>
-		<!--
-			Primary text reads in the accent's ink here: on the sheet's
-			`background` the primary falls short of 4.5:1.
-		-->
 		<div
 			bind:this={sheetBody}
 			tabindex="-1"
-			class="min-h-0 flex-1 overflow-y-auto bg-background px-5 pb-5 outline-none [--foot:0.75rem] [--pad:1.25rem] [&_.text-primary]:text-accent-foreground"
+			class="min-h-0 flex-1 overflow-y-auto bg-background px-5 pb-5 outline-none [--foot:0.75rem] [--pad:1.25rem]"
 		>
 			<Dialog.Title class="sr-only">{label}</Dialog.Title>
 			{@render body()}
@@ -226,7 +222,7 @@
 		<div
 			class="flex flex-col max-md:flex-row max-md:items-baseline max-md:justify-between max-md:gap-3"
 		>
-			<p class="text-body-sm font-medium text-primary">{current.word}</p>
+			<p class="text-body-sm font-medium text-accent-foreground">{current.word}</p>
 			{#if current.options.length > 1}
 				<p class="text-caption text-text-muted">
 					{groups === current.options.length
@@ -347,7 +343,7 @@
 	{:else if repeat !== null}
 		{@const word = repeat}
 		<!-- Nothing to decide here, but noticed as much as the cards that ask something. -->
-		<p class="flex items-center gap-1.5 text-body-sm font-medium text-primary">
+		<p class="flex items-center gap-1.5 text-body-sm font-medium text-accent-foreground">
 			<Info class="size-3.5 shrink-0" aria-hidden="true" />
 			{word}
 		</p>

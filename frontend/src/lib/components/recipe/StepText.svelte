@@ -122,7 +122,8 @@
 			class="{timeClass} inline-block underline decoration-dotted decoration-[0.08em] underline-offset-[0.22em]"
 			>{@render clock(segment.time, 'inline align-[-0.08em]')}{tieNumbers(segment.text)}</span
 		>{:else}{segment.text}{#if segment.quantity}<span
-				class="ml-[0.2em] font-semibold whitespace-nowrap text-primary">({segment.quantity})</span
+				class="ml-[0.2em] font-semibold whitespace-nowrap text-accent-foreground dark:text-primary"
+				>({segment.quantity})</span
 			>{/if}{/if}{/snippet}
 
 {#each runs as run, index (index)}{#if run.photo && onphoto}{@const photo =

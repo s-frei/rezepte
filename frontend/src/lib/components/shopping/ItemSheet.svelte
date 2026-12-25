@@ -94,7 +94,8 @@
 				{@const origin = sourceOrigin(source)}
 				{#if source.amount || origin}
 					<span
-						>{#if source.amount}<b class="font-bold text-primary">{source.amount}</b
+						>{#if source.amount}<b class="font-bold text-accent-foreground dark:text-primary"
+								>{source.amount}</b
 							>{/if}{#if source.amount && origin}&nbsp;·&nbsp;{/if}{origin ?? ''}</span
 					>
 				{/if}

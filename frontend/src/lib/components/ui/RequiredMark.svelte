@@ -19,7 +19,7 @@
 	// the person has done anything, which would read as an error they had not
 	// made yet.
 	const tone = {
-		empty: 'text-primary',
+		empty: 'text-accent-foreground dark:text-primary',
 		filled: 'text-success-foreground',
 		error: 'text-destructive'
 	};
