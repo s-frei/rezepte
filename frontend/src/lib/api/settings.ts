@@ -50,11 +50,6 @@ export function updateSettings(
 	});
 }
 
-/** Owner only; everybody else gets a 403. */
-export function setRecipesLockedByDefault(on: boolean): Promise<Settings> {
-	return updateSettings({ recipesLockedByDefault: on });
-}
-
 export type UpdateState = 'current' | 'available' | 'unknown' | 'off';
 
 /** Owner only: the running version against the latest stable release. */
