@@ -761,6 +761,38 @@ test('saves no typed tag when editing either', { tag: '@desktop-only' }, async (
 	await expect(page.getByText(token, { exact: true })).toHaveCount(0);
 });
 
+// Wrapped rows stand one hit area apart under a finger, on a tablet too.
+test(
+	'a tap near a tag’s × never removes the one in the next row',
+	{ tag: '@mobile-only' },
+	async ({ page }) => {
+		await page.setViewportSize({ width: 820, height: 1100 });
+		await openNewRecipe(page);
+		const field = page.getByRole('combobox', { name: 'Tags', exact: true });
+		for (let i = 0; i < 12; i++) {
+			await field.fill(`${i} ${'long tag '.repeat(3)}`.trim());
+			await field.press('Enter');
+		}
+		const removes = page
+			.locator('[data-error-key="tags"]')
+			.getByRole('button', { name: /^Remove/ });
+		await expect(removes).toHaveCount(12);
+		const wrong = await removes.evaluateAll((all) =>
+			all.flatMap((el) => {
+				el.scrollIntoView({ block: 'center' });
+				const box = el.getBoundingClientRect();
+				const x = box.left + box.width / 2;
+				const y = box.top + box.height / 2;
+				return [y - 18, y + 18]
+					.map((at) => document.elementFromPoint(x, at)?.closest('button'))
+					.filter((hit) => hit !== el)
+					.map((hit) => `${el.ariaLabel}: ${hit?.ariaLabel}`);
+			})
+		);
+		expect(wrong).toEqual([]);
+	}
+);
+
 // After a pick the list stays open for the next tag. A click on the field
 // that already has the focus closes it and the next opens it again, the
 // WAI-ARIA editable combobox's toggle: how a phone closes it in place.

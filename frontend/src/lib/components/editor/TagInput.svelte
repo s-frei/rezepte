@@ -284,7 +284,7 @@
 		<div
 			data-limit-box
 			data-changed={changed || undefined}
-			class="relative flex min-h-11 flex-wrap items-center gap-3 rounded-md border bg-surface-elevated px-2 py-1.5 transition has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 md:gap-1.5 {invalid
+			class="relative flex min-h-11 flex-wrap items-center gap-3 rounded-md border bg-surface-elevated px-2 py-1.5 transition has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 md:not-pointer-coarse:gap-1.5 {invalid
 				? 'field-invalid has-[input:focus]:border-destructive has-[input:focus-visible]:outline-destructive'
 				: 'border-border has-[input:focus]:border-primary has-[input:focus-visible]:outline-primary'}"
 			style:--limit-border={invalid ? '1.5px' : '1px'}
@@ -293,8 +293,9 @@
 			     field after the chips reflows at once, and chips sliding after
 			     it ran over its placeholder. The tags the recipe came with are
 			     simply there: a local intro does not play on the first render.
-			     Chips stand 12px apart both ways on a phone, room for each ×'s
-			     hit area without reaching a neighbor (see `TagChip`), 6px from md. -->
+			     Chips stand 12px apart both ways under a finger, on a phone and
+			     on a touch tablet, room for each ×'s hit area without reaching
+			     a neighbor (see `TagChip`), and 6px under a mouse. -->
 			{#each tags as tag (tag)}
 				<span
 					in:scale={{ start: 0.9, duration: CHIP_DURATION, easing: backOut }}
