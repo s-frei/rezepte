@@ -35,5 +35,8 @@ docs/memory/out/
 # runtime data
 data/
 
+# data of the instances demo and e2e start (mise/lib/instance.sh)
+/.instances/
+
 # rendered test OIDC provider config (mise run oidc:up)
 /.oidc/

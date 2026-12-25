@@ -42,13 +42,26 @@ rzp_require_free_port() {
 # across restarts (demo mode is idempotent on a non-empty instance). Without
 # one, this makes a throwaway directory and records that rzp_stop owns it -
 # nothing removes a directory it did not create.
+#
+# The directory is .instances/<pid of the task> in the checkout, not one in
+# the system's temp directory: a task that is killed runs no trap, and there
+# its data stayed for good. Here the next start deletes the directory of every
+# task that no longer runs, and the worktree takes the rest along when it goes.
 rzp_make_data_dir() {
 	if [ -n "${REZEPTE_DATA_DIR:-}" ]; then
 		RZP_DATA_DIR="$REZEPTE_DATA_DIR"
 		RZP_OWNED_DATA_DIR=""
 		return
 	fi
-	RZP_DATA_DIR="$(mktemp -d)"
+	local dir
+	mkdir -p .instances
+	for dir in .instances/*/; do
+		[ -d "$dir" ] || continue
+		dir="${dir%/}"
+		kill -0 "${dir##*/}" 2>/dev/null || rm -rf "$dir"
+	done
+	RZP_DATA_DIR="$PWD/.instances/$$"
+	mkdir "$RZP_DATA_DIR"
 	RZP_OWNED_DATA_DIR="$RZP_DATA_DIR"
 }
 

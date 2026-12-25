@@ -93,7 +93,7 @@ Rezepte is one repository with a Go service in `service/`, a SvelteKit SPA in `f
 **`mise run demo` keeps `rezepte --demo` up on the worktree's demo port** (`mise/tasks/demo.sh`). `mise run demo -- <cmd>` runs one command against it and stops it, which is how the screenshot and OpenAPI tasks get an instance of their own. [Demo mode](/features/demo-mode) owns what the binary seeds.
 
 - **It refuses a busy port** (`rzp_require_free_port` in `mise/lib/instance.sh`) rather than seeding into someone else's instance, and waits for `/healthz`.
-- **It runs on a temporary data directory**, removed on exit; an exported `REZEPTE_DATA_DIR` wins and is kept.
+- **It runs on a throwaway data directory, `.instances/<pid>` in the checkout**, removed on exit; `mise run e2e` does the same. The next start deletes the directory of a task that was killed (`rzp_make_data_dir`). An exported `REZEPTE_DATA_DIR` wins and is kept.
 - **It strips the developer's owner and OIDC settings** with `env -u`, so a personal `mise.local.toml` cannot change the demo's sign-in.
 - **Without a command it also starts Vite on `RZP_DEMO_FRONTEND_PORT`, proxying to the demo**, so the frontend hot-reloads and Go does not. It runs `node_modules/.bin/vite` itself: `bun run dev` would leave Vite running when killed.
 - **A nested `mise run demo` applies the config env again**, so callers pass `RZP_DEMO_INSTANCE_PORT` and `RZP_DEMO_LOCALE`, which beat `RZP_DEMO_PORT` and `REZEPTE_LOCALE`.
