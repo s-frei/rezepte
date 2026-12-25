@@ -3,6 +3,7 @@ package share_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	stdimage "image"
 	"image/color"
@@ -32,6 +33,7 @@ import (
 // it, over an instance of an owner (olga), an admin (adam) and a member
 // (mia), with public sharing switched on and one recipe of mia's.
 type stack struct {
+	conn     *sql.DB
 	h        http.Handler
 	users    *user.Service
 	tokens   *auth.TokenService
@@ -59,7 +61,7 @@ func newStack(t *testing.T) *stack {
 	ctx := context.Background()
 	conn := dbtest.Open(t)
 	users := user.NewService(conn, "")
-	s := &stack{users: users, clock: time.Now().UTC()}
+	s := &stack{conn: conn, users: users, clock: time.Now().UTC()}
 	for name, role := range map[string]user.Role{"olga": user.RoleSuperadmin, "adam": user.RoleAdmin, "mia": user.RoleUser} {
 		u, err := users.Create(ctx, user.CreateParams{Username: name, Password: "pw", Role: role})
 		if err != nil {

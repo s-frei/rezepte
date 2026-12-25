@@ -47,12 +47,9 @@ func (s *Service) StageCommentImage(ctx context.Context, recipeID string, actor 
 	} else if err != nil {
 		return recipe.CommentImage{}, fmt.Errorf("get recipe: %w", err)
 	}
-	data, err := io.ReadAll(io.LimitReader(r, MaxUploadBytes+1))
+	data, err := readUpload(r)
 	if err != nil {
-		return recipe.CommentImage{}, fmt.Errorf("read upload: %w", err)
-	}
-	if len(data) > MaxUploadBytes {
-		return recipe.CommentImage{}, ErrFileTooLarge
+		return recipe.CommentImage{}, err
 	}
 	id := uuid.NewV7().String()
 	dir := recipe.CommentImageDir(s.dir, recipeID, id)
@@ -166,7 +163,7 @@ func (s *Service) AddCommentImageToRecipe(ctx context.Context, recipeID, comment
 	srcDir := recipe.CommentImageDir(s.dir, recipeID, commentImageID)
 	for _, v := range variants {
 		if err := copyFile(filepath.Join(srcDir, commentImageID+v.suffix+".jpg"), variantPath(s.dir, recipeID, id, v.suffix)); err != nil {
-			removeFiles(recipeDir, id)
+			RemoveRendered(recipeDir, id)
 			if errors.Is(err, os.ErrNotExist) {
 				return recipe.Image{}, ErrNotFound // the comment went meanwhile
 			}
@@ -199,7 +196,7 @@ func (s *Service) AddCommentImageToRecipe(ctx context.Context, recipeID, comment
 		return nil
 	})
 	if err != nil {
-		removeFiles(recipeDir, id)
+		RemoveRendered(recipeDir, id)
 		return recipe.Image{}, err
 	}
 	return out, nil
@@ -320,6 +317,6 @@ func registerCommentImages(api huma.API, svc *Service) {
 		if err != nil {
 			return nil, err
 		}
-		return JPEG(f, immutableCache), nil
+		return JPEG(f, ImmutableCache), nil
 	})
 }

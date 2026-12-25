@@ -89,16 +89,16 @@ var reservedSlugs = map[string]struct{}{
 	"new": {},
 }
 
-// uniqueSlug returns the first of base, base-2, base-3, ... that is neither
-// reserved nor already used by another recipe.
-func uniqueSlug(ctx context.Context, q *sqlc.Queries, base string) (string, error) {
+// UniqueSlug returns the first of base, base-2, base-3, ... for which taken
+// answers false. The caller's taken also answers true for its reserved names.
+func UniqueSlug(base string, taken func(slug string) (bool, error)) (string, error) {
 	slug := base
 	for i := 2; ; i++ {
-		taken, err := slugTaken(ctx, q, slug)
+		t, err := taken(slug)
 		if err != nil {
 			return "", err
 		}
-		if !taken {
+		if !t {
 			return slug, nil
 		}
 		slug = fmt.Sprintf("%s-%d", base, i)

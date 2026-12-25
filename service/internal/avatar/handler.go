@@ -167,7 +167,7 @@ func Register(api huma.API, svc *Service) {
 		if err != nil {
 			return nil, huma.Error404NotFound("picture not found")
 		}
-		return image.JPEG(f, immutableCache), nil
+		return image.JPEG(f, image.ImmutableCache), nil
 	})
 }
 
@@ -181,8 +181,3 @@ func avatarErr(err error) error {
 	}
 	return err
 }
-
-// immutableCache suits the files: an avatar id is never reused and its file
-// never changes. "private" keeps shared caches out; the route is behind a
-// session.
-const immutableCache = "private, max-age=31536000, immutable"

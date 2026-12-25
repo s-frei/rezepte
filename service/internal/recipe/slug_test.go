@@ -29,3 +29,11 @@ func TestNormalizeTags(t *testing.T) {
 		}
 	}
 }
+
+func TestUniqueSlugNumbersPastTakenOnes(t *testing.T) {
+	used := map[string]bool{"cookies": true, "cookies-2": true}
+	got, err := UniqueSlug("cookies", func(s string) (bool, error) { return used[s], nil })
+	if err != nil || got != "cookies-3" {
+		t.Fatalf("UniqueSlug = %q, %v; want cookies-3", got, err)
+	}
+}

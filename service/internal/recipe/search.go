@@ -51,10 +51,17 @@ type ListParams struct {
 	// they lower a recipe's missing count, nothing else.
 	Ingredients []string
 	Have        []string
-	Sort        string
-	Page        int
-	Limit       int
-	UserID      string
+	// Collection narrows to the recipes of the collection with this id; an
+	// unknown id matches nothing. Sort "collection" orders by it.
+	Collection string
+	// NotInCollection leaves out the recipes of the collection with this
+	// id, Exclude the recipes with these ids: what a picker need not offer.
+	NotInCollection string
+	Exclude         []string
+	Sort            string
+	Page            int
+	Limit           int
+	UserID          string
 }
 
 // Page is one page of recipe cards plus the pagination state used to
@@ -82,10 +89,13 @@ func (p ListParams) filter() sqlc.RecipeFilter {
 	// so a duplicate tag would silently match nothing.
 	words := searchWords(p.Query)
 	f := sqlc.RecipeFilter{
-		Search: searchTerms(words),
-		Phrase: db.FoldWords(p.Query),
-		Tags:   normalizeTagQuery(p.Tags),
-		Author: p.Author,
+		Search:          searchTerms(words),
+		Phrase:          db.FoldWords(p.Query),
+		Tags:            normalizeTagQuery(p.Tags),
+		Author:          p.Author,
+		Collection:      p.Collection,
+		NotInCollection: p.NotInCollection,
+		Exclude:         p.Exclude,
 	}
 	// A negative bound is ignored like an invalid Limit. There is no upper
 	// clamp: an oversized value just fails to narrow anything further.
@@ -113,7 +123,7 @@ func (s *Service) List(ctx context.Context, p ListParams) (Page, error) {
 	offset := int64((page - 1) * limit)
 
 	f := p.filter()
-	sort := normalizeSort(p.Sort)
+	sort := normalizeSort(p.Sort, p.Collection)
 	if chips := pantryItems(p.Ingredients, maxChips, nil); len(chips) > 0 {
 		return s.listPantry(ctx, p, chips, f, sort, limit, page)
 	}
@@ -152,15 +162,20 @@ func (s *Service) List(ctx context.Context, p ListParams) (Page, error) {
 
 // normalizeSort maps sort to one of the orders sqlc.ListRecipes knows,
 // falling back to the default, most recently updated first, for anything
-// else. ListRecipes falls back the same way on its own; normalizing here is
-// about a predictable API, since sort only ever selects a fixed ORDER BY.
-func normalizeSort(sort string) sqlc.RecipeSort {
+// else, and for "collection" without a collection: that one then ranks and
+// counts sections like "updated" does. ListRecipes falls back the same way
+// on its own; normalizing here is about a predictable API, since sort only
+// ever selects a fixed ORDER BY.
+func normalizeSort(sort, collection string) sqlc.RecipeSort {
 	switch s := sqlc.RecipeSort(sort); s {
 	case sqlc.RecipeSortCreated, sqlc.RecipeSortTitle, sqlc.RecipeSortTasty:
 		return s
-	default:
-		return sqlc.RecipeSortUpdated
+	case sqlc.RecipeSortCollection:
+		if collection != "" {
+			return s
+		}
 	}
+	return sqlc.RecipeSortUpdated
 }
 
 // maxTagFilters caps the number of tags normalizeTagQuery keeps - the same

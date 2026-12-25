@@ -114,6 +114,20 @@ func TestSettingsEndpoints(t *testing.T) {
 	}
 }
 
+func TestOwnerSetsCollectionsLockedByDefault(t *testing.T) {
+	h := newHandler(t)
+	body := `{"collectionsLockedByDefault":true}`
+	rec := do(h, http.MethodPatch, "/api/v1/settings", body, login(t, h, "adam"))
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("patch as admin: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = do(h, http.MethodPatch, "/api/v1/settings", body, login(t, h, "olga"))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"collectionsLockedByDefault":true`) ||
+		!strings.Contains(rec.Body.String(), `"recipesLockedByDefault":false`) {
+		t.Errorf("patch as owner: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestPublicShareSettingsEndpoint(t *testing.T) {
 	h := newHandler(t)
 	owner := login(t, h, "olga")

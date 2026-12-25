@@ -12,16 +12,19 @@ import (
 )
 
 type listInput struct {
-	Query         string   `query:"q" maxLength:"100" doc:"Full-text search: every word must occur in the title, description, ingredients or tags, also inside a longer word from 3 characters on"`
-	Tags          []string `query:"tags" doc:"Restrict to recipes carrying all of these tags"`
-	Ingredients   []string `query:"ingredients,explode" maxLength:"120" doc:"Ingredient chips, one parameter each (a name may hold a comma), the first 20 counting: only recipes using at least one, best match first, with a pantry on the page"`
-	Have          []string `query:"have,explode" maxLength:"120" doc:"Ingredients the caller has, one parameter each, the first 100 counting: they lower a recipe's missing count, not its chips; needs ingredients"`
-	MaxMinutes    int      `query:"maxMinutes" minimum:"0" maximum:"1440" doc:"Only recipes whose total time is at most this many minutes"`
-	FavoritesOnly bool     `query:"favorites" doc:"Restrict to the caller's own favorites"`
-	Author        string   `query:"author" maxLength:"64" doc:"Restrict to recipes written by this username"`
-	Sort          string   `query:"sort" enum:"updated,created,title,tasty" default:"updated" doc:"Result order: tasty puts the most tasty marks first; updated, with a q, puts the best matches first"`
-	Page          int      `query:"page" minimum:"1" default:"1" doc:"1-based page number"`
-	Limit         int      `query:"limit" minimum:"1" maximum:"100" default:"24" doc:"Page size"`
+	Query           string   `query:"q" maxLength:"100" doc:"Full-text search: every word must occur in the title, description, ingredients or tags, also inside a longer word from 3 characters on"`
+	Tags            []string `query:"tags" doc:"Restrict to recipes carrying all of these tags, comma-separated"`
+	Ingredients     []string `query:"ingredients,explode" maxLength:"120" doc:"Ingredient chips, one parameter each (a name may hold a comma), the first 20 counting: only recipes using at least one, best match first, with a pantry on the page"`
+	Have            []string `query:"have,explode" maxLength:"120" doc:"Ingredients the caller has, one parameter each, the first 100 counting: they lower a recipe's missing count, not its chips; needs ingredients"`
+	MaxMinutes      int      `query:"maxMinutes" minimum:"0" maximum:"1440" doc:"Only recipes whose total time is at most this many minutes"`
+	FavoritesOnly   bool     `query:"favorites" doc:"Restrict to the caller's own favorites"`
+	Author          string   `query:"author" maxLength:"64" doc:"Restrict to recipes written by this username"`
+	Collection      string   `query:"collection" maxLength:"64" doc:"Restrict to the recipes of the collection with this id"`
+	NotInCollection string   `query:"notInCollection" maxLength:"64" doc:"Leave out the recipes of the collection with this id"`
+	Exclude         []string `query:"exclude" maxItems:"200" maxLength:"64" doc:"Leave out the recipes with these ids, comma-separated"`
+	Sort            string   `query:"sort" enum:"updated,created,title,tasty,collection" default:"updated" doc:"Result order: tasty puts the most tasty marks first; updated, with a q, puts the best matches first; collection is the order of the collection named by collection, and updated without one"`
+	Page            int      `query:"page" minimum:"1" default:"1" doc:"1-based page number"`
+	Limit           int      `query:"limit" minimum:"1" maximum:"100" default:"24" doc:"Page size"`
 }
 
 type listOutput struct {
@@ -74,7 +77,7 @@ type TagList struct {
 // desktop row of tags, where a pick keeps the text.
 type tagListInput struct {
 	Query         string   `query:"q" maxLength:"100" doc:"Count only recipes matching this full-text search"`
-	Tags          []string `query:"tags" doc:"Count only recipes carrying all of these tags"`
+	Tags          []string `query:"tags" doc:"Count only recipes carrying all of these tags, comma-separated"`
 	MaxMinutes    int      `query:"maxMinutes" minimum:"0" maximum:"1440" doc:"Count only recipes whose total time is at most this many minutes"`
 	FavoritesOnly bool     `query:"favorites" doc:"Count only the caller's own favorites"`
 	Author        string   `query:"author" maxLength:"64" doc:"Count only recipes written by this username"`
@@ -130,17 +133,20 @@ func Register(api huma.API, svc *Service) {
 		// lookup rather than matching rows - see ListParams.UserID.
 		u, _ := auth.UserFrom(ctx)
 		page, err := svc.List(ctx, ListParams{
-			Query:         in.Query,
-			Tags:          in.Tags,
-			Ingredients:   in.Ingredients,
-			Have:          in.Have,
-			MaxMinutes:    in.MaxMinutes,
-			FavoritesOnly: in.FavoritesOnly,
-			Author:        in.Author,
-			Sort:          in.Sort,
-			Page:          in.Page,
-			Limit:         in.Limit,
-			UserID:        u.ID,
+			Query:           in.Query,
+			Tags:            in.Tags,
+			Ingredients:     in.Ingredients,
+			Have:            in.Have,
+			MaxMinutes:      in.MaxMinutes,
+			FavoritesOnly:   in.FavoritesOnly,
+			Author:          in.Author,
+			Collection:      in.Collection,
+			NotInCollection: in.NotInCollection,
+			Exclude:         in.Exclude,
+			Sort:            in.Sort,
+			Page:            in.Page,
+			Limit:           in.Limit,
+			UserID:          u.ID,
 		})
 		if err != nil {
 			return nil, err

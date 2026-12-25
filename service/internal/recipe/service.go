@@ -87,7 +87,11 @@ func (s *Service) create(ctx context.Context, createdBy string, in Input, announ
 	}
 	var id string
 	err = db.Tx(ctx, s.conn, func(q *sqlc.Queries) error {
-		slug, err := uniqueSlug(ctx, q, Slugify(in.Title))
+		base := Slugify(in.Title)
+		if base == "" {
+			base = "recipe"
+		}
+		slug, err := UniqueSlug(base, func(slug string) (bool, error) { return slugTaken(ctx, q, slug) })
 		if err != nil {
 			return err
 		}
@@ -107,7 +111,7 @@ func (s *Service) create(ctx context.Context, createdBy string, in Input, announ
 			CreatedAt:       now,
 			UpdatedBy:       createdBy,
 			UpdatedAt:       now,
-			EditPolicy:      in.EditPolicy.toDB(),
+			EditPolicy:      in.EditPolicy.ToDB(),
 			AnnouncePending: announce,
 		}); err != nil {
 			return fmt.Errorf("insert recipe: %w", err)
@@ -162,7 +166,7 @@ func (s *Service) Update(ctx context.Context, id string, actor user.User, in Inp
 		if err := ValidatePhotos(in.Steps, imageIDs); err != nil {
 			return err
 		}
-		policy := policyFromDB(row.EditPolicy)
+		policy := PolicyFromDB(row.EditPolicy)
 		if in.EditPolicy != "" && in.EditPolicy != policy {
 			if !CanChangePolicy(actor, guarded(row)) {
 				return ErrEditForbidden
@@ -181,7 +185,7 @@ func (s *Service) Update(ctx context.Context, id string, actor user.User, in Inp
 			SourceName:  nonEmpty(trimmed(in.SourceName)),
 			UpdatedBy:   actor.ID,
 			UpdatedAt:   now,
-			EditPolicy:  policy.toDB(),
+			EditPolicy:  policy.ToDB(),
 		}); err != nil {
 			return fmt.Errorf("update recipe: %w", err)
 		}
@@ -282,7 +286,7 @@ func GuardEdit(ctx context.Context, q *sqlc.Queries, actor user.User, recipeID s
 }
 
 func guarded(row sqlc.Recipe) Guarded {
-	return Guarded{CreatedBy: row.CreatedBy, Policy: policyFromDB(row.EditPolicy)}
+	return Guarded{CreatedBy: row.CreatedBy, Policy: PolicyFromDB(row.EditPolicy)}
 }
 
 func lockedByDefault(ctx context.Context, q *sqlc.Queries) (bool, error) {
@@ -565,6 +569,10 @@ func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 	if err != nil {
 		return Recipe{}, fmt.Errorf("list images: %w", err)
 	}
+	collections, err := s.collectionsOf(ctx, row.ID)
+	if err != nil {
+		return Recipe{}, err
+	}
 	created, err := db.ParseTime(row.CreatedAt)
 	if err != nil {
 		return Recipe{}, err
@@ -639,7 +647,7 @@ func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 		Tags:             tagNames,
 		IngredientGroups: outGroups,
 		Steps:            outSteps,
-		EditPolicy:       policyFromDB(row.EditPolicy),
+		EditPolicy:       PolicyFromDB(row.EditPolicy),
 		TotalMinutes:     totalMinutes(row.PrepMinutes, row.CookMinutes),
 		CoverImageID:     row.CoverImageID,
 		Images:           images,
@@ -659,9 +667,43 @@ func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 			Color:       authors.UpdatedByColor,
 			AvatarID:    authors.UpdatedByAvatarID,
 		},
-		TastyCount: len(tastyBy),
-		TastyBy:    tastyBy,
+		TastyCount:  len(tastyBy),
+		TastyBy:     tastyBy,
+		Collections: collections,
 	}, nil
+}
+
+// collectionsOf lists the collections recipeID sits in, by title.
+func (s *Service) collectionsOf(ctx context.Context, recipeID string) ([]CollectionRef, error) {
+	rows, err := s.q.ListCollectionsOfRecipe(ctx, recipeID)
+	if err != nil {
+		return nil, fmt.Errorf("list collections of recipe: %w", err)
+	}
+	if len(rows) == 0 {
+		return []CollectionRef{}, nil
+	}
+	settings, err := s.q.GetInstanceSettings(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get instance settings: %w", err)
+	}
+	out := make([]CollectionRef, len(rows))
+	for i, r := range rows {
+		out[i] = CollectionRef{
+			ID: r.ID, Slug: r.Slug, Title: r.Title, RecipeCount: int(r.RecipeCount),
+			Picture: PictureOf(r.PictureID, r.PictureWidth, r.PictureHeight, r.PictureFocusX, r.PictureFocusY),
+			Locked:  Locked(Guarded{CreatedBy: r.CreatedBy, Policy: PolicyFromDB(r.EditPolicy)}, settings.CollectionsLockedByDefault),
+		}
+	}
+	return out, nil
+}
+
+// PictureOf is a collection's stored picture columns as an OrNull: null
+// without a picture.
+func PictureOf(id *string, w, h *int64, fx, fy float64) OrNull[CollectionPicture] {
+	if id == nil || w == nil || h == nil {
+		return OrNull[CollectionPicture]{}
+	}
+	return OrNull[CollectionPicture]{V: &CollectionPicture{ID: *id, Width: int(*w), Height: int(*h), Focus: ImageFocus{X: fx, Y: fy}}}
 }
 
 // writeChildren inserts the ingredient groups (with their ingredients) and

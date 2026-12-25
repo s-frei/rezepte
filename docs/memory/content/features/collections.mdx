@@ -1,0 +1,67 @@
+---
+title: Collections
+description: Hand-kept, ordered lists of recipes with a title, a description and one picture, guarded by the recipe's editing rule under a switch of their own
+---
+
+A collection is a hand-kept, ordered list of recipes with a title, a description and one picture ([issue #13](https://github.com/s-frei/rezepte/issues/13)). It owns none of them; the cascades that keep it so are in [Data model](/architecture/data-model#deleting-rows). The package is `service/internal/collection`; [HTTP API](/architecture/api) the routes' conventions.
+
+<Callout type="warn" title="Traps">
+
+- `recipe` must never import `collection`; the import runs the other way ([The rule](#the-rule-is-the-recipes)).
+- A refused picture upload is answered by the `guardPicture` middleware, before huma parses the multipart body; a check inside the handler would come too late ([The picture](#the-picture)).
+- `/images/{recipeId}/…` reads its first segment as a recipe id, so collection pictures need their own prefix, `/collection-pictures`, and its entry in the dev proxy of `frontend/vite.config.ts` ([The picture](#the-picture)).
+
+</Callout>
+
+## How it works
+
+### The rule is the recipe's
+
+**There is no second copy of the editing rule.** `collection` builds a `recipe.Guarded` from `created_by` and `edit_policy` and calls `recipe.CanEdit`, `CanDelete`, `CanChangePolicy` and `Locked`, with `collections_locked_by_default` in place of the recipe switch ([Editing rights](/features/editing-rights)). `GuardEdit` runs inside each write's transaction. Edit covers title, description, order, members and the picture; delete and a policy change stay with the creator and admins. An update without `editPolicy` keeps the stored one. A zero actor (the export) gets no `can*` flags.
+
+**Adding a recipe is an edit of the collection only.** No `recipe.GuardEdit` runs, so a locked recipe of someone else may be collected, and its `updated_at` stays.
+
+### Members and order
+
+**A save rewrites the members as `0..n-1`; anything else may leave gaps.** `Update` deletes every row and inserts the kept ids, after dropping repeats (the first stays) and ids no recipe has, so a recipe deleted while the editor is open never blocks a save; the [MCP tools](/features/mcp) refuse such ids first. A deleted recipe leaves a gap by cascade, and the one-recipe add writes `MAX(position) + 1` unless it names a place ([One recipe at a time](#one-recipe-at-a-time)). Every read orders by `position, recipe_id`. A save keeping more than `MaxRecipes` (500) is `ErrFull` in the service, since not every caller passes huma's `maxItems`.
+
+#### One recipe at a time
+
+**The one-recipe `PUT` takes an optional `?position=`**, the 0-based index in the collection's `recipes`, so an Undo can put a recipe back where it stood. Absent or past the last, the recipe goes to the end; in the middle, `moveLast` rewrites the members as a save does. The default is `500`, an index no member can have.
+
+The add counts after inserting and rolls back past the cap, so a member added again into a full collection still answers `204`, at its old place. Add and remove move `updated_at` only when a row changed.
+
+**The slug comes from the title once** through `recipe.Slugify` and `recipe.UniqueSlug`, unique among collections, `new` reserved for the route, `collection` as the base for a title without a letter or digit.
+
+### The list
+
+**The search runs in Go.** `List` reads every collection newest created first, keeps those whose `db.Fold` of title and description holds every folded word, and cuts the page; the titles of the recipes inside are not searched. A `ponytail:` comment names the ceiling (some thousand collections) and the upgrade (SQL or an FTS table). Previews (the first five recipes, as many as a card draws) and, with `members=true`, every card's `recipeIds` are loaded for the page's collections only. Without `members` the key is absent; with it, an empty collection sends `[]`.
+
+### The recipe side
+
+**`GET /api/v1/recipes` takes `collection=<id>` and `sort=collection`.** `RecipeFilter.Collection` adds one `IN` on `collection_recipes`; an unknown id matches nothing, and `GET /api/v1/tags` does not take it. The order needs the id bound, so it cannot sit in `recipeOrderBy`: `ListRecipes` appends `(SELECT position …), r.id` and binds the id after the `WHERE` arguments. It never ranks and sends no `Sections`, and the pantry path keeps it. Without `collection`, `normalizeSort` makes it `updated`. The SPA widens only `listRecipes`' type; `query.ts` keeps it out of `SORTS`.
+
+**Every loaded recipe carries `collections`** (`recipe.CollectionRef`: id, slug, title, picture, count, lock), by title under `COLLATE unicode`, `[]` for none. `recipe` reads them through `ListCollectionsOfRecipe` and owns `CollectionPicture`, which `collection` uses too. `share.PublicRecipe` is built field by field, so a public link does not carry them.
+
+### The picture
+
+**A collection has at most one picture, as columns on its row.** Files live under `<REZEPTE_DATA_DIR>/images/collections/<collectionId>/<pictureId>{,_detail,_thumb}.jpg`, rendered by `image.Service.RenderInto` ([Images](/features/images)). A new upload follows `avatar.Service.Set`: render the new files, then point the row at them in a transaction, then remove the old files. A failure at any step leaves the previous picture. A new picture's focus starts at the center; deleting the collection removes its directory after the commit.
+
+**The upload is refused before the body is read.** `set-collection-picture` carries `image.LimitUpload` (a declared length over 10 MiB is `413`) and then `guardPicture`, which answers `403` or `404` from `GuardPicture`. The file route `GET /collection-pictures/{collectionId}/{pictureId}/{file}` takes a session or `recipes:read`, like the recipe image route.
+
+## Why it is this way
+
+**The picture lives inside `images/`, not beside it like the avatars.** Backups already include that directory, and `IsID` keeps `collections` from being read as a recipe.
+
+**Two one-recipe writes beside the whole-document `PUT`.** The recipe page adds one recipe at a time; reading, appending and writing back the whole collection would lose a concurrent add and carry a stale title along.
+
+## Rejected
+
+- **A collection as a richer tag.** Tags are lower-case names created by typing, shared by search, counts and import; an order, a picture, a creator and a policy on them would leak into every tag query.
+- **Rows in `images` for the picture.** Every query on that table assumes a recipe, and its cover and cap rules would need exceptions.
+- **A full-text index for the collection search.** A household has tens of collections; the Go filter is enough until the ceiling above.
+
+## Limits
+
+- At most 500 recipes per collection and one picture.
+- No nesting, no tags or filters on collections, no public share, notification or link preview.

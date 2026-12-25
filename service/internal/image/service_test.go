@@ -602,3 +602,34 @@ func TestFocusSurvivesReorderAndDelete(t *testing.T) {
 		t.Fatalf("images = %+v, want only %s with %+v", r.Images, b.ID, want)
 	}
 }
+
+func TestRenderIntoWritesTheThreeVariants(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	dir := filepath.Join(e.dir, "collections", "c1")
+	const id = "01940000-0000-7000-8000-000000000001"
+	w, h, err := e.images.RenderInto(ctx, bytes.NewReader(pngBytes(t, 400, 300)), dir, id)
+	if err != nil || w != 400 || h != 300 {
+		t.Fatalf("RenderInto = %d×%d, %v", w, h, err)
+	}
+	for _, v := range []string{"original", "detail", "thumb"} {
+		f, err := image.OpenRendered(dir, id, v)
+		if err != nil {
+			t.Fatalf("OpenRendered(%s): %v", v, err)
+		}
+		_ = f.Close()
+	}
+	for _, bad := range [][2]string{{id, "huge"}, {"../x", "thumb"}} {
+		if _, err := image.OpenRendered(dir, bad[0], bad[1]); !errors.Is(err, image.ErrNotFound) {
+			t.Fatalf("OpenRendered(%q, %q): %v", bad[0], bad[1], err)
+		}
+	}
+	image.RemoveRendered(dir, id)
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("left after RemoveRendered: %v", entries)
+	}
+	big := bytes.NewReader(make([]byte, image.MaxUploadBytes+1))
+	if _, _, err := e.images.RenderInto(ctx, big, dir, id); !errors.Is(err, image.ErrFileTooLarge) {
+		t.Fatalf("an upload over the cap: %v", err)
+	}
+}

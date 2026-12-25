@@ -55,6 +55,19 @@ func NewService(conn *sql.DB, dir string) *Service {
 // SetClock overrides the time source. Intended for tests and the demo seed.
 func (s *Service) SetClock(now func() time.Time) { s.now = now }
 
+// readUpload reads r whole, at most MaxUploadBytes of it. Errors:
+// ErrFileTooLarge.
+func readUpload(r io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, MaxUploadBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read upload: %w", err)
+	}
+	if len(data) > MaxUploadBytes {
+		return nil, ErrFileTooLarge
+	}
+	return data, nil
+}
+
 // Upload decodes the image in r, writes its variants and records it as the
 // last image of recipeID. When the recipe has no cover yet, the new image
 // becomes its cover. actor is recorded as the recipe's editor, since the
@@ -75,12 +88,9 @@ func (s *Service) Upload(ctx context.Context, recipeID string, actor user.User, 
 	} else if n >= maxImages {
 		return recipe.Image{}, ErrTooMany
 	}
-	data, err := io.ReadAll(io.LimitReader(r, MaxUploadBytes+1))
+	data, err := readUpload(r)
 	if err != nil {
-		return recipe.Image{}, fmt.Errorf("read upload: %w", err)
-	}
-	if len(data) > MaxUploadBytes {
-		return recipe.Image{}, ErrFileTooLarge
+		return recipe.Image{}, err
 	}
 	id := uuid.NewV7().String()
 	recipeDir := filepath.Join(s.dir, recipeID)
@@ -99,7 +109,7 @@ func (s *Service) Upload(ctx context.Context, recipeID string, actor user.User, 
 		return err
 	})
 	if err != nil {
-		removeFiles(recipeDir, id)
+		RemoveRendered(recipeDir, id)
 		return recipe.Image{}, err
 	}
 	return out, nil
@@ -168,6 +178,23 @@ func (s *Service) render(ctx context.Context, data []byte, recipeDir, id string)
 	return writeVariants(recipeDir, id, img)
 }
 
+// RenderInto renders the upload in r as the three variants a recipe photo
+// gets, <dir>/<id>{,_detail,_thumb}.jpg, for a package that keeps its own
+// pictures (collections), as RenderAvatar does for avatars. It reads at most
+// MaxUploadBytes. Errors: ErrFileTooLarge, ErrUnsupported, ErrInvalid,
+// ErrTooLarge.
+func (s *Service) RenderInto(ctx context.Context, r io.Reader, dir, id string) (width, height int, err error) {
+	data, err := readUpload(r)
+	if err != nil {
+		return 0, 0, err
+	}
+	w, err := s.render(ctx, data, dir, id)
+	if err != nil {
+		return 0, 0, err
+	}
+	return w.Width, w.Height, nil
+}
+
 // Delete removes imageID from recipeID: the row, then (after commit) the
 // files. If it was the cover, the first remaining image by position takes
 // over, or the cover is cleared. Remaining positions are renumbered 0..n-1.
@@ -215,7 +242,7 @@ func (s *Service) Delete(ctx context.Context, recipeID, imageID string, actor us
 	if err != nil {
 		return err
 	}
-	removeFiles(filepath.Join(s.dir, recipeID), imageID)
+	RemoveRendered(filepath.Join(s.dir, recipeID), imageID)
 	return nil
 }
 
@@ -361,11 +388,21 @@ func (s *Service) SetFocus(ctx context.Context, recipeID, imageID string, actor 
 // ErrNotFound; ids are checked against the UUID alphabet so no path
 // component can escape the image directory.
 func (s *Service) Open(recipeID, imageID, variant string) (*os.File, error) {
-	suffix, ok := variantSuffixes[variant]
-	if !ok || !IsID(recipeID) || !IsID(imageID) {
+	if !IsID(recipeID) {
 		return nil, ErrNotFound
 	}
-	f, err := os.Open(variantPath(s.dir, recipeID, imageID, suffix))
+	return OpenRendered(filepath.Join(s.dir, recipeID), imageID, variant)
+}
+
+// OpenRendered is Open for the variants RenderInto wrote into dir: an
+// unknown variant, an id that is not a UUID and a missing file are all
+// ErrNotFound.
+func OpenRendered(dir, id, variant string) (*os.File, error) {
+	suffix, ok := variantSuffixes[variant]
+	if !ok || !IsID(id) {
+		return nil, ErrNotFound
+	}
+	f, err := os.Open(filepath.Join(dir, id+suffix+".jpg"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNotFound
 	}
@@ -388,8 +425,9 @@ func renumber(ctx context.Context, q *sqlc.Queries, recipeID string, images []sq
 	return nil
 }
 
-// removeFiles deletes every variant of imageID; missing files are fine.
-func removeFiles(recipeDir, imageID string) {
+// RemoveRendered deletes every variant of imageID in recipeDir; missing
+// files are fine.
+func RemoveRendered(recipeDir, imageID string) {
 	for _, v := range variants {
 		_ = os.Remove(filepath.Join(recipeDir, imageID+v.suffix+".jpg"))
 	}

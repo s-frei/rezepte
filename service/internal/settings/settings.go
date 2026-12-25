@@ -44,6 +44,9 @@ type Settings struct {
 	// RecipesLockedByDefault makes every recipe whose edit policy is
 	// "default" editable only by its author and admins.
 	RecipesLockedByDefault bool `json:"recipesLockedByDefault"`
+	// CollectionsLockedByDefault does the same for every collection whose
+	// edit policy is "default", apart from the recipe switch.
+	CollectionsLockedByDefault bool `json:"collectionsLockedByDefault"`
 	// LinkPreviews lets a recipe link shared from the app show the recipe's
 	// title, description and cover to a crawler that is not signed in.
 	LinkPreviews bool `json:"linkPreviews"`
@@ -91,15 +94,16 @@ func get(ctx context.Context, q *sqlc.Queries) (Settings, error) {
 		return Settings{}, fmt.Errorf("get instance settings: %w", err)
 	}
 	return Settings{
-		RecipesLockedByDefault: row.RecipesLockedByDefault,
-		LinkPreviews:           row.LinkPreviews,
-		LinkPreviewMinutes:     int(row.LinkPreviewMinutes),
-		PublicShares:           row.PublicShares,
-		PublicShareDefaultDays: db.Conv[int](row.PublicShareDefaultDays),
-		PublicShareMaxDays:     db.Conv[int](row.PublicShareMaxDays),
-		PublicShareAttribution: row.PublicShareAttribution,
-		PublicShareSharer:      row.PublicShareSharer,
-		RecipeDigestHour:       int(row.RecipeDigestHour),
+		RecipesLockedByDefault:     row.RecipesLockedByDefault,
+		CollectionsLockedByDefault: row.CollectionsLockedByDefault,
+		LinkPreviews:               row.LinkPreviews,
+		LinkPreviewMinutes:         int(row.LinkPreviewMinutes),
+		PublicShares:               row.PublicShares,
+		PublicShareDefaultDays:     db.Conv[int](row.PublicShareDefaultDays),
+		PublicShareMaxDays:         db.Conv[int](row.PublicShareMaxDays),
+		PublicShareAttribution:     row.PublicShareAttribution,
+		PublicShareSharer:          row.PublicShareSharer,
+		RecipeDigestHour:           int(row.RecipeDigestHour),
 	}, nil
 }
 
@@ -107,15 +111,16 @@ func get(ctx context.Context, q *sqlc.Queries) (Settings, error) {
 // body; a nil field, or a lifetime that is not Set, keeps the stored value.
 // The fields mean what the Settings fields of the same name mean.
 type Patch struct {
-	RecipesLockedByDefault *bool `json:"recipesLockedByDefault,omitempty" required:"false" doc:"Lock every recipe on the default policy to its author and admins"`
-	LinkPreviews           *bool `json:"linkPreviews,omitempty" required:"false" doc:"Let a recipe link shared from the app show the recipe's title, description and cover in link previews"`
-	LinkPreviewMinutes     *int  `json:"linkPreviewMinutes,omitempty" required:"false" enum:"15,60,1440" doc:"How many minutes such a link shows the recipe"`
-	PublicShares           *bool `json:"publicShares,omitempty" required:"false" doc:"Let members turn a recipe into a public, read-only link"`
-	PublicShareDefaultDays Days  `json:"publicShareDefaultDays,omitzero" required:"false" enum:"1,7,30,365" doc:"Lifetime preselected when a member creates a public link; omitted leaves it unchanged, null makes it permanent"`
-	PublicShareMaxDays     Days  `json:"publicShareMaxDays,omitzero" required:"false" enum:"1,7,30,365" doc:"Longest lifetime a public link may have; omitted leaves it unchanged, null removes the maximum"`
-	PublicShareAttribution *bool `json:"publicShareAttribution,omitempty" required:"false" doc:"Name Rezepte, with a link to the project, at the foot of a public share page and of a recipe card"`
-	PublicShareSharer      *bool `json:"publicShareSharer,omitempty" required:"false" doc:"Name the member who shared a recipe, by display name and an initial on their color, at the foot of its public page"`
-	RecipeDigestHour       *int  `json:"recipeDigestHour,omitempty" required:"false" minimum:"0" maximum:"23" doc:"Hour, 0 to 23 in the server's time zone, of the daily new-recipes notification, by mail and push"`
+	RecipesLockedByDefault     *bool `json:"recipesLockedByDefault,omitempty" required:"false" doc:"Lock every recipe on the default policy to its author and admins"`
+	CollectionsLockedByDefault *bool `json:"collectionsLockedByDefault,omitempty" required:"false" doc:"Lock every collection on the default policy to its creator and admins"`
+	LinkPreviews               *bool `json:"linkPreviews,omitempty" required:"false" doc:"Let a recipe link shared from the app show the recipe's title, description and cover in link previews"`
+	LinkPreviewMinutes         *int  `json:"linkPreviewMinutes,omitempty" required:"false" enum:"15,60,1440" doc:"How many minutes such a link shows the recipe"`
+	PublicShares               *bool `json:"publicShares,omitempty" required:"false" doc:"Let members turn a recipe into a public, read-only link"`
+	PublicShareDefaultDays     Days  `json:"publicShareDefaultDays,omitzero" required:"false" enum:"1,7,30,365" doc:"Lifetime preselected when a member creates a public link; omitted leaves it unchanged, null makes it permanent"`
+	PublicShareMaxDays         Days  `json:"publicShareMaxDays,omitzero" required:"false" enum:"1,7,30,365" doc:"Longest lifetime a public link may have; omitted leaves it unchanged, null removes the maximum"`
+	PublicShareAttribution     *bool `json:"publicShareAttribution,omitempty" required:"false" doc:"Name Rezepte, with a link to the project, at the foot of a public share page and of a recipe card"`
+	PublicShareSharer          *bool `json:"publicShareSharer,omitempty" required:"false" doc:"Name the member who shared a recipe, by display name and an initial on their color, at the foot of its public page"`
+	RecipeDigestHour           *int  `json:"recipeDigestHour,omitempty" required:"false" minimum:"0" maximum:"23" doc:"Hour, 0 to 23 in the server's time zone, of the daily new-recipes notification, by mail and push"`
 }
 
 // Days is a public share lifetime a Patch may set: Set with Value nil makes
@@ -159,6 +164,7 @@ func (s *Service) Update(ctx context.Context, actor user.User, p Patch) (Setting
 			set func(context.Context, bool) error
 		}{
 			{p.RecipesLockedByDefault, q.SetRecipesLockedByDefault},
+			{p.CollectionsLockedByDefault, q.SetCollectionsLockedByDefault},
 			{p.LinkPreviews, q.SetLinkPreviews},
 			{p.PublicShares, q.SetPublicShares},
 			{p.PublicShareAttribution, q.SetPublicShareAttribution},

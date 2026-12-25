@@ -32,6 +32,12 @@ type RecipeFilter struct {
 	FavoritesOf string
 	// Author keeps the recipes created by the user with this username.
 	Author string
+	// Collection keeps the recipes in the collection with this id.
+	Collection string
+	// NotInCollection leaves out the recipes in the collection with this id.
+	NotInCollection string
+	// Exclude leaves out the recipes with these ids.
+	Exclude []string
 }
 
 // SearchTerm is one folded word of a full-text search as FTS5 MATCH
@@ -55,6 +61,9 @@ const (
 	RecipeSortCreated RecipeSort = "created"
 	RecipeSortTitle   RecipeSort = "title"
 	RecipeSortTasty   RecipeSort = "tasty"
+	// RecipeSortCollection is the order of RecipeFilter.Collection; without
+	// one it falls back like any unknown order.
+	RecipeSortCollection RecipeSort = "collection"
 )
 
 // The title order uses the "unicode" collation package db registers, so
@@ -117,6 +126,20 @@ func (f RecipeFilter) where() (string, []any) {
 	if f.Author != "" {
 		conds = append(conds, "r.created_by = (SELECT id FROM users WHERE username = ?)")
 		args = append(args, f.Author)
+	}
+	if f.Collection != "" {
+		conds = append(conds, "r.id IN (SELECT recipe_id FROM collection_recipes WHERE collection_id = ?)")
+		args = append(args, f.Collection)
+	}
+	if f.NotInCollection != "" {
+		conds = append(conds, "r.id NOT IN (SELECT recipe_id FROM collection_recipes WHERE collection_id = ?)")
+		args = append(args, f.NotInCollection)
+	}
+	if len(f.Exclude) > 0 {
+		conds = append(conds, "r.id NOT IN (?"+strings.Repeat(", ?", len(f.Exclude)-1)+")")
+		for _, id := range f.Exclude {
+			args = append(args, id)
+		}
 	}
 	if len(conds) == 0 {
 		return "", nil
@@ -207,9 +230,14 @@ func (q *Queries) ListRecipes(ctx context.Context, f RecipeFilter, sort RecipeSo
 	if !ok {
 		orderBy = recipeOrderBy[RecipeSortUpdated]
 	}
-	// A search in the default order puts its best hits first; an order
-	// the reader picked stays as picked.
-	if sort == RecipeSortUpdated && len(f.Search) > 0 {
+	// The collection's order needs its id bound, so it cannot sit in
+	// recipeOrderBy; positions may have gaps, the id breaks a tie. A search
+	// in the default order puts its best hits first; an order the reader
+	// picked stays as picked.
+	if sort == RecipeSortCollection && f.Collection != "" {
+		orderBy = "(SELECT position FROM collection_recipes WHERE collection_id = ? AND recipe_id = r.id), r.id"
+		args = append(args, f.Collection)
+	} else if sort == RecipeSortUpdated && len(f.Search) > 0 {
 		tier, tierArgs := f.tier()
 		score, scoreArgs := f.rank()
 		// Grouped by where the strongest find is, then ranked. Among equal

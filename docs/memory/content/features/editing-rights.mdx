@@ -26,6 +26,8 @@ Every member reads every recipe, but who may change one is a rule with two input
 
 A recipe on Default follows the switch live: nothing is copied onto the row when the owner flips it, so every read and every guard sees the new value at once.
 
+**A second switch, `collections_locked_by_default`** (`collectionsLockedByDefault` on `Settings` and the `PATCH`), does the same for collections on Default and is independent of the recipe one: either can be on alone. The owner flips it on the People page, under the recipe switch. [Collections](/features/collections#the-rule-is-the-recipes) call this rule with it rather than keep a copy.
+
 **Who may do what.** Author means `recipes.created_by`; admin means `Role.IsAdmin`, which includes the owner.
 
 | Caller | Edit and images | Delete | Change `edit_policy` |
@@ -67,7 +69,7 @@ The switch sits on the People page, where admins administer the instance; `/sett
 
 ## Rejected
 
-- **A key-value `settings` table.** Untyped values and parsing on every read, for one boolean. `instance_settings` is a typed row with `CHECK (id = 1)`, and a second setting is a second column.
+- **A key-value `settings` table.** Untyped values and parsing on every read. `instance_settings` is a typed row with `CHECK (id = 1)`, and every setting is a column.
 - **A column on the owner's `users` row.** It puts a fact about the instance on an account.
 - **Per-user grants or groups** ("Ben may edit Anna's recipes"). A small instance needs a default and an exception, not an access-control list to maintain.
 - **Locking reading.** Every member still sees every recipe; a private recipe is a different feature with different questions (search, the author filter, favorites).

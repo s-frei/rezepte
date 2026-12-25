@@ -24,16 +24,16 @@ const (
 	PolicyLocked  Policy = "locked"
 )
 
-// policyFromDB maps the stored column to a Policy; NULL is PolicyDefault.
-func policyFromDB(p *string) Policy {
+// PolicyFromDB maps the stored column to a Policy; NULL is PolicyDefault.
+func PolicyFromDB(p *string) Policy {
 	if p == nil {
 		return PolicyDefault
 	}
 	return Policy(*p)
 }
 
-// toDB maps p to the stored column; PolicyDefault and "" become NULL.
-func (p Policy) toDB() *string {
+// ToDB maps p to the stored column; PolicyDefault and "" become NULL.
+func (p Policy) ToDB() *string {
 	if p == PolicyDefault || p == "" {
 		return nil
 	}

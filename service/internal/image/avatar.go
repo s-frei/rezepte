@@ -83,12 +83,9 @@ func cropRect(w, h int, c *Crop) (stdimage.Rectangle, error) {
 // ".tmp" sibling so a reader never sees a partial file. The directory is
 // created 0700 and the file is 0600, like the recipe photos.
 func (s *Service) RenderAvatar(ctx context.Context, r io.Reader, c *Crop, path string) error {
-	data, err := io.ReadAll(io.LimitReader(r, MaxUploadBytes+1))
+	data, err := readUpload(r)
 	if err != nil {
-		return fmt.Errorf("read upload: %w", err)
-	}
-	if len(data) > MaxUploadBytes {
-		return ErrFileTooLarge
+		return err
 	}
 	select {
 	case s.decodeSlots <- struct{}{}:

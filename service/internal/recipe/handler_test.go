@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -1078,6 +1079,61 @@ func TestPantryQueryParams(t *testing.T) {
 		rec := doReq(h, http.MethodGet, "/api/v1/recipes?"+query.Encode(), "", cookie)
 		if rec.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("121-character %s: status %d, want 422", param, rec.Code)
+		}
+	}
+}
+
+func TestListRecipesCollectionParams(t *testing.T) {
+	h, conn := newRecipeHandlerWithConn(t)
+	testConns[t] = conn
+	t.Cleanup(func() { delete(testConns, t) })
+	cookie := loginCookie(t, h)
+	var ids []string
+	for _, fx := range loadFixtures(t)[:2] {
+		rec := doReq(h, http.MethodPost, "/api/v1/recipes", mustMarshal(t, fx), cookie)
+		var r recipe.Recipe
+		if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil || rec.Code != http.StatusCreated {
+			t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+		}
+		ids = append(ids, r.ID)
+	}
+	col := addCollection(t, "X", nil, ids...)
+	rec := doReq(h, http.MethodGet, "/api/v1/recipes?collection="+url.QueryEscape(col)+"&sort=collection", "", cookie)
+	var page recipe.Page
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || rec.Code != http.StatusOK || !slices.Equal(recipeIDs(page.Items), ids) {
+		t.Fatalf("collection order: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := doReq(h, http.MethodGet, "/api/v1/recipes?sort=nope", "", cookie); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("unknown sort: %d", rec.Code)
+	}
+	rec = doReq(h, http.MethodGet, "/api/v1/recipes/"+ids[0], "", cookie)
+	if !strings.Contains(rec.Body.String(), `"collections":[{"id":"c-X"`) {
+		t.Fatalf("recipe without its collections: %s", rec.Body.String())
+	}
+
+	one := addCollection(t, "Y", nil, ids[0])
+	manyIDs := func(n int) string { return strings.TrimSuffix(strings.Repeat("nope,", n), ",") }
+	for _, tc := range []struct {
+		query string
+		want  []string // nil is a 422
+	}{
+		{"notInCollection=" + one, ids[1:2]},
+		{"exclude=" + ids[1], ids[:1]},
+		{"exclude=" + ids[0] + "," + manyIDs(199), ids[1:2]},
+		{"exclude=" + manyIDs(201), nil},
+		{"exclude=" + strings.Repeat("x", 65), nil},
+		{"notInCollection=" + strings.Repeat("x", 65), nil},
+	} {
+		rec := doReq(h, http.MethodGet, "/api/v1/recipes?"+tc.query, "", cookie)
+		if tc.want == nil {
+			if rec.Code != http.StatusUnprocessableEntity {
+				t.Errorf("%.40s: %d, want 422", tc.query, rec.Code)
+			}
+			continue
+		}
+		var page recipe.Page
+		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || rec.Code != http.StatusOK || !slices.Equal(recipeIDs(page.Items), tc.want) {
+			t.Errorf("%.40s: %d %v, want %v", tc.query, rec.Code, recipeIDs(page.Items), tc.want)
 		}
 	}
 }

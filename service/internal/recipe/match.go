@@ -105,6 +105,22 @@ func typedWords(q string, words []string, stem func(string) string) []searchWord
 	return out
 }
 
+// TitleParts is title in parts, marked where it holds a word of q, for a
+// search that finds whole words anywhere, without their stems; nil when it
+// holds none.
+func TitleParts(title, q string) []FindPart {
+	words := typedWords(q, strings.Fields(db.FoldWords(q)), func(w string) string { return w })
+	for i := range words {
+		words[i].long = true
+	}
+	f := db.FoldSpans(title)
+	hits := allHits(words, f)
+	if hits == nil {
+		return nil
+	}
+	return parts(f, hits, 0, len(f.Source))
+}
+
 // hits returns the byte ranges of f's source where w matches.
 func (w searchWord) hits(f db.Folded) [][2]int {
 	var out [][2]int

@@ -17,9 +17,9 @@ Back up the data directory (`REZEPTE_DATA_DIR`, `/data` in the Docker image) and
 
 | Path | Holds |
 | --- | --- |
-| `rezepte.db` | The database: recipes, comments, accounts, sessions, API tokens, shopping lists, meal plans, public links, finished AI scans with their photos and all settings |
+| `rezepte.db` | The database: recipes, collections, comments, accounts, sessions, API tokens, shopping lists, meal plans, public links, finished AI scans with their photos and all settings |
 | `rezepte.db-wal`, `rezepte.db-shm` | The newest writes, not yet folded into `rezepte.db` |
-| `images/` | Recipe and comment photos |
+| `images/` | Recipe and comment photos, and the pictures of collections |
 | `avatars/` | Profile photos |
 | `ai-traces/` | Only with `REZEPTE_AI_TRACE` on: the newest AI requests [for a bug report](/operations/ai#report-a-bad-ai-answer), no need to back up |
 

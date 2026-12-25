@@ -68,6 +68,9 @@ erDiagram
   users |o--o{ meal_plan_entries :
   meal_plan_entries |o--o{ shopping_list_entries :
   users ||--o| calendar_feeds : subscribes
+  users ||--o{ collections : creates
+  collections ||--o{ collection_recipes : holds
+  recipes ||--o{ collection_recipes :
   users ||--o{ ai_scans :
   ai_scans ||--o{ ai_scan_photos : pages
   users {
@@ -193,6 +196,18 @@ erDiagram
   recipe_tags {
     text recipe_id PK
     text tag_id PK
+  }
+  collections {
+    text id PK
+    text slug UK
+    text created_by FK
+    text updated_by FK
+    text picture_id
+  }
+  collection_recipes {
+    text collection_id PK
+    text recipe_id PK
+    integer position
   }
   favorites {
     text user_id PK
@@ -327,7 +342,7 @@ erDiagram
 - **"No timestamp yet" is a nullable `TEXT`** (`users.last_active_at`, `recipe_comments.edited_at`). Only the single-row `instance_settings` spells it `TEXT NOT NULL DEFAULT ''` (`recipe_digest_last_day`, `mail_alert_last_at`). A new column follows its neighbors.
 - **An alphabetical `ORDER BY` over user text uses `COLLATE unicode`**, registered by `service/internal/db/collate.go` on every connection the package opens. `NOCASE` and `BINARY` fold ASCII alone, so a word with a non-ASCII initial would sort after `z`; a query naming the collation fails in a `sqlite3` CLI session.
 - **A secret a person never needs to read back is stored as its SHA-256 digest**: session ids, setup, reset and confirmation link ids, `api_tokens.token_hash`, `calendar_feeds.token_hash`. The raw value lives only in the cookie, link or client. A public share's token is plain text, because its member copies the link again ([Public shares](/features/public-shares)).
-- **Position columns are 0-based and gapless**, rewritten in full on every save or reorder, never edited in place.
+- **Position columns are 0-based and gapless**, rewritten in full on every save or reorder, never edited in place; only `collection_recipes` may hold gaps ([Deleting rows](#deleting-rows)).
 - **`instance_settings` holds exactly one row** (`CHECK (id = 1)`, inserted by its migration), so a read never handles "no row" and a write is an `UPDATE`. Each column belongs to the feature that reads it; secrets in it are plain text and never leave through the API.
 
 ## Deleting rows
@@ -337,6 +352,8 @@ erDiagram
 **A foreign-key child column gets an index.** SQLite finds a parent's children by the child column, so a cascade or `SET NULL` without one scans the whole table per deleted row (`shopping_list_items_entry_idx`, `step_photos_image_idx`, `meal_plan_entries_recipe_idx`, `comment_images_recipe_image_idx`).
 
 **`recipes.created_by` and `recipes.updated_by` have no `ON DELETE` at all**: deleting an account hands its recipes to the acting admin ([Roles](/features/roles#deleting-an-account)). `updated_by` is never `NULL`; a new recipe seeds it from `created_by`.
+
+**A collection only points at recipes.** `collection_recipes` cascades from both sides, so deleting a collection never touches a recipe and deleting a recipe takes it out of its collections. That leaves a gap in `position` ([Members and order](/features/collections#members-and-order)). `collections.created_by` and `updated_by` have no `ON DELETE`, like the recipe's, and `picture_id` names files, like `users.avatar_id`.
 
 **`recipes.cover_image_id` is a plain `TEXT` with no `REFERENCES`.** The image service keeps it consistent and promotes the next photo when the cover goes; a foreign key with `SET NULL` would clear it instead ([Images](/features/images)). A file on disk, like `users.avatar_id`, is never a foreign key either.
 
@@ -358,13 +375,14 @@ erDiagram
 | `user_identities` | [OIDC](/features/oidc) |
 | `api_tokens` | [API tokens](/features/api-tokens) |
 | `recipes`, `ingredient_groups`, `ingredients`, `steps`, `tags`, `recipe_tags` | [Recipes](/features/recipes) |
-| `recipes.edit_policy`, `recipes_locked_by_default` | [Editing rights](/features/editing-rights) |
+| `recipes.edit_policy`, `recipes_locked_by_default`, `collections_locked_by_default` | [Editing rights](/features/editing-rights) |
 | `recipes.announce_pending`, `notification_optouts`, `notification_group_optouts`, `mail_alert_last_at` | [Notifications](/features/notifications) |
 | `recipe_digest_*` | [New-recipes digest](/features/recipe-digest) |
 | `step_references` | [Ingredient references](/features/ingredient-references) |
 | `step_times` | [Step times](/features/step-times) |
 | `step_photos` | [Step photos](/features/step-photos) |
 | `images` | [Images](/features/images) |
+| `collections`, `collection_recipes` | [Collections](/features/collections) |
 | `favorites` | [Favorites](/features/favorites) |
 | `tasty` | [Tasty](/features/tasty) |
 | `recipe_comments`, `recipe_comment_reads`, `comment_images` | [Recipe comments](/features/recipe-comments) |

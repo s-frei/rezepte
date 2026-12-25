@@ -12,10 +12,11 @@ import (
 	"github.com/s-frei/rezepte/service/internal/auth"
 )
 
-// immutableCache suits the files: an image id is never reused and a file
-// never changes after it is written, so a browser may cache it for a year.
-// "private" keeps shared caches out - the route is behind a session.
-const immutableCache = "private, max-age=31536000, immutable"
+// ImmutableCache suits the picture files of this package, avatar and
+// collection: an id is never reused and a file never changes after it is
+// written, so a browser may cache it for a year. "private" keeps shared
+// caches out - the routes are behind a session.
+const ImmutableCache = "private, max-age=31536000, immutable"
 
 // JPEGResponses is the 200 of every operation that answers with a JPEG. The
 // operation returns a StreamResponse, which carries no schema of its own.
@@ -51,7 +52,7 @@ func registerFile(api huma.API, svc *Service) {
 		if err != nil {
 			return nil, huma.Error404NotFound("image not found")
 		}
-		return JPEG(f, immutableCache), nil
+		return JPEG(f, ImmutableCache), nil
 	})
 }
 

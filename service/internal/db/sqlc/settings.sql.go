@@ -111,20 +111,22 @@ func (q *Queries) GetAISettings(ctx context.Context) (GetAISettingsRow, error) {
 const getInstanceSettings = `-- name: GetInstanceSettings :one
 SELECT recipes_locked_by_default, link_previews, link_preview_minutes,
        public_shares, public_share_default_days, public_share_max_days,
-       public_share_attribution, public_share_sharer, recipe_digest_hour
+       public_share_attribution, public_share_sharer, recipe_digest_hour,
+       collections_locked_by_default
 FROM instance_settings WHERE id = 1
 `
 
 type GetInstanceSettingsRow struct {
-	RecipesLockedByDefault bool
-	LinkPreviews           bool
-	LinkPreviewMinutes     int64
-	PublicShares           bool
-	PublicShareDefaultDays *int64
-	PublicShareMaxDays     *int64
-	PublicShareAttribution bool
-	PublicShareSharer      bool
-	RecipeDigestHour       int64
+	RecipesLockedByDefault     bool
+	LinkPreviews               bool
+	LinkPreviewMinutes         int64
+	PublicShares               bool
+	PublicShareDefaultDays     *int64
+	PublicShareMaxDays         *int64
+	PublicShareAttribution     bool
+	PublicShareSharer          bool
+	RecipeDigestHour           int64
+	CollectionsLockedByDefault bool
 }
 
 // Lists its columns so the link preview key never rides along.
@@ -141,6 +143,7 @@ func (q *Queries) GetInstanceSettings(ctx context.Context) (GetInstanceSettingsR
 		&i.PublicShareAttribution,
 		&i.PublicShareSharer,
 		&i.RecipeDigestHour,
+		&i.CollectionsLockedByDefault,
 	)
 	return i, err
 }
@@ -230,6 +233,15 @@ func (q *Queries) GetRecipeDigestState(ctx context.Context) (GetRecipeDigestStat
 	var i GetRecipeDigestStateRow
 	err := row.Scan(&i.RecipeDigestHour, &i.RecipeDigestLastDay)
 	return i, err
+}
+
+const setCollectionsLockedByDefault = `-- name: SetCollectionsLockedByDefault :exec
+UPDATE instance_settings SET collections_locked_by_default = ? WHERE id = 1
+`
+
+func (q *Queries) SetCollectionsLockedByDefault(ctx context.Context, collectionsLockedByDefault bool) error {
+	_, err := q.db.ExecContext(ctx, setCollectionsLockedByDefault, collectionsLockedByDefault)
+	return err
 }
 
 const setLinkPreviewMinutes = `-- name: SetLinkPreviewMinutes :exec

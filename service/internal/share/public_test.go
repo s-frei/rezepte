@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/s-frei/rezepte/service/internal/collection"
 	"github.com/s-frei/rezepte/service/internal/image"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/settings"
@@ -99,6 +100,30 @@ func TestPublicRecipeCarriesOnlyTheRecipe(t *testing.T) {
 	}
 	if link := rec.Header().Get("Link"); link != "" {
 		t.Errorf("the public recipe links a schema behind a session: %q", link)
+	}
+}
+
+// TestPublicRecipeCarriesNoCollections: which collections a recipe is in is
+// the household's business, also when it is in one.
+func TestPublicRecipeCarriesNoCollections(t *testing.T) {
+	s := newStack(t)
+	ctx := context.Background()
+	c, err := collection.NewService(s.conn, t.TempDir(), s.images).Create(ctx, s.member, collection.CollectionInput{Title: "Geheime Sammlung", RecipeIDs: []string{s.recipe.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.recipes.ByID(ctx, s.recipe.ID); err != nil || len(r.Collections) != 1 {
+		t.Fatalf("the recipe is in no collection: %+v, %v", r.Collections, err)
+	}
+	sh := s.create(t, s.login(t, s.member), s.recipe.ID, `{"days":null}`)
+	rec := s.do(http.MethodGet, "/api/v1/public/shares/"+tokenOf(sh), "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("public recipe: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, leak := range []string{`"collections"`, c.ID, c.Slug, c.Title} {
+		if strings.Contains(rec.Body.String(), leak) {
+			t.Errorf("the public recipe carries %q: %s", leak, rec.Body.String())
+		}
 	}
 }
 

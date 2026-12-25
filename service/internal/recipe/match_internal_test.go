@@ -131,3 +131,25 @@ func TestExcerptStartsAfterAWideSpace(t *testing.T) {
 		t.Fatalf("\n got  %s\n want %s", got, want)
 	}
 }
+
+// A search without stems, the collections': the whole word marked, anywhere.
+func TestTitleParts(t *testing.T) {
+	for _, c := range [][3]string{
+		{"suppe", "Kürbissuppen", "Kürbis[suppe]n"},
+		{"suppen", "Suppe", ""},
+		{"er su", "Winter-Suppen", "Wint[er]-[Su]ppen"},
+		{"kaese", "Käse", "[Käse]"},
+		{"", "Suppen", ""},
+	} {
+		got := ""
+		for _, p := range TitleParts(c[1], c[0]) {
+			if p.Hit {
+				p.Text = "[" + p.Text + "]"
+			}
+			got += p.Text
+		}
+		if got != c[2] {
+			t.Errorf("%q in %q: got %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+}

@@ -38,7 +38,7 @@ The overview searches title, description, ingredient names and tags, and narrows
 
 ### The filter
 
-**`sqlc.RecipeFilter` (`Search`, `Tags`, `MaxMinutes`, `FavoritesOf`, `Author`) treats a zero field as off.** `RecipeFilter.where` appends one `AND` per set field, so the list and its count share one `WHERE`, and a new axis is one field and one `if`. Every value is a bound `?`; the SQL is fixed fragments only.
+**`sqlc.RecipeFilter` (`Search`, `Tags`, `MaxMinutes`, `FavoritesOf`, `Author`, `Collection`) treats a zero field as off.** `RecipeFilter.where` appends one `AND` per set field, so the list and its count share one `WHERE`, and a new axis is one field and one `if`. Every value is a bound `?`; the SQL is fixed fragments only.
 
 ### Tags narrow
 
@@ -49,11 +49,12 @@ The overview searches title, description, ingredient names and tags, and narrows
 - **`maxMinutes`** keeps recipes whose prep plus cook (each `COALESCE`d to 0) lies `BETWEEN 1 AND` the bound, so a recipe without times is excluded rather than instant. `0` is off; the API caps it at 1440.
 - **The time filter snaps up to its scale.** `query.ts` rounds `maxMinutes` up onto the fixed stops of `#lib/recipe/time-filter`: rounded down it would drop recipes the caller asked to see, and a value between stops would leave the slider naming another bound than the grid answers.
 - **`favorites=true`** narrows to the caller's stars ([Favorites](/features/favorites)).
-- **`author=<username>`** matches `created_by` only: `updated_by` moves on any photo upload. The filter takes the username, so a link survives a rename. `GET /api/v1/authors` lists writers only.
+- **`author=<username>`** matches `created_by` only: `updated_by` moves on any photo upload. The filter takes the username, so a link survives a rename.
+- **`collection=<id>`** keeps one collection's members, and `sort=collection` keeps its order ([Collections](/features/collections#the-recipe-side)). **`notInCollection=<id>`** drops them and **`exclude=<ids>`** single recipes, before the limit.
 
 ### Sorting
 
-**`sort` is `updated` (the API default), `created`, `title` or `tasty`, and `ListRecipes` picks the `ORDER BY` from a fixed map.** `normalizeSort` falls back to `updated` for in-process callers. `title` uses `COLLATE unicode` ([Data model](/architecture/data-model#storage)); `tasty` is [Tasty](/features/tasty)'s. Every order ends on `id DESC`.
+**`sort` is `updated` (the API default), `created`, `title`, `tasty` or `collection`, and `ListRecipes` picks the `ORDER BY` from a fixed map, `collection` aside.** `normalizeSort` falls back to `updated` for in-process callers. `title` uses `COLLATE unicode` ([Data model](/architecture/data-model#storage)); `tasty` is [Tasty](/features/tasty)'s. Every mapped order ends on `id DESC`; `collection` ends on `r.id` ascending.
 
 ### Tag counts follow the filters
 

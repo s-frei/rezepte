@@ -126,6 +126,28 @@ type Person struct {
 	AvatarID    *string `json:"avatarId" nullable:"true" doc:"The account's picture, served at /avatars/{id}/{avatarId}.jpg; null when it has none"`
 }
 
+// CollectionPicture is a collection's one picture. It lives here rather
+// than in package collection because CollectionRef carries it and recipe
+// may not import collection; both packages use this one type.
+type CollectionPicture struct {
+	ID     string     `json:"id"`
+	Width  int        `json:"width"`
+	Height int        `json:"height"`
+	Focus  ImageFocus `json:"focus"`
+}
+
+// CollectionRef is a collection a recipe sits in, as the recipe page lists
+// it. Locked is the collection's policy resolved against the instance
+// switch for collections.
+type CollectionRef struct {
+	ID          string                    `json:"id"`
+	Slug        string                    `json:"slug"`
+	Title       string                    `json:"title"`
+	Picture     OrNull[CollectionPicture] `json:"picture"`
+	RecipeCount int                       `json:"recipeCount"`
+	Locked      bool                      `json:"locked"`
+}
+
 // Recipe is a stored recipe: an Input plus the fields the service assigns.
 type Recipe struct {
 	ID   string `json:"id"`
@@ -163,6 +185,8 @@ type Recipe struct {
 	CanEdit         bool `json:"canEdit"`
 	CanDelete       bool `json:"canDelete"`
 	CanChangePolicy bool `json:"canChangePolicy"`
+	// Collections are the collections the recipe sits in, by title.
+	Collections []CollectionRef `json:"collections" nullable:"false"`
 }
 
 // Card is the summary of a recipe shown in listings.

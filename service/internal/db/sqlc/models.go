@@ -38,6 +38,29 @@ type CalendarFeed struct {
 	CreatedAt string
 }
 
+type Collection struct {
+	ID            string
+	Slug          string
+	Title         string
+	Description   string
+	EditPolicy    *string
+	PictureID     *string
+	PictureWidth  *int64
+	PictureHeight *int64
+	PictureFocusX float64
+	PictureFocusY float64
+	CreatedBy     string
+	CreatedAt     string
+	UpdatedBy     string
+	UpdatedAt     string
+}
+
+type CollectionRecipe struct {
+	CollectionID string
+	RecipeID     string
+	Position     int64
+}
+
 type CommentImage struct {
 	ID            string
 	RecipeID      string
@@ -96,43 +119,44 @@ type IngredientGroup struct {
 }
 
 type InstanceSetting struct {
-	ID                       int64
-	RecipesLockedByDefault   bool
-	LinkPreviews             bool
-	LinkPreviewMinutes       int64
-	LinkPreviewKey           []byte
-	PublicShares             bool
-	PublicShareDefaultDays   *int64
-	PublicShareMaxDays       *int64
-	PublicShareAttribution   bool
-	SmtpHost                 string
-	SmtpPort                 int64
-	SmtpSecurity             string
-	SmtpUsername             string
-	SmtpPassword             string
-	SmtpFrom                 string
-	SmtpFromName             string
-	OidcIssuer               string
-	OidcClientID             string
-	OidcClientSecret         string
-	OidcName                 string
-	RecipeDigestHour         int64
-	RecipeDigestLastDay      string
-	VapidKey                 []byte
-	MailAlertLastAt          string
-	PublicShareSharer        bool
-	AiTextName               string
-	AiTextBaseUrl            string
-	AiTextKey                string
-	AiTextModel              string
-	AiTextScans              int64
-	AiImageName              string
-	AiImageBaseUrl           string
-	AiImageKey               string
-	AiImageModel             string
-	AiImageScans             int64
-	OidcCreateAccounts       bool
-	OidcAllowUnverifiedEmail bool
+	ID                         int64
+	RecipesLockedByDefault     bool
+	LinkPreviews               bool
+	LinkPreviewMinutes         int64
+	LinkPreviewKey             []byte
+	PublicShares               bool
+	PublicShareDefaultDays     *int64
+	PublicShareMaxDays         *int64
+	PublicShareAttribution     bool
+	SmtpHost                   string
+	SmtpPort                   int64
+	SmtpSecurity               string
+	SmtpUsername               string
+	SmtpPassword               string
+	SmtpFrom                   string
+	SmtpFromName               string
+	OidcIssuer                 string
+	OidcClientID               string
+	OidcClientSecret           string
+	OidcName                   string
+	RecipeDigestHour           int64
+	RecipeDigestLastDay        string
+	VapidKey                   []byte
+	MailAlertLastAt            string
+	PublicShareSharer          bool
+	AiTextName                 string
+	AiTextBaseUrl              string
+	AiTextKey                  string
+	AiTextModel                string
+	AiTextScans                int64
+	AiImageName                string
+	AiImageBaseUrl             string
+	AiImageKey                 string
+	AiImageModel               string
+	AiImageScans               int64
+	OidcCreateAccounts         bool
+	OidcAllowUnverifiedEmail   bool
+	CollectionsLockedByDefault bool
 }
 
 type MailLog struct {

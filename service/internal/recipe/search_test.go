@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -868,6 +869,152 @@ func TestListCardsCarryCoverSize(t *testing.T) {
 			if !strings.Contains(string(raw), `"coverFocus":null`) {
 				t.Fatalf("card without cover: %s", raw)
 			}
+		}
+	}
+}
+
+// addCollection stores a collection holding ids in order through sqlc: the
+// recipe package may not import collection. policy is nil for default.
+func addCollection(t *testing.T, title string, policy *string, ids ...string) string {
+	t.Helper()
+	ctx := context.Background()
+	conn := testConns[t]
+	var uid string
+	if err := conn.QueryRowContext(ctx, `SELECT id FROM users LIMIT 1`).Scan(&uid); err != nil {
+		t.Fatal(err)
+	}
+	q := sqlc.New(conn)
+	id := "c-" + title
+	now := db.FormatTime(time.Now())
+	if err := q.InsertCollection(ctx, sqlc.InsertCollectionParams{
+		ID: id, Slug: id, Title: title, EditPolicy: policy, CreatedBy: uid, CreatedAt: now, UpdatedBy: uid, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range ids {
+		if _, err := q.InsertCollectionRecipe(ctx, sqlc.InsertCollectionRecipeParams{CollectionID: id, RecipeID: r, Position: int64(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return id
+}
+
+// threeRecipes creates fixtures 0, 1 and 2 one second apart, so the
+// updated order is c, b, a.
+func threeRecipes(t *testing.T) (*recipe.Service, string, string, string) {
+	t.Helper()
+	svc, uid := setup(t)
+	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	svc.SetClock(func() time.Time { at = at.Add(time.Second); return at })
+	var ids []string
+	for _, in := range loadFixtures(t)[:3] {
+		r, err := svc.Create(context.Background(), uid, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, r.ID)
+	}
+	return svc, ids[0], ids[1], ids[2]
+}
+
+func list(t *testing.T, svc *recipe.Service, p recipe.ListParams) recipe.Page {
+	t.Helper()
+	page, err := svc.List(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return page
+}
+
+func TestListFiltersByCollection(t *testing.T) {
+	svc, a, _, c := threeRecipes(t)
+	col := addCollection(t, "X", nil, c, a)
+	p := list(t, svc, recipe.ListParams{Collection: col})
+	if got := recipeIDs(p.Items); p.Total != 2 || !slices.Equal(got, []string{c, a}) {
+		t.Fatalf("filter = %v (total %d)", got, p.Total)
+	}
+	if p := list(t, svc, recipe.ListParams{Collection: "nope"}); p.Total != 0 || len(p.Items) != 0 {
+		t.Fatalf("unknown collection = %+v", p)
+	}
+}
+
+// A picker's page is full of recipes it can add: the ones left out never
+// use up the limit.
+func TestListLeavesOutBeforeTheLimit(t *testing.T) {
+	svc, a, b, c := threeRecipes(t)
+	col := addCollection(t, "X", nil, c)
+	for name, tc := range map[string]struct {
+		p     recipe.ListParams
+		want  []string
+		total int
+	}{
+		"outside a collection": {recipe.ListParams{NotInCollection: col, Limit: 1}, []string{b}, 2},
+		"without named ones":   {recipe.ListParams{Exclude: []string{c, b}, Limit: 1}, []string{a}, 1},
+		"both":                 {recipe.ListParams{NotInCollection: col, Exclude: []string{b}}, []string{a}, 1},
+		"an unknown one":       {recipe.ListParams{NotInCollection: "nope", Exclude: []string{"nope"}}, []string{c, b, a}, 3},
+	} {
+		p := list(t, svc, tc.p)
+		if got := recipeIDs(p.Items); p.Total != tc.total || !slices.Equal(got, tc.want) {
+			t.Errorf("%s = %v (total %d), want %v (total %d)", name, got, p.Total, tc.want, tc.total)
+		}
+	}
+}
+
+func TestListInCollectionOrder(t *testing.T) {
+	svc, a, _, c := threeRecipes(t)
+	col := addCollection(t, "X", nil, a, c)
+	if got := recipeIDs(list(t, svc, recipe.ListParams{Collection: col, Sort: "collection"}).Items); !slices.Equal(got, []string{a, c}) {
+		t.Fatalf("collection order = %v, want [a c]", got)
+	}
+	if got := recipeIDs(list(t, svc, recipe.ListParams{Collection: col, Sort: "collection", Page: 2, Limit: 1}).Items); !slices.Equal(got, []string{c}) {
+		t.Fatalf("page 2 = %v, want [c]", got)
+	}
+}
+
+func TestCollectionOrderWithoutACollectionIsUpdated(t *testing.T) {
+	svc := seedAll(t)
+	for _, q := range []string{"", "kartoffel"} {
+		want := list(t, svc, recipe.ListParams{Query: q, Sort: "updated"})
+		got := list(t, svc, recipe.ListParams{Query: q, Sort: "collection"})
+		if !slices.Equal(recipeIDs(got.Items), recipeIDs(want.Items)) || !reflect.DeepEqual(got.Sections, want.Sections) {
+			t.Fatalf("q %q: %v %v, want %v %v", q, recipeIDs(got.Items), got.Sections, recipeIDs(want.Items), want.Sections)
+		}
+	}
+}
+
+func TestCollectionOrderSendsNoSections(t *testing.T) {
+	svc := seedAll(t)
+	all := list(t, svc, recipe.ListParams{Query: "kartoffel", Limit: 100})
+	if len(all.Items) < 2 || all.Sections == nil {
+		t.Fatalf("fixture search finds %d, sections %v", len(all.Items), all.Sections)
+	}
+	ids := recipeIDs(all.Items)
+	slices.Reverse(ids)
+	col := addCollection(t, "X", nil, ids...)
+	got := list(t, svc, recipe.ListParams{Query: "kartoffel", Collection: col, Sort: "collection", Limit: 100})
+	if got.Sections != nil || !slices.Equal(recipeIDs(got.Items), ids) {
+		t.Fatalf("sections %v, order %v, want none and %v", got.Sections, recipeIDs(got.Items), ids)
+	}
+}
+
+func TestCollectionFilterCombines(t *testing.T) {
+	svc := seedAll(t)
+	all := recipeIDs(list(t, svc, recipe.ListParams{Limit: 100}).Items)
+	col := addCollection(t, "X", nil, all[:10]...)
+	for name, p := range map[string]recipe.ListParams{
+		"tags":   {Tags: []string{"fleisch"}, Limit: 100},
+		"pantry": {Ingredients: pantryChips, Limit: 100},
+	} {
+		var want []string
+		for _, id := range recipeIDs(list(t, svc, p).Items) {
+			if slices.Contains(all[:10], id) {
+				want = append(want, id)
+			}
+		}
+		p.Collection = col
+		got := recipeIDs(list(t, svc, p).Items)
+		if len(want) == 0 || !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", name, got, want)
 		}
 	}
 }

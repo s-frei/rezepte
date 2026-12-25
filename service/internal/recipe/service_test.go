@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -115,6 +116,24 @@ func TestCreateAndReadBack(t *testing.T) {
 	}
 	if got.Images == nil {
 		t.Fatal("images must be an empty array, not null")
+	}
+}
+
+func TestCreateWithATitleThatSlugifiesToNothing(t *testing.T) {
+	ctx := context.Background()
+	svc, uid := setup(t)
+	in := loadFixtures(t)[10]
+	in.Title = "🎄"
+	a, err := svc.Create(ctx, uid, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := svc.Create(ctx, uid, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Slug != "recipe" || b.Slug != "recipe-2" {
+		t.Fatalf("slugs = %q, %q; want recipe, recipe-2", a.Slug, b.Slug)
 	}
 }
 
@@ -896,5 +915,49 @@ func TestCreateTrimsOptionalText(t *testing.T) {
 	ing := g.Ingredients[0]
 	if got.Description != "Knusprig." || g.Name != nil || ing.Unit == nil || *ing.Unit != "g" || ing.Note == nil || *ing.Note != "fein" {
 		t.Fatalf("stored description %q, group %v, unit %v, note %v", got.Description, g.Name, ing.Unit, ing.Note)
+	}
+}
+
+func TestRecipeCarriesItsCollections(t *testing.T) {
+	ctx := context.Background()
+	svc, a, b, c := threeRecipes(t)
+	q := sqlc.New(testConns[t])
+	locked := "locked"
+	addCollection(t, "Zimt", &locked, a)
+	addCollection(t, "apfel 2", nil, a, b)
+	apfel := addCollection(t, "Äpfel", nil, a)
+	if err := q.SetCollectionPicture(ctx, sqlc.SetCollectionPictureParams{ID: apfel, PictureID: new("p1"), PictureWidth: new(int64(300)), PictureHeight: new(int64(200))}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := svc.ByID(ctx, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titles []string
+	for _, c := range r.Collections {
+		titles = append(titles, c.Title)
+	}
+	if !slices.Equal(titles, []string{"Äpfel", "apfel 2", "Zimt"}) {
+		t.Fatalf("collections = %q", titles)
+	}
+	apfelRef, apfel2, zimt := r.Collections[0], r.Collections[1], r.Collections[2]
+	if apfelRef.Picture.V == nil || apfelRef.Picture.V.ID != "p1" || apfelRef.Picture.V.Focus != (recipe.ImageFocus{X: 0.5, Y: 0.5}) || apfel2.Picture.V != nil {
+		t.Fatalf("pictures = %+v, %+v", apfelRef.Picture.V, apfel2.Picture.V)
+	}
+	if apfel2.RecipeCount != 2 || apfelRef.RecipeCount != 1 || apfel2.Slug != "c-apfel 2" {
+		t.Fatalf("refs = %+v", r.Collections)
+	}
+	if !zimt.Locked || apfel2.Locked {
+		t.Fatalf("locked: zimt %v, apfel 2 %v", zimt.Locked, apfel2.Locked)
+	}
+	if err := q.SetCollectionsLockedByDefault(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if r, err = svc.ByID(ctx, a); err != nil || !r.Collections[1].Locked {
+		t.Fatalf("a default collection under the switch: %+v, %v", r.Collections[1], err)
+	}
+	none, err := svc.ByID(ctx, c)
+	if err != nil || none.Collections == nil || len(none.Collections) != 0 {
+		t.Fatalf("a recipe in none: %#v, %v", none.Collections, err)
 	}
 }

@@ -2,11 +2,15 @@
 -- Lists its columns so the link preview key never rides along.
 SELECT recipes_locked_by_default, link_previews, link_preview_minutes,
        public_shares, public_share_default_days, public_share_max_days,
-       public_share_attribution, public_share_sharer, recipe_digest_hour
+       public_share_attribution, public_share_sharer, recipe_digest_hour,
+       collections_locked_by_default
 FROM instance_settings WHERE id = 1;
 
 -- name: SetRecipesLockedByDefault :exec
 UPDATE instance_settings SET recipes_locked_by_default = ? WHERE id = 1;
+
+-- name: SetCollectionsLockedByDefault :exec
+UPDATE instance_settings SET collections_locked_by_default = ? WHERE id = 1;
 
 -- name: GetLinkPreviewKey :one
 SELECT link_preview_key FROM instance_settings WHERE id = 1;

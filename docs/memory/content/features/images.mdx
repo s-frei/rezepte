@@ -24,7 +24,7 @@ Recipes carry photos: a cover on the card, a gallery and lightbox on the detail 
 
 **EXIF orientation is applied, not preserved.** `exif.go` reads only a JPEG's Orientation tag. `applyOrientation` redraws the pixels after the first downscale, which is cheaper and commutes. Variants carry no metadata.
 
-**Files live under `<REZEPTE_DATA_DIR>/images/<recipeId>/`, beside the database.** Each variant goes to a `.tmp` sibling and is renamed, so no reader sees a partial file. A failed variant or database write removes what was written (`removeFiles`). Directories are `0700`, files `0600`. Deleting a recipe removes its directory after the commit.
+**Files live under `<REZEPTE_DATA_DIR>/images/<recipeId>/`, beside the database.** Each variant goes to a `.tmp` sibling and is renamed, so no reader sees a partial file. A failed variant or database write removes what was written (`RemoveRendered`). Directories are `0700`, files `0600`. Deleting a recipe removes its directory after the commit. A collection's picture reuses the render through `RenderInto` and `OpenRendered` and lives under `images/collections/<collectionId>/`; `IsID` keeps `collections` from ever reading as a recipe id.
 
 ### Limits
 
