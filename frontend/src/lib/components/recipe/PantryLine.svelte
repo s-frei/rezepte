@@ -100,12 +100,14 @@
 </script>
 
 <!-- The lead icon stands first, where the long-name measure finds it.
+     The empty block at the end is as wide as the line and never as tall:
+     the measure watches it, since the names it drops change the line's own
+     height in the same pass, a "ResizeObserver loop" in WebKit.
      The separators are mustaches: Svelte trims a literal space at the edge
      of a block. -->
 <!-- eslint-disable svelte/no-useless-mustaches -->
 <span
 	bind:this={box}
-	bind:clientWidth={width}
 	{...rest}
 	class="block overflow-hidden text-caption text-text [hyphenate-limit-chars:auto_6_7] {lines === 2
 		? 'max-h-[2lh]'
@@ -114,6 +116,6 @@
 			items={items.slice(0, clamped.shown.length).map((item, i) => ({ ...item, long: long[i] }))}
 		/>{#if clamped.more > 0}{' '}<span class="font-semibold whitespace-nowrap text-text-muted"
 				>{m.pantry_more({ count: clamped.more })}</span
-			>{/if}{/if}</span
+			>{/if}{/if}<span bind:clientWidth={width} class="block"></span></span
 >
 <!-- eslint-enable svelte/no-useless-mustaches -->

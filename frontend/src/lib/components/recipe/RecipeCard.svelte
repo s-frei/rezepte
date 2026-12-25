@@ -321,29 +321,40 @@
 	function fitTags(line: HTMLElement) {
 		// Read, so the attachment runs again for a new set of tags.
 		void tags;
-		return watch(() => {
-			const showing = line.offsetParent !== null;
-			const widths = [...line.querySelectorAll<HTMLElement>('[data-tag]')].map(
-				(tag) => tag.offsetWidth
-			);
-			// The widest "+n" there can be, so the count never outgrows the
-			// room it was measured into.
-			const more = line.querySelector<HTMLElement>('[data-more-widest]')!.offsetWidth;
-			let used = 0;
-			let shown = 0;
-			for (const [i, width] of widths.entries()) {
-				const rest = i < widths.length - 1 ? more : 0;
-				if (used + width + rest > line.clientWidth) break;
-				used += width;
-				shown = i + 1;
-			}
-			return {
-				write: () => {
-					tagsShown = showing;
-					shownTags = shown;
+		// The marks move onto this line and make it narrower, so the title, as
+		// wide as the card's text, is watched in its place: a line the pass
+		// resizes at its own depth is a "ResizeObserver loop" in WebKit. A
+		// move attaches afresh and measures the line again.
+		void marksDown;
+		void tagsShown;
+		const card = line.closest('article')!;
+		return watch(
+			() => {
+				const showing = line.offsetParent !== null;
+				const widths = [...line.querySelectorAll<HTMLElement>('[data-tag]')].map(
+					(tag) => tag.offsetWidth
+				);
+				// The widest "+n" there can be, so the count never outgrows the
+				// room it was measured into.
+				const more = line.querySelector<HTMLElement>('[data-more-widest]')!.offsetWidth;
+				let used = 0;
+				let shown = 0;
+				for (const [i, width] of widths.entries()) {
+					const rest = i < widths.length - 1 ? more : 0;
+					if (used + width + rest > line.clientWidth) break;
+					used += width;
+					shown = i + 1;
 				}
-			};
-		}, line);
+				return {
+					write: () => {
+						tagsShown = showing;
+						shownTags = shown;
+					}
+				};
+			},
+			card.querySelector('h3'),
+			card.querySelector('[data-marks]')
+		);
 	}
 
 	// A card with neither time nor tags sets its marks beside the title, so
@@ -453,7 +464,8 @@
 
 	// Whether the marks leave the time's line (see the facts in `body`). The
 	// line's width does not depend on where the marks sit, so measuring them
-	// in either place cannot flip back and forth. The marks are watched too,
+	// in either place cannot flip back and forth. Its height does, so the
+	// title, as wide as the line, is watched in its place. The marks are too,
 	// since they grow on their own (a tasty count from 9 to 10); reading
 	// `marksDown` attaches afresh once they have moved, to watch them where
 	// they are now.
@@ -469,7 +481,8 @@
 		// line comes or goes: both make a new marks element to watch.
 		void marksDown;
 		void tagsShown;
-		const marks = line.closest('article')!.querySelector<HTMLElement>('[data-marks]');
+		const card = line.closest('article')!;
+		const marks = card.querySelector<HTMLElement>('[data-marks]');
 		return watch(
 			() => {
 				const time = line.querySelector<HTMLElement>('[data-time]')!.offsetWidth;
@@ -495,7 +508,7 @@
 					}
 				};
 			},
-			line,
+			card.querySelector('h3'),
 			marks
 		);
 	}
@@ -847,6 +860,8 @@
 	labelledby={titleId}
 	{rise}
 	{focused}
+	data-finds={hasFinds || undefined}
+	data-waiting={(photo && loaded !== recipe.coverImageId) || undefined}
 	class="flex origin-bottom flex-col overflow-hidden rounded-3xl shadow-card dark:shadow-none card-hover:shadow-lift dark:card-hover:shadow-none desk:rounded-4xl roomy:rounded-5xl {photo
 		? 'photo-card'
 		: tintFor(recipe.id)}"

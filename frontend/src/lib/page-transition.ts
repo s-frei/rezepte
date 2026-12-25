@@ -242,12 +242,18 @@ function transitionFor(navigation: OnNavigate, tapped: boolean): Promise<void> |
 		const art = el.querySelector<SVGElement>('[data-motif]');
 		radii.push(corners(el));
 		glide(el, art ? CLOTH : COVER);
+		// The card the photo leaves a hole in shows the waiting tint there.
+		const card = el.closest<HTMLElement>('[data-card]');
+		if (card) {
+			card.setAttribute('data-glide', '');
+			named.push(card);
+		}
 		if (!art) return;
 		drawn = true;
 		glide(art, ART);
 		// The text card's cloth has no ground of its own (the card wears the tint),
 		// so only the recipe page's cloth is pictured (app.css).
-		if (el.closest('[data-card]')) root.style.setProperty(`--cloth-${side}`, 'none');
+		if (card) root.style.setProperty(`--cloth-${side}`, 'none');
 	};
 
 	/**

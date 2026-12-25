@@ -338,6 +338,43 @@ test.describe('ingredient search', () => {
 			const last = cards.reduce((a, b) => (bottom(b) > bottom(a) ? b : a));
 			return last.querySelector('h3')!.textContent!.trim();
 		});
+	// The missing line drops the names it has no room for, which changes its
+	// own height: watched itself, WebKit reported a "ResizeObserver loop".
+	test(
+		'a new card width fits the missing lines without a ResizeObserver loop',
+		{ tag: ['@webkit-phone', '@mobile-only'] },
+		async ({ page }) => {
+			const token = await kitchen(page, undefined, [], tinyPng([200, 120, 40], 400, 300));
+			await page.emulateMedia({ reducedMotion: 'no-preference' });
+			await page.addInitScript(() => {
+				const w = window as unknown as { loops: number };
+				w.loops = 0;
+				window.addEventListener('error', (event) => {
+					if (event.message.includes('ResizeObserver loop')) w.loops++;
+				});
+			});
+			await page.goto(`/?tags=${token}&ingredients=Zwiebel`);
+			await expect.poll(() => columnCount(page)).toBe(2);
+			let turned = 0;
+			for (const [name, columns] of [
+				['Eine pro Reihe', 1],
+				['Zwei pro Reihe', 2],
+				['Eine pro Reihe', 1],
+				['Zwei pro Reihe', 2]
+			] as const) {
+				// The last two under a held card, which watched the results' height.
+				if (columns === 1 && turned++) {
+					await card(page, 'Kartoffelsalat').getByRole('button', { name: /fehl/ }).click();
+					await expect(page.getByRole('button', { name: 'Fertig' })).toBeVisible();
+				}
+				await page.getByRole('radio', { name }).filter({ visible: true }).click();
+				await expect.poll(() => columnCount(page), name).toBe(columns);
+				await frames(page, 3);
+			}
+			const loops = await page.evaluate(() => (window as unknown as { loops: number }).loops);
+			expect(loops).toBe(0);
+		}
+	);
 
 	// A held card keeps its column only as long as the columns are the same:
 	// kept over a new card size, the old columns left the new ones empty.
@@ -1123,6 +1160,40 @@ test.describe('ingredient search', () => {
 				expect(seen.some((c) => c.photo === photo && c.shorter > 10)).toBe(true);
 			}
 			expect(seen.filter((c) => c.bare !== 0)).toEqual([]);
+		}
+	);
+
+	// A rounded corner blends the card's ground into its edge: the photo's
+	// near-black one drew a line round the light block a search ends in.
+	test(
+		'no dark line runs round the corners under the finds of a photo card',
+		{ tag: ['@desktop-only', '@webkit-desktop'] },
+		async ({ page }) => {
+			const token = uniqueToken();
+			const recipe = await createRecipe(page, {
+				...loadFixture(1),
+				title: `Corner ${token}`,
+				tags: [token]
+			});
+			await uploadImage(page, recipe.id, tinyPng());
+			await page.emulateMedia({ colorScheme: 'light' });
+			await page.goto(`/?tags=${token}&ingredients=Salt`);
+			const box = card(page, `Corner ${token}`);
+			await expect(box.locator('[data-missing]')).toBeVisible();
+			const shot = await box.screenshot();
+			// The darkest pixel of the bottom-left corner, 0 to 255.
+			const darkest = await page.evaluate(
+				async (png) => {
+					const image = await createImageBitmap(await (await fetch(png)).blob());
+					const canvas = new OffscreenCanvas(12, 12);
+					const pen = canvas.getContext('2d')!;
+					pen.drawImage(image, 0, 12 - image.height);
+					const { data } = pen.getImageData(0, 0, 12, 12);
+					return Math.min(...data.filter((_, i) => i % 4 === 1));
+				},
+				`data:image/png;base64,${shot.toString('base64')}`
+			);
+			expect(darkest).toBeGreaterThan(200);
 		}
 	);
 

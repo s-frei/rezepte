@@ -107,6 +107,9 @@
 	const geometry = $derived(
 		ringed ? 'outline-1 outline-offset-2' : showImage && !ownGround ? RINGS[size] : undefined
 	);
+	// On a cover without a photo the pair's pale tone met a tint as pale:
+	// a corner mark stands in a ring of the card's paper there.
+	const paper = $derived(size === 'corner' && !scrim ? 'shadow-card ring-2 ring-surface' : '');
 	const ring = $derived(
 		geometry ? `${geometry} outline-solid ${userRingClass(person.color, inverse)}` : ''
 	);
@@ -122,7 +125,7 @@
 	aria-hidden="true"
 	class="relative flex shrink-0 items-center justify-center overflow-hidden rounded-full initial-centered font-display font-semibold {SIZES[
 		size
-	]} {colors} {ring} {extra}"
+	]} {colors} {ring} {paper} {extra}"
 >
 	<!--
 		At 20 px the letter needs a nudge: `items-center` centers the line box,

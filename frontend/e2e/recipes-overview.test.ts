@@ -1052,6 +1052,59 @@ test(
 	}
 );
 
+// A photo card's near-black ground showed as a line round the corners of the
+// light box that stands in for its photo.
+test(
+	'a photo card has no dark ground until its photo is there',
+	{ tag: '@webkit-phone' },
+	async ({ page }) => {
+		const token = uniqueToken();
+		const { id } = await createRecipe(page, { ...loadFixture(1), title: `Ground ${token}` });
+		await uploadImage(page, id, tinyPng([200, 120, 40], 400, 300));
+		let release = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		await page.route('**/images/**', async (route) => {
+			await held;
+			await route.continue();
+		});
+		await page.goto(`/?q=${token}`);
+		const tile = page.getByRole('main').getByRole('article');
+		await expect(tile).toHaveCount(1);
+		await expect(tile).toHaveCSS('background-image', 'none');
+		release();
+		await expect(tile).toHaveCSS('background-image', /gradient/);
+	}
+);
+
+// The marks move from the time's line to the tags' as the cards are first
+// measured. Only WebKit reports a loop between a card's own lines: in
+// Chromium the masonry's observers, higher up, hide it.
+test(
+	'marks that move to the tags line cause no ResizeObserver loop',
+	{ tag: '@webkit-phone' },
+	async ({ page }) => {
+		const token = uniqueToken();
+		for (let i = 0; i < 12; i++) {
+			const recipe = loadFixture(i);
+			const { id } = await createRecipe(page, { ...recipe, title: `${recipe.title} ${token}` });
+			if (i % 3 === 0) await uploadImage(page, id, tinyPng([200, 120, 40], 400, 300));
+		}
+		await page.addInitScript(() => {
+			const w = window as unknown as { loops: number };
+			w.loops = 0;
+			window.addEventListener('error', (event) => {
+				if (event.message.includes('ResizeObserver loop')) w.loops++;
+			});
+		});
+		await page.goto(`/?q=${token}`);
+		await expect(cards(page)).toHaveCount(12);
+		await page.evaluate(() => document.fonts.ready);
+		await frames(page, 6);
+		const loops = await page.evaluate(() => (window as unknown as { loops: number }).loops);
+		expect(loops).toBe(0);
+	}
+);
+
 // On a 320px phone the drawing is centered on the card and still stays 12px
 // clear of the star's disc: every shape's outline is sampled against it.
 test(

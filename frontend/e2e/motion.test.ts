@@ -441,6 +441,30 @@ test.describe('the overview', () => {
 		await expectNoNames(page);
 	});
 
+	// The photo leaves a hole in its card while it glides home.
+	test('the card a photo glides home to waits in the light tint', async ({ page }) => {
+		const token = uniqueToken();
+		const { id } = await createRecipe(page, { ...loadFixture(0), title: `Home ${token}` });
+		await uploadImage(page, id, tinyPng([200, 120, 40], 400, 300));
+		await page.goto(`/?q=${token}`);
+		const tile = page.getByRole('main').getByRole('article');
+		await expect(tile).toHaveCSS('background-image', /gradient/);
+		// Long enough to look at the card meanwhile.
+		await page.addStyleTag({
+			content: '::view-transition-group(recipe-cover) { animation-duration: 60s !important; }'
+		});
+		const n = await glideCount(page);
+		await tile.getByRole('link').click();
+		await readyGlide(page, n);
+		await page.evaluate(() => document.activeViewTransition?.skipTransition());
+		await glidesFinished(page, n);
+		await page.goBack();
+		await readyGlide(page, n + 1);
+		await expect(tile).toHaveCSS('background-image', 'none');
+		await page.evaluate(() => document.activeViewTransition?.skipTransition());
+		await expect(tile).toHaveCSS('background-image', /gradient/);
+	});
+
 	test.describe('on a phone', () => {
 		test.use(phone);
 

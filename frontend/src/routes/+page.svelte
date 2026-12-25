@@ -1282,7 +1282,7 @@
 	// the masonry placing it anew - the window scrolls by as much. Its place
 	// on the page is read after every move the masonry writes and every
 	// frame while anything may be moving: from a tap, a key, or a size change
-	// in the row or the results, until a second has passed quietly. A loop
+	// of the row or the window, until a second has passed quietly. A loop
 	// for the whole focus read the layout every frame for minutes (`holdPlace`).
 	$effect(() => {
 		const id = focusedId;
@@ -1297,9 +1297,11 @@
 		const moves = new MutationObserver(check);
 		const card = cardEl(id);
 		if (card) moves.observe(card, { attributes: true, attributeFilter: ['style'] });
+		// Not the results: the cards' own measures change their height in the
+		// pass that reports it, a "ResizeObserver loop" in Safari.
 		const sizes = new ResizeObserver(wake);
-		for (const el of [tickRow, results]) if (el) sizes.observe(el);
-		const events = ['pointerdown', 'click', 'keydown'] as const;
+		if (tickRow) sizes.observe(tickRow);
+		const events = ['pointerdown', 'click', 'keydown', 'resize'] as const;
 		for (const name of events) window.addEventListener(name, wake, { capture: true });
 		return () => {
 			stop();

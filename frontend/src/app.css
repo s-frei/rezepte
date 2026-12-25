@@ -1004,19 +1004,36 @@
 	   lighter than the shaded photo drew a light seam there. Below the photo
 	   the ground is one flat `--scrim-ground`, which the scrim's foot meets;
 	   no `background-blend-mode`, which Firefox drew as a light hairline along
-	   the rounded edge. The text box's glide stand-in
+	   the rounded edge. A card that ends in a search's light finds
+	   (`data-finds`) takes their color alone at its foot, past its corners:
+	   any dark layer there drew a line round them. The text box's glide stand-in
 	   (`data-scrim-stand-in`) paints that ground through the scrim's ramp as a
 	   mask, so the glide back shows no second color. A hairline drawn over
 	   the photo (`--card-edge`) keeps the card apart from the page: a tenth
 	   of the text color in light, so a pale photo does not melt into the
 	   page, the border in dark. */
 	.photo-card {
-		background-color: var(--scrim-ground);
-		background-image: linear-gradient(var(--color-lightbox), var(--color-lightbox));
+		--foot: 0px;
+		&[data-finds] {
+			--foot: 3rem;
+		}
+		background-image:
+			linear-gradient(var(--color-lightbox), var(--color-lightbox)),
+			linear-gradient(var(--scrim-ground), var(--scrim-ground)),
+			linear-gradient(var(--color-surface-elevated), var(--color-surface-elevated));
+		background-position: top, top, bottom;
 		background-size:
-			100% var(--lightbox-h, 100%),
-			100% 100%;
+			100% min(var(--lightbox-h, 100%), 100% - var(--foot)),
+			100% calc(100% - var(--foot)),
+			100% var(--foot);
 		background-repeat: no-repeat;
+		/* Without its photo the card is the light box that waits for it, and
+		   the dark ground drew a line round its corners too. While the photo
+		   glides home (`data-glide`, page-transition.ts) it stood there as a
+		   black box. */
+		&:is([data-waiting], [data-glide]) {
+			background: var(--color-skeleton);
+		}
 		--card-edge: color-mix(in srgb, var(--color-text) 10%, transparent);
 		@variant dark {
 			--card-edge: var(--color-border);

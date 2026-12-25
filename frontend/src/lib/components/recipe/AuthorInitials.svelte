@@ -75,24 +75,14 @@
 	24px on a phone card, 30px in the desktop card's look, 36px in the large size (`desk:`, not the
 	screen width: a phone showing one card per row shows the desktop card):
 	the star's and the tasty mark's size, with their edge too - the scrim's
-	cream hairline on a photo, the chips' hairline and shadow on a text
+	cream hairline on a photo, a ring of the card's paper on a text
 	card - so the three read as one set. The trigger's `::after` makes it 44px to hit on a
 	phone, as the star's does. -->
 {#snippet circles()}
-	<PersonMark
-		person={createdBy}
-		size="corner"
-		{scrim}
-		class={scrim ? '' : 'shadow-card ring-1 ring-border'}
-	/>
+	<PersonMark person={createdBy} size="corner" {scrim} />
 	{#if edited}
 		<span data-editor class="-ml-1.5 flex roomy:-ml-2 {authorOnly ? 'invisible absolute' : ''}">
-			<PersonMark
-				person={updatedBy}
-				size="corner"
-				{scrim}
-				class={scrim ? '' : 'shadow-card ring-1 ring-border'}
-			/>
+			<PersonMark person={updatedBy} size="corner" {scrim} />
 		</span>
 	{/if}
 	{#if fresh}
