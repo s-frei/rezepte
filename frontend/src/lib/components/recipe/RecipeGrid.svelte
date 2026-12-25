@@ -49,11 +49,27 @@
 	// layout afresh: the frozen one takes each card's height and column as
 	// they are now. The heights hold on the native path as well, which is
 	// what keeps it from moving a card; the columns are the fallback's own.
+	// The column count the cards were last placed for, kept across the two
+	// (a card size attaches afresh). Plain: nothing renders from it.
+	let placedFor = 0;
+	let wasFrozen = false;
 	function masonry(grid: HTMLElement) {
 		grid.dataset.size = cardSize.desktop;
 		grid.toggleAttribute('data-wide', cardSize.phone === 1);
-		const held = frozen ? hold(grid) : null;
+		const held = frozen ? heldColumns(grid) : null;
+		let settling = 0;
+		if (frozen && wasFrozen) {
+			// A new size under a held card: its lines still break anew in the
+			// next frame, and a height taken before that left the card too tall.
+			settling = requestAnimationFrame(() => {
+				settling = requestAnimationFrame(() => holdHeights(grid));
+			});
+		} else if (frozen) {
+			holdHeights(grid);
+		}
+		wasFrozen = frozen;
 		const release = () => {
+			cancelAnimationFrame(settling);
 			for (const card of held?.keys() ?? []) card.style.removeProperty('min-height');
 		};
 		if (CSS.supports('display', 'grid-lanes')) return release;
@@ -89,15 +105,21 @@
 			// tilted, and its box would be a few pixels taller.
 			const heights = cards.map((card) => Math.ceil(parseFloat(getComputedStyle(card).height)));
 			const bottoms = new Array<number>(columns).fill(0);
-			const places = held
-				? placeHeld(
-						cards.map((card) => held.get(card)?.column),
-						heights,
-						columns,
-						gap
-					)
-				: placeCards(heights, columns, gap);
+			// Another column count while a card is held places every card anew,
+			// and those columns hold from there: kept, the old ones left the new
+			// columns empty.
+			const places =
+				held && columns === placedFor
+					? placeHeld(
+							cards.map((card) => held.get(card)),
+							heights,
+							columns,
+							gap
+						)
+					: placeCards(heights, columns, gap);
+			placedFor = columns;
 			places.forEach(({ column, top }, i) => {
+				held?.set(cards[i], column);
 				cards[i].style.gridColumn = `${column + 1} / span 1`;
 				cards[i].style.top = `${top}px`;
 				bottoms[column] = top + heights[i];
@@ -154,16 +176,17 @@
 		};
 	}
 
-	/** Each card's height now, held as its minimum, and the column it stands in. */
-	function hold(grid: HTMLElement) {
+	/** Each card's height now, held as its minimum. */
+	function holdHeights(grid: HTMLElement) {
+		for (const card of [...grid.children] as HTMLElement[]) {
+			card.style.minHeight = `${Math.ceil(parseFloat(getComputedStyle(card).height))}px`;
+		}
+	}
+
+	/** The column each card stands in. A plain Map: nothing renders from it. */
+	function heldColumns(grid: HTMLElement) {
 		const cards = [...grid.children] as HTMLElement[];
-		// A plain Map: nothing renders from it.
-		return new Map(
-			cards.map((card) => {
-				card.style.minHeight = `${Math.ceil(parseFloat(getComputedStyle(card).height))}px`;
-				return [card, { column: (parseInt(card.style.gridColumn) || 1) - 1 }] as const;
-			})
-		);
+		return new Map(cards.map((card) => [card, (parseInt(card.style.gridColumn) || 1) - 1]));
 	}
 
 	/**

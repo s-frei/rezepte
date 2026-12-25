@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
 	cards,
+	columnCount,
 	createRecipe,
 	createUser,
 	frames,
@@ -242,12 +243,18 @@ test.describe('ingredient search', () => {
 	async function kitchen(
 		page: Page,
 		count = fixtureCount('de'),
-		extra: string[] = []
+		extra: string[] = [],
+		photo?: Buffer
 	): Promise<string> {
 		const token = uniqueToken();
 		for (let i = 0; i < count; i++) {
 			const recipe = loadFixture(i % fixtureCount('de'), 'de');
-			await createRecipe(page, { ...recipe, tags: [...recipe.tags, token, ...extra] });
+			const made = await createRecipe(page, {
+				...recipe,
+				tags: [...recipe.tags, token, ...extra]
+			});
+			// Every other one, so the grid holds photo and text cards.
+			if (photo && i % 2) await uploadImage(page, made.id, photo);
 		}
 		const username = `koch${token}`;
 		await createUser(page, { username, role: 'user', locale: 'de' });
@@ -331,6 +338,43 @@ test.describe('ingredient search', () => {
 			const last = cards.reduce((a, b) => (bottom(b) > bottom(a) ? b : a));
 			return last.querySelector('h3')!.textContent!.trim();
 		});
+
+	// A held card keeps its column only as long as the columns are the same:
+	// kept over a new card size, the old columns left the new ones empty.
+	test(
+		'a card size picked while a card is held fills every column',
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			const token = await kitchen(page);
+			await page.setViewportSize({ width: 1440, height: 900 });
+			await page.goto(`/?tags=${token}&ingredients=Zwiebel`);
+			await card(page, 'Kartoffelsalat').getByRole('button', { name: /fehl/ }).click();
+			await expect(page.getByRole('button', { name: 'Fertig' })).toBeVisible();
+			for (const [size, columns] of [
+				['Große Karten', 3],
+				['Kleine Karten', 5],
+				['Große Karten', 3]
+			] as const) {
+				await page.getByRole('radio', { name: size }).click();
+				await expect.poll(() => columnCount(page), size).toBe(columns);
+				// Held at a height of their own: taken before their lines had
+				// broken anew, it left a gap at their foot.
+				const spare = () =>
+					page.locator('main [data-card][style*="min-height"]').evaluateAll((all) =>
+						(all as HTMLElement[]).map((el) => {
+							const held = el.style.minHeight;
+							const { height } = el.getBoundingClientRect();
+							el.style.minHeight = '';
+							const own = el.getBoundingClientRect().height;
+							el.style.minHeight = held;
+							return Math.round(height - own);
+						})
+					);
+				await expect.poll(async () => (await spare()).length, size).toBeGreaterThan(0);
+				expect(Math.max(...(await spare())), size).toBeLessThanOrEqual(1);
+			}
+		}
+	);
 
 	// Ticking shortens the focused card and the ones around it; the masonry
 	// would move it to another column, a section above it would shrink. The
@@ -1031,6 +1075,154 @@ test.describe('ingredient search', () => {
 					return toast.y + toast.height;
 				})
 				.toBeLessThanOrEqual(nav.y);
+		}
+	);
+
+	// The grid holds every card's height while one is focused, and ticking
+	// shortens the missing lines: what stands last in a card grows to its
+	// foot, or a photo card's dark ground showed below as a black bar.
+	test(
+		'no card shows its ground under its last block while ticks shorten it',
+		{ tag: ['@desktop-only', '@webkit-desktop'] },
+		async ({ page }) => {
+			const token = await kitchen(page, undefined, [], tinyPng());
+			await page.setViewportSize({ width: 1440, height: 900 });
+			await page.goto(`/?tags=${token}&ingredients=Zwiebel`);
+			const sauerbraten = card(page, 'Sauerbraten');
+			await sauerbraten.getByRole('button', { name: /fehl/ }).click();
+			const open = page
+				.getByRole('group', { name: 'Fehlt bei Sauerbraten' })
+				.locator('button[aria-pressed="false"]')
+				.filter({ visible: true });
+			await expect(open.first()).toBeVisible();
+			for (let left = await open.count(); left > 0; left--) {
+				await open.first().click();
+				await expect(open).toHaveCount(left - 1);
+			}
+			await frames(page);
+			const seen = await page.locator('main article[data-card]').evaluateAll((all) =>
+				all.map((el) => {
+					const article = el as HTMLElement;
+					const last = [...article.children]
+						.filter((child) => getComputedStyle(child).position !== 'absolute')
+						.at(-1) as HTMLElement;
+					const bare = article.offsetHeight - last.offsetTop - last.offsetHeight;
+					const held = article.style.minHeight;
+					article.style.minHeight = '';
+					const own = article.offsetHeight;
+					article.style.minHeight = held;
+					return {
+						photo: article.classList.contains('photo-card'),
+						bare,
+						shorter: parseFloat(held) - own
+					};
+				})
+			);
+			// Both kinds have a card at least a line shorter than it is held.
+			for (const photo of [true, false]) {
+				expect(seen.some((c) => c.photo === photo && c.shorter > 10)).toBe(true);
+			}
+			expect(seen.filter((c) => c.bare !== 0)).toEqual([]);
+		}
+	);
+
+	// The re-sort's glide would move the cards under a reader on the way
+	// down to them.
+	test(
+		'a re-sort the ticks started waits for a scroll to rest',
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			const token = await kitchen(page);
+			await page.clock.install({ time: START });
+			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+			await expect(general(page).getByRole('button').first()).toBeVisible();
+			await page.clock.pauseAt(PAUSED);
+			let asked = 0;
+			page.on('request', (request) => {
+				if (new URL(request.url()).pathname === '/api/v1/recipes') asked++;
+			});
+			await pill(page, 'Salz').click();
+			await page.clock.runFor(850);
+			await page.evaluate(
+				() =>
+					new Promise<void>((done) => {
+						window.addEventListener('scroll', () => done(), { once: true });
+						window.scrollBy(0, 100);
+					})
+			);
+			await page.clock.runFor(100);
+			// Not `frames`: the paused clock holds those too. A request sent by
+			// now is reported before this answer.
+			await page.evaluate(() => {});
+			expect(asked).toBe(0);
+			await page.clock.runFor(400);
+			await expect.poll(() => asked).toBe(1);
+		}
+	);
+
+	// Asked for at rest, answered into a scroll that set in since.
+	test(
+		'a re-sort whose answer comes into a scroll waits for it to rest',
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			const token = await kitchen(page);
+			await page.clock.install({ time: START });
+			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+			await expect(general(page).getByRole('button').first()).toBeVisible();
+			await page.clock.pauseAt(PAUSED);
+			let release = () => {};
+			const held = new Promise<void>((resolve) => (release = resolve));
+			await page.route(
+				(url) => url.pathname === '/api/v1/recipes' && url.searchParams.has('have'),
+				async (route) => {
+					// Turned round, so the answer moves the cards whatever was ticked.
+					const body = await (await route.fetch()).json();
+					body.items.reverse();
+					await held;
+					await route.fulfill({ json: body });
+				}
+			);
+			const asked = page.waitForRequest((r) => r.url().includes('have='));
+			await pill(page, 'Salz').click();
+			await page.clock.runFor(RESORT_WAIT);
+			const answered = (await asked).response();
+			// On the page's own clock: when the scroll came, when the cards moved.
+			await page.evaluate(
+				() =>
+					new Promise<void>((done) => {
+						const w = window as unknown as { scrolled: number; sorted: number | null };
+						const order = () =>
+							[...document.querySelectorAll<HTMLElement>('main [data-card]')]
+								.map((el) => el.dataset.card)
+								.join();
+						const before = order();
+						w.sorted = null;
+						new MutationObserver(() => {
+							if (order() !== before) w.sorted ??= performance.now();
+						}).observe(document.querySelector('main')!, { childList: true, subtree: true });
+						window.addEventListener(
+							'scroll',
+							() => {
+								w.scrolled = performance.now();
+								done();
+							},
+							{ once: true }
+						);
+						window.scrollBy(0, 100);
+					})
+			);
+			release();
+			await (await answered)!.finished();
+			const waited = () =>
+				page.evaluate(() => {
+					const w = window as unknown as { scrolled: number; sorted: number | null };
+					return w.sorted === null ? null : w.sorted - w.scrolled;
+				});
+			await expect(async () => {
+				await page.clock.runFor(20);
+				expect(await waited()).not.toBeNull();
+			}).toPass({ intervals: [100] });
+			expect(await waited()).toBeGreaterThanOrEqual(200);
 		}
 	);
 

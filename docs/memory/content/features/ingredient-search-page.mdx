@@ -10,7 +10,7 @@ A reader taps a card's pantry stamp to tick only that card's missing ingredients
 - A held card's room is measured from the screen, never from the results' height ([Room](#room-below-a-held-card)).
 - Only a Chromium run shows a scroll-anchoring regression; WebKit has no scroll anchoring ([Frozen layout](#the-frozen-layout)).
 - `fetchPage` aborts any loading list, "Load more" too ([Re-sorting](#re-sorting)).
-- A freeze's `min-height` must go with the release, or cards keep empty space ([Frozen layout](#the-frozen-layout)).
+- A frozen card is taller than its content once ticked, so its last block must grow, or its dark ground shows as a bar ([Frozen layout](#the-frozen-layout)).
 
 </Callout>
 
@@ -18,7 +18,7 @@ A reader taps a card's pantry stamp to tick only that card's missing ingredients
 
 ### The focus
 
-**A card's stamp focuses the tick row on that card.** `focusedId` is view state, never in the URL. A phone scrolls the card under the plate's sticky foot, on until its missing line clears the bottom bar (`data-bottom-nav`). The stamp sits before the card's link in the document, so Tab meets it where the eye does. Activating it focuses the row's first pill (or "Done") and announces `ticks_focus_announce`.
+**A card's stamp focuses the tick row on that card.** `focusedId` is view state, never in the URL. A phone glides the card (`glideScroll`) under the plate's sticky foot, on until its missing line clears the bottom bar (`data-bottom-nav`). The stamp sits before the card's link in the document, so Tab meets it where the eye does. Activating it focuses the row's first pill (or "Done") and announces `ticks_focus_announce`.
 
 **Escape is "Done", and both hand focus back to the stamp** (`data-stamp`). `focusCard` reads the focus before the row changes, since "Done" leaves the document with the focused row.
 
@@ -30,13 +30,13 @@ A reader taps a card's pantry stamp to tick only that card's missing ingredients
 
 ### The frozen layout
 
-**While a card is focused nothing moves.** `frozen`, passed to every `RecipeGrid`, re-attaches the masonry so each card keeps its column and its height as `min-height`; the native `grid-lanes` path keeps heights only. `RecipeGrid` reads `frozen` inside its masonry attachment on purpose: the re-attach measures the cards at that moment. `frozen` is released in the update that shows the next list, so "Done" lets go inside the re-sort's glide. The foot is as tall as its own pills and reserves no room for the general row. The page holds the card wherever it can scroll; at the very top it cannot scroll up, so the list closes up under the foot to the section rhythm.
+**While a card is focused nothing moves.** `frozen`, passed to every `RecipeGrid`, re-attaches the masonry so each card keeps its column and its height as `min-height`; the native `grid-lanes` path keeps heights only. Another column count (a card size, the window) places every card anew and holds it there, a new size's heights two frames later, once the lines have settled. The card's last block (`grow`) fills what a shorter missing line leaves. `frozen` is released in the update that shows the next list, so "Done" lets go inside the re-sort's glide. The page holds the card wherever it can scroll; at the very top it cannot, so the list closes up under the foot to the section rhythm.
 
-**The page holds the card, the browser does not.** An `$effect` holds the focused card's place after every masonry `style` write. It also runs on animation frames while input or a size change may move the card, stopping after a second still (`holdPlace` in `frontend/src/lib/recipe/hold.ts`, unit-tested in `hold.test.ts`). While `frozen` the results carry `overflow-anchor: none`. Chromium's scroll anchoring would otherwise correct shifts `focusCard` already corrects, and scroll when a line rewraps inside a frozen card.
+**The page holds the card, the browser does not.** An `$effect` holds the focused card's place after every masonry `style` write. It also runs on animation frames while input or a size change may move the card, stopping after a second still (`holdPlace` in `frontend/src/lib/recipe/hold.ts`). A shift under half a pixel is a scroll's rounding and left alone. While `frozen` the results carry `overflow-anchor: none`. Chromium's scroll anchoring would otherwise correct shifts `focusCard` already corrects, and scroll when a line rewraps inside a frozen card.
 
 ### Re-sorting
 
-**A re-sort waits until the ticking stops.** Without a focused card, a quiet re-fetch runs a moment after the last tick: no skeleton, and the cards glide to their new places (`glide`).
+**A re-sort waits until the ticking stops and a scroll rests** (`resortIn`, and once more in `fetchList` when the answer is here), since its glide costs a long frame and moves the cards. Without a focused card, a quiet re-fetch runs a moment after the last tick: no skeleton, and the cards glide to their new places (`glide`).
 
 **Cards never glide under a tick or a focus.** A tick aborts a quiet re-fetch that is still under way. Focusing a card cancels a pending re-sort and aborts one in flight. `show` drops the answer of an aborted request whose glide was still waiting for a frame.
 

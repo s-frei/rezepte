@@ -452,6 +452,85 @@ test.describe('the overview', () => {
 			await expectSizeGlide(page, token, ['One per row', 'Two per row'], [1, 2]);
 		});
 
+		// The held card comes to sit under the stuck row: scrolled there in one
+		// frame, it was gone from under the finger.
+		test('a stamp glides its card up to the row', async ({ page }) => {
+			const token = uniqueToken();
+			for (let i = 0; i < 8; i++) {
+				const recipe = loadFixture((i % 5) + 1);
+				recipe.ingredientGroups[0].ingredients.push({
+					quantity: 1,
+					unit: null,
+					name: `${token}nut`,
+					note: null
+				});
+				await createRecipe(page, { ...recipe, title: `Stamp ${i} ${token}`, tags: [] });
+			}
+			await page.goto(`/?ingredients=${token}nut`);
+			await expect(cards(page)).toHaveCount(8);
+			const tile = page.getByRole('main').getByRole('article').nth(4);
+			const steps = await tile.evaluate(async (card) => {
+				window.scrollBy(0, card.getBoundingClientRect().top - 450);
+				await new Promise(requestAnimationFrame);
+				const tops = [card.getBoundingClientRect().top];
+				card.querySelector<HTMLElement>('[data-stamp]')!.click();
+				for (let still = 0; still < 20;) {
+					await new Promise(requestAnimationFrame);
+					const top = card.getBoundingClientRect().top;
+					still = tops.length > 1 && Math.abs(top - tops.at(-1)!) < 0.5 ? still + 1 : 0;
+					tops.push(top);
+				}
+				return tops;
+			});
+			const way = steps[0] - steps.at(-1)!;
+			expect(way).toBeGreaterThan(100);
+			const between = steps.filter((top) => top < steps[0] - 5 && top > steps.at(-1)! + 5);
+			expect(between.length, `${steps}`).toBeGreaterThan(1);
+			// Under the row, never past it.
+			expect(Math.min(...steps)).toBeGreaterThan(steps.at(-1)! - 1);
+		});
+
+		// The glide went on over the page the reader had left for.
+		test('a stamp stops scrolling once the page is left', async ({ page }) => {
+			const token = uniqueToken();
+			for (let i = 0; i < 8; i++) {
+				const recipe = loadFixture((i % 5) + 1);
+				recipe.ingredientGroups[0].ingredients.push({
+					quantity: 1,
+					unit: null,
+					name: `${token}nut`,
+					note: null
+				});
+				await createRecipe(page, { ...recipe, title: `Leave ${i} ${token}`, tags: [] });
+			}
+			await page.goto(`/?ingredients=${token}nut`);
+			await expect(cards(page)).toHaveCount(8);
+			// Long enough to leave in it.
+			await page.addStyleTag({ content: ':root { --duration-glide: 60s !important; }' });
+			await page
+				.getByRole('main')
+				.getByRole('article')
+				.nth(4)
+				.evaluate((card) => {
+					const w = window as unknown as { scrolls: number };
+					w.scrolls = 0;
+					const scrollBy = window.scrollBy.bind(window);
+					window.scrollBy = ((...at: [number, number]) => {
+						w.scrolls++;
+						scrollBy(...at);
+					}) as typeof window.scrollBy;
+					card.querySelector<HTMLElement>('[data-stamp]')!.click();
+				});
+			const scrolls = () => page.evaluate(() => (window as unknown as { scrolls: number }).scrolls);
+			await expect.poll(scrolls).toBeGreaterThan(2);
+			await page.evaluate(() => document.querySelector<HTMLElement>('a[href="/lists"]')!.click());
+			await expect(cards(page)).toHaveCount(0);
+			await page.evaluate(() => document.activeViewTransition?.skipTransition());
+			const left = await scrolls();
+			await frames(page, 5);
+			expect(await scrolls()).toBe(left);
+		});
+
 		// A back on a touch screen gets no glide, as its swipe draws its own
 		// slide; the app's back button draws none, so it keeps the glide.
 		test('the back button glides the cover home on a touch screen too', async ({ page }) => {
@@ -2104,6 +2183,8 @@ test.describe('ingredient search', () => {
 			.getByRole('button')
 			.first()
 			.click();
+		// The stamp glides the card up to the row (`glideScroll`).
+		await (await card(page, name).elementHandle())!.waitForElementState('stable');
 	}
 	/**
 	 * "Done", and the glide it lets the card go in, declared from where the

@@ -826,6 +826,9 @@
 	photo card is the photo: its title, facts and marks sit on a scrim over
 	the photo's lower part. A recipe without a photo is a cover in its tint,
 	a line drawing over a cloth above the title in the display face.
+	While the tick row works on a card, the grid holds every card's height
+	(`frozen`, RecipeGrid) as its missing line shrinks: the finds, or the
+	cloth, grow to the card's foot, or its dark ground showed as a bar.
 
 	The frame (`CardFrame`) lifts and tips the card on hover and rings it
 	on focus; the shadow deepens with the lift, and the `squiggle` line
@@ -844,7 +847,7 @@
 	labelledby={titleId}
 	{rise}
 	{focused}
-	class="origin-bottom overflow-hidden rounded-3xl shadow-card dark:shadow-none card-hover:shadow-lift dark:card-hover:shadow-none desk:rounded-4xl roomy:rounded-5xl {photo
+	class="flex origin-bottom flex-col overflow-hidden rounded-3xl shadow-card dark:shadow-none card-hover:shadow-lift dark:card-hover:shadow-none desk:rounded-4xl roomy:rounded-5xl {photo
 		? 'photo-card'
 		: tintFor(recipe.id)}"
 >
@@ -915,7 +918,7 @@
 			</div>
 		</div>
 		{#if hasFinds}
-			<div class="bg-surface-elevated px-3 pt-2 pb-3 desk:px-4 desk:pb-4">
+			<div class="grow bg-surface-elevated px-3 pt-2 pb-3 desk:px-4 desk:pb-4">
 				{@render findsBlock()}
 			</div>
 		{/if}
@@ -930,7 +933,7 @@
 		     size and a wide card does not grow a huge cup. A page change glides
 		     the whole cloth, as it does a photo, and slides the text in once
 		     it has landed (`data-cover-over`, page-transition.ts). -->
-		<div data-cover={recipe.slug} class="cloth soft {cloth}">
+		<div data-cover={recipe.slug} class="cloth soft grow {cloth}">
 			<div
 				class="cloth scallop {cloth} px-3 pt-11 pb-3.5 text-primary desk:px-14 desk:pb-2.5 {band}"
 			>

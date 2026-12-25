@@ -10,6 +10,8 @@ export const QUIET_FRAMES = 60;
 /**
  * Keeps a focused card where it is on screen: `read` gives its place on the
  * page, and every move of it scrolls the window by as much (`scrollBy`).
+ * A shift under half a pixel is the rounding of a scroll under way, and a
+ * scroll of the window by that much would stop the reader's own.
  * `check` reads it once; `wake` reads it every frame until it has stood
  * still for `QUIET_FRAMES` frames, then stops, so a focus left alone costs
  * no frames. `stop` cancels a frame still asked for.
@@ -24,7 +26,10 @@ export function holdPlace(
 	let quiet = 0;
 	const check = () => {
 		const now = read();
-		if (now !== null && y !== null && now !== y) scrollBy(now - y);
+		if (now !== null && y !== null) {
+			if (Math.abs(now - y) < 0.5) return;
+			scrollBy(now - y);
+		}
 		y = now;
 	};
 	const loop = () => {

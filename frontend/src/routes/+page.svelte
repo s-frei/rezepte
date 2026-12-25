@@ -740,6 +740,9 @@
 			const back = listed && restoreY !== null && Math.abs(restoreY - window.scrollY) > 1;
 			// The place counts from the plate as it ends.
 			if (back) await plateRest();
+			// A scroll may have set in while the answer was on its way.
+			while (quiet && animate && !anchor && scrolling())
+				await new Promise((rested) => setTimeout(rested, 200));
 			// Overtaken meanwhile: `restoreY` is the newer list's by now.
 			if (controller.signal.aborted) return;
 			// These come in by the dissolve of the layers.
@@ -1065,8 +1068,8 @@
 
 	/**
 	 * A tick shows on every card at once; the order follows from the
-	 * server 0.9 s after the last one, or on "Done" while a card is focused,
-	 * which stays where the reader looks.
+	 * server 0.9 s after the last one (`resortIn`), or on "Done" while a
+	 * card is focused, which stays where the reader looks.
 	 */
 	function setTicks(next: PantryItem[]) {
 		have = next;
@@ -1076,7 +1079,7 @@
 		// `focusedCard`, not `focusedId`: a focus whose card left the list
 		// holds nothing still, and the re-sort would never come.
 		if (focusedCard === undefined) {
-			resortTimer = setTimeout(() => void fetchPage(pageNum, false, true, { quiet: true }), 900);
+			resortIn(900);
 		}
 	}
 
@@ -1087,6 +1090,19 @@
 			abortController.abort();
 		}
 	}
+
+	let scrolledAt = -Infinity;
+	const scrolling = () => performance.now() - scrolledAt < 200;
+	/** Re-sorts after `wait` ms, or once a scroll under way has come to rest:
+	 * its glide would freeze a frame and move the cards under the reader.
+	 * `fetchList` looks once more when the answer is here. */
+	function resortIn(wait: number) {
+		resortTimer = setTimeout(() => {
+			if (scrolling()) resortIn(200);
+			else void fetchPage(pageNum, false, true, { quiet: true });
+		}, wait);
+	}
+
 	function toggleTick(item: PantryItem) {
 		setTicks(
 			have.some((t) => t.key === item.key)
@@ -1142,6 +1158,7 @@
 		const fromRow = toStamp || !!tickRow?.contains(document.activeElement);
 		const pinned = id ?? was;
 		if (pinned === null) return;
+		cancelAnimationFrame(scrollFrame);
 		const before = cardY(pinned);
 		reserve = Math.max(reserve, roomBelow(320));
 		if (id !== null) {
@@ -1192,7 +1209,7 @@
 			if (gap < 0 || (gap !== Infinity && phone.current)) {
 				reserve = Math.max(reserve, roomBelow(gap));
 				await tick();
-				window.scrollBy(0, gap);
+				glideScroll(gap);
 			}
 		} else if (was !== null) {
 			if (fromRow) {
@@ -1200,6 +1217,23 @@
 			}
 			void fetchPage(pageNum, false, true, { quiet: true, anchor: was });
 		}
+	}
+
+	let scrollFrame = 0;
+	/** Scrolls by `by` in the app's glide, in steps of its own, so what holds
+	 * the card's place meanwhile (`holdPlace`) adds to it. */
+	function glideScroll(by: number) {
+		const { duration, easing } = glidePace(document.documentElement);
+		const start = performance.now();
+		let done = 0;
+		const step = (now: number) => {
+			const t = duration ? Math.min(1, Math.max(0, (now - start) / duration)) : 1;
+			const at = t < 1 ? Math.round(by * easing(t)) : by;
+			window.scrollBy(0, at - done);
+			done = at;
+			if (t < 1) scrollFrame = requestAnimationFrame(step);
+		};
+		step(start);
 	}
 
 	/**
@@ -1824,6 +1858,7 @@
 			rowTags.abort();
 			clearTimeout(riseTimer);
 			clearTimeout(resortTimer);
+			cancelAnimationFrame(scrollFrame);
 		};
 	});
 </script>
@@ -1832,7 +1867,10 @@
 <svelte:window
 	onkeydown={handleKeydown}
 	onclick={takeClick}
-	onscroll={readStuck}
+	onscroll={() => {
+		scrolledAt = performance.now();
+		readStuck();
+	}}
 	onresize={readStuck}
 />
 

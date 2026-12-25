@@ -63,6 +63,24 @@ describe('holdPlace', () => {
 		expect(s.pending).toBe(0);
 	});
 
+	it('leaves a scroll alone whose rounding shifts the place by a hair', () => {
+		const s = scheduler();
+		let y = 100;
+		const scrolled: number[] = [];
+		const hold = holdPlace(
+			() => y,
+			(dy) => scrolled.push(dy),
+			s.frames
+		);
+		for (y of [100.005, 99.995, 100.3]) hold.check();
+		expect(scrolled).toEqual([]);
+		// Measured from where it stood, so small shifts still add up.
+		y = 100.6;
+		hold.check();
+		expect(scrolled).toHaveLength(1);
+		expect(scrolled[0]).toBeCloseTo(0.6);
+	});
+
 	it('wakes again after it went quiet, and stop cancels the frame', () => {
 		const s = scheduler();
 		const hold = holdPlace(
