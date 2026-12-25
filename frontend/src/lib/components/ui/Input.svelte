@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { Label } from 'bits-ui';
+	import X from '@lucide/svelte/icons/x';
 	import type { HTMLInputAttributes } from 'svelte/elements';
 	import { shownProblem } from '#lib/validation/check.js';
 	import type { FieldCopy } from '#lib/validation/messages.js';
@@ -20,6 +21,7 @@
 		hint,
 		prefix,
 		suffix,
+		clear,
 		aside,
 		required = false,
 		satisfied,
@@ -62,6 +64,8 @@
 		 * a breath, and not a pixel more - every one is taken from the value.
 		 */
 		suffix?: string;
+		/** A search's x while something is typed, by this name: it empties the field. */
+		clear?: string;
 		/** Small text or links at the end of the label's line ("set · remove"). */
 		aside?: Snippet;
 		/**
@@ -105,7 +109,7 @@
 
 	// The floating field keeps its own soft ring (see the styles below).
 	const classes = $derived(
-		`${floating ? 'h-14.5 border-border pt-5.5 pb-1.5 outline-none' : `h-11 transition focus-visible:outline-2 focus-visible:outline-offset-2 ${invalid ? 'field-invalid focus-visible:outline-destructive' : 'border-border focus-visible:outline-primary'}`} block w-full rounded-md border bg-surface-elevated px-4 text-input text-text placeholder:text-text-muted ${invalid ? 'focus:border-destructive' : ''} ${suffix ? 'pr-11' : ''} ${className}`
+		`${floating ? 'h-14.5 border-border pt-5.5 pb-1.5 outline-none' : `h-11 transition focus-visible:outline-2 focus-visible:outline-offset-2 ${invalid ? 'field-invalid focus-visible:outline-destructive' : 'border-border focus-visible:outline-primary'}`} block w-full rounded-md border bg-surface-elevated px-4 text-input text-text placeholder:text-text-muted ${invalid ? 'focus:border-destructive' : ''} ${suffix || (clear && value) ? 'pr-11' : ''} ${className}`
 	);
 
 	// Prefix and suffix are part of what the field means ("30" is 30 minutes,
@@ -211,6 +215,19 @@
 			>
 				{suffix}
 			</span>
+		{/if}
+		{#if clear && value && !rest.disabled}
+			<button
+				type="button"
+				aria-label={clear}
+				onclick={() => {
+					value = '';
+					document.getElementById(id)?.focus();
+				}}
+				class="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-md text-text-muted transition hover:text-text focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+			>
+				<X class="size-4" aria-hidden="true" />
+			</button>
 		{/if}
 		{#if rule?.maxLength !== undefined}
 			<LimitEdge {value} {rule} {id} />

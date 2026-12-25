@@ -1,0 +1,38 @@
+---
+title: Collection pages
+description: The opened collection with its header and cards, and the editor behind New and Edit
+---
+
+What the browser shows of one [collection](/features/collections): its page at `/collections/[slug]` and the editor at `/collections/new` and `/collections/[slug]/edit`. `/collections` alone redirects to the overview's collections. The rules, the members and the picture's files are on that page.
+
+## How it works
+
+### The editor
+
+**`CollectionForm.svelte` is the recipe editor's sibling, built from its parts** for `/collections/new` and `/collections/[slug]/edit`: `EditorRail`, `EditorBar`, `SaveBar`, `SectionTracker`, `leaveGuard`, `EditingSection` with `collectionPolicyCopy()`. The sections keep the recipe editor's order: basics, picture, contents, and the editing rights last. It holds a `Draft` (`#lib/collections/draft.ts`) and sends the whole document on Save; `editPolicy` only from someone who may set it. The edit route's loader redirects to the collection without `canEdit`.
+
+**"Add recipes" stands at both ends of the list**, since the one under it is far away once the list is long; an empty list has the one.
+
+**`CollectionRows.svelte` arranges the recipes on the editor's drag and drop** ([Drag and drop](/conventions/drag-and-drop)), with `RecipeOption` as the row. A recipe taken out leaves the draft at once; its Undo is a plain toast that puts it back into the draft, as nothing was sent, unless the collection is full by then. `withTakenOut` finds its place behind the row it followed, whichever Undo comes first.
+
+**`AddRecipesDialog.svelte` picks several** over `RecipeSearch` and only hands them to `onadd`, so any page may use it; it hands over only new ones that fit, also after an Undo while it is open. Its plain list leaves out what is in (`leftOut`, by `notInCollection` and `exclude` of `GET /recipes`) and starts with the picks (`tickedFirst`, as in the collection picker); a typed text finds everything. The picks outlive Escape, not "Cancel"; the editor says at the button that they are not added yet and scrolls that line into view.
+
+On a computer the title, search, list and a failure under it share one height, so the dialog never changes size; without a list its message stands right under the field.
+
+**`DeleteCollection.svelte` stands alone too**: it asks, deletes and leaves for the overview; `onleave` lets the editor drop its guard.
+
+**Save sends the document first, then the picture** (`pictureSteps`): a new file is uploaded and gets its point only when it is off center; a removed picture is deleted; a moved point is patched. A picture still being read counts as unsaved and Save waits for it. Of several picks the latest that can be read stays. One that cannot be read says so and stops a Save waiting for it; the next Save waits for the pick before it. The form is `inert` during a save and the Undos go, so no change is lost. The crop dialog only fills the draft, so its button says "Apply" (`copy.apply`).
+
+**A failed step keeps the editor open with only the picture unsaved and says so**; the form takes over what the service made of the texts and recipes. A new collection's URL then becomes its edit URL by a shallow `replaceState`, which keeps the form, so the next Save updates instead of creating a second one. Back or forward onto that entry still mounts `/collections/new`, which sees `page.shallow` and moves on to the edit route.
+
+## Why it is this way
+
+**The editor holds a draft and saves on a button, like the recipe's.** A row moved or taken out by mistake costs nothing before Save, and one `PUT` of the whole document keeps members and order in step.
+
+## Rejected
+
+- **A page number in the URL for "Load more".** The history entry's `snapshot` brings the place back, and a shared link should open at the top.
+
+## Limits
+
+- The last Save wins: two people editing one collection get no warning, as in the recipe editor.

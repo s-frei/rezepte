@@ -37,7 +37,7 @@ description: What each color, type, radius and shadow token is for, the AI and t
 | `switch-off` | a `Switch`'s track while off; mixed from `text-muted` and `border` to clear 3:1 on every ground in both themes, where `border` alone is 1.4:1 |
 | `inverse` / `-foreground` / `-muted` | something laid over the page that has to invert with the theme: toasts, active filter chips, the author popover |
 | `handle` | drop slots, inactive icons, scrollbar thumbs, the cancel ring |
-| `tint-1` to `tint-3` | placeholder tiles for a recipe without a photo |
+| `tint-1` to `tint-3` | placeholders of a recipe without a photo and a collection without a picture |
 | `lightbox` / `-foreground` / `-primary` | the lightbox and marks set on a photo; theme-independent, since it sits behind a photo, not the page. On it `primary` is below 3:1, so a mark takes `lightbox-primary` |
 | `photo-ink` | the cream a photo card's marks are set in (`.photo-chip`, `.photo-disc`); theme-independent like the lightbox |
 | `overlay` | the scrim behind dialogs and sheets; black in dark, or a sheet and a dialog read as the page around them |
@@ -82,7 +82,7 @@ description: What each color, type, radius and shadow token is for, the AI and t
 
 **Liftable cards on the page ground carry `shadow-card`** (`ListCard`, `PlanCard`, `PlanEntryCard`, `DayRow`, `AddItemCard`, banners); a page-body panel, the page's own sheet of paper, is flat (`SettingsCard`, `IngredientList`, `ShareCard`).
 
-**`shadow-cta` is a screen's one call to action**: the overview's New recipe, the empty lists' create, the cook-mode start, the bottom bar's "+" and a chosen segment or tile. Never a page head's or a dialog's primary, and none in dark.
+**`shadow-cta` is a screen's one call to action**: an empty page's create button, the cook-mode start, the bottom bar's "+" and a chosen segment or tile. Never a page head's or a dialog's primary, and none in dark.
 
 **A recessed row uses `inset-shadow-hole`; Tailwind's own `shadow-inner` and every default Tailwind shadow are not allowed.** They are black-based and read as a smudge on the warm grounds.
 

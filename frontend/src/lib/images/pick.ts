@@ -23,9 +23,10 @@ export function acceptFiles(files: File[], room: number, limitMessage: string): 
 /**
  * What went wrong with an upload, in the user's terms: what the refusal's
  * code says (too small, too many pixels, too large a file, not a photo
- * format, unreadable), never the status alone.
+ * format, unreadable), never the status alone. `forbidden` is what a lock
+ * says for another thing than a recipe (`refusalOr`).
  */
-export function uploadErrorMessage(error: unknown): string {
+export function uploadErrorMessage(error: unknown, forbidden?: string): string {
 	if (error instanceof ApiError) {
 		const first = error.errors[0];
 		// The two the browser's own pre-check words, in the same words.
@@ -40,5 +41,5 @@ export function uploadErrorMessage(error: unknown): string {
 		const said = uploadRefusal(first);
 		if (said) return said;
 	}
-	return refusalOr(error, m.images_upload_error());
+	return refusalOr(error, m.images_upload_error(), forbidden);
 }

@@ -718,6 +718,28 @@
 		var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
 
+/*
+ * A control drawn smaller than a finger: it reaches 44px each way through
+ * an unseen `::after`, on a phone and under any finger. It sets `relative`,
+ * and a control with an `::after` of its own cannot take it.
+ */
+@utility tap-44 {
+	position: relative;
+	&::after {
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		width: max(100%, 44px);
+		height: 44px;
+		translate: -50% -50%;
+	}
+	@media (width < 48rem) or (pointer: coarse) {
+		&::after {
+			content: '';
+		}
+	}
+}
+
 @utility hover-tint {
 	@media (hover: hover) {
 		&:hover:not(:disabled, [aria-disabled='true']) {
@@ -849,6 +871,38 @@
 		@media print {
 			animation: none;
 		}
+	}
+}
+
+/*
+ * A scrolling list's fades (`listFade` in `#lib/ui/list-fade.ts`): always at
+ * its foot, and at its top as the first 24px scroll out of sight, where
+ * scroll-driven animations exist.
+ */
+@property --list-fade-top {
+	syntax: '<length>';
+	initial-value: 0px;
+	inherits: false;
+}
+
+@keyframes list-fade-top {
+	to {
+		--list-fade-top: 1.5rem;
+	}
+}
+
+@utility list-fade {
+	mask-image: linear-gradient(
+		to bottom,
+		transparent,
+		black var(--list-fade-top),
+		black calc(100% - 2.5rem),
+		transparent
+	);
+	@supports (animation-timeline: scroll()) {
+		animation: list-fade-top linear both;
+		animation-timeline: scroll(self);
+		animation-range: 0 1.5rem;
 	}
 }
 

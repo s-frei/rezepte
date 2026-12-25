@@ -14,6 +14,7 @@ import {
 import type { Editor } from '@tiptap/core';
 // Type-only, so the relative hop into `src` is erased at runtime and the e2e
 // suite still speaks the same contract as the app.
+import type { Collection, CollectionInput } from '../src/lib/api/collections';
 import type { Image, Recipe, RecipeInput } from '../src/lib/api/recipes';
 import type { UserAccount } from '../src/lib/api/users';
 
@@ -302,6 +303,29 @@ export async function holdFonts(page: Page): Promise<() => void> {
 		await route.continue();
 	});
 	return release;
+}
+
+/** Creates a collection through the API, as whoever `page` is signed in as, like `createRecipe`. */
+export async function createCollection(
+	page: Page,
+	input: Partial<CollectionInput> & { title: string }
+): Promise<Collection> {
+	const response = await page.request.post('/api/v1/collections', {
+		data: { description: '', recipeIds: [], ...input }
+	});
+	expect(
+		response.ok(),
+		`POST /api/v1/collections failed: ${response.status()} ${await response.text()}`
+	).toBeTruthy();
+	return (await response.json()) as Collection;
+}
+
+/** The overview stands in its collections scope, `card`'s collection listed. */
+export async function expectCollectionsScope(page: Page, card: Collection) {
+	await expect(page.getByRole('radio', { name: 'Collections' })).toBeChecked();
+	await expect(page.locator('main .collection-card').filter({ hasText: card.title })).toBeVisible();
+	// The list is here, and its own write to the address has kept the scope.
+	await expect(page).toHaveURL('/?scope=collections');
 }
 
 /** Stars a recipe through the API, as whoever `page` is signed in as. A
@@ -1091,3 +1115,11 @@ export async function columnCount(page: Page) {
 
 /** The editor's photo tiles, in their order. */
 export const tiles = (page: Page) => page.locator('#editor-section-images li[data-sortable-key]');
+
+/** Gives a collection a picture of its own. */
+export async function setCollectionPicture(page: Page, id: string) {
+	const response = await page.request.put(`/api/v1/collections/${id}/picture`, {
+		multipart: { file: { name: 'p.png', mimeType: 'image/png', buffer: tinyPng() } }
+	});
+	expect(response.ok(), await response.text()).toBeTruthy();
+}

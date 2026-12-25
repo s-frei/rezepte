@@ -2,11 +2,11 @@
 const TINTS = ['bg-tint-1', 'bg-tint-2', 'bg-tint-3'];
 
 /**
- * Deterministically maps a recipe id to the background class of one of the
+ * Deterministically maps a recipe's or a collection's id to the background class of one of the
  * three placeholder tint tokens (`tint-1` / `tint-2` / `tint-3`).
  *
- * Used to give a recipe without a cover photo a stable background color
- * (the same id always renders in the same tint), while spreading recipes
+ * Used to give one without a picture a stable background color (the same
+ * id always renders in the same tint), while spreading them
  * roughly evenly across the three tones. The hash itself has no meaning
  * beyond that - it's not a content fingerprint.
  */

@@ -133,6 +133,8 @@ export const NAV_PLACES: Record<string, NavPlace | null> = {
 	'/': 'recipes',
 	// Share → Rezepte lands here and moves on to the overview at once.
 	'/import': 'recipes',
+	// An opened collection is one of the overview's.
+	'/collections/[slug]': 'recipes',
 	'/lists': 'lists',
 	'/lists/new': 'lists',
 	'/lists/[id]': 'lists',
@@ -150,6 +152,8 @@ export const NAV_PLACES: Record<string, NavPlace | null> = {
 	'/settings/transfer': 'you',
 	'/settings/users': 'you',
 	'/settings/users/[username]': 'you',
+	'/collections/new': null,
+	'/collections/[slug]/edit': null,
 	'/recipes/new': null,
 	'/recipes/[slug]': null,
 	'/recipes/[slug]/edit': null,

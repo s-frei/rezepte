@@ -4,8 +4,9 @@
 	let {
 		checked = $bindable(false),
 		label,
+		describedby,
 		disabled = false
-	}: { checked?: boolean; label: string; disabled?: boolean } = $props();
+	}: { checked?: boolean; label: string; describedby?: string; disabled?: boolean } = $props();
 
 	// The tick draws itself only when this box was clicked: a box that loads
 	// checked, or that "select all" checks, shows it at once.
@@ -18,6 +19,7 @@
 	bind:checked
 	{disabled}
 	aria-label={label}
+	aria-describedby={describedby}
 	onCheckedChange={() => (picked = true)}
 	class="tap-44 flex size-5 shrink-0 items-center justify-center rounded-word border-[1.5px] border-text-muted bg-surface-elevated transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-40 data-[state=checked]:border-primary data-[state=checked]:bg-primary"
 >
