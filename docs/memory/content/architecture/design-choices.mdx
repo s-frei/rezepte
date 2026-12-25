@@ -17,7 +17,9 @@ This page owns the controls that pick a value or flip a setting. Buttons, hover,
 
 ## One of a few, one of many
 
-**One of a few values is a `SegmentedControl`, one of many a `Select`.** A setting's value (theme, an import's source) is the raised `primary` pill. The `view` prop is the flat `accent` pill of the bars' current item, unringed, their "you are here": `PlaceSwitch` sets it, and `ViewSwitch` and `CardSizeControl` draw the same pill by hand on a `rounded-md` track. `track="surface"` is the bolder track for a choice a whole sheet hangs on. Labels never truncate: the track wraps. `disabled` is `aria-disabled` plus Bits UI's `readonly`, so the checked segment stays focusable, and `size="sm"` is every `SettingsRow` control's height.
+**One of a few values is a `SegmentedControl`, one of many a `Select`.** A setting's value (theme, an import's source) is the raised `primary` pill. The `view` prop is the flat `accent` pill of the bars' current item, unringed, their "you are here": `PlaceSwitch` sets it, and `ViewSwitch` draws the same pill by hand on a `rounded-md` track. `CardSizeControl` draws the setting's raised neutral thumb on a sunken pill track. `track="surface"` is the bolder track for a choice a whole sheet hangs on. Labels never truncate: the track wraps. `disabled` is `aria-disabled` plus Bits UI's `readonly`, so the checked segment stays focusable, and `size="sm"` is every `SettingsRow` control's height.
+
+**The checked segment holds the pill, so nothing is measured until a pick glides it**: a measure per resize would lay the overview out once more (`e2e/overview-cost.test.ts`). `size="sm"` on a surface track is the search plate's cell, its pill hairlined like the card size's thumb beside it.
 
 ## What marks the chosen option
 

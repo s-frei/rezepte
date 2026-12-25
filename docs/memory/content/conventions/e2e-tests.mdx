@@ -38,7 +38,7 @@ description: What a Playwright test checks, how it waits, signs in and picks its
 | a step that runs long | split the test at a scenario boundary, one test per case instead of a loop | a longer timeout hides the cost |
 | a slow thing the app does | the config's budgets, or a constant from `helpers.ts` that names it (`OCR`, `MAIL`, `TOAST`, `DRAW`) | a number at the call site hides why, and a budget below the default fails a loaded runner |
 
-**`frames(page, n = 2)` resolves after `n` animation frames inside the page**, so it is bound to frames, not time, and legal only after a handled signal.
+**`frames(page, n = 2)` resolves after `n` animation frames inside the page**, so it is bound to frames, not time, and legal only after a handled signal. A state of a few frames is waited for inside the page with `window.until(look, what)` (`installUntil`), which also looks at every change of the document and names what never came; `stretch` in `motion.test.ts` makes a motion last a minute.
 
 **One zone and one instant per test.** The config's `timezoneId` and the `TZ` that `mise/tasks/e2e.sh` exports are both `UTC`, so a laptop renders dates as CI does. A test that pins the page clock builds every date it stubs or asserts from that one instant (`const now = …`, `daysAgo(n, now)`), never from a second `Date`, and none at module level.
 

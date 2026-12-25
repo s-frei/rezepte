@@ -51,8 +51,17 @@ export function shownSort(sort: Sort, searching: boolean): Sort {
 	return sort === serverSort(DEFAULT_SORT, searching) ? DEFAULT_SORT : sort;
 }
 
+/** What the overview lists: recipes, or collections searched by title and description. */
+export type Scope = 'recipes' | 'collections';
+
 /** Overview list state that round-trips through the page's URL query string. */
 export type ListQuery = {
+	/**
+	 * What the grid lists, `'recipes'` unless `scope=collections`. The other
+	 * filters stay in the URL in the collections scope, unapplied, so
+	 * switching back finds them as they were.
+	 */
+	scope: Scope;
 	q: string;
 	tags: string[];
 	/** Ingredient chips: recipes are ranked by how many of them they use. */
@@ -133,9 +142,12 @@ function names(list: string[], skip: Set<string> = new Set()): string[] {
  * that narrower type, and this is what lets `parseListQuery` hand it
  * `searchParams.get('sort') ?? ''` straight through without a cast.
  */
-function normalize(state: Omit<ListQuery, 'sort'> & { sort: string }): ListQuery {
+function normalize(
+	state: Omit<ListQuery, 'sort' | 'scope'> & { sort: string; scope?: string }
+): ListQuery {
 	const ingredients = names(state.ingredients).slice(0, MAX_CHIPS);
 	return {
+		scope: state.scope === 'collections' ? 'collections' : 'recipes',
 		q: state.q.trim(),
 		tags: state.tags.map((tag) => normalizeTag(tag)).filter((tag) => tag.length > 0),
 		ingredients,
@@ -157,6 +169,7 @@ function normalize(state: Omit<ListQuery, 'sort'> & { sort: string }): ListQuery
  */
 export function parseListQuery(url: ReadonlyURL): ListQuery {
 	return normalize({
+		scope: url.searchParams.get('scope') ?? '',
 		q: url.searchParams.get('q') ?? '',
 		tags: (url.searchParams.get('tags') ?? '').split(','),
 		// Number(null) and Number('') are 0, Number('abc') is NaN - all of
@@ -175,14 +188,17 @@ export function parseListQuery(url: ReadonlyURL): ListQuery {
 
 /**
  * Serializes list state into a URL query string (no leading `?`), omitting
- * fields at their default value and keeping a stable `q`, `tags`,
+ * fields at their default value and keeping a stable `scope`, `q`, `tags`,
  * `ingredients`, `have`, `maxMinutes`, `favorites`, `author`, `sort`, `page` order so the
  * resulting URL is predictable and diff-friendly.
  */
 export function buildListQuery(state: ListQuery): string {
-	const { q, tags, ingredients, have, maxMinutes, favorites, author, sort, page } =
+	const { scope, q, tags, ingredients, have, maxMinutes, favorites, author, sort, page } =
 		normalize(state);
 	const params = new URLSearchParams();
+	if (scope === 'collections') {
+		params.set('scope', scope);
+	}
 	if (q) {
 		params.set('q', q);
 	}

@@ -4,7 +4,7 @@
 	import { scrollFades } from '#lib/ui/scroll-fades.svelte.js';
 
 	// The one quiet notice for an AI that gave nothing, did not answer or is
-	// busy: the accent's sand, an icon, a title, the way on and optional
+	// busy, and for a list that failed over older cards: the accent's sand, an icon, a title, the way on and optional
 	// actions. Calm by its look; `alert` turns only the icon red, for a real
 	// failure. A `role` goes on the words alone, never the actions; a live
 	// region that must exist before its words stays the caller's, around
@@ -71,7 +71,7 @@
 	</div>
 {/snippet}
 
-<!-- `data-notice`: the tests find every AI notice by it, one component. -->
+<!-- `data-notice`: the tests find every notice by it, one component. -->
 <div
 	{...rest}
 	data-notice

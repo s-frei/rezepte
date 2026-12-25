@@ -100,7 +100,8 @@ export default defineConfig({
 		{
 			name: 'webkit-masonry',
 			use: iPhone,
-			testMatch: /(recipes-overview|ingredient-search|overview-cost)\.test\.ts/,
+			testMatch:
+				/(recipes-overview|collections-overview|ingredient-search|overview-cost)\.test\.ts/,
 			grep: /@webkit-phone/,
 			testIgnore: MOTION
 		},

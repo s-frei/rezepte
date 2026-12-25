@@ -839,6 +839,44 @@ test(
 	}
 );
 
+test('a collection offers a new collection, and Recipes leads home to the recipes', async ({
+	page,
+	isMobile
+}) => {
+	const token = uniqueToken();
+	const made = await recipes(page, token, 6);
+	const collection = await createCollection(page, {
+		title: `Bar ${token}`,
+		recipeIds: made.map((r) => r.id)
+	});
+	const chosen = page.getByRole('radio', { name: 'Recipes', checked: true });
+	await open(page, collection.slug, collection.title);
+	if (!isMobile) {
+		const bar = page.getByRole('banner');
+		await expect(bar.getByRole('button', { name: 'Import' })).toBeVisible();
+		await expect(bar.getByRole('link', { name: 'New recipe' })).toHaveCount(0);
+		await expect(bar.getByRole('link', { name: 'New collection' })).toHaveAttribute(
+			'href',
+			'/collections/new'
+		);
+		await bar.getByRole('link', { name: 'Rezepte' }).click();
+		await expect(page).toHaveURL('/');
+		await expect(chosen).toBeVisible();
+		await expect(bar.getByRole('link', { name: 'New recipe' })).toBeVisible();
+		await page.goBack();
+		await expect(page.getByRole('heading', { level: 1, name: collection.title })).toBeVisible();
+	}
+	// Also from further down, where the overview's own tap only scrolls up.
+	await expect(cards(page)).toHaveCount(6);
+	await page.evaluate(() => scrollTo(0, 300));
+	await page
+		.getByRole('navigation', { name: 'Main' })
+		.getByRole('link', { name: 'Recipes' })
+		.click();
+	await expect(page).toHaveURL('/');
+	await expect(chosen).toBeVisible();
+});
+
 test('leaving while recipes are added stops the rest', async ({ page }) => {
 	const token = uniqueToken();
 	const picks = await recipes(page, token, 3);

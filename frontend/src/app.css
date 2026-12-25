@@ -204,6 +204,24 @@
 	--drop-shadow-lift: 0 10px 12px rgb(80 50 20 / 0.24);
 	/* The mascot standing small on paper (the login sheet's header). */
 	--drop-shadow-figure: 0 3px 4px rgb(43 33 24 / 0.22);
+	/* `shadow-card` for a card of two boxes, the collection card and its
+	   tab, each casting its own behind both. */
+	--tabbed-shadow: 0 6px 20px rgb(80 50 20 / 0.13);
+	--tabbed-edge: transparent;
+	/* The collection card's band: the box's inside under the paper. The
+	   paper's edge casts a short shadow into it and the tone settles
+	   towards its foot (tray); the recipes stand in it as small raised
+	   tiles (tile). In dark, light draws the step: a lip of light under the
+	   paper's edge, a deeper shadow, and tiles with a lit top edge (lit). */
+	--color-tray: var(--color-accent);
+	--inset-shadow-tray:
+		inset 0 6px 7px -5px rgb(80 50 20 / 0.24), inset 0 -20px 22px -16px rgb(80 50 20 / 0.11);
+	--inset-shadow-tray-dark:
+		inset 0 1px 0 rgb(255 236 210 / 0.07), inset 0 9px 10px -6px rgb(0 0 0 / 0.7),
+		inset 0 30px 30px -24px rgb(0 0 0 / 0.35);
+	--inset-shadow-lit: inset 0 1px 0 rgb(255 236 210 / 0.14);
+	--shadow-tile: 0 1px 1px rgb(80 50 20 / 0.14), 0 2px 5px -1px rgb(80 50 20 / 0.16);
+	--shadow-tile-dark: 0 1px 1px rgb(0 0 0 / 0.5), 0 4px 10px -2px rgb(0 0 0 / 0.6);
 
 	/* Overshoots and settles back - a card that springs up when picked. */
 	--ease-spring: cubic-bezier(0.3, 1.4, 0.5, 1);
@@ -406,6 +424,7 @@
 	--text-placeholder-lg: 120px;
 	/* An empty state's title (`EmptyState`, `NoteEmptyState` from md). */
 	--text-empty-title: 26px;
+	--text-empty-title--line-height: 1.1;
 	/* The pass-on ticket's recipe title and the figure on its stub. */
 	--text-ticket-title: 18px;
 	--text-ticket-figure: 28px;
@@ -472,6 +491,7 @@
 	--color-primary: #d97a2b;
 	--color-primary-foreground: #1c1612;
 	--color-accent: #3f2f1e;
+	--color-tray: color-mix(in srgb, var(--color-background) 45%, var(--color-surface));
 	--color-accent-foreground: #f0c391;
 	--color-destructive: #e86f58;
 	--color-destructive-foreground: #1c1612;
@@ -515,6 +535,9 @@
 	--color-ai-4: #79a89c;
 	--color-ai-5: #d4ab5a;
 	--shadow-card: none;
+	/* No shadow: a tabbed card's whole silhouette keeps a 1px edge. */
+	--tabbed-shadow: 0 0 0 1px var(--color-border);
+	--tabbed-edge: var(--color-border);
 	--shadow-cover: none;
 	--cta-lift: none;
 	--image-squiggle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%25' height='6'%3E%3Cpattern id='w' width='12' height='6' patternUnits='userSpaceOnUse'%3E%3Cpath d='M0 3 Q3 0.6 6 3 T12 3' fill='none' stroke='%23d97a2b' stroke-width='1.6' stroke-linecap='round'/%3E%3C/pattern%3E%3Crect width='100%25' height='6' fill='url(%23w)'/%3E%3C/svg%3E");
@@ -544,6 +567,7 @@
 		--color-primary: #d97a2b;
 		--color-primary-foreground: #1c1612;
 		--color-accent: #3f2f1e;
+		--color-tray: color-mix(in srgb, var(--color-background) 45%, var(--color-surface));
 		--color-accent-foreground: #f0c391;
 		--color-destructive: #e86f58;
 		--color-destructive-foreground: #1c1612;
@@ -587,6 +611,9 @@
 		--color-ai-4: #79a89c;
 		--color-ai-5: #d4ab5a;
 		--shadow-card: none;
+		/* No shadow: a tabbed card's whole silhouette keeps a 1px edge. */
+		--tabbed-shadow: 0 0 0 1px var(--color-border);
+		--tabbed-edge: var(--color-border);
 		--shadow-cover: none;
 		--cta-lift: none;
 		--image-squiggle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%25' height='6'%3E%3Cpattern id='w' width='12' height='6' patternUnits='userSpaceOnUse'%3E%3Cpath d='M0 3 Q3 0.6 6 3 T12 3' fill='none' stroke='%23d97a2b' stroke-width='1.6' stroke-linecap='round'/%3E%3C/pattern%3E%3Crect width='100%25' height='6' fill='url(%23w)'/%3E%3C/svg%3E");
@@ -1928,6 +1955,18 @@ body {
 @utility clamp-descenders {
 	padding-bottom: 0.08em;
 	margin-bottom: -0.08em;
+}
+
+/*
+ * A clamped title or caption in tight leading (the collection card's).
+ * Its clip, the clamp's overflow, is the line boxes, which tight leading
+ * makes shorter than the face's ink: the umlauts of the first line and the
+ * descenders of the last reach past it. Room on both sides, given back by
+ * the margins, so the layout and its measured gaps stay.
+ */
+@utility clamp-ink {
+	padding-block: 0.16em;
+	margin-block: -0.16em;
 }
 
 /*

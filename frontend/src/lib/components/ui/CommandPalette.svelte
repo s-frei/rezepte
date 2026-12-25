@@ -4,27 +4,67 @@
 	import type { ResolvedPathname } from '$app/types';
 	import { Command, Dialog } from 'bits-ui';
 	import Import from '@lucide/svelte/icons/import';
+	import LibraryBig from '@lucide/svelte/icons/library-big';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Search from '@lucide/svelte/icons/search';
 	import Settings from '@lucide/svelte/icons/settings';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { fly, scale } from 'svelte/transition';
 	import Overlay from './Overlay.svelte';
+	import CollectionCover from '#lib/components/collections/CollectionCover.svelte';
+	import RecipeThumb, { coverOf } from '#lib/components/recipe/RecipeThumb.svelte';
 	import FindParts from '#lib/components/recipe/FindParts.svelte';
-	import { listRecipes, type RecipeCard } from '#lib/api/recipes.js';
-	import { objectFocus } from '#lib/images/focus.js';
+	import { listCollections, type CollectionCard } from '#lib/api/collections.js';
+	import { recipesCount } from '#lib/collections/counts.js';
+	import { LiveSearch } from '#lib/live-search.svelte.js';
+	import { RecipeSearch } from '#lib/recipe/recipe-search.svelte.js';
 	import { openImport } from '#lib/import.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { palette } from '#lib/palette.svelte.js';
 	import { closeOnBack } from '#lib/ui/close-on-back.svelte.js';
 	import { findIcons, findLabel, findText } from '#lib/recipe/finds.js';
 	import { capQuery } from '#lib/recipe/query.js';
+	import { endOnRow, listFade } from '#lib/ui/list-fade.js';
 	import { narrow as phone } from '#lib/ui/narrow.js';
 	import { followVisibleArea } from '#lib/visible-area.js';
 
 	let query = $state('');
-	let results = $state<RecipeCard[]>([]);
-	let searching = $state(true);
+	// With an empty query the eight most recently updated recipes show.
+	const search = new RecipeSearch({ limit: 8 });
+	const results = $derived(search.found);
+	// Between a keystroke and the answer to it the results are stale, and
+	// the empty state would otherwise flash on every open.
+	const searching = $derived(search.pending);
+	// The collections answer a text alone, on their own, so either search may
+	// lag or fail without holding the other.
+	const collectionSearch = new LiveSearch<CollectionCard>(listCollections, { limit: 8 });
+	const collections = $derived(collectionSearch.found);
+	const typed = $derived(query.trim());
+	// Beside collections only the first recipes show, so a collection is in
+	// sight without scrolling; the rest are behind "All results". Not once the
+	// reader went to one past them (`allFor` is that text): it would vanish.
+	const BESIDE_COLLECTIONS = 5;
+	let allFor = $state<string | null>(null);
+	const shown = $derived(
+		collections.length > 0 && allFor !== typed ? results.slice(0, BESIDE_COLLECTIONS) : results
+	);
+	const collectionsFailed = $derived(collectionSearch.failed && !collectionSearch.pending);
+	/** What the recipes' group says in place of a recipe. */
+	const recipesNote = $derived.by(() => {
+		if (searching || results.length > 0) return '';
+		if (search.failed) return m.overview_load_error();
+		if (!typed) return m.overview_empty_title();
+		return collectionsFailed ? m.palette_no_recipes() : '';
+	});
+	const nothing = $derived(
+		typed !== '' &&
+			!searching &&
+			!collectionSearch.pending &&
+			!search.failed &&
+			!collectionSearch.failed &&
+			results.length === 0 &&
+			collections.length === 0
+	);
 
 	// An action either navigates (`href`) or opens something in place (`run`).
 	type Action = { id: string; label: string; icon: typeof Plus } & (
@@ -36,6 +76,12 @@
 			label: m.overview_new_recipe(),
 			icon: Plus,
 			href: resolve('/recipes/new')
+		},
+		{
+			id: 'new-collection',
+			label: m.collection_new_title(),
+			icon: LibraryBig,
+			href: resolve('/collections/new')
 		},
 		{
 			id: 'import',
@@ -51,37 +97,67 @@
 		}
 	];
 
-	// 150ms after the last keystroke; an in-flight request for an older
-	// query is aborted so a slow response can never overwrite a newer one.
-	// With an empty query the eight most recently updated recipes show.
-	$effect(() => {
-		if (!palette.open) {
+	/** "All results" only while there is something to hand over: beside no
+	 * recipe it would promise an overview that turns out empty. */
+	const allResults = $derived(typed !== '' && (results.length > 0 || searching));
+	/** "All collections", for the ones past the eight shown. */
+	const allCollections = $derived(typed !== '' && collectionSearch.total > collections.length);
+	const rows = $derived([
+		...shown.map((recipe) => `recipe:${recipe.id}`),
+		...(allResults ? ['all-results'] : []),
+		...collections.map((collection) => `collection:${collection.id}`),
+		...(allCollections ? ['all-collections'] : []),
+		...actions.map((action) => `action:${action.id}`)
+	]);
+
+	// The highlight is the row the reader went to, while it stands and the
+	// text is the same, else the first one. Bits UI goes back to the first row
+	// whenever rows arrive, also under a reader who had moved on, so what it
+	// picks counts only while it handles a key.
+	let picked = $state({ row: '', text: '' });
+	const byHand = $derived(picked.text === typed && rows.includes(picked.row));
+	const highlighted = $derived(byHand ? picked.row : rows[0]);
+	let inKey = false;
+	function pick(row: string) {
+		picked = { row, text: typed };
+		early = null;
+		if (results.slice(BESIDE_COLLECTIONS).some((recipe) => row === `recipe:${recipe.id}`))
+			allFor = typed;
+	}
+
+	/** The first row may still answer the text before, or be an action only
+	 * because no hit is here yet. */
+	const open = $derived(
+		searching || (typed !== '' && results.length === 0 && collectionSearch.pending)
+	);
+	/** The text an Enter was pressed for ahead of its answer, which then opens
+	 * the first hit; a changed text, another row or closing takes it back. */
+	let early = $state<string | null>(null);
+	let list = $state<HTMLElement | null>(null);
+
+	function onkeydown(event: KeyboardEvent) {
+		// "All results" leads on with the text itself and needs no answer.
+		if (event.key === 'Enter' && !byHand && open && !highlighted.startsWith('all-')) {
+			event.preventDefault();
+			// 229 is Safari's Enter that ends a composition, as Bits UI checks it.
+			if (typed && !event.isComposing && event.keyCode !== 229) early = typed;
 			return;
 		}
-		const q = query.trim();
-		const controller = new AbortController();
-		// Set before the debounce, not inside it: between a keystroke and the
-		// request that answers it the old results are stale, and the empty
-		// state would otherwise flash for 150ms on every open.
-		searching = true;
-		const timer = setTimeout(async () => {
-			try {
-				const page = await listRecipes({ q, limit: 8 }, { signal: controller.signal });
-				results = page.items;
-			} catch (error) {
-				if (!(error instanceof DOMException && error.name === 'AbortError')) {
-					results = [];
-				}
-			} finally {
-				if (!controller.signal.aborted) {
-					searching = false;
-				}
-			}
-		}, 150);
-		return () => {
-			clearTimeout(timer);
-			controller.abort();
-		};
+		inKey = true;
+		// Runs once Bits UI has handled the key, and before its next own pick.
+		queueMicrotask(() => (inKey = false));
+	}
+
+	function onpointermove(event: PointerEvent) {
+		const row = (event.target as Element).closest<HTMLElement>('[data-command-item]');
+		if (row?.dataset.value) pick(row.dataset.value);
+	}
+
+	$effect(() => {
+		if (palette.open) search.query = query;
+		else search.stop();
+		if (palette.open && query.trim()) collectionSearch.query = query;
+		else collectionSearch.stop();
 	});
 
 	closeOnBack(
@@ -93,8 +169,18 @@
 	$effect(() => {
 		if (!palette.open) {
 			query = '';
-			results = [];
+			picked = { row: '', text: '' };
+			allFor = null;
+			early = null;
 		}
+	});
+
+	$effect(() => {
+		if (early === null || (early === typed && open)) return;
+		const hit = early === typed && /^(recipe|collection):/.test(highlighted);
+		early = null;
+		if (hit)
+			list?.querySelector<HTMLElement>(`[data-command-item][data-value="${highlighted}"]`)?.click();
 	});
 
 	// Only a palette open as the navigation began is closed by it: one
@@ -132,9 +218,9 @@
 	// (`interactive-widget` in app.html), so there the inset reads 0 and the
 	// sheet's fixed bottom already rests on it. While its field has focus the
 	// sheet is a card resting on the keyboard, so it rounds its bottom
-	// corners too; its list fades out over its last 1.5rem either way, since
-	// a list cut off at a straight edge reads as broken rather than as
-	// scrollable.
+	// corners too. The list fades out at its foot (`listFade`) either way and
+	// on a computer, since one cut off at a straight edge reads as broken or,
+	// between two rows, as complete.
 	let keyboardInset = $state(0);
 	let typing = $state(false);
 	let floorProbe = $state<HTMLElement>();
@@ -149,11 +235,23 @@
 			typing = false;
 		};
 	});
+	// Rows of one line and of several: the foot could fall between two. A prop
+	// of the list, not set on its element: Bits UI rewrites the style there.
+	let listTrim = $state(0);
+	$effect(() => {
+		if (!list) return;
+		listTrim = 0;
+		return endOnRow(list, '[data-command-item]', (px) => (listTrim = px));
+	});
 	const motion = $derived(prefersReducedMotion.current ? 0 : phone.current ? 250 : 200);
 
 	// Hands the query to the overview, which has the filters, the tags and
 	// every result rather than eight.
-	const allResultsHref = $derived(resolve(`?${new URLSearchParams({ q: query.trim() })}`));
+	const allResultsHref = $derived(resolve(`?${new URLSearchParams({ q: typed })}`));
+
+	const allCollectionsHref = $derived(
+		resolve(`?${new URLSearchParams({ scope: 'collections', q: typed })}`)
+	);
 
 	function go(href: ResolvedPathname) {
 		palette.open = false;
@@ -185,15 +283,29 @@
 		`flex h-11 cursor-default items-center gap-3 rounded-md px-3 text-body text-text outline-none ${selected}`
 	);
 	// A recipe found by more than its title grows a line per field it was
-	// found in. The lines sit 2px under the title and the rows 4px apart on
-	// top of their padding, about 20px between one recipe's last line and the
-	// next title, so a find reads as its recipe's, never the next one's; the
-	// thumbnail heads the block. A row of one line stays the actions' 44px.
+	// found in, and a collection carries its count there. The lines sit 2px
+	// under the title and the rows 4px apart on top of their padding, about
+	// 20px between one row's last line and the next title, so a line reads as
+	// its own row's; the thumbnail heads the block. A row of one line stays
+	// the actions' 44px.
 	const recipeItem = $derived(
 		`flex min-h-11 cursor-default items-start gap-3 rounded-md px-3 py-2 text-body text-text outline-none ${selected}`
 	);
+	const note = 'px-3 py-2 text-body-sm text-text-muted';
 	const heading = 'px-3 pt-3 pb-1 text-caption font-semibold text-text-muted';
 </script>
+
+{#snippet all(value: string, href: ResolvedPathname, label: string)}
+	<Command.Item {value} onSelect={() => go(href)} class={item}>
+		<span
+			aria-hidden="true"
+			class="flex size-8 shrink-0 items-center justify-center rounded-sm bg-accent text-accent-foreground"
+		>
+			<Search class="size-4" />
+		</span>
+		<span class="truncate">{label}</span>
+	</Command.Item>
+{/snippet}
 
 <Dialog.Root bind:open={palette.open}>
 	<Dialog.Portal>
@@ -227,6 +339,14 @@
 							</Dialog.Close>
 						{/if}
 						<Command.Root
+							bind:value={
+								() => highlighted,
+								(row) => {
+									if (inKey) pick(row);
+								}
+							}
+							{onkeydown}
+							{onpointermove}
 							shouldFilter={false}
 							loop
 							label={m.palette_title()}
@@ -245,107 +365,130 @@
 								/>
 							</div>
 							<Command.List
+								bind:ref={list}
 								aria-label={m.palette_results()}
-								class="mt-2 overflow-y-auto {phone.current
-									? 'min-h-0 flex-1 mask-b-from-[calc(100%-1.5rem)] pb-6'
-									: 'max-h-[60vh]'}"
+								style="--list-trim: {listTrim}px"
+								class="mt-2 overflow-y-auto {listFade} {phone.current
+									? 'mb-(--list-trim) min-h-0 flex-1'
+									: 'max-h-[calc(60vh-var(--list-trim))]'}"
 							>
 								<Command.Viewport>
-									<Command.Group>
-										<Command.GroupHeading class={heading}
-											>{m.palette_group_recipes()}</Command.GroupHeading
-										>
-										<Command.GroupItems class="flex flex-col gap-1">
-											{#each results as recipe (recipe.id)}
-												<Command.Item
-													value="recipe:{recipe.id}"
-													onSelect={() => go(resolve('/recipes/[slug]', { slug: recipe.slug }))}
-													class={recipeItem}
-												>
-													{#if recipe.coverImageId}
-														<img
-															src="/images/{recipe.id}/{recipe.coverImageId}/thumb.jpg"
-															alt=""
-															{@attach objectFocus(() => ({
-																focus: recipe.coverFocus,
-																width: recipe.coverWidth,
-																height: recipe.coverHeight
-															}))}
-															class="size-8 shrink-0 rounded-sm object-cover"
-														/>
-													{:else}
-														<span
-															aria-hidden="true"
-															class="flex size-8 shrink-0 items-center justify-center rounded-sm bg-accent font-display text-accent-foreground italic"
-														>
-															{recipe.title.charAt(0).toUpperCase()}
-														</span>
-													{/if}
-													<!-- Centered on the thumbnail while it is one line, from its top
-	once the finds make it taller. -->
-													<span
-														class="flex min-h-8 min-w-0 flex-1 flex-col justify-center gap-y-0.5"
+									{#if searching || results.length > 0 || recipesNote}
+										<Command.Group>
+											<Command.GroupHeading class={heading}
+												>{m.palette_group_recipes()}</Command.GroupHeading
+											>
+											<Command.GroupItems class="flex flex-col gap-1">
+												{#each shown as recipe (recipe.id)}
+													<Command.Item
+														value="recipe:{recipe.id}"
+														onSelect={() => go(resolve('/recipes/[slug]', { slug: recipe.slug }))}
+														class={recipeItem}
 													>
-														<span class="truncate">
-															{#if recipe.match?.title}
-																<FindParts items={[{ parts: recipe.match.title }]} />
-															{:else}
-																{recipe.title}
-															{/if}{#if recipe.match?.finds.length}<span class="sr-only">,</span
-																>{/if}
-														</span>
-														{#each recipe.match?.finds ?? [] as find, i (i)}
-															{@const Icon = findIcons[find.field]}
-															<span
-																class="flex min-w-0 items-center gap-1.5 text-caption text-text-muted"
-															>
-																<Icon class="size-3.5 shrink-0" aria-hidden="true" />
-																<span class="shrink-0"
-																	>{findLabel(find)}<span class="sr-only">:</span></span
+														<RecipeThumb
+															recipeId={recipe.id}
+															title={recipe.title}
+															image={coverOf(recipe)}
+															fallback="drawing"
+															class="size-8 shrink-0 rounded-sm"
+														/>
+														<!-- Centered on the thumbnail while it is one line, from its top
+	once the finds make it taller. -->
+														<span
+															class="flex min-h-8 min-w-0 flex-1 flex-col justify-center gap-y-0.5"
+														>
+															<span class="truncate">
+																{#if recipe.match?.title}
+																	<FindParts items={[{ parts: recipe.match.title }]} />
+																{:else}
+																	{recipe.title}
+																{/if}{#if recipe.match?.finds.length}<span class="sr-only">,</span
+																	>{/if}
+															</span>
+															{#each recipe.match?.finds ?? [] as find, i (i)}
+																{@const Icon = findIcons[find.field]}
+																<span
+																	class="flex min-w-0 items-center gap-1.5 text-caption text-text-muted"
 																>
-																<span aria-hidden="true">·</span>
-																<span class="truncate text-text" title={findText(find)}
-																	><FindParts items={find.items} /></span
-																>
-																{#if find.more > 0}
-																	<span aria-hidden="true" class="shrink-0 tabular-nums"
-																		>{m.search_find_more({ count: find.more })}</span
-																	><span class="sr-only"
-																		>, {m.search_find_more({ count: find.more })}</span
+																	<Icon class="size-3.5 shrink-0" aria-hidden="true" />
+																	<span class="shrink-0"
+																		>{findLabel(find)}<span class="sr-only">:</span></span
 																	>
+																	<span aria-hidden="true">·</span>
+																	<span class="truncate text-text" title={findText(find)}
+																		><FindParts items={find.items} /></span
+																	>
+																	{#if find.more > 0}
+																		<span aria-hidden="true" class="shrink-0 tabular-nums"
+																			>{m.search_find_more({ count: find.more })}</span
+																		><span class="sr-only"
+																			>, {m.search_find_more({ count: find.more })}</span
+																		>
+																	{/if}
+																</span>
+															{/each}
+														</span>
+													</Command.Item>
+												{/each}
+												{#if allResults}
+													{@render all(
+														'all-results',
+														allResultsHref,
+														m.palette_all_results({ query: typed })
+													)}
+												{/if}
+												{#if recipesNote}<p class={note}>{recipesNote}</p>{/if}
+											</Command.GroupItems>
+										</Command.Group>
+									{/if}
+									{#if collections.length > 0 || collectionsFailed}
+										<Command.Group>
+											<Command.GroupHeading class={heading}
+												>{m.overview_scope_collections()}</Command.GroupHeading
+											>
+											<Command.GroupItems class="flex flex-col gap-1">
+												{#each collections as collection (collection.id)}
+													<Command.Item
+														value="collection:{collection.id}"
+														onSelect={() =>
+															go(resolve('/collections/[slug]', { slug: collection.slug }))}
+														class={recipeItem}
+													>
+														<CollectionCover
+															collectionId={collection.id}
+															picture={collection.picture}
+															class="size-8 rounded-sm"
+														/>
+														<span class="flex min-w-0 flex-1 flex-col gap-y-0.5">
+															<span
+																class="line-clamp-2 wrap-break-word hyphens-auto [hyphenate-limit-chars:12_4_4]"
+															>
+																{#if collection.titleMatch}
+																	<FindParts items={[{ parts: collection.titleMatch }]} />
+																{:else}
+																	{collection.title}
 																{/if}
 															</span>
-														{/each}
-													</span>
-												</Command.Item>
-											{/each}
-											<!-- Offered only while there is something to hand over: next
-												to "No recipes found" it would promise an overview that
-												turns out empty. -->
-											{#if query.trim() && (results.length > 0 || searching)}
-												<Command.Item
-													value="all-results"
-													onSelect={() => go(allResultsHref)}
-													class={item}
-												>
-													<span
-														aria-hidden="true"
-														class="flex size-8 shrink-0 items-center justify-center rounded-sm bg-accent text-accent-foreground"
-													>
-														<Search class="size-4" />
-													</span>
-													<span class="truncate"
-														>{m.palette_all_results({ query: query.trim() })}</span
-													>
-												</Command.Item>
-											{/if}
-											{#if results.length === 0 && !searching}
-												<p class="px-3 py-2 text-body-sm text-text-muted">
-													{query.trim() ? m.palette_no_recipes() : m.overview_empty_title()}
-												</p>
-											{/if}
-										</Command.GroupItems>
-									</Command.Group>
+															<span class="text-caption text-text-muted">
+																{recipesCount(collection.recipeCount)}
+															</span>
+														</span>
+													</Command.Item>
+												{/each}
+												{#if allCollections}
+													{@render all(
+														'all-collections',
+														allCollectionsHref,
+														m.palette_all_collections({ query: typed })
+													)}
+												{/if}
+												{#if collectionsFailed}
+													<p class={note}>{m.overview_collections_load_error()}</p>
+												{/if}
+											</Command.GroupItems>
+										</Command.Group>
+									{/if}
+									{#if nothing}<p class={note}>{m.palette_nothing()}</p>{/if}
 									<Command.Group>
 										<Command.GroupHeading class={heading}
 											>{m.palette_group_actions()}</Command.GroupHeading

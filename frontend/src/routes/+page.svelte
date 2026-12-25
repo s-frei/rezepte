@@ -1,15 +1,18 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
+	import type { TransitionConfig } from 'svelte/transition';
 	import { MediaQuery } from 'svelte/reactivity';
 	import ArrowDownWideNarrow from '@lucide/svelte/icons/arrow-down-wide-narrow';
+	import BookOpen from '@lucide/svelte/icons/book-open';
+	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import Columns2 from '@lucide/svelte/icons/columns-2';
 	import Grid3x3 from '@lucide/svelte/icons/grid-3x3';
 	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
+	import LibraryBig from '@lucide/svelte/icons/library-big';
 	import Square from '@lucide/svelte/icons/square';
-	import Plus from '@lucide/svelte/icons/plus';
 	import { toast } from 'svelte-sonner';
-	import { afterNavigate, goto } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { navigating, page } from '$app/state';
 	import {
@@ -24,13 +27,24 @@
 		type Tag
 	} from '#lib/api/recipes.js';
 	import { listPeople, type PersonEntry } from '#lib/api/users.js';
+	import {
+		listCollections,
+		type CollectionCard as CollectionCardData
+	} from '#lib/api/collections.js';
+	import CollectionCover from '#lib/components/collections/CollectionCover.svelte';
+	import CollectionCard from '#lib/components/collections/CollectionCard.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
+	import AddFirstButton from '#lib/components/ui/AddFirstButton.svelte';
+	import HeadingLine from '#lib/components/ui/HeadingLine.svelte';
+	import Notice from '#lib/components/ui/Notice.svelte';
 	import NoteEmptyState from '#lib/components/ui/NoteEmptyState.svelte';
+	import collectionArt from '$brand/lockups/rezepte-mascot-collection.webp?url';
 	import firstRecipeArt from '$brand/lockups/rezepte-mascot-first-recipe.webp?url';
 	import InstallBanner from '#lib/components/install/InstallBanner.svelte';
 	import PushBanner from '#lib/components/install/PushBanner.svelte';
 	import UpdateBanner from '#lib/components/install/UpdateBanner.svelte';
+	import SegmentedControl from '#lib/components/ui/SegmentedControl.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import ActiveFilters from '#lib/components/recipe/ActiveFilters.svelte';
@@ -54,6 +68,7 @@
 	import { missingAfterTicks } from '#lib/recipe/finds.js';
 	import { TypingRoom } from '#lib/recipe/typing-room.svelte.js';
 	import { coverMotifs, listedMotifs } from '#lib/recipe/motif.js';
+	import { glidePace } from '#lib/ui/ease.js';
 	import { appendPage, isLastPage } from '#lib/recipe/paging.js';
 	import { formatDay } from '#lib/recipe/format.js';
 	import { overviewViewState } from '#lib/recipe/overview-state.js';
@@ -68,11 +83,13 @@
 		parseListQuery,
 		serverSort,
 		shownSort,
+		type Scope,
 		type Sort
 	} from '#lib/recipe/query.js';
 	import { applyRememberedSort, readSort, writeSort } from '#lib/recipe/sort-preference.js';
 	import { openImport } from '#lib/import.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { collectionsCount } from '#lib/collections/counts.js';
 	import { session } from '#lib/auth.svelte.js';
 	import type { PageProps, Snapshot } from './$types';
 
@@ -83,6 +100,11 @@
 	// re-deriving from `data`, which would fight with those updates), and
 	// `followUrl` below reseeds them when the URL changes for another reason.
 	// `untrack` marks that one-time read as intentional.
+	/** What the grid lists. In the collections scope the other filters stay
+	 * as they are, in the URL and unapplied, and only the search text is
+	 * shared. */
+	let scope = $state<Scope>(untrack(() => data.scope));
+	const collectionsScope = $derived(scope === 'collections');
 	let q = $state(untrack(() => data.q));
 	let tags = $state<string[]>(untrack(() => data.tags));
 	let ingredients = $state<string[]>(untrack(() => data.ingredients));
@@ -116,6 +138,13 @@
 		for (const [id, motif] of motifs) listedMotifs.set(id, motif);
 	});
 	let total = $state(0);
+	/** The scope on screen: a switch turns the plate at once, the cards of the
+	 * scope before stay until the new ones are here. */
+	let listScope = $state<Scope>(untrack(() => data.scope));
+	/** The collections scope's list, its total and whether it is all there. */
+	let collections = $state<CollectionCardData[]>([]);
+	let collectionTotal = $state(0);
+	let collectionsDone = $state(false);
 	let lastPage = $state(false);
 	/** A search's results counted by section; absent without a search. */
 	let sections = $state<RecipePage['sections']>();
@@ -128,9 +157,10 @@
 	/**
 	 * The tick row's order, what the ranked cards miss: frozen for the
 	 * filters it was fetched for (`rowFor`), so a tick, a clear or an undo
-	 * never moves a pill.
+	 * never moves a pill. `null` without an answer to an ingredient search:
+	 * the row opens with its pills, never empty before them.
 	 */
-	let row = $state.raw<PantryItem[]>([]);
+	let row = $state.raw<PantryItem[] | null>(null);
 	let rowFor = '';
 	/** The card the tick row is focused on; view state, never in the URL. */
 	let focusedId = $state<string | null>(null);
@@ -151,9 +181,9 @@
 	const typingRoom = new TypingRoom(() => results);
 	/** The search plate's box, whose folds a glide waits for. */
 	let plateBox = $state<HTMLElement>();
-	/** Whether the plate's tray changes at once: during a glide over the
-	 * whole document (`glide`). */
-	let plateStill = $state(false);
+	/** Whether the plate changes at once: until the first list is shown, and
+	 * during a glide over the whole document (`glide`). */
+	let plateStill = $state(true);
 	/**
 	 * The grids hold every card's height and column from a focus until the
 	 * next list is shown, so ticking moves no card, and "Done" lets go in
@@ -219,7 +249,34 @@
 
 	let filterOpen = $state(false);
 
+	/** Turns the page to a scope: the tick row lets go of its card, and a
+	 * filter panel left open goes with the tools, or it would be open again
+	 * on the way back. */
+	function turnTo(next: Scope) {
+		scope = next;
+		focusedId = null;
+		if (next === 'collections') filterOpen = false;
+	}
+
+	/** The way on from a control that went: the scope switch, not the search
+	 * field, which would raise a phone's keyboard. */
+	function focusScope() {
+		plateBox
+			?.querySelector<HTMLElement>(`[aria-label="${m.overview_scope()}"] [aria-checked="true"]`)
+			?.focus({ preventScroll: true });
+	}
+
 	let loading = $state(false);
+	/** The cards on screen, if any, answer an older query than the controls
+	 * name, from the moment a fresh list is asked for until it shows: nothing
+	 * may be appended to them, and a re-sort is no longer the same list. */
+	let stale = false;
+	/** What the last fresh list failed with, in the words of its own scope. */
+	let loadError = $state('');
+	/** Without a card to keep, the failure stands in the list's place. */
+	const failedEmpty = $derived(
+		loadError !== '' && (listScope === 'collections' ? collections : items).length === 0
+	);
 	let loadingMore = $state(false);
 	// Where the cards "Load more" brought start, so only they rise into
 	// place; a fresh list (a filter, a reload) has none.
@@ -230,13 +287,20 @@
 	let arrival = $state(false);
 	let riseTimer: ReturnType<typeof setTimeout> | undefined;
 	let showSkeleton = $state(false);
+	/** The scope the plate is laid out for. Where nothing may move it turns in
+	 * one step with the list, or stands over the old cards until then. */
+	const collectionsPlate = $derived(
+		(prefersReducedMotion.current && loading && !showSkeleton ? listScope : scope) === 'collections'
+	);
 
 	/**
 	 * Back from a recipe, the reader lands where they left the list. The
 	 * router restores the scroll position the moment the page mounts, when
 	 * the list is not fetched yet and the page too short to hold it, so the
 	 * browser clamps it. The snapshot keeps the position with the history
-	 * entry, and the first list scrolls back to it once its cards are laid out.
+	 * entry, and the entry's list scrolls back to it once its cards are laid
+	 * out. It is restored right after `followUrl` or `onMount` asked for that
+	 * list; any later request drops it, or a "Load more" would jump there.
 	 */
 	let restoreY: number | null = null;
 	export const snapshot: Snapshot<number> = {
@@ -245,37 +309,27 @@
 	};
 
 	let abortController: AbortController | null = null;
+	const COLLECTIONS_PER_PAGE = 24;
 	let skeletonTimer: ReturnType<typeof setTimeout> | undefined;
 
 	// The query string `syncUrl` last wrote. Not `$state`: it only tells the
 	// page's own URL updates from someone else's, and nothing renders from it.
 	// Seeded from the initial URL, so the `afterNavigate` that fires on mount
 	// sees no change - `onMount` below does the first fetch.
-	let lastQuery = untrack(() => buildListQuery(data));
+	let lastQuery: string | null = untrack(() => buildListQuery(data));
 
 	// True when a search term or any filter section narrows the list - the
 	// one condition overviewViewState and ResultCount both need to tell "no
 	// recipes at all" apart from "no recipes match". A later filter section
 	// adds its own clause here rather than teaching either of those about it.
 	const filtered = $derived(
-		q !== '' ||
+		q.trim() !== '' ||
 			tags.length > 0 ||
 			ingredients.length > 0 ||
 			maxMinutes > 0 ||
 			favoritesOnly ||
 			author !== ''
 	);
-	const viewState = $derived(
-		overviewViewState({
-			loading,
-			filtered,
-			itemCount: items.length,
-			total
-		})
-	);
-	const isEmpty = $derived(viewState.isEmpty);
-	const isNoResults = $derived(viewState.isNoResults);
-	const canLoadMore = $derived(viewState.canLoadMore && !lastPage);
 	// Sum of everything narrowing the list: selected tags, an active time
 	// filter, the favorites switch and an author, written as a sum so a
 	// later filter adds its own term here. The tags are counted even though
@@ -287,6 +341,26 @@
 	const filterCount = $derived(
 		tags.length + (maxMinutes > 0 ? 1 : 0) + (favoritesOnly ? 1 : 0) + (author !== '' ? 1 : 0)
 	);
+
+	/** What the recipes are asked for now. */
+	function asked() {
+		return { q: q.trim(), filtered, ingredients, filters: filterCount };
+	}
+	/** What the list on screen was fetched for. The count and the empty
+	 * states read this, so typing on rewrites nothing until the next list
+	 * is here. */
+	let listFor = $state(untrack(asked));
+	const viewState = $derived(
+		overviewViewState({
+			loading,
+			filtered: listFor.filtered,
+			itemCount: items.length,
+			total
+		})
+	);
+	const isEmpty = $derived(viewState.isEmpty);
+	const isNoResults = $derived(viewState.isNoResults);
+	const canLoadMore = $derived(viewState.canLoadMore && !lastPage);
 
 	function focusFilters(options?: FocusOptions) {
 		document.getElementById('overview-filters')?.focus(options);
@@ -304,11 +378,10 @@
 		onauthor: setAuthor
 	});
 
-	function syncUrl() {
-		// A list that answers after the visitor has moved on (an import that
-		// finished first) must not pull them back with its replaceState.
-		if (page.route.id !== '/' || (navigating.to && navigating.to.route.id !== '/')) return;
-		const qs = buildListQuery({
+	/** The page's state as the URL writes it, or as it would for a list. */
+	const currentQuery = (of = scope, page = pageNum) =>
+		buildListQuery({
+			scope: of,
 			q,
 			tags,
 			ingredients,
@@ -317,14 +390,71 @@
 			favorites: favoritesOnly,
 			author,
 			sort,
-			page: pageNum
+			page
 		});
+
+	/** Whether the visitor has moved on to another page, or is about to. */
+	const leaving = () =>
+		page.route.id !== '/' || (!!navigating.to && navigating.to.route.id !== '/');
+
+	function syncUrl() {
+		// A list that answers after the visitor has moved on (an import that
+		// finished first) must not pull them back with its replaceState.
+		if (leaving()) return;
+		const qs = currentQuery();
 		lastQuery = qs;
 		void goto(resolve(qs ? `?${qs}` : '/'), {
 			replace: true,
 			reset: false
 		});
 	}
+
+	/**
+	 * The scope switch: a history entry of its own, so the back button
+	 * returns to the scope before; the search text goes along, every other
+	 * filter waits in the URL. Back to the first page either way. A list the
+	 * scope showed before for the same query is on screen at once and only
+	 * brought up to date behind.
+	 */
+	function switchScope(next: Scope) {
+		// What still loads is for the scope left behind. Forgotten too, or its
+		// end would call the list settled while this one is on its way.
+		abortController?.abort();
+		abortController = null;
+		loading = true;
+		asking = 0;
+		turnTo(next);
+		pageNum = 1;
+		const here = showKept(next);
+		const qs = currentQuery();
+		lastQuery = qs;
+		// The list's own write replaces the entry, so it waits for this one. A
+		// newer navigation ends the wait too: one off the page wants no list,
+		// and one to another list has fetched its own.
+		void goto(resolve(qs ? `?${qs}` : '/'), { reset: false }).then(() => {
+			if (!leaving() && lastQuery === qs) void fetchPage(1, false, !here, { quiet: here });
+		});
+	}
+	/** Asks once more for the list that failed. */
+	function retry() {
+		if (loading || !stale) return;
+		const y = restoreY;
+		void fetchPage(pageNum, false);
+		// The same list, so its place still holds.
+		restoreY = y;
+	}
+	/** An empty state's way to the same search in the other scope. Its button
+	 * goes with it, and the focus to the switch, once that says the scope. */
+	function searchIn(next: Scope) {
+		switchScope(next);
+		void tick().then(focusScope);
+	}
+	const newCollectionHref = resolve('/collections/new');
+	const scopeOptions = [
+		{ value: 'recipes' as Scope, label: m.overview_scope_recipes(), icon: BookOpen },
+		{ value: 'collections' as Scope, label: m.overview_scope_collections(), icon: LibraryBig }
+	];
+	const compactScopeOptions = scopeOptions.map(({ value, label }) => ({ value, label }));
 
 	/**
 	 * The tags are counted under the same filters as the grid, so every tag on
@@ -337,11 +467,11 @@
 	 */
 	function refreshTags() {
 		const filters = { tags, maxMinutes, favorites: favoritesOnly, author };
-		suggestedTags.load(filters);
+		tagsIn = suggestedTags.load(filters);
 		// Fetched on a phone too, where the row is hidden: it shows again,
 		// with these counts, when the window widens.
 		if (q) {
-			rowTags.load({ ...filters, q });
+			tagsIn = rowTags.load({ ...filters, q });
 		} else {
 			rowTags.abort();
 			textTags = null;
@@ -368,7 +498,7 @@
 				controller?.abort();
 				const current = new AbortController();
 				controller = current;
-				void listTags(params, { signal: current.signal })
+				return listTags(params, { signal: current.signal })
 					.then((result) => {
 						// An abort that lands after the response has resolved
 						// does not stop it, so a superseded fetch checks itself.
@@ -388,6 +518,9 @@
 			}
 		};
 	}
+	/** The desktop row's tags on their way, which the first list waits for,
+	 * a moment at most. */
+	let tagsIn: Promise<void> | undefined;
 	const suggestedTags = tagList((result) => (allTags = result));
 	const rowTags = tagList((result) => (textTags = result));
 
@@ -403,12 +536,12 @@
 		animate = true,
 		{ quiet = false, anchor }: { quiet?: boolean; anchor?: string } = {}
 	) {
+		if (scope === 'collections') return fetchCollections(pageToFetch, append, animate, quiet);
+		// Over cards of an older query it is that query's list, or its failure
+		// would pass for a mere re-sort's.
+		if (stale) quiet = false;
 		// A re-sort aborts a "Load more" still loading and takes its page along.
 		if (quiet) pageToFetch = Math.max(pageToFetch, asking);
-		abortController?.abort();
-		const controller = new AbortController();
-		abortController = controller;
-		quietController = quiet ? controller : null;
 		// "Load more" pages the ranking on screen, so a re-sort the ticks
 		// started still comes after it.
 		if (!append) clearTimeout(resortTimer);
@@ -420,29 +553,23 @@
 		// What the row and the section headings are fetched for: every
 		// filter that changes the cards, as the row lists what they miss.
 		const sent = { q, tags, ingredients, maxMinutes, favoritesOnly, author };
+		const sentFor = asked();
+		const takeRow = (result: RecipePage) => {
+			const frozenFor = JSON.stringify(sent);
+			if (row && frozenFor === rowFor) return;
+			// Without cards the row has nothing to say, and folds.
+			row = (result.items.length > 0 && result.pantry?.row) || null;
+			rowFor = frozenFor;
+		};
 
-		if (append) {
-			loadingMore = true;
-		} else if (quiet) {
-			loading = true;
-		} else {
-			// A new list swaps the grids, the skeleton's included: for a moment
-			// the page would be shorter than where a lifted plate stands.
-			typingRoom.keep();
-			// Under a card "Done" let go of the room stays until its glide.
-			if (!anchor) reserve = 0;
-			refreshTags();
-			loading = true;
-			clearTimeout(skeletonTimer);
-			skeletonTimer = setTimeout(() => {
-				if (loading) {
-					showSkeleton = true;
-				}
-			}, 300);
-		}
-
-		try {
-			const fetchOne = (n: number) =>
+		if (!append && !quiet) refreshTags();
+		await fetchList({
+			upTo: pageToFetch,
+			append,
+			animate,
+			quiet,
+			anchor,
+			request: (n, signal) =>
 				listRecipes(
 					{
 						q: q || undefined,
@@ -457,42 +584,15 @@
 						sort: serverSort(sort, searching),
 						page: n
 					},
-					{ signal: controller.signal }
-				);
-			// A fresh list for page N - a reload or a shared link after "Load
-			// more" - shows pages 1 to N, as the list looked when the URL was
-			// written, not page N alone. Page 1 first: its total caps N at the
-			// last page there is, so `?page=9999` costs one request, not 9999.
-			const pages = [await fetchOne(append ? pageToFetch : 1)];
-			if (!append) {
-				const last = Math.min(pageToFetch, Math.ceil(pages[0].total / pages[0].limit));
-				pages.push(
-					...(await Promise.all(Array.from({ length: last - 1 }, (_, i) => fetchOne(i + 2))))
-				);
-			}
-			const result = pages[pages.length - 1];
-			const fetched = pages.flatMap((p) => p.items);
-			const show = () => {
-				// A glide hands this over a frame later, by when a newer
-				// request may have taken over, or a focus aborted this one.
-				if (controller !== abortController || controller.signal.aborted) {
-					return;
-				}
-				arrival = !listed && 'arrival' in document.documentElement.dataset;
-				appendedFrom = arrival ? 0 : append ? items.length : Infinity;
-				// Once they have risen the cards drop the rise again: kept, it
-				// played anew whenever the grid laid them out afresh (a card
-				// size change), and the cards vanished and rose a second time.
-				// The longest rise, an arrival's eighth card or a "Load more"
-				// batch's ninth, is over within a second.
-				clearTimeout(riseTimer);
-				if (appendedFrom !== Infinity) {
-					riseTimer = setTimeout(() => {
-						appendedFrom = Infinity;
-						arrival = false;
-					}, 1200);
-				}
-				items = appendPage(append ? items : [], fetched);
+					{ signal }
+				),
+			shown: () => items,
+			// Without cards to come the row would open only to fold again.
+			plateFirst: (result) => result.items.length > 0 && takeRow(result),
+			show(cards, result) {
+				items = cards;
+				listScope = 'recipes';
+				listFor = sentFor;
 				total = result.total;
 				lastPage = isLastPage(result);
 				sections = result.sections;
@@ -500,11 +600,124 @@
 					counts: result.pantry.sections,
 					chips: sent.ingredients
 				};
-				const frozenFor = JSON.stringify(sent);
-				if (!append && frozenFor !== rowFor) {
-					row = result.pantry?.row ?? [];
-					rowFor = frozenFor;
+				if (append) return;
+				takeRow(result);
+				rankedHave = sentHave;
+				// A list the filters asked for lets go of a card a stamp
+				// focused on the old cards while it loaded, as `refilter`
+				// let go of the one before; held on, the row stayed
+				// focused on a layout no longer frozen. The
+				// keyboard goes back to that card's stamp, as from
+				// "Done", to its title in a list without stamps, or to
+				// the search field if the card is gone.
+				if (!quiet && focusedId !== null) {
+					const was = focusedId;
+					// Or from the stamp itself: with the last ingredient gone there
+					// is no row, and the stamps go with the list.
+					const { activeElement } = document;
+					const fromRow =
+						tickRow?.contains(activeElement) ||
+						cardEl(was)?.contains(activeElement) ||
+						(focusLost && activeElement === document.body);
+					focusedId = null;
+					if (fromRow) {
+						void tick().then(() =>
+							(
+								cardEl(was)?.querySelector<HTMLElement>('[data-stamp], h3 a') ??
+								document.getElementById('overview-search')
+							)?.focus({ preventScroll: true })
+						);
+					}
 				}
+			},
+			error: m.overview_load_error
+		});
+	}
+
+	/**
+	 * Fetches a list of either scope and puts it on screen: page `upTo` to
+	 * append, or a fresh list up to it. A newer list, whichever its scope,
+	 * takes over `abortController`, so an answer it overtook never paints.
+	 */
+	async function fetchList<
+		C extends { id: string },
+		P extends { items: C[]; total: number; page: number; limit: number }
+	>({
+		upTo,
+		append,
+		animate,
+		quiet = false,
+		anchor,
+		request,
+		shown,
+		plateFirst,
+		show,
+		error
+	}: {
+		upTo: number;
+		append: boolean;
+		animate: boolean;
+		quiet?: boolean;
+		anchor?: string;
+		request: (page: number, signal: AbortSignal) => Promise<P>;
+		/** The scope's cards on screen, which an appended page joins. */
+		shown: () => C[];
+		/** What the plate opens for the list before its cards glide, which
+		 * wait for that fold; inside the glide it could only jump. */
+		plateFirst?: (result: P) => void;
+		/** Takes the scope's new cards and what the last page says. */
+		show: (cards: C[], result: P) => void;
+		error: () => string;
+	}) {
+		abortController?.abort();
+		const controller = new AbortController();
+		abortController = controller;
+		const answers = scope;
+		const query = currentQuery(answers, 1);
+		quietController = quiet ? controller : null;
+		restoreY = null;
+
+		if (append) {
+			loadingMore = true;
+		} else if (quiet) {
+			loading = true;
+		} else {
+			stale = true;
+			// A new list swaps the grids, the skeleton's included: for a moment
+			// the page would be shorter than where a lifted plate stands.
+			typingRoom.keep();
+			// Under a card "Done" let go of the room stays until its glide.
+			if (!anchor) reserve = 0;
+			awaitList();
+		}
+
+		try {
+			const pages = await fetchPages((n) => request(n, controller.signal), upTo, append);
+			// The first list shows with its tags, the plate at its full height:
+			// a tray opening later pushed the cards, and Back's place, down. A
+			// slow answer holds it no longer than this, and a phone has no row.
+			if (!listed && !phone.current) {
+				await Promise.race([tagsIn, new Promise((done) => setTimeout(done, 200))]);
+			}
+			if (controller === abortController) clearTimeout(skeletonTimer);
+			const result = pages[pages.length - 1];
+			const update = () => {
+				// A glide hands this over a frame later, by when a newer
+				// request may have taken over, or a focus aborted this one.
+				if (controller !== abortController || controller.signal.aborted) return;
+				const before = append ? shown() : [];
+				arrival = !listed && 'arrival' in document.documentElement.dataset;
+				riseFrom(arrival ? 0 : append ? before.length : Infinity);
+				show(
+					appendPage(
+						before,
+						pages.flatMap((p) => p.items)
+					),
+					result
+				);
+				kept[answers] = { query, listFor, limit: result.limit };
+				stale = false;
+				loadError = '';
 				pageNum = result.page;
 				asking = 0;
 				if (!append) {
@@ -513,26 +726,6 @@
 					// The old list's height left a short list a screen of nothing
 					// to scroll into.
 					typingRoom.trim();
-					rankedHave = sentHave;
-					// A list the filters asked for lets go of a card a stamp
-					// focused on the old cards while it loaded, as `refilter`
-					// let go of the one before; held on, the row stayed
-					// focused on a layout no longer frozen. The
-					// keyboard goes back to that card's stamp, as from
-					// "Done", or to the search field if the card is gone.
-					if (!quiet && focusedId !== null) {
-						const was = focusedId;
-						const fromRow = tickRow?.contains(document.activeElement);
-						focusedId = null;
-						if (fromRow) {
-							void tick().then(() =>
-								(
-									document.querySelector<HTMLElement>(`main [data-card="${was}"] [data-stamp]`) ??
-									document.getElementById('overview-search')
-								)?.focus({ preventScroll: true })
-							);
-						}
-					}
 				}
 				// Inside the update, so the glide's picture of the new state
 				// already has the skeleton or the empty state where it belongs.
@@ -543,38 +736,48 @@
 			// glide to their new place; "Load more" only adds below, the
 			// search while typing would glide at every pause, and the first
 			// list has nothing to glide from.
-			if (append || !animate || !listed) {
-				show();
-				if (restoreY !== null) {
+			// Back to another place glides nothing either.
+			const back = listed && restoreY !== null && Math.abs(restoreY - window.scrollY) > 1;
+			// The place counts from the plate as it ends.
+			if (back) await plateRest();
+			// Overtaken meanwhile: `restoreY` is the newer list's by now.
+			if (controller.signal.aborted) return;
+			// These come in by the dissolve of the layers.
+			const turned =
+				answers !== listScope ||
+				(answers === 'recipes' && ingredients.length > 0 !== listFor.ingredients.length > 0);
+			if (append || !animate || !listed || back || turned) {
+				// Under a plate that opens after the skeleton stood, the cards
+				// landed a row lower than it: the plate opens first.
+				if (!listed && showSkeleton && plateFirst) {
+					plateFirst(result);
 					await tick();
-					window.scrollTo(0, restoreY);
-					restoreY = null;
+					await plateRest();
+					if (controller.signal.aborted) return;
 				}
+				atOnce = back || !listed;
+				await showAtOnce(update);
+				atOnce = false;
 			} else {
-				const pinned = anchor
-					? document.querySelector<HTMLElement>(`main [data-card="${anchor}"]`)
-					: null;
-				await glide(show, pinned ?? false);
+				plateFirst?.(result);
+				await tick();
+				await glide(update, (anchor && cardEl(anchor)) || false);
 			}
-			listed = true;
-		} catch (err) {
-			if (err instanceof DOMException && err.name === 'AbortError') {
-				return;
+			if (!listed) {
+				listed = true;
+				await tick();
+				plateStill = false;
 			}
+		} catch {
+			// Given up or overtaken, whatever it threw: an abort while an error's
+			// body is read arrives as that error, not as an `AbortError`.
+			if (controller.signal.aborted) return;
 			asking = 0;
-			// No list comes to let go of the held layout and its room in its
-			// glide, so they go in one of their own, from the card let go of:
-			// at once, that card jumped down with the page's end.
-			if (!append && (frozen || reserve)) {
-				const pinned = anchor
-					? document.querySelector<HTMLElement>(`main [data-card="${anchor}"]`)
-					: null;
-				void glide(() => {
-					frozen = false;
-					reserve = 0;
-				}, pinned ?? false);
-			}
-			toast.error(m.overview_load_error());
+			// The same link may ask for it again.
+			lastQuery = null;
+			if (!append) letGo(anchor);
+			if (append || quiet) toast.error(error());
+			else void failed(error());
 		} finally {
 			settle();
 		}
@@ -582,13 +785,228 @@
 		// Guard against a superseded (aborted) request clearing the loading
 		// state of the request that replaced it.
 		function settle() {
-			if (controller === abortController) {
-				loading = false;
-				loadingMore = false;
-				clearTimeout(skeletonTimer);
-				showSkeleton = false;
-			}
+			if (controller === abortController) settled();
 		}
+	}
+
+	function settled() {
+		loading = false;
+		loadingMore = false;
+		clearTimeout(skeletonTimer);
+		showSkeleton = false;
+	}
+
+	/** A fresh list that failed: the page says so in the results. Another
+	 * failed try changes nothing there, and a reader far down the list or
+	 * with the filters open does not see it: those get a toast. */
+	async function failed(message: string) {
+		const again = loadError !== '';
+		loadError = message;
+		await tick();
+		const said = results?.querySelector('[role="alert"]');
+		const box = said?.getBoundingClientRect();
+		const seen =
+			!!box &&
+			!!said?.contains(
+				document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+			);
+		if (again || !seen) toast.error(message);
+	}
+
+	/** Whether the skeleton took the held card away with the focus in it. */
+	let focusLost = false;
+	/** A new list is on its way: the skeleton stands in once its answer takes
+	 * 300ms; the plate's fold the glide then waits for does not count. */
+	function awaitList() {
+		loading = true;
+		focusLost = false;
+		clearTimeout(skeletonTimer);
+		skeletonTimer = setTimeout(() => {
+			if (!loading) return;
+			focusLost = focusedId !== null && !!cardEl(focusedId)?.contains(document.activeElement);
+			showSkeleton = true;
+			// What the plate opens from here on moves what stands on the page.
+			if (!listed) plateStill = false;
+		}, 300);
+	}
+
+	/**
+	 * Page N to append, or a fresh list for page N - a reload or a shared link
+	 * after "Load more" - as pages 1 to N, as the list looked when the URL was
+	 * written. Page 1 first: its total caps N at the last page there is, so
+	 * `?page=9999` costs one request, not 9999.
+	 */
+	async function fetchPages<P extends { total: number; limit: number }>(
+		fetchOne: (n: number) => Promise<P>,
+		upTo: number,
+		append: boolean
+	): Promise<P[]> {
+		const first = await fetchOne(append ? upTo : 1);
+		if (append) return [first];
+		const last = Math.min(upTo, Math.ceil(first.total / first.limit));
+		return [
+			first,
+			...(await Promise.all(Array.from({ length: last - 1 }, (_, i) => fetchOne(i + 2))))
+		];
+	}
+
+	/** The cards from `from` on rise in, `Infinity` for none. */
+	function riseFrom(from: number) {
+		appendedFrom = from;
+		// Once they have risen the cards drop the rise again: kept, it
+		// played anew whenever the grid laid them out afresh (a card
+		// size change), and the cards vanished and rose a second time.
+		// The longest rise, an arrival's eighth card or a "Load more"
+		// batch's ninth, is over within a second.
+		clearTimeout(riseTimer);
+		if (from === Infinity) return;
+		riseTimer = setTimeout(() => {
+			appendedFrom = Infinity;
+			arrival = false;
+		}, 1200);
+	}
+
+	/**
+	 * A list that failed cannot let go of the held layout and its room in its
+	 * glide, so they go in one of their own, from the card let go of: at
+	 * once, that card jumped down with the page's end.
+	 */
+	function letGo(anchor?: string) {
+		if (!frozen && !reserve) return;
+		void glide(
+			() => {
+				frozen = false;
+				reserve = 0;
+			},
+			(anchor && cardEl(anchor)) || false
+		);
+	}
+
+	/** Whether a list just shown at its old place still lays its cards out. */
+	let placing = $state(false);
+	/** Shows a list at once, at the place its history entry was left at. */
+	async function showAtOnce(show: () => void) {
+		show();
+		const y = restoreY;
+		restoreY = null;
+		if (y === null) return;
+		// The masonry places the measured cards anew in the next frame, and
+		// the browser's scroll anchoring followed one of them off the place.
+		placing = true;
+		await tick();
+		window.scrollTo(0, y);
+		void nextFrame()
+			.then(nextFrame)
+			.then(() => (placing = false));
+	}
+
+	/** What each scope's list was last fetched for: its cards stay in `items`
+	 * and `collections` while the other scope is on screen. */
+	const kept: Partial<Record<Scope, { query: string; listFor: typeof listFor; limit: number }>> =
+		{};
+
+	/** Shows the first page of a scope's own list again, if it still answers
+	 * the query. */
+	function showKept(next: Scope): boolean {
+		const list = kept[next];
+		if (list?.query !== currentQuery(next, 1)) return false;
+		if (next === 'recipes') {
+			lastPage &&= items.length <= list.limit;
+			items = items.slice(0, list.limit);
+		} else {
+			collectionsDone &&= collections.length <= list.limit;
+			collections = collections.slice(0, list.limit);
+		}
+		listScope = next;
+		listFor = list.listFor;
+		riseFrom(Infinity);
+		stale = false;
+		loadError = '';
+		clearTimeout(skeletonTimer);
+		showSkeleton = false;
+		return true;
+	}
+
+	/** Whether the layers change places at once: Back to another place. */
+	let atOnce = false;
+	/** One scope's list turns into the other's in the plate's own glide, both
+	 * at once. `plus-lighter` adds the two up to a true dissolve: faded one
+	 * after the other, or plainly over each other, the page's ground shone
+	 * through half way and the whole list blinked. Most of it happens in
+	 * the glide's fast middle: drawn out, one list's text lay in the other's. */
+	function dissolve(node: HTMLElement): TransitionConfig {
+		const glide = glidePace(node);
+		const duration = atOnce ? 0 : glide.duration;
+		// A layer is painted whole, off the screen as well: Safari spent a
+		// quarter of a second on the shadows of two long lists while the plate
+		// stood still. Cards out of sight, also once the plate has folded, wait
+		// for the end or a scroll, a stamp's too, which brings them into sight; a
+		// list that leaves is gone by then, or came back.
+		// Read in the first frame, laid out by then; a change at once has ended
+		// before it and hides none.
+		requestAnimationFrame(() => {
+			if (!duration) return;
+			const room = plateBox?.offsetHeight ?? 0;
+			const far = [...node.querySelectorAll<HTMLElement>('[data-card]')].filter((card) => {
+				// Hidden, a card would lose the focus it holds.
+				if (card.contains(document.activeElement)) return false;
+				const { top, bottom } = card.getBoundingClientRect();
+				return bottom < -room || top > innerHeight + room;
+			});
+			for (const card of far) card.style.visibility = 'hidden';
+			const shown = new AbortController();
+			const { signal } = shown;
+			const show = () => {
+				shown.abort();
+				for (const card of far) card.style.removeProperty('visibility');
+			};
+			node.addEventListener('introend', show, { signal });
+			node.addEventListener('outroend', show, { signal });
+			addEventListener('scroll', show, { signal });
+		});
+		return {
+			...glide,
+			duration,
+			css: (t) =>
+				`opacity: ${Math.min(1, Math.max(0, 2.5 * t - 0.75))}; mix-blend-mode: plus-lighter`
+		};
+	}
+	/** The list on screen, or the skeleton that stands in for the other
+	 * scope's: each change dissolves. The first ingredient and the last one
+	 * gone turn the list too, its order and its headings: gliding, the cards
+	 * waited for the plate's fold, and the heading outlived it. Otherwise
+	 * the cards glide within a scope. */
+	const layer = $derived(
+		showSkeleton && listScope !== scope
+			? 'skeleton'
+			: listScope === 'recipes' && listFor.ingredients.length > 0
+				? 'pantry'
+				: listScope
+	);
+
+	/** The collections scope's list, searched by the text alone. */
+	function fetchCollections(upTo: number, append: boolean, animate: boolean, quiet: boolean) {
+		clearTimeout(resortTimer);
+		const sentFor = { q: q.trim(), filtered: q.trim() !== '', ingredients: [], filters: 0 };
+		return fetchList({
+			upTo,
+			append,
+			animate,
+			quiet,
+			request: (n, signal) =>
+				listCollections({ q: q || undefined, page: n, limit: COLLECTIONS_PER_PAGE }, { signal }),
+			shown: () => collections,
+			show(cards, result) {
+				collections = cards;
+				listScope = 'collections';
+				// A stamp pressed on a recipe while this was on its way.
+				focusedId = null;
+				listFor = sentFor;
+				collectionTotal = result.total;
+				collectionsDone = isLastPage(result);
+			},
+			error: m.overview_collections_load_error
+		});
 	}
 
 	function handleSearch(value: string) {
@@ -653,11 +1071,8 @@
 	function setTicks(next: PantryItem[]) {
 		have = next;
 		syncUrl();
-		clearTimeout(resortTimer);
 		// A re-sort under way for the last ticks would glide under this one.
-		if (abortController !== null && abortController === quietController) {
-			abortController.abort();
-		}
+		stopQuiet();
 		// `focusedCard`, not `focusedId`: a focus whose card left the list
 		// holds nothing still, and the re-sort would never come.
 		if (focusedCard === undefined) {
@@ -665,6 +1080,13 @@
 		}
 	}
 
+	/** Drops the ticks' re-sort, still to come or under way. */
+	function stopQuiet() {
+		clearTimeout(resortTimer);
+		if (abortController !== null && abortController === quietController) {
+			abortController.abort();
+		}
+	}
 	function toggleTick(item: PantryItem) {
 		setTicks(
 			have.some((t) => t.key === item.key)
@@ -692,9 +1114,14 @@
 		});
 	}
 
+	/** The card in the list on screen: while two lists dissolve, the leaving
+	 * one holds the same ids. */
+	const cardEl = (id: string) =>
+		document.querySelector<HTMLElement>(`main [data-layer]:not([inert]) [data-card="${id}"]`);
+
 	/** Where a card's top is on the page, which a scroll does not change. */
 	function cardY(id: string): number | null {
-		const el = document.querySelector(`main [data-card="${id}"]`);
+		const el = cardEl(id);
 		return el ? el.getBoundingClientRect().top + window.scrollY : null;
 	}
 
@@ -707,6 +1134,9 @@
 	 * card's stamp.
 	 */
 	async function focusCard(id: string | null, toStamp = false) {
+		// The recipes still on screen while the collections load, or after
+		// they failed: there is no tick row to focus.
+		if (collectionsScope) return;
 		const was = focusedId;
 		// Read before the row changes: "Done" is gone once it has.
 		const fromRow = toStamp || !!tickRow?.contains(document.activeElement);
@@ -717,10 +1147,7 @@
 		if (id !== null) {
 			// The card holds still from here: a re-sort the last ticks
 			// started waits for "Done", which fetches anyway.
-			clearTimeout(resortTimer);
-			if (abortController !== null && abortController === quietController) {
-				abortController.abort();
-			}
+			stopQuiet();
 			frozen = true;
 		}
 		focusedId = id;
@@ -744,7 +1171,7 @@
 							? m.ticks_focus_announce_one({ title })
 							: m.ticks_focus_announce({ title, count });
 			}
-			const card = document.querySelector(`main [data-card="${id}"]`);
+			const card = cardEl(id);
 			// The sheet's bottom, not the sticky box's, which may reach past it.
 			const top = (tickRow?.firstElementChild?.getBoundingClientRect().bottom ?? 0) + 12;
 			let gap = (card?.getBoundingClientRect().top ?? Infinity) - top;
@@ -769,9 +1196,7 @@
 			}
 		} else if (was !== null) {
 			if (fromRow) {
-				document
-					.querySelector<HTMLElement>(`main [data-card="${was}"] [data-stamp]`)
-					?.focus({ preventScroll: true });
+				cardEl(was)?.querySelector<HTMLElement>('[data-stamp]')?.focus({ preventScroll: true });
 			}
 			void fetchPage(pageNum, false, true, { quiet: true, anchor: was });
 		}
@@ -836,7 +1261,7 @@
 		);
 		wake();
 		const moves = new MutationObserver(check);
-		const card = document.querySelector(`main [data-card="${id}"]`);
+		const card = cardEl(id);
 		if (card) moves.observe(card, { attributes: true, attributeFilter: ['style'] });
 		const sizes = new ResizeObserver(wake);
 		for (const el of [tickRow, results]) if (el) sizes.observe(el);
@@ -907,6 +1332,10 @@
 	}
 
 	function loadMore() {
+		if (stale) {
+			retry();
+			return;
+		}
 		asking = pageNum + 1;
 		void fetchPage(asking, true);
 	}
@@ -1025,7 +1454,7 @@
 		return out;
 	});
 
-	const showTicks = $derived(ingredients.length > 0 && items.length > 0);
+	const showTicks = $derived(!collectionsPlate && ingredients.length > 0 && row !== null);
 	const focusedCard = $derived(
 		focusedId === null ? undefined : items.find((recipe) => recipe.id === focusedId)
 	);
@@ -1052,6 +1481,25 @@
 	// it switches at once, unless a click ends this one first (`takeClick`).
 	let running: { transition: ViewTransition; scope: HTMLElement; end: () => void } | undefined;
 	let results: HTMLElement | undefined;
+
+	const nextFrame = () => new Promise(requestAnimationFrame);
+	const plateFolds = () =>
+		[
+			...(plateBox?.querySelectorAll(
+				'[data-tray], [data-deck], [data-slot], [data-tools], [data-glides]'
+			) ?? []),
+			...(results?.querySelectorAll('[data-layer]') ?? [])
+		].flatMap((el) => el.getAnimations());
+	/** Resolves once no fold of the plate is under way, nor a dissolve of the
+	 * scopes' lists: a picture would hold both. Svelte starts each
+	 * from a placeholder animation, the real one a task later: the wait looks
+	 * again until none is left. */
+	async function plateRest() {
+		for (let folding = plateFolds(); folding.length; folding = plateFolds()) {
+			await Promise.all(folding.map((a) => a.finished.catch(() => {})));
+			await nextFrame();
+		}
+	}
 
 	/**
 	 * Moves the grid to its next state - a new card size, or a new list for
@@ -1085,19 +1533,10 @@
 		const root = document.documentElement;
 		// The plate folds its tray by height (a tag picked, the last chip
 		// gone): the cards are pictured where the plate leaves them, so the
-		// glide starts once a fold under way has ended. Svelte starts each
-		// fold from a placeholder animation, the real one a task later: the
-		// wait looks again until none is left.
-		const folds = () =>
-			[...(plateBox?.querySelectorAll('[data-tray], [data-deck], [data-slot]') ?? [])].flatMap(
-				(el) => el.getAnimations()
-			);
+		// glide starts once a fold under way has ended.
 		// Only then: an await of nothing would still put off the glide a
 		// microtask, past a click that expects its page marked at once.
-		for (let folding = folds(); folding.length; folding = folds()) {
-			await Promise.all(folding.map((a) => a.finished.catch(() => {})));
-			await new Promise(requestAnimationFrame);
-		}
+		if (plateFolds().length) await plateRest();
 		const shown = () => [
 			...document.querySelectorAll<HTMLElement>('main [data-card], main [data-empty]')
 		];
@@ -1318,6 +1757,19 @@
 	 * so comparing it against the string `syncUrl` wrote recognizes the page's
 	 * own updates and leaves them alone.
 	 */
+	let fromPlate = false;
+	/** The switch takes that focus once the plate turns. */
+	let toScope = false;
+	$effect(() => {
+		void collectionsPlate;
+		if (toScope && document.activeElement === document.body) focusScope();
+		toScope = false;
+	});
+	beforeNavigate(() => {
+		const { activeElement } = document;
+		fromPlate = !!(plateBox?.contains(activeElement) || tickRow?.contains(activeElement));
+	});
+
 	function followUrl() {
 		const parsed = parseListQuery(page.url);
 		// The page's own write first: `syncUrl` leaves the default order out,
@@ -1329,12 +1781,20 @@
 		// The same remembered order `load` applies, or arriving at a bare `/`
 		// - the shell's "Recipes" link - would read as a change of order.
 		const next = applyRememberedSort(parsed, page.url, readSort());
-		if (buildListQuery(next) !== lastQuery) {
+		const query = buildListQuery(next);
+		if (query !== lastQuery) {
+			// From here on, not once the list answers: Back and Forward before
+			// that would read as no change, and the late list would replace
+			// the entry returned to.
+			lastQuery = query;
+			// Back drops the focus, and the tools it may have been on fold away
+			// with a turn of the scope.
+			toScope = next.scope !== scope && fromPlate;
+			turnTo(next.scope);
 			q = next.q;
 			tags = next.tags;
 			ingredients = next.ingredients;
 			have = ticksNamed(next.have);
-			focusedId = null;
 			maxMinutes = next.maxMinutes;
 			favoritesOnly = next.favorites;
 			author = next.author;
@@ -1387,23 +1847,28 @@
 	     there is no separate count line under the filters. The section name
 	     is hidden from screen readers - it repeats the navigation, and the
 	     headline right below says what the page is. -->
-	<div
-		class="mb-5 flex items-baseline gap-2.5 text-caption whitespace-nowrap text-text-muted md:mb-7"
+	<HeadingLine
+		title={listScope === 'collections' ? m.overview_scope_collections() : m.nav_recipes()}
+		silent
+		class="mb-5 md:mb-7"
 	>
-		<span aria-hidden="true" class="font-display text-body font-medium text-primary italic">
-			{m.nav_recipes()}
-		</span>
-		<span
-			aria-hidden="true"
-			class="min-w-4 flex-1 -translate-y-1 border-b-2 border-dotted border-handle"
-		></span>
-		<ResultCount count={total} {filtered} />
+		<ResultCount
+			count={total}
+			filtered={listFor.filtered}
+			text={failedEmpty
+				? ''
+				: listScope === 'collections'
+					? listFor.q
+						? m.overview_collections_found({ count: collectionTotal })
+						: collectionsCount(collectionTotal)
+					: undefined}
+		/>
 		<!-- On a phone the cards-per-row switch takes the date's place: a
 		     320px line has no room for both, and the search row below none
 		     for a third control. -->
-		<span aria-hidden="true" class="hidden md:inline">·</span>
+		{#if !failedEmpty}<span aria-hidden="true" class="hidden md:inline">·</span>{/if}
 		<time datetime={todayIso} class="hidden md:inline">{formatDay(today)}</time>
-	</div>
+	</HeadingLine>
 
 	<h1 class="font-display text-display-sm font-medium md:text-display-lg">
 		{m.overview_headline()}
@@ -1412,6 +1877,19 @@
 	<div class="mt-4 md:mt-5">
 		<!-- The search plate: field, filters, sort and card size as one
 		     control, folded by its own measure (OverviewSearch). -->
+		<!-- Recipes or collections: the cell between the tools and the card size. -->
+		{#snippet scopeSwitch({ compact }: { compact: boolean })}
+			<SegmentedControl
+				value={scope}
+				options={compact ? compactScopeOptions : scopeOptions}
+				label={m.overview_scope()}
+				track="surface"
+				view
+				size="sm"
+				onchange={switchScope}
+				onrepick={retry}
+			/>
+		{/snippet}
 		{#snippet sortSelect(fold: number)}
 			<Select
 				value={shownOrder}
@@ -1437,6 +1915,8 @@
 		>
 			<OverviewSearch
 				bind:fold={plateFold}
+				fieldOnly={collectionsPlate}
+				scope={scopeSwitch}
 				attached={showTicks && !!focus}
 				still={plateStill}
 				slot={showTicks && !focus ? tickSlot : undefined}
@@ -1455,10 +1935,12 @@
 						bind:this={searchBar}
 						bind:value={q}
 						onsearch={handleSearch}
+						suggest={!collectionsPlate}
+						label={collectionsPlate ? m.overview_collections_search() : undefined}
 						tags={tagOptions}
 						active={tags}
 						ontoggle={toggleTag}
-						{ingredients}
+						ingredients={collectionsPlate ? [] : ingredients}
 						{have}
 						onaddingredient={addIngredient}
 						onremoveingredient={removeIngredient}
@@ -1512,7 +1994,9 @@
 					class="flex gap-2"
 					focusfallback={focusFilters}
 				/>
-				<span aria-hidden="true" class="ml-2 h-6 w-px shrink-0 bg-border"></span>
+				{#if rowOptions.length > 0}
+					<span aria-hidden="true" class="ml-2 h-6 w-px shrink-0 bg-border"></span>
+				{/if}
 			</span>
 		{/snippet}
 		{#snippet tagDeck()}
@@ -1546,7 +2030,7 @@
 
 	{#snippet tickRowOf()}
 		<TickRow
-			{row}
+			row={row ?? []}
 			ticked={have}
 			{focus}
 			ontoggle={toggleTick}
@@ -1584,205 +2068,323 @@
 	     rewrapping inside a frozen card by scrolling the page. -->
 	<div
 		bind:this={results}
+		data-results
 		data-arrival={arrival || undefined}
 		style:min-height={reserve || typingRoom.height
 			? `${Math.max(reserve, typingRoom.height)}px`
 			: undefined}
-		style:overflow-anchor={frozen ? 'none' : undefined}
+		style:overflow-anchor={frozen || placing ? 'none' : undefined}
 		class="mt-7 md:mt-9"
 	>
-		{#if bandPerson}
-			<AuthorBand
-				person={bandPerson}
-				self={bandPerson.id === session.user?.id}
-				countShown={bandPerson.count !== total}
-				onclear={() => {
-					// The × goes with the band, and the focus with it to "Filters",
-					// for a tap too: left on <body>, a screen reader's next swipe
-					// started over at the top of the page.
-					setAuthor('');
-					focusFilters({ preventScroll: true });
+		{#snippet retryButton()}
+			<Button
+				variant="secondary"
+				class="pointer-coarse:h-11"
+				busy={loading}
+				onclick={() => {
+					if (loading) return;
+					// The list or the skeleton takes the button's place.
+					focusScope();
+					retry();
 				}}
+			>
+				{m.error_retry()}
+			</Button>
+		{/snippet}
+		{#if loadError && !failedEmpty && !showSkeleton}
+			<!-- Over the cards of the query before, which stay readable. -->
+			<Notice
+				icon={CircleAlert}
+				alert
+				role="alert"
+				title={loadError}
+				text={m.overview_load_error_text()}
+				actions={retryButton}
+				class="mb-6"
 			/>
 		{/if}
-		{#if showSkeleton}
-			<RecipeGrid>
-				{#each Array.from({ length: 8 }, (_, i) => i) as i (i)}
-					<!-- `desk:`, like the card it stands in for (see RecipeGrid). -->
-					<div class="rounded-3xl bg-surface p-1.5 shadow-card desk:rounded-4xl desk:p-2">
-						<Skeleton class="aspect-[4/3] rounded-xl desk:rounded-2xl" />
-						<div class="space-y-2 px-2.5 pt-2.5 pb-4">
-							<Skeleton class="h-3.5 w-3/4 rounded-sm" />
-							<Skeleton class="h-2.5 w-1/2 rounded-sm" />
+		<!-- Both scopes' lists lie in one cell while one dissolves into the
+		     other, the leaving one inert and as it was. -->
+		<div class="isolate grid">
+			{#key layer}
+				<div data-layer transition:dissolve class="col-start-1 row-start-1 min-w-0">
+					{#if bandPerson && listScope === 'recipes'}
+						<AuthorBand
+							person={bandPerson}
+							self={bandPerson.id === session.user?.id}
+							countShown={bandPerson.count !== total}
+							onclear={collectionsScope
+								? undefined
+								: () => {
+										// The × goes with the band, and the focus with it to "Filters",
+										// for a tap too: left on <body>, a screen reader's next swipe
+										// started over at the top of the page.
+										setAuthor('');
+										focusFilters({ preventScroll: true });
+									}}
+						/>
+					{/if}
+					{#snippet more(can: boolean)}
+						<!-- The button's row stays once more were loaded, empty after the
+			     last page: taking it away would shorten the page by its height
+			     just as the last cards arrive, and a reader at the bottom would
+			     see the browser pull the whole list down by that much. -->
+						{#if can || pageNum > 1}
+							<div class="mt-8 flex h-10 justify-center">
+								{#if can}
+									<!-- Also disabled while a filter fetch is in flight: "Load more"
+						     would abort it and append the new filter's page N+1 to the
+						     items the old filter left behind. -->
+									<Button variant="secondary" onclick={loadMore} disabled={loading || loadingMore}>
+										{m.overview_load_more()}
+									</Button>
+								{/if}
+							</div>
+						{/if}
+					{/snippet}
+					{#if failedEmpty && !showSkeleton}
+						<div role="alert">
+							<EmptyState title={loadError} text={m.overview_load_error_text()}>
+								{@render retryButton()}
+							</EmptyState>
 						</div>
-					</div>
-				{/each}
-			</RecipeGrid>
-		{:else if isEmpty}
-			<NoteEmptyState
-				art={firstRecipeArt}
-				title={m.overview_empty_title()}
-				steps={[
-					[m.overview_empty_step_write(), m.overview_empty_step_write_hint()],
-					[m.overview_empty_step_import(), m.overview_empty_step_import_hint()],
-					[m.overview_empty_step_cook(), m.overview_empty_step_cook_hint()]
-				]}
-			>
-				<Button
-					variant="secondary"
-					size="lg"
-					onclick={() => openImport()}
-					class="h-12! whitespace-nowrap max-md:px-3"
-				>
-					{m.overview_import()}
-				</Button>
-				<Button
-					variant="primary"
-					size="lg"
-					href={resolve('/recipes/new')}
-					class="group h-12! whitespace-nowrap shadow-cta max-md:px-3"
-				>
-					<Plus
-						aria-hidden="true"
-						strokeWidth={2.5}
-						class="size-5 transition-transform duration-300 ease-spring group-hover:rotate-90 motion-reduce:transition-none"
-					/>
-					{m.overview_new_recipe()}
-				</Button>
-			</NoteEmptyState>
-		{:else if isNoResults}
-			<!-- Only a typed term gets quoted back. Tags, time and favorites
+					{:else if listScope === 'collections' && !showSkeleton}
+						{#if collections.length > 0}
+							<RecipeGrid>
+								{#each collections as collection, i (collection.id)}
+									<CollectionCard {collection} rise={i >= appendedFrom ? i - appendedFrom : null} />
+								{/each}
+							</RecipeGrid>
+							{@render more(!collectionsDone)}
+						{:else if !loading && collectionsDone && !listFor.q}
+							<NoteEmptyState
+								art={collectionArt}
+								title={m.overview_collections_none_title()}
+								steps={[
+									[
+										m.overview_collections_none_step_create(),
+										m.overview_collections_none_step_create_hint()
+									],
+									[
+										m.overview_collections_none_step_add(),
+										m.overview_collections_none_step_add_hint()
+									],
+									[
+										m.overview_collections_none_step_picture(),
+										m.overview_collections_none_step_picture_hint()
+									]
+								]}
+							>
+								<AddFirstButton href={newCollectionHref}
+									>{m.overview_collections_create()}</AddFirstButton
+								>
+							</NoteEmptyState>
+						{:else if !loading && collectionsDone}
+							{#snippet shelf()}
+								<CollectionCover
+									collectionId=""
+									picture={null}
+									class="h-24 w-40 rounded-3xl pb-2! *:h-[82%] md:h-36 md:w-56 md:pb-3!"
+								/>
+							{/snippet}
+							<EmptyState
+								art={shelf}
+								title={m.overview_collections_empty({ query: listFor.q })}
+								text={m.overview_collections_empty_text()}
+							>
+								<Button
+									variant="secondary"
+									class="pointer-coarse:h-11"
+									onclick={() => refocus(() => handleSearch(''))}
+								>
+									{m.overview_clear_search()}
+								</Button>
+								<Button
+									variant="primary"
+									class="pointer-coarse:h-11"
+									onclick={() => searchIn('recipes')}
+								>
+									{m.overview_collections_search_recipes()}
+								</Button>
+							</EmptyState>
+						{/if}
+					{:else if showSkeleton}
+						{#if !collectionsScope && ingredients.length > 0 && serverSort(sort, searching) === 'updated'}
+							<!-- The line of the heading an ingredient search's best matches
+						     come under: without it they landed that much lower. -->
+							<p aria-hidden="true" class="mb-2.5 font-display text-body-lg md:mb-3">&nbsp;</p>
+						{/if}
+						<RecipeGrid>
+							{#each Array.from({ length: 8 }, (_, i) => i) as i (i)}
+								<!-- `desk:`, like the card it stands in for (see RecipeGrid). -->
+								<div
+									data-skeletons
+									class="rounded-3xl bg-surface p-1.5 shadow-card desk:rounded-4xl desk:p-2"
+								>
+									<Skeleton class="aspect-[4/3] rounded-xl desk:rounded-2xl" />
+									<div class="space-y-2 px-2.5 pt-2.5 pb-4">
+										<Skeleton class="h-3.5 w-3/4 rounded-sm" />
+										<Skeleton class="h-2.5 w-1/2 rounded-sm" />
+									</div>
+								</div>
+							{/each}
+						</RecipeGrid>
+					{:else if isEmpty}
+						<NoteEmptyState
+							art={firstRecipeArt}
+							title={m.overview_empty_title()}
+							steps={[
+								[m.overview_empty_step_write(), m.overview_empty_step_write_hint()],
+								[m.overview_empty_step_import(), m.overview_empty_step_import_hint()],
+								[m.overview_empty_step_cook(), m.overview_empty_step_cook_hint()]
+							]}
+						>
+							<Button
+								variant="secondary"
+								size="lg"
+								onclick={() => openImport()}
+								class="h-12! whitespace-nowrap max-md:px-3"
+							>
+								{m.overview_import()}
+							</Button>
+							<AddFirstButton href={resolve('/recipes/new')}
+								>{m.overview_new_recipe()}</AddFirstButton
+							>
+						</NoteEmptyState>
+					{:else if isNoResults}
+						<!-- Only a typed term gets quoted back. Tags, time and favorites
 			     narrow the list just as well, but naming them in the same
 			     sentence would quote something nobody typed - and with none of
 			     them typed at all, the sentence used to close around an empty
 			     pair of quotation marks. Which tags are on is legible anyway:
 			     their chips sit above the grid with the active ones marked. -->
-			{#if ingredients.length > 0}
-				<!-- Chips are picked from the recipes there are, so mostly a filter
+						{#if listFor.ingredients.length > 0}
+							<!-- Chips are picked from the recipes there are, so mostly a filter
 				     or the text empties the grid: resetting those leads and the
 				     chips stay, dropping the chips comes second. A chip that
 				     matches nothing (a hand-written link) leaves only the second. -->
-				{@const narrowed = filterCount > 0 || q !== ''}
-				<!-- With no filter on, only the text narrows: the button says so. Each
+							{@const narrowed = listFor.filters > 0 || listFor.q !== ''}
+							{@const names = listFor.ingredients.join(', ')}
+							<!-- With no filter on, only the text narrows: the button says so. Each
 				     way out leaves the focus in the field, not on the page, and is a
 				     44px target on a touch screen. -->
-				<EmptyState
-					title={m.overview_no_results_title()}
-					text={q
-						? m.empty_pantry_text({ names: ingredients.join(', '), query: q })
-						: filterCount > 0
-							? m.empty_pantry({ names: ingredients.join(', ') })
-							: m.empty_pantry_none({ names: ingredients.join(', ') })}
-				>
-					{#if narrowed}
-						<Button
-							variant="primary"
-							class="pointer-coarse:h-11"
-							onclick={() => refocus(resetFilters)}
-						>
-							{filterCount > 0 ? m.overview_reset_filters() : m.overview_clear_search()}
-						</Button>
-					{/if}
-					<Button
-						variant={narrowed ? 'secondary' : 'primary'}
-						class="pointer-coarse:h-11"
-						onclick={() => refocus(() => setIngredients([]))}
-					>
-						{m.empty_remove_ingredients()}
-					</Button>
-				</EmptyState>
-			{:else}
-				<EmptyState
-					title={m.overview_no_results_title()}
-					text={q ? m.overview_no_results_text({ query: q }) : m.overview_no_results_filtered()}
-				>
-					<Button
-						variant="secondary"
-						class="pointer-coarse:h-11"
-						onclick={() => refocus(resetFilters)}
-					>
-						{filterCount > 0 ? m.overview_reset_filters() : m.overview_clear_search()}
-					</Button>
-					<!-- Carrying the term over is a route param the editor reads, not
+							<EmptyState
+								title={m.overview_no_results_title()}
+								text={listFor.q
+									? m.empty_pantry_text({ names, query: listFor.q })
+									: listFor.filters > 0
+										? m.empty_pantry({ names })
+										: m.empty_pantry_none({ names })}
+							>
+								{#if narrowed}
+									<Button
+										variant="primary"
+										class="pointer-coarse:h-11"
+										onclick={() => refocus(resetFilters)}
+									>
+										{listFor.filters > 0 ? m.overview_reset_filters() : m.overview_clear_search()}
+									</Button>
+								{/if}
+								<Button
+									variant={narrowed ? 'secondary' : 'primary'}
+									class="pointer-coarse:h-11"
+									onclick={() => refocus(() => setIngredients([]))}
+								>
+									{m.empty_remove_ingredients()}
+								</Button>
+							</EmptyState>
+						{:else}
+							<EmptyState
+								title={m.overview_no_results_title()}
+								text={listFor.q
+									? m.overview_no_results_text({ query: listFor.q })
+									: m.overview_no_results_filtered()}
+							>
+								<Button
+									variant="secondary"
+									class="pointer-coarse:h-11"
+									onclick={() => refocus(resetFilters)}
+								>
+									{listFor.filters > 0 ? m.overview_reset_filters() : m.overview_clear_search()}
+								</Button>
+								{#if listFor.q}
+									<!-- The mirror of the collections' "Search recipes". -->
+									<Button
+										variant="secondary"
+										class="pointer-coarse:h-11"
+										onclick={() => searchIn('collections')}
+									>
+										{m.overview_no_results_search_collections()}
+									</Button>
+								{/if}
+								<!-- Carrying the term over is a route param the editor reads, not
 				     an API call, so this opens the editor with the search term
 				     already in the title. Without a term there is nothing to
 				     carry and the same button is simply the plain way on to a
 				     new recipe - an empty result is still a reason to write one,
 				     which is why it stays rather than disappearing. -->
-					<Button
-						variant="accent"
-						class="pointer-coarse:h-11"
-						href={q
-							? resolve(`recipes/new?title=${encodeURIComponent(q)}`)
-							: resolve('/recipes/new')}
-					>
-						{q ? m.overview_create_from_search() : m.overview_new_recipe()}
-					</Button>
-				</EmptyState>
-			{/if}
-		{:else}
-			{#snippet card(recipe: RecipeCardData, at: number)}
-				<RecipeCard
-					{recipe}
-					motif={motifs.get(recipe.id)}
-					rise={at >= appendedFrom ? at - appendedFrom : null}
-					ticked={have}
-					focused={recipe.id === focusedId}
-					onfocuspantry={() => focusCard(recipe.id === focusedId ? null : recipe.id)}
-					highlightKey={hovered}
-				/>
-			{/snippet}
-			{#if groups}
-				{#each groups as group (group.key)}
-					<!-- A section's title is quiet, in the running head's italic: it
+								<Button
+									variant="accent"
+									class="pointer-coarse:h-11"
+									href={listFor.q
+										? resolve(`recipes/new?title=${encodeURIComponent(listFor.q)}`)
+										: resolve('/recipes/new')}
+								>
+									{listFor.q ? m.overview_create_from_search() : m.overview_new_recipe()}
+								</Button>
+							</EmptyState>
+						{/if}
+					{:else}
+						{#snippet card(recipe: RecipeCardData, at: number)}
+							<RecipeCard
+								{recipe}
+								motif={motifs.get(recipe.id)}
+								rise={at >= appendedFrom ? at - appendedFrom : null}
+								ticked={have}
+								focused={recipe.id === focusedId}
+								onfocuspantry={() => focusCard(recipe.id === focusedId ? null : recipe.id)}
+								highlightKey={hovered}
+							/>
+						{/snippet}
+						{#if groups}
+							{#each groups as group (group.key)}
+								<!-- A section's title is quiet, in the running head's italic: it
 					     orders the hits without outweighing the h1 or the cards'
 					     titles. In the text color, not the accent, which the text
 					     cards' titles already wear and which misses AA on the page's
 					     background at this size. The count is all of the section's
 					     hits, not just the ones loaded. -->
-					<section aria-labelledby="section-{group.key}" class="mt-8 first:mt-0 md:mt-10">
-						<h2
-							id="section-{group.key}"
-							class="mb-2.5 flex flex-wrap items-baseline gap-x-2 font-display text-body-lg font-medium italic md:mb-3"
-						>
-							<span>{group.label}</span>
-							<span
-								class="font-sans text-caption font-medium text-text-muted not-italic tabular-nums"
-								>· {group.count === 1
-									? m.overview_section_count_one()
-									: m.overview_section_count({ count: group.count })}</span
-							>
-						</h2>
-						<RecipeGrid {frozen}>
-							{#each group.cards as { recipe, at } (recipe.id)}
-								{@render card(recipe, at)}
+								<section aria-labelledby="section-{group.key}" class="mt-8 first:mt-0 md:mt-10">
+									<h2
+										id="section-{group.key}"
+										class="mb-2.5 flex flex-wrap items-baseline gap-x-2 font-display text-body-lg font-medium italic md:mb-3"
+									>
+										<span>{group.label}</span>
+										<span
+											class="font-sans text-caption font-medium text-text-muted not-italic tabular-nums"
+											>· {group.count === 1
+												? m.overview_section_count_one()
+												: m.overview_section_count({ count: group.count })}</span
+										>
+									</h2>
+									<RecipeGrid {frozen}>
+										{#each group.cards as { recipe, at } (recipe.id)}
+											{@render card(recipe, at)}
+										{/each}
+									</RecipeGrid>
+								</section>
 							{/each}
-						</RecipeGrid>
-					</section>
-				{/each}
-			{:else}
-				<RecipeGrid {frozen}>
-					{#each items as recipe, i (recipe.id)}
-						{@render card(recipe, i)}
-					{/each}
-				</RecipeGrid>
-			{/if}
-			<!-- The button's row stays once more were loaded, empty after the
-			     last page: taking it away would shorten the page by its height
-			     just as the last cards arrive, and a reader at the bottom would
-			     see the browser pull the whole list down by that much. -->
-			{#if canLoadMore || pageNum > 1}
-				<div class="mt-8 flex h-10 justify-center">
-					{#if canLoadMore}
-						<!-- Also disabled while a filter fetch is in flight: "Load more"
-						     would abort it and append the new filter's page N+1 to the
-						     items the old filter left behind. -->
-						<Button variant="secondary" onclick={loadMore} disabled={loading || loadingMore}>
-							{m.overview_load_more()}
-						</Button>
+						{:else}
+							<RecipeGrid {frozen}>
+								{#each items as recipe, i (recipe.id)}
+									{@render card(recipe, i)}
+								{/each}
+							</RecipeGrid>
+						{/if}
+						{@render more(canLoadMore)}
 					{/if}
 				</div>
-			{/if}
-		{/if}
+			{/key}
+		</div>
 	</div>
 </section>

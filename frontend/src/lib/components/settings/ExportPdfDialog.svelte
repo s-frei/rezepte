@@ -50,7 +50,7 @@
 	<div class="mt-4 divide-y divide-border rounded-lg border border-border bg-surface">
 		<div class={row}>
 			<span>{m.settings_transfer_pdf_bundle()}</span>
-			<!-- Below md the control is an inline-size container, 0 wide unless given a width. -->
+			<!-- Below md both controls take the same width, so they line up. -->
 			<div class="max-md:max-w-52 max-md:flex-1">
 				<SegmentedControl
 					label={m.settings_transfer_pdf_bundle()}

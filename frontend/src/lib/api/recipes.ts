@@ -259,7 +259,7 @@ export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
  * before this one resolves).
  */
 export function listRecipes(
-	params: Partial<Omit<ListQuery, 'sort'>> & {
+	params: Partial<Omit<ListQuery, 'sort' | 'scope'>> & {
 		limit?: number;
 		/** Only the recipes of this collection. */
 		collection?: string;
@@ -275,6 +275,7 @@ export function listRecipes(
 	const sort = params.sort ?? DEFAULT_SORT;
 	const query = new URLSearchParams(
 		buildListQuery({
+			scope: 'recipes',
 			q: params.q ?? '',
 			tags: params.tags ?? [],
 			ingredients: params.ingredients ?? [],
@@ -423,6 +424,7 @@ export async function listTags(
 	init: RequestInit = {}
 ): Promise<Tag[]> {
 	const qs = buildListQuery({
+		scope: 'recipes',
 		q: '',
 		tags: [],
 		ingredients: [],

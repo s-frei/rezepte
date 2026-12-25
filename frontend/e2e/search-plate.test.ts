@@ -131,6 +131,23 @@ test('the Filters button counts what is on', async ({ page }) => {
 	await expect(filters).toContainText('2');
 });
 
+test('the scope switch shows its end state at once', async ({ page }) => {
+	const token = uniqueToken();
+	await createRecipe(page, { ...loadFixture(1), tags: [token] });
+	await page.goto(`/?tags=${token}`);
+	const tray = plate(page).locator('[data-tray]');
+	await expect(tray).toBeVisible();
+	await plate(page)
+		.getByRole('radiogroup', { name: 'Show' })
+		.getByRole('radio', { name: 'Collections' })
+		.click();
+	await expect(tray).toHaveCount(0);
+	await frames(page);
+	// Settled by the tray's removal above: a fold under way would still run now.
+	const running = await plate(page).evaluate((el) => el.getAnimations({ subtree: true }).length);
+	expect(running, 'animations still running').toBe(0);
+});
+
 test('the field is as tall with a chosen ingredient as without', async ({ page }) => {
 	const well = searchField(page).locator("xpath=ancestor::div[contains(@class, 'rounded-2xl')][1]");
 	await expect.poll(async () => (await well.boundingBox())?.height).toBe(42);

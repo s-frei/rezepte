@@ -1123,3 +1123,44 @@ export async function setCollectionPicture(page: Page, id: string) {
 	});
 	expect(response.ok(), await response.text()).toBeTruthy();
 }
+
+declare global {
+	interface Window {
+		until<T>(look: () => T, what: string): Promise<NonNullable<T>>;
+	}
+}
+
+/**
+ * Gives every page opened from here on `until(look, what)`: resolves with the
+ * first truthy `look()`, fails after 10 s naming `what` never came. It looks
+ * at every change of the document as well as in every frame, so a state a busy
+ * machine paints no frame of is still seen.
+ */
+export async function installUntil(page: Page) {
+	await page.addInitScript(() => {
+		window.until = (look, what) =>
+			new Promise((resolve, reject) => {
+				const start = performance.now();
+				let done = false;
+				const settle = (end: () => void) => {
+					done = true;
+					changes.disconnect();
+					end();
+				};
+				const check = () => {
+					if (done) return;
+					const found = look();
+					if (found) settle(() => resolve(found));
+					else if (performance.now() - start > 10_000)
+						settle(() => reject(new Error(`Never seen within 10 s: ${what}`)));
+				};
+				const changes = new MutationObserver(check);
+				changes.observe(document, { attributes: true, childList: true, subtree: true });
+				const frame = () => {
+					check();
+					if (!done) requestAnimationFrame(frame);
+				};
+				frame();
+			});
+	});
+}

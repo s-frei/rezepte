@@ -28,11 +28,13 @@ The overview at `/` shows the recipe list as a grid and keeps the search, the fi
 
 ### The URL is the state
 
-**`syncUrl` writes the page's state into the address with `replaceState`, and `followUrl` reads an address the page did not write.** The shell's links to `/`, the command palette's `?q=`, Back and a shared link all change the URL from outside, and `followUrl` reseeds the filter state from it.
+**`syncUrl` writes the page's state into the address by a replacing `goto`, and `followUrl` reads an address the page did not write.** The shell's links to `/`, the command palette's `?q=`, Back and a shared link all change the URL from outside, and `followUrl` reseeds the filter state from it.
 
 **`followUrl` first lets the page's own writes through untouched.** It compares the address with `lastQuery`, the string `syncUrl` last wrote. `syncUrl` leaves the default order out, so a link with an unknown `?sort=` is written back as a bare `/`. Without the comparison that bare `/` would pick up the remembered order and fetch again.
 
-**`syncUrl` writes nothing while the reader is on, or on the way to, another route.** A list request can answer after the reader has moved on, for example when an import finished first, and its `replaceState` would pull them back to the overview.
+**`?scope=collections` lists collections instead**: [The overview's collections](/features/collections-overview).
+
+**`syncUrl` writes nothing while the reader is on, or on the way to, another route.** A list request can answer after the reader has moved on, for example when an import finished first, and its `goto` would pull them back to the overview.
 
 ### Paging
 
@@ -74,7 +76,7 @@ The overview at `/` shows the recipe list as a grid and keeps the search, the fi
 
 ### Back lands where the reader left
 
-**The overview restores its own scroll position.** The router restores the scroll the moment the page mounts, before `onMount`'s fetch has filled the grid, so the browser clamps it to the short page. The page's `snapshot` therefore keeps `scrollY` with the history entry, and `fetchPage` scrolls back to it (`restoreY`) once the first list is laid out.
+**The overview restores its own scroll position.** The router restores it as the page mounts, or over the list being left when Back stays on the page, and the browser clamps it to what is there. The page's `snapshot` therefore keeps `scrollY` with the history entry, and `showAtOnce` scrolls back to it (`restoreY`) once the entry's list is laid out. The masonry moves cards for one more frame, in which the results take no scroll anchoring (`placing`). Any later request drops it, or "Load more" would jump there.
 
 **The recipe's back button steps back to the overview or collection rather than pushing a fresh `/`**, which would drop the filters; that is `leaveTo` ([Interaction rules](/architecture/design-app-shell#leaving-a-finished-page)).
 

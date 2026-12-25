@@ -17,8 +17,9 @@
 		self: boolean;
 		/** From md, the count only when the running head's "N found" says another number. */
 		countShown: boolean;
-		/** Drops the author filter - the phone's ×, where the band stands in for the chip. */
-		onclear: () => void;
+		/** Drops the author filter - the phone's ×, where the band stands in for the chip.
+		 * Left out while the band only waits for another list: no ×, its room stays. */
+		onclear?: () => void;
 	} = $props();
 
 	const title = $derived(
@@ -42,6 +43,7 @@
 	half the band's padding keeps clear.
 -->
 <div
+	data-author-band
 	class="@container relative mb-10 flex min-h-16 items-center rounded-2xl md:mb-11 md:min-h-18 {userColorClasses(
 		person.color
 	)}"
@@ -81,8 +83,9 @@
 	<button
 		type="button"
 		onclick={onclear}
+		disabled={!onclear}
 		aria-label={m.overview_filter_remove({ name: person.displayName })}
-		class="relative mr-2.5 flex size-9 shrink-0 items-center justify-center self-center rounded-full ring-1 ring-current/30 ring-inset after:absolute after:-inset-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary md:hidden @max-[17rem]:mt-2.5 @max-[17rem]:self-start"
+		class="relative mr-2.5 flex size-9 shrink-0 items-center justify-center self-center rounded-full ring-1 ring-current/30 ring-inset after:absolute after:-inset-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:invisible md:hidden @max-[17rem]:mt-2.5 @max-[17rem]:self-start"
 	>
 		<X class="size-4" aria-hidden="true" />
 	</button>

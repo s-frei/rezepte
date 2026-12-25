@@ -51,8 +51,12 @@ const ALLOWED: { match: RegExp; why: string }[] = [
 		why: 'the document itself is served beside the operations, not as one'
 	},
 	{
-		match: /^list-tags\tquery\.(ingredients|have|sort|page)\tNOT A QUERY PARAMETER/,
-		why: 'listTags shares buildListQuery with the overview but passes no ingredients, the default sort and page 1, which it leaves out'
+		match: /^list-tags\tquery\.(ingredients|have|sort|page|scope)\tNOT A QUERY PARAMETER/,
+		why: 'listTags shares buildListQuery with the overview but passes no ingredients, the default sort, page 1 and the recipes scope, which it leaves out'
+	},
+	{
+		match: /^list-recipes\tquery\.scope\tNOT A QUERY PARAMETER/,
+		why: 'listRecipes shares buildListQuery with the overview and passes the recipes scope, which it leaves out'
 	},
 	{
 		match: /^ErrorDetail\ttype\.(message|value)\tmissing in ts/,

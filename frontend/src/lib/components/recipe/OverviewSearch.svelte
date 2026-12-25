@@ -94,7 +94,14 @@
 	 * the tray (`fieldOnly`). A share of the height the content has at the
 	 * moment, never a height read at the start: a row that comes back open
 	 * (`FoldRow`) finds its lines only once it stands, and the plate would
-	 * glide to the folded row's height and jump the rest. */
+	 * glide to the folded row's height and jump the rest. It is a drawer
+	 * behind the field: what folds hangs from the moving edge, whole and at
+	 * full strength until the field's line covers it. Fading with the height,
+	 * the rows were gone half way and an empty box closed after them. The row
+	 * hangs there too (`content-end`): a share under 1fr leaves it shorter
+	 * than its box. The box is a grid at rest too (`drawer`): Firefox takes no
+	 * `display` from keyframes, and it stood open until it was gone. */
+	const drawer = 'grid grid-cols-[minmax(0,1fr)] content-end items-end';
 	function trayFold(node: HTMLElement): TransitionConfig {
 		// The slot handing its row to the foot, or taking it back, is the
 		// same row moving: it changes places at once, so a focused card and
@@ -107,8 +114,7 @@
 				return attached !== wasAttached && fieldOnly === wasFieldOnly ? 0 : duration;
 			},
 			easing,
-			css: (t) =>
-				`display: grid; grid-template: minmax(0, ${t}fr) / minmax(0, 1fr); align-items: start; overflow: clip`
+			css: (t) => `grid-template-rows: minmax(0, ${t}fr); overflow: clip`
 		};
 	}
 
@@ -331,13 +337,13 @@
 				<!-- The tray: a step down in tone under a rule, from edge to edge.
 				     A rule lies inside the box that folds, never on it: a browser draws
 				     no border under 1px, so the plate would jump at the end. -->
-				<div data-tray transition:trayFold>
+				<div data-tray transition:trayFold class={drawer}>
 					<div class="border-t border-border bg-background">
-						{#if deck}<div data-deck transition:trayFold>
+						{#if deck}<div data-deck transition:trayFold class={drawer}>
 								<div class="px-1.5 py-1.5">{@render deck()}</div>
 							</div>{/if}
 						{#if slot}
-							<div data-slot transition:trayFold>
+							<div data-slot transition:trayFold class={drawer}>
 								<div class="px-1.5 py-1.5 {deck ? 'border-t border-border' : ''}">
 									{@render slot()}
 								</div>

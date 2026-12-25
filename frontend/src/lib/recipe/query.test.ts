@@ -24,6 +24,7 @@ describe('parseListQuery', () => {
 			maxMinutes: 0,
 			favorites: false,
 			author: '',
+			scope: 'recipes',
 			sort: DEFAULT_SORT,
 			page: 1
 		});
@@ -38,6 +39,7 @@ describe('parseListQuery', () => {
 			maxMinutes: 0,
 			favorites: false,
 			author: '',
+			scope: 'recipes',
 			sort: DEFAULT_SORT,
 			page: 1
 		});
@@ -52,6 +54,7 @@ describe('parseListQuery', () => {
 			maxMinutes: 0,
 			favorites: false,
 			author: '',
+			scope: 'recipes',
 			sort: DEFAULT_SORT,
 			page: 1
 		});
@@ -66,6 +69,7 @@ describe('parseListQuery', () => {
 			maxMinutes: 0,
 			favorites: false,
 			author: '',
+			scope: 'recipes',
 			sort: DEFAULT_SORT,
 			page: 1
 		});
@@ -80,6 +84,7 @@ describe('parseListQuery', () => {
 			maxMinutes: 0,
 			favorites: false,
 			author: '',
+			scope: 'recipes',
 			sort: DEFAULT_SORT,
 			page: 1
 		});
@@ -94,6 +99,7 @@ describe('parseListQuery', () => {
 			maxMinutes: 0,
 			favorites: false,
 			author: '',
+			scope: 'recipes',
 			sort: DEFAULT_SORT,
 			page: 3
 		});
@@ -108,6 +114,7 @@ describe('parseListQuery', () => {
 			maxMinutes: 0,
 			favorites: false,
 			author: '',
+			scope: 'recipes',
 			sort: DEFAULT_SORT,
 			page: 1
 		});
@@ -119,6 +126,7 @@ describe('parseListQuery', () => {
 			maxMinutes: 0,
 			favorites: false,
 			author: '',
+			scope: 'recipes',
 			sort: DEFAULT_SORT,
 			page: 1
 		});
@@ -130,6 +138,7 @@ describe('parseListQuery', () => {
 			maxMinutes: 0,
 			favorites: false,
 			author: '',
+			scope: 'recipes',
 			sort: DEFAULT_SORT,
 			page: 1
 		});
@@ -141,6 +150,7 @@ describe('parseListQuery', () => {
 			maxMinutes: 0,
 			favorites: false,
 			author: '',
+			scope: 'recipes',
 			sort: DEFAULT_SORT,
 			page: 1
 		});
@@ -155,6 +165,7 @@ describe('parseListQuery', () => {
 			maxMinutes: 30,
 			favorites: false,
 			author: '',
+			scope: 'recipes',
 			sort: DEFAULT_SORT,
 			page: 1
 		});
@@ -184,6 +195,7 @@ describe('parseListQuery', () => {
 			maxMinutes: 0,
 			favorites: false,
 			author: '',
+			scope: 'recipes',
 			sort: 'created',
 			page: 1
 		});
@@ -214,6 +226,7 @@ describe('buildListQuery', () => {
 				maxMinutes: 0,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 1
 			})
@@ -230,6 +243,7 @@ describe('buildListQuery', () => {
 				maxMinutes: 0,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 1
 			})
@@ -246,6 +260,7 @@ describe('buildListQuery', () => {
 				maxMinutes: 0,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 1
 			})
@@ -262,6 +277,7 @@ describe('buildListQuery', () => {
 				maxMinutes: 30,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 1
 			})
@@ -278,6 +294,7 @@ describe('buildListQuery', () => {
 				maxMinutes: 0,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 1
 			})
@@ -294,6 +311,7 @@ describe('buildListQuery', () => {
 				maxMinutes: 0,
 				favorites: true,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 1
 			})
@@ -310,6 +328,7 @@ describe('buildListQuery', () => {
 				maxMinutes: 0,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 1
 			})
@@ -326,6 +345,7 @@ describe('buildListQuery', () => {
 				maxMinutes: 0,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: 'title',
 				page: 1
 			})
@@ -342,6 +362,7 @@ describe('buildListQuery', () => {
 				maxMinutes: 0,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 1
 			})
@@ -358,6 +379,7 @@ describe('buildListQuery', () => {
 				maxMinutes: 0,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 2
 			})
@@ -374,6 +396,7 @@ describe('buildListQuery', () => {
 				maxMinutes: 30,
 				favorites: true,
 				author: 'mara',
+				scope: 'recipes',
 				sort: 'created',
 				page: 3
 			})
@@ -390,6 +413,7 @@ describe('buildListQuery', () => {
 				maxMinutes: -5,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 0
 			})
@@ -408,6 +432,7 @@ describe('round trip', () => {
 				maxMinutes: 0,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 1
 			},
@@ -419,6 +444,7 @@ describe('round trip', () => {
 				maxMinutes: 0,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 1
 			},
@@ -430,6 +456,7 @@ describe('round trip', () => {
 				maxMinutes: 0,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 1
 			},
@@ -441,6 +468,7 @@ describe('round trip', () => {
 				maxMinutes: 30,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 4
 			},
@@ -452,6 +480,7 @@ describe('round trip', () => {
 				maxMinutes: 0,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: 'title',
 				page: 1
 			},
@@ -463,6 +492,7 @@ describe('round trip', () => {
 				maxMinutes: 0,
 				favorites: true,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 1
 			}
@@ -485,6 +515,7 @@ describe('round trip', () => {
 				maxMinutes: 0,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 1
 			},
@@ -496,6 +527,7 @@ describe('round trip', () => {
 				maxMinutes: 0,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 1
 			},
@@ -507,6 +539,7 @@ describe('round trip', () => {
 				maxMinutes: 45,
 				favorites: false,
 				author: '',
+				scope: 'recipes',
 				sort: 'created',
 				page: 2
 			},
@@ -518,6 +551,7 @@ describe('round trip', () => {
 				maxMinutes: 0,
 				favorites: true,
 				author: '',
+				scope: 'recipes',
 				sort: DEFAULT_SORT,
 				page: 1
 			}
@@ -538,6 +572,7 @@ describe('the author filter', () => {
 		maxMinutes: 0,
 		favorites: false,
 		author: '',
+		scope: 'recipes',
 		sort: DEFAULT_SORT,
 		page: 1
 	};
@@ -642,5 +677,30 @@ describe('capQuery', () => {
 	it('keeps the first 100 code points', () => {
 		expect(capQuery('🍋'.repeat(150))).toBe('🍋'.repeat(100));
 		expect(capQuery('short')).toBe('short');
+	});
+});
+
+describe('the scope', () => {
+	it('reads scope=collections beside the search text', () => {
+		const q = parseListQuery(urlWith('scope=collections&q=x'));
+		expect(q.scope).toBe('collections');
+		expect(q.q).toBe('x');
+	});
+
+	it('reads anything else, or nothing, as recipes', () => {
+		expect(parseListQuery(urlWith('scope=whatever')).scope).toBe('recipes');
+		expect(parseListQuery(urlWith('')).scope).toBe('recipes');
+	});
+
+	it('leaves the recipes scope out of the URL', () => {
+		expect(buildListQuery(parseListQuery(urlWith('q=x&scope=recipes')))).toBe('q=x');
+	});
+
+	it('keeps the other filters through a round trip', () => {
+		const qs = buildListQuery(parseListQuery(urlWith('scope=collections&tags=a&sort=title')));
+		const back = parseListQuery(urlWith(qs));
+		expect(back.scope).toBe('collections');
+		expect(back.tags).toEqual(['a']);
+		expect(back.sort).toBe('title');
 	});
 });

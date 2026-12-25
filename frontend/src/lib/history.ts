@@ -16,7 +16,7 @@ export function previousUrl(): URL | null {
  * Whether the history entry before this one is `href`. What its query holds
  * beyond `href`'s own is ignored: the overview's search, a plan's week and
  * the cook step live in replaced queries. What `href` asks for has to be
- * there: `/` is not the way back to `/?tags=quick`.
+ * there: `/` is not the way back to `/?scope=collections`.
  */
 export function cameFrom(href: string): boolean {
 	const to = new URL(href, location.href);

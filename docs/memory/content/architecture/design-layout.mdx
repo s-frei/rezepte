@@ -57,7 +57,7 @@ This page owns the rules that keep a layout intact at 320px, at 200% text and in
 
 **`FoldRow`'s toggle keeps a keyboard user oriented.** It controls the pills (`aria-controls`) and is named by its words and then the row's `labelledby`, so two crowded rows never read as the same "+N more". A row that stops running out of room while "Less" or an action holds the focus hands it to its last pill, since both go.
 
-**A list that scrolls inside a dialog fades out at its foot, and once scrolled at its top, by `listFade` (`#lib/ui/list-fade.ts`)**, so it never ends on a sliver of a row. The class pads the scroll as well, which keeps a row focused by the keyboard clear of the fades (`AddRecipesDialog`, `CollectionPicker`).
+**A list that scrolls inside a dialog fades out at its foot, and once scrolled at its top, by `listFade` (`#lib/ui/list-fade.ts`)**, so it never ends on a sliver of a row. The class pads the scroll as well, which keeps a row focused by the keyboard clear of the fades (`AddRecipesDialog`, `CollectionPicker`). Between two rows the fade has nothing to show, so `CommandPalette`, whose rows differ in height, shortens its list to end within a row (`endOnRow`).
 
 **Two scroll containers inside each other are a guessing game.** The same flick moves one or the other depending on where it lands, so a section that wants its own scrollbar inside a dialog belongs somewhere else.
 

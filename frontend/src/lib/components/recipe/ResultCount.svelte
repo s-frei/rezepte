@@ -3,12 +3,15 @@
 
 	let {
 		count,
-		filtered
+		filtered,
+		text
 	}: {
 		/** How many recipes the current query matches. */
 		count: number;
 		/** Whether a search term or any filter is active. */
 		filtered: boolean;
+		/** Said instead of the recipe count: the collections' count. */
+		text?: string;
 	} = $props();
 </script>
 
@@ -24,7 +27,9 @@
 	in the search field and says nothing on its own.
 -->
 <p role="status" class="text-caption text-text-muted">
-	{#if filtered}
+	{#if text !== undefined}
+		{text}
+	{:else if filtered}
 		{m.overview_result_count_filtered({ count })}
 	{:else if count === 1}
 		{m.overview_result_count_one()}

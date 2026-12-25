@@ -1,0 +1,41 @@
+---
+title: Collections on the overview
+description: The Recipes/Collections switch, the collections list with its search and paging, and the collection card
+---
+
+The overview at `/` lists recipes or [collections](/features/collections); the switch sits in the [search plate](/features/search-plate). The page is `frontend/src/routes/+page.svelte`, shared with the [recipe overview](/features/recipe-overview).
+
+## How it works
+
+**`?scope=collections` lists collections on the overview (`ListQuery.scope`).** The switch pushes a history entry, so Back returns to the scope before; the list's own `syncUrl` waits for that push, or it would replace the entry. Only the search text carries over: tags, chips, filters and order stay in the URL unapplied and are back on the way back to recipes.
+
+**The search text goes to `listCollections`, which matches titles and descriptions only**, 24 a page in the service's order; there is no filter, tag or sort. The list shares the recipes' plumbing in `+page.svelte` (`fetchList`) and their `abortController`, so only the last scope's answer paints. The plate turns at once.
+
+**The two lists dissolve into each other while the plate folds, as one motion** (`dissolve`, `[data-layer]`; `plus-lighter` keeps the page's ground from shining through). The cards stay until the new ones are here (`listScope`), and a slow answer puts the skeleton between. A list the scope showed before for the same query (`showKept`) comes back at once and is brought up to date behind. Cards out of sight stay hidden until it ends, but for the one with the focus: Safari paints a layer whole, and the plate stood still meanwhile. A view transition does not serve here: every card leaves, so the list goes blank half way.
+
+Without a hit, `EmptyState` with the shelf as its `art` offers the recipes or a cleared search, and the recipes offer the collections for a text. Both ways hand the focus to the switch (`searchIn`), since the field would raise a phone's keyboard; without any collection, `NoteEmptyState` says how to start.
+
+**`listFor` is what the list on screen was fetched for**, in both scopes: the count, the empty states and their quoted text read it, never the live field, which runs ahead by the debounce.
+
+**From the moment a fresh list is asked for until it shows, nothing is appended to the cards on screen, since they answer an older query (`stale`, either scope).** A re-sort in that time is the new query's list, not a quiet one. When the list fails, a `Notice` with "Try again" stands over the cards, or `EmptyState` for want of any, in the words of the scope that failed (`loadError`). A toast says it too where neither is in sight. "Load more" and a click on the checked segment (`onrepick`) try again. A failed "Load more" or re-sort is only a toast.
+
+The author band of recipes waiting for the collections drops its ×, which would act on the list asked for.
+
+**`followUrl` sets `lastQuery` before it fetches**, or Forward right after Back would read as no change and the late list would replace the entry returned to. Back drops the focus, so a control of the plate that folds away with the scope hands it to the switch.
+
+**In this scope and on a collection's page the main action is "New collection"**: `inCollections` (`#lib/shell.svelte.ts`) reads it off the address, for the top bar and a phone's "+" alike. "Import" stays.
+
+**`CollectionCard.svelte` is a recipe-box card**: the tab carries the count and the lock, the band the first recipes and "+N". The band takes three, four or five slots by the card's width (`SLOTS`), so a tile is as large on every card of a grid. Its shadow is its two boxes' own (`--tabbed-shadow`): a filter over the silhouette was most of that wait. Its height is its own, in the same masonry (`CardFrame` in `RecipeGrid`). Without a picture it shows `CollectionCover`'s bookshelf, [tinted per collection](/architecture/design-overview-card#the-text-cards-drawing).
+
+## Why it is this way
+
+**A scope of the overview, not a page of its own.** One field searches either, the text stays on a switch, and the place in the navigation stays the recipes'. A collection has no tags or times to filter by, so its scope drops those tools rather than graying them out.
+
+## Rejected
+
+- **Filters, tags or an order for collections.** A household has tens of them; title and description find one.
+- **A card as a stack of sheets.** It has no place for the count and the lock, which the recipe-box card's tab holds, nor for what is inside.
+
+## Limits
+
+- The search does not look at the recipes inside a collection.

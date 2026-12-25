@@ -212,7 +212,7 @@ test(
 		await expect(palette.getByRole('option', { name: /^All results/ })).toHaveCount(0);
 		// Nor with a query nothing matches: the overview it leads to would be empty.
 		await palette.getByRole('combobox').fill(`nothing${token}`);
-		await expect(palette.getByText('No recipes found')).toBeVisible();
+		await expect(palette.getByText('No recipes or collections found')).toBeVisible();
 		await expect(palette.getByRole('option', { name: /^All results/ })).toHaveCount(0);
 
 		await palette.getByRole('combobox').fill(token);

@@ -10,6 +10,14 @@ test('overview', async ({ page }, testInfo) => {
 	await shot(page, 'overview');
 });
 
+test('collections', async ({ page }, testInfo) => {
+	await prepare(page, testInfo, { login: true });
+	await page.goto('/?scope=collections');
+	// The demo seeds four: one is locked, one shows the drawing for want of a picture.
+	await expect(page.getByRole('heading', { level: 3 })).toHaveCount(4);
+	await shot(page, 'collections');
+});
+
 test('collection', async ({ page }, testInfo) => {
 	await prepare(page, testInfo, { login: true });
 	await page.goto('/collections/british-classics');

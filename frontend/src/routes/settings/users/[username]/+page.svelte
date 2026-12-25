@@ -568,7 +568,7 @@
 			<Button variant="secondary" onclick={() => load()}>{m.common_retry()}</Button>
 		</section>
 	{:else if verdict.kind === 'missing'}
-		<section class="rounded-2xl bg-surface">
+		<section class="rounded-2xl bg-surface max-md:px-6 max-md:pt-8">
 			<EmptyState
 				title={m.person_missing_title()}
 				text={m.person_missing_text({ username: data.username })}
