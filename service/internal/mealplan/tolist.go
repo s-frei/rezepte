@@ -2,8 +2,6 @@ package mealplan
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -92,11 +90,23 @@ func (s *Service) ToList(ctx context.Context, userID, planID, from, to string, i
 				skip[*l.PlanEntryID] = true
 			}
 		}
+		ids := make([]string, len(in.Picks))
+		for i, pick := range in.Picks {
+			ids[i] = pick.EntryID
+		}
+		rows, err := q.ListLiveMealPlanEntries(ctx, sqlc.ListLiveMealPlanEntriesParams{PlanID: planID, Ids: ids})
+		if err != nil {
+			return fmt.Errorf("list meal plan entries: %w", err)
+		}
+		live := make(map[string]sqlc.ListLiveMealPlanEntriesRow, len(rows))
+		for _, e := range rows {
+			live[e.ID] = e
+		}
 		var adds []shopping.PlannedRecipe
 		for _, pick := range in.Picks {
-			e, err := liveEntry(ctx, q, planID, pick.EntryID)
-			if err != nil {
-				return err
+			e, ok := live[pick.EntryID]
+			if !ok {
+				return ErrNotFound
 			}
 			if e.RecipeID == nil || e.Servings == nil {
 				return invalid(problem.NotAllowed, "only a recipe goes on a list")
@@ -207,17 +217,13 @@ func (s *Service) Preview(ctx context.Context, userID, planID, from, to string, 
 	if err != nil {
 		return PreviewList{}, err
 	}
-	pv, err := s.previewer(ctx, planID)
+	entries := slices.DeleteFunc(slices.Clone(p.Entries), func(e PlanEntry) bool { return e.Day == nil && !tray })
+	pv, err := s.previewer(ctx, planID, entries)
 	if err != nil {
 		return PreviewList{}, err
 	}
-	for _, e := range p.Entries {
-		if e.Day == nil && !tray {
-			continue
-		}
-		if err := pv.add(ctx, e, len(e.Lists) == 0); err != nil {
-			return PreviewList{}, err
-		}
+	for _, e := range entries {
+		pv.add(e, len(e.Lists) == 0)
 	}
 	return pv.out, nil
 }
@@ -239,18 +245,14 @@ func (s *Service) PreviewOne(ctx context.Context, userID, planID, entryID string
 	if err != nil {
 		return PreviewList{}, err
 	}
-	pv, err := s.previewer(ctx, planID)
+	entries := slices.DeleteFunc(slices.Clone(p.Entries), func(en PlanEntry) bool { return en.ID != entryID })
+	pv, err := s.previewer(ctx, planID, entries)
 	if err != nil {
 		return PreviewList{}, err
 	}
-	for _, en := range p.Entries {
-		if en.ID != entryID {
-			continue
-		}
+	for _, en := range entries {
 		// It can go on a second list, so what it needs counts though it is on one.
-		if err := pv.add(ctx, en, true); err != nil {
-			return PreviewList{}, err
-		}
+		pv.add(en, true)
 	}
 	if len(pv.out.Entries) == 0 {
 		return PreviewList{}, invalid(problem.NotAllowed, "only a recipe goes on a list")
@@ -258,68 +260,54 @@ func (s *Service) PreviewOne(ctx context.Context, userID, planID, entryID string
 	return pv.out, nil
 }
 
-// previewer collects a preview against one plan's staples, reading each
-// recipe once.
+// previewer collects a preview against one plan's staples and the recipes of
+// the entries it is for, read once for all of them (recipe.ListedByID): the
+// statements do not grow with the entries or with what their recipes link.
 type previewer struct {
-	q        *sqlc.Queries
 	isStaple map[string]bool
-	recipes  map[string]*previewRecipe // nil: deleted
+	recipes  map[string]recipe.Listed // without one deleted since the plan was read
 	out      PreviewList
 }
 
-type previewRecipe struct {
-	servings float64
-	groups   []recipe.IngredientGroup
-	needs    []recipe.LinkedNeed
-}
-
-func (s *Service) previewer(ctx context.Context, planID string) (*previewer, error) {
+func (s *Service) previewer(ctx context.Context, planID string, entries []PlanEntry) (*previewer, error) {
 	staples, err := s.staples(ctx, planID)
 	if err != nil {
 		return nil, err
 	}
-	pv := &previewer{
-		q: s.q, isStaple: map[string]bool{}, recipes: map[string]*previewRecipe{},
-		out: PreviewList{Entries: []PreviewEntry{}, Linked: []PreviewLinked{}},
-	}
+	pv := &previewer{isStaple: map[string]bool{}, out: PreviewList{Entries: []PreviewEntry{}, Linked: []PreviewLinked{}}}
 	for _, st := range staples {
 		pv.isStaple[st.NameKey] = true
+	}
+	var ids []string
+	for _, e := range entries {
+		if e.RecipeID != nil && e.Servings != nil {
+			ids = append(ids, *e.RecipeID)
+		}
+	}
+	if pv.recipes, err = recipe.ListedByID(ctx, s.q, ids); err != nil {
+		return nil, err
 	}
 	return pv, nil
 }
 
 // add previews e and, with needed, what it needs of the recipes it links;
 // a free text or a recipe deleted since the plan was read adds nothing.
-func (pv *previewer) add(ctx context.Context, e PlanEntry, needed bool) error {
+func (pv *previewer) add(e PlanEntry, needed bool) {
 	if e.RecipeID == nil || e.Servings == nil {
-		return nil
+		return
 	}
-	rec, seen := pv.recipes[*e.RecipeID]
-	if !seen {
-		row, err := pv.q.GetRecipe(ctx, *e.RecipeID)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-		case err != nil:
-			return fmt.Errorf("get recipe: %w", err)
-		default:
-			groups, needs, err := recipe.LinkedNeeds(ctx, pv.q, row.ID)
-			if err != nil {
-				return err
-			}
-			rec = &previewRecipe{servings: float64(row.Servings), groups: groups, needs: needs}
-		}
-		pv.recipes[*e.RecipeID] = rec
+	rec, ok := pv.recipes[*e.RecipeID]
+	if !ok {
+		return
 	}
-	if rec == nil {
-		return nil
-	}
+	base := float64(rec.Servings)
 	servings := float64(*e.Servings)
 	pe := PreviewEntry{
-		EntryID: e.ID, Day: e.Day, Title: e.Title, Servings: *e.Servings, BaseServings: int(rec.servings), AlreadyListed: len(e.Lists) > 0,
-		Ingredients: pv.ingredients(rec.groups, rec.needs, rec.servings, servings),
+		EntryID: e.ID, Day: e.Day, Title: e.Title, Servings: *e.Servings, BaseServings: rec.Servings, AlreadyListed: len(e.Lists) > 0,
+		Ingredients: pv.ingredients(rec.Groups, rec.Needs, base, servings),
 	}
 	pv.out.Entries = append(pv.out.Entries, pe)
-	for _, n := range rec.needs {
+	for _, n := range rec.Needs {
 		if !needed {
 			break
 		}
@@ -332,9 +320,8 @@ func (pv *previewer) add(ctx context.Context, e PlanEntry, needed bool) error {
 			})
 		}
 		l := &pv.out.Linked[at]
-		l.For = append(l.For, PreviewNeed{EntryID: e.ID, Need: shopping.ScaleQuantity(n.Need, rec.servings, servings), Typed: n.Typed && servings == rec.servings})
+		l.For = append(l.For, PreviewNeed{EntryID: e.ID, Need: shopping.ScaleQuantity(n.Need, base, servings), Typed: n.Typed && servings == base})
 	}
-	return nil
 }
 
 // ingredients previews the lines of groups, written for from servings, at to.

@@ -41,7 +41,7 @@ An ingredient line can name another recipe instead of something one buys: the pl
 
 **Three read-only fields spare a client the follow-up requests.** `load` fills them on every full recipe; the overview's cards do not have them.
 
-- `linkedRecipes` holds each linked recipe once, in the order of first use, with its servings, total time, ingredients, steps and photos. Its own links are only named, in `links`.
+- `linkedRecipes` holds each linked recipe once, in the order of first use, with its servings, total time, ingredients, steps and photos. Its own links are only named, in `links`. The service reads them all in eight statements however many (`contents`).
 - `usedIn` names the recipes with a line that links this one, by title.
 - `cannotLink` holds the ids of every recipe that leads here through any chain, for the picker to bar.
 
@@ -99,5 +99,5 @@ An ingredient line can name another recipe instead of something one buys: the pl
 
 ## Limits
 
-- A recipe links at most `MaxLinks` lines, since each distinct link is one more recipe to load on every read.
+- A recipe links at most `MaxLinks` lines, since each distinct link is one more recipe to embed in every answer.
 - An archive keeps a link only when it holds both recipes; otherwise the line arrives plain, with its name and amount ([Import and export](/features/import-export#the-format)).

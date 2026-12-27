@@ -119,6 +119,11 @@ SELECT EXISTS (
 SELECT id, day, position, recipe_id, servings, removed_at
 FROM meal_plan_entries WHERE id = sqlc.arg(id) AND plan_id = sqlc.arg(plan_id);
 
+-- The live entries of a plan among ids.
+-- name: ListLiveMealPlanEntries :many
+SELECT id, recipe_id, servings
+FROM meal_plan_entries WHERE plan_id = sqlc.arg(plan_id) AND id IN (sqlc.slice(ids)) AND removed_at IS NULL;
+
 -- The position after the last entry of a day (or the tray, day NULL); the
 -- live entries of a day always sit at 0..n-1.
 -- name: NextMealPlanEntryPosition :one

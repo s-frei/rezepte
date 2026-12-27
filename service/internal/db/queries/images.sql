@@ -6,6 +6,9 @@ RETURNING *;
 -- name: ListImagesByRecipe :many
 SELECT * FROM images WHERE recipe_id = ? ORDER BY position, id;
 
+-- name: ListImagesByRecipes :many
+SELECT * FROM images WHERE recipe_id IN (sqlc.slice(recipe_ids)) ORDER BY recipe_id, position, id;
+
 -- name: GetImage :one
 SELECT * FROM images WHERE recipe_id = ? AND id = ?;
 

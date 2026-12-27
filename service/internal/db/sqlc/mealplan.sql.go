@@ -474,6 +474,57 @@ func (q *Queries) ListCalendarFeedEntries(ctx context.Context, arg ListCalendarF
 	return items, nil
 }
 
+const listLiveMealPlanEntries = `-- name: ListLiveMealPlanEntries :many
+SELECT id, recipe_id, servings
+FROM meal_plan_entries WHERE plan_id = ?1 AND id IN (/*SLICE:ids*/?) AND removed_at IS NULL
+`
+
+type ListLiveMealPlanEntriesParams struct {
+	PlanID string
+	Ids    []string
+}
+
+type ListLiveMealPlanEntriesRow struct {
+	ID       string
+	RecipeID *string
+	Servings *int64
+}
+
+// The live entries of a plan among ids.
+func (q *Queries) ListLiveMealPlanEntries(ctx context.Context, arg ListLiveMealPlanEntriesParams) ([]ListLiveMealPlanEntriesRow, error) {
+	query := listLiveMealPlanEntries
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.PlanID)
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLiveMealPlanEntriesRow{}
+	for rows.Next() {
+		var i ListLiveMealPlanEntriesRow
+		if err := rows.Scan(&i.ID, &i.RecipeID, &i.Servings); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMealPlanDayEntryIDs = `-- name: ListMealPlanDayEntryIDs :many
 SELECT id FROM meal_plan_entries
 WHERE plan_id = ?1 AND day IS ?2 AND removed_at IS NULL

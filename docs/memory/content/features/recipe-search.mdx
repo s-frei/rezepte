@@ -10,7 +10,7 @@ The overview searches title, description, ingredient names and tags, and narrows
 - The indexes hold folded text, so a `MATCH` written by hand in a test or probe must be folded too: `Bauernbrot` is indexed as `baurnbrot` ([folding](#folding)).
 - Folding shortens `ae`, `oe`, `ue` and `ss` anywhere, so `ella` does not find "Paella" ([folding](#folding)).
 - FTS5 rejects an empty `MATCH`; `searchTerms` returns `nil` for no words ([query translation](#query-translation)).
-- Seven statements are hand-written, so sqlc does not check them; a typo shows only when the query runs ([hand-written statements](#hand-written-statements)).
+- Eight statements are hand-written, so sqlc does not check them; a typo shows only when the query runs ([hand-written statements](#hand-written-statements)).
 - A duplicate tag name makes the tag filter match nothing ([tags](#tags-narrow)).
 - The trigram index finds nothing for a word under three characters after folding ([query translation](#query-translation)).
 
@@ -34,7 +34,7 @@ The overview searches title, description, ingredient names and tags, and narrows
 
 ### Hand-written statements
 
-**Seven statements in `service/internal/db/sqlc/` are written by hand against sqlc's `DBTX`.** `fts.go` holds `GetRecipeRowID`, `DeleteFTS` and `InsertFTS`: sqlc's SQLite engine rejects `rowid` as a plain column. `recipe_list.go` holds `ListRecipes`, `CountRecipes`, `CountSections` and `ListTagCounts`, whose conditions and order depend on the request while sqlc generates fixed statements. `search_test.go` runs every filter alone and combined.
+**Eight statements in `service/internal/db/sqlc/` are written by hand against sqlc's `DBTX`.** `fts.go` holds `GetRecipeRowID`, `DeleteFTS` and `InsertFTS`: sqlc's SQLite engine rejects `rowid` as a plain column, as in `shopping_needs.go`. `recipe_list.go` holds `ListRecipes`, `CountRecipes`, `CountSections` and `ListTagCounts`, whose conditions and order depend on the request while sqlc generates fixed statements. `search_test.go` runs every filter alone and combined.
 
 ### The filter
 

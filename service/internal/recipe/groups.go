@@ -12,29 +12,51 @@ import (
 // ingredient a (group, index) pick addresses (shopping.IngredientPick), so
 // the recipe page, the lists and the plan preview all read it from here.
 func IngredientGroups(ctx context.Context, q *sqlc.Queries, recipeID string) ([]IngredientGroup, error) {
-	groups, err := q.ListIngredientGroupsByRecipe(ctx, recipeID)
+	groups, _, err := groupsAndLines(ctx, q, []string{recipeID})
 	if err != nil {
-		return nil, fmt.Errorf("list ingredient groups: %w", err)
+		return nil, err
 	}
-	ingredients, err := q.ListIngredientsByRecipe(ctx, recipeID)
+	if groups[recipeID] == nil {
+		return []IngredientGroup{}, nil
+	}
+	return groups[recipeID], nil
+}
+
+// groupsAndLines is IngredientGroups for several recipes in two statements,
+// by recipe id, one without groups having no key, with each recipe's stored
+// lines in the same order: lines[id][n] is the n-th ingredient of the recipe,
+// counted through its groups.
+func groupsAndLines(ctx context.Context, q *sqlc.Queries, recipeIDs []string) (map[string][]IngredientGroup, map[string][]sqlc.Ingredient, error) {
+	groups, err := q.ListIngredientGroupsByRecipes(ctx, recipeIDs)
 	if err != nil {
-		return nil, fmt.Errorf("list ingredients: %w", err)
+		return nil, nil, fmt.Errorf("list ingredient groups: %w", err)
 	}
-	at := make(map[string]int, len(groups))
-	out := make([]IngredientGroup, len(groups))
-	for i, g := range groups {
-		at[g.ID] = i
-		out[i] = IngredientGroup{Name: g.Name, Ingredients: []Ingredient{}}
+	ingredients, err := q.ListIngredientsByRecipes(ctx, recipeIDs)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list ingredients: %w", err)
+	}
+	lines := map[string][]sqlc.Ingredient{}
+	type place struct {
+		recipe string
+		group  int
+	}
+	out := map[string][]IngredientGroup{}
+	at := make(map[string]place, len(groups))
+	for _, g := range groups {
+		at[g.ID] = place{g.RecipeID, len(out[g.RecipeID])}
+		out[g.RecipeID] = append(out[g.RecipeID], IngredientGroup{Name: g.Name, Ingredients: []Ingredient{}})
 	}
 	for _, ing := range ingredients {
-		i, ok := at[ing.GroupID]
+		p, ok := at[ing.GroupID]
 		if !ok {
 			continue
 		}
-		out[i].Ingredients = append(out[i].Ingredients, Ingredient{
+		g := &out[p.recipe][p.group]
+		g.Ingredients = append(g.Ingredients, Ingredient{
 			Quantity: ing.Quantity, Unit: ing.Unit, Name: ing.Name, Note: ing.Note,
 			LinkedRecipeID: ing.LinkedRecipeID, LinkedAs: LinkForm(ing.LinkedAs),
 		})
+		lines[p.recipe] = append(lines[p.recipe], ing)
 	}
-	return out, nil
+	return out, lines, nil
 }

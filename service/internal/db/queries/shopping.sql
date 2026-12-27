@@ -159,19 +159,21 @@ ORDER BY n.entry_id, n.position;
 -- name: InsertShoppingEntryNeed :exec
 INSERT INTO shopping_list_entry_needs (entry_id, position, linked_entry_id, recipe_id, title, need, batch) VALUES (?, ?, ?, ?, ?, ?, ?);
 
--- What entries readers see need of a recipe that has no block for them; one
--- entry's with entry_id. times is how many of its base servings it is on for,
--- typed as for ListShoppingEntryNeeds.
+-- What entries readers see need of recipes that have no block for them; one
+-- entry's with entry_id. The entry is on for servings of its base_servings,
+-- typed is as for ListShoppingEntryNeeds. The slice is the last parameter: its
+-- places are numbered on from the highest ?N before it.
 -- name: ListUnmetShoppingNeeds :many
-SELECT n.entry_id, n.position, n.need, n.batch, e.title, CAST(e.servings * 1.0 / e.base_servings AS REAL) AS times,
+SELECT n.recipe_id, n.entry_id, n.position, n.need, n.batch, e.title, e.servings, e.base_servings,
        CAST(e.servings = e.base_servings AND (SELECT COUNT(*) = 1 AND MAX(i.linked_as) = 'servings' AND MAX(i.quantity) = n.need
              FROM ingredients i JOIN ingredient_groups g ON g.id = i.group_id
              WHERE g.recipe_id = e.recipe_id AND i.linked_recipe_id = n.recipe_id) AS BOOLEAN) AS typed
 FROM shopping_list_entry_needs n
 JOIN shopping_list_entries e ON e.id = n.entry_id
-WHERE e.list_id = sqlc.arg(list_id) AND n.recipe_id = sqlc.arg(recipe_id) AND n.linked_entry_id IS NULL
+WHERE e.list_id = sqlc.arg(list_id) AND n.linked_entry_id IS NULL
   AND n.entry_id = COALESCE(sqlc.narg(entry_id), n.entry_id)
   AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = e.id)
+  AND n.recipe_id IN (sqlc.slice(recipe_ids))
 ORDER BY e.created_at, e.id;
 
 -- name: MeetShoppingEntryNeed :exec
@@ -190,25 +192,27 @@ SELECT EXISTS (SELECT 1 FROM shopping_list_entry_needs n JOIN shopping_list_entr
 INSERT INTO shopping_list_entries (id, list_id, recipe_id, title, base_servings, servings, created_at, added_by, linked)
 VALUES (sqlc.arg(id), sqlc.arg(list_id), sqlc.arg(recipe_id), sqlc.arg(title), sqlc.arg(servings), sqlc.arg(servings), sqlc.arg(created_at), sqlc.arg(added_by), 1);
 
--- A linked recipe's block on a list; there is at most one. hidden says that
--- nothing on the list needs it any more, need how many servings the entries
--- on the list need of it.
--- name: GetLinkedShoppingEntry :one
-SELECT e.id, e.base_servings, e.whole_batch,
-       CAST((SELECT COALESCE(SUM(n.need * u.servings / u.base_servings), 0) FROM shopping_list_entry_needs n
-             JOIN shopping_list_entries u ON u.id = n.entry_id
-             WHERE n.linked_entry_id = e.id AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = u.id)) AS REAL) AS need,
+-- The linked recipes' blocks on a list; a recipe has at most one. hidden says
+-- that nothing on the list needs it any more. What the entries need of each
+-- is ListLinkedShoppingNeeds, hand-written in sqlc/shopping_needs.go.
+-- name: ListLinkedShoppingEntries :many
+SELECT e.id, e.recipe_id, e.base_servings, e.whole_batch,
        EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = e.id) AS hidden
-FROM shopping_list_entries e WHERE e.list_id = ? AND e.recipe_id = ? AND e.linked = 1;
+FROM shopping_list_entries e WHERE e.list_id = ? AND e.linked = 1;
 
 -- name: UntickShoppingEntry :exec
 UPDATE shopping_list_items SET checked_at = NULL, checked_by = NULL WHERE entry_id = ?;
 
--- name: ListShoppingEntryItems :many
-SELECT id, name_key, unit, quantity, group_name FROM shopping_list_items WHERE entry_id = ? ORDER BY position, id;
+-- The items of the linked recipes' blocks on a list as stored, hidden ones too.
+-- name: ListLinkedShoppingItems :many
+SELECT i.entry_id, i.id, i.name_key, i.unit, i.quantity, i.group_name
+FROM shopping_list_items i
+JOIN shopping_list_entries e ON e.id = i.entry_id
+WHERE e.list_id = ? AND e.linked = 1
+ORDER BY i.position, i.id;
 
 -- The ticked items with an amount that readers see, and what their entry
--- scales them to. need is as for GetLinkedShoppingEntry, summed once per
+-- scales them to. need is as a block's in ListLinkedShoppingNeeds, summed once per
 -- block, not once per item.
 -- name: ListTickedShoppingAmounts :many
 SELECT i.id, i.quantity, i.unit, i.linked_as, e.base_servings, e.servings, e.linked, e.whole_batch,

@@ -216,7 +216,7 @@ func TestStepReferencesCascade(t *testing.T) {
 	if err := q.DeleteStepsByRecipe(ctx, ids.RecipeID); err != nil {
 		t.Fatalf("delete steps: %v", err)
 	}
-	rows, err := q.ListStepReferencesByRecipe(ctx, ids.RecipeID)
+	rows, err := q.ListStepReferencesByRecipes(ctx, []string{ids.RecipeID})
 	if err != nil {
 		t.Fatalf("list references: %v", err)
 	}
@@ -270,7 +270,7 @@ func TestStepReferencesCascadeOnIngredientDelete(t *testing.T) {
 		t.Fatalf("reference rows survived the ingredient delete: %d", n)
 	}
 
-	steps, err := q.ListStepsByRecipe(ctx, ids.RecipeID)
+	steps, err := q.ListStepsByRecipes(ctx, []string{ids.RecipeID})
 	if err != nil {
 		t.Fatalf("list steps: %v", err)
 	}

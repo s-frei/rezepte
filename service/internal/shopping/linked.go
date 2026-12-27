@@ -98,8 +98,9 @@ func checkLinked(adds []LinkedAdd) error {
 // picked line links is left out of the add; its need is kept without a block,
 // as that of a block taken off the list is. adds refines single linked
 // recipes; one it names that no picked line links is ignored, since a plan
-// sends one adds for all its recipes.
-func (s *Service) addLinked(ctx context.Context, q *sqlc.Queries, userID, listID, entryID string, picked []pickedLine, needs []recipe.LinkedNeed, adds []LinkedAdd) error {
+// sends one adds for all its recipes. The entry is on for servings of the base
+// its recipe is written for.
+func (s *Service) addLinked(ctx context.Context, q *sqlc.Queries, userID string, a *adding, entryID string, servings, base float64, picked []pickedLine, needs []recipe.LinkedNeed, adds []LinkedAdd) error {
 	for position, n := range needs {
 		row := sqlc.InsertShoppingEntryNeedParams{EntryID: entryID, Position: int64(position), RecipeID: &n.RecipeID, Title: n.Title, Need: n.Need, Batch: int64(n.Servings)}
 		need := 0.0
@@ -123,8 +124,10 @@ func (s *Service) addLinked(ctx context.Context, q *sqlc.Queries, userID, listID
 		if err != nil {
 			return err
 		}
-		if err := s.join(ctx, q, userID, listID, n, lines, add.Whole, func(blockID string, base, perServing float64) error {
-			row.LinkedEntryID, row.Need, row.Batch = &blockID, need*perServing, int64(base)
+		if err := s.join(ctx, q, userID, a, n, lines, add.Whole, func(b *block, perServing float64) error {
+			row.LinkedEntryID, row.Need, row.Batch = &b.id, need*perServing, b.base
+			// The newest need of the block, as ListLinkedShoppingNeeds would give it.
+			b.needs = append(b.needs, row.Need*servings/base)
 			return q.InsertShoppingEntryNeed(ctx, row)
 		}); err != nil {
 			return err
@@ -133,63 +136,156 @@ func (s *Service) addLinked(ctx context.Context, q *sqlc.Queries, userID, listID
 	return nil
 }
 
+// adding is a list while one change puts recipes on it: the blocks of its
+// linked recipes with their items, and the position of its last item. It is
+// read once (startAdding) and kept in step with what the change writes, so an
+// add reads nothing of the list however many recipes it puts there.
+type adding struct {
+	listID string
+	pos    int64
+	blocks map[string]*block // by recipe id
+}
+
+// block is a linked recipe's block: needs are the servings each entry readers
+// see needs of it, oldest first, hidden that none does.
+type block struct {
+	id            string
+	base          int64
+	whole, hidden bool
+	needs         []float64
+	items         []sqlc.ListLinkedShoppingItemsRow
+}
+
+// need is how many servings the entries need of the block together, to the
+// bit what SUM gives in SQLite for the same rows in the same order: a plain
+// sum differs from it in the last bit, which is enough to tell a need that is
+// 1 % over whole recipes from one that is not (wholeSlack). SQLite adds REALs
+// with the compensation of Kahan, Babuska and Neumaier (kahanBabuskaNeumaierStep
+// in its func.c), and so does this.
+func (b *block) need() float64 {
+	var sum, lost float64
+	for _, r := range b.needs {
+		t := sum + r
+		if math.Abs(sum) > math.Abs(r) {
+			lost += (sum - t) + r
+		} else {
+			lost += (r - t) + sum
+		}
+		sum = t
+	}
+	return sum + lost
+}
+
+// readNeeds reads the needs of every block from the database, after a change
+// that gave one of them a need which is not its newest (meetNeeds).
+func (a *adding) readNeeds(ctx context.Context, q *sqlc.Queries) error {
+	rows, err := q.ListLinkedShoppingNeeds(ctx, a.listID)
+	if err != nil {
+		return fmt.Errorf("list linked shopping needs: %w", err)
+	}
+	byID := map[string]*block{}
+	for _, b := range a.blocks {
+		b.needs = nil
+		byID[b.id] = b
+	}
+	for _, r := range rows {
+		if b := byID[r.LinkedEntryID]; b != nil {
+			b.needs = append(b.needs, r.Need)
+		}
+	}
+	return nil
+}
+
+// startAdding drops what the list no longer needs (dropEmptyEntries: a block
+// whose last needing entry was purged with its meal is still stored, hidden,
+// though nothing can bring it back) and reads the list as adds find it. No add
+// leaves an entry or a block empty, so once is enough for all of them.
+func startAdding(ctx context.Context, q *sqlc.Queries, listID string) (*adding, error) {
+	if err := dropEmptyEntries(ctx, q, listID); err != nil {
+		return nil, err
+	}
+	a := &adding{listID: listID, blocks: map[string]*block{}}
+	var err error
+	if a.pos, err = q.MaxShoppingItemPosition(ctx, listID); err != nil {
+		return nil, fmt.Errorf("max item position: %w", err)
+	}
+	rows, err := q.ListLinkedShoppingEntries(ctx, listID)
+	if err != nil {
+		return nil, fmt.Errorf("list linked shopping entries: %w", err)
+	}
+	if len(rows) == 0 {
+		return a, nil
+	}
+	byID := map[string]*block{}
+	for _, r := range rows {
+		b := &block{id: r.ID, base: r.BaseServings, whole: r.WholeBatch != 0, hidden: r.Hidden}
+		byID[r.ID] = b
+		if r.RecipeID != nil {
+			a.blocks[*r.RecipeID] = b
+		}
+	}
+	items, err := q.ListLinkedShoppingItems(ctx, listID)
+	if err != nil {
+		return nil, fmt.Errorf("list linked shopping items: %w", err)
+	}
+	for _, it := range items {
+		b := byID[*it.EntryID]
+		b.items = append(b.items, it)
+	}
+	return a, a.readNeeds(ctx, q)
+}
+
 // join puts lines of the linked recipe n in its block: the one on the list,
 // which gains the ingredients it lacks, or a new one. A block bought as whole
 // recipes that still cover the need stays as it is, or a line someone took
-// off would come back for nothing. record stores the needs that make it grow;
-// base is the servings one batch of the block makes and perServing how many of
-// them one of n's is, since a block counts in the servings, and batches of the
-// size, its recipe had when it was added.
-func (s *Service) join(ctx context.Context, q *sqlc.Queries, userID, listID string, n recipe.LinkedNeed, lines []pickedLine, whole bool, record func(blockID string, base, perServing float64) error) error {
+// off would come back for nothing. record stores the needs that make it grow
+// and brings the block's needs up to them; batch is the
+// servings one batch of the block makes and perServing how many of them one of
+// n's is, since a block counts in the servings, and batches of the size, its
+// recipe had when it was added.
+func (s *Service) join(ctx context.Context, q *sqlc.Queries, userID string, a *adding, n recipe.LinkedNeed, lines []pickedLine, whole bool, record func(b *block, perServing float64) error) error {
 	perServing := 1.0
-	block, err := q.GetLinkedShoppingEntry(ctx, sqlc.GetLinkedShoppingEntryParams{ListID: listID, RecipeID: &n.RecipeID})
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		block = sqlc.GetLinkedShoppingEntryRow{ID: newID(), BaseServings: int64(n.Servings)}
+	b, on := a.blocks[n.RecipeID]
+	covered, before := false, 0.0
+	if !on {
+		b = &block{id: newID(), base: int64(n.Servings)}
+		a.blocks[n.RecipeID] = b
 		if err := q.InsertLinkedShoppingEntry(ctx, sqlc.InsertLinkedShoppingEntryParams{
-			ID: block.ID, ListID: listID, RecipeID: &n.RecipeID, Title: n.Title,
-			Servings: block.BaseServings, CreatedAt: s.stamp(), AddedBy: &userID,
+			ID: b.id, ListID: a.listID, RecipeID: &n.RecipeID, Title: n.Title,
+			Servings: b.base, CreatedAt: s.stamp(), AddedBy: &userID,
 		}); err != nil {
 			return fmt.Errorf("insert linked shopping entry: %w", err)
 		}
-	case err != nil:
-		return fmt.Errorf("get linked shopping entry: %w", err)
-	default:
-		has, err := q.ListShoppingEntryItems(ctx, &block.ID)
-		if err != nil {
-			return fmt.Errorf("list shopping entry items: %w", err)
-		}
-		if block.Hidden {
+	} else {
+		covered, before = b.whole && !b.hidden, b.need()
+		if b.hidden {
 			// What was bought for a meal since removed is not there for this
 			// one. The row stays, for that meal's undo.
-			if err := startOver(ctx, q, block.ID); err != nil {
+			if err := startOver(ctx, q, b.id); err != nil {
 				return err
 			}
+			b.whole, b.hidden = false, false
 		}
-		grown, items := meet(n.Groups, lines, n.Servings, int(block.BaseServings), has)
-		perServing = float64(block.BaseServings) / float64(n.Servings) * grown
+		grown, items := meet(n.Groups, lines, n.Servings, int(b.base), b.items)
+		perServing = float64(b.base) / float64(n.Servings) * grown
 		lines = lacking(lines, items)
 	}
-	if err := record(block.ID, float64(block.BaseServings), perServing); err != nil {
+	if err := record(b, perServing); err != nil {
 		return fmt.Errorf("record shopping entry need: %w", err)
 	}
-	if block.WholeBatch != 0 && !block.Hidden {
-		now, err := q.GetLinkedShoppingEntry(ctx, sqlc.GetLinkedShoppingEntryParams{ListID: listID, RecipeID: &n.RecipeID})
-		if err != nil {
-			return fmt.Errorf("get linked shopping entry: %w", err)
-		}
-		batch := int(block.BaseServings)
-		if Bought(now.Need, batch, true) == Bought(block.Need, batch, true) {
-			lines = nil
-		}
+	if covered && Bought(b.need(), int(b.base), true) == Bought(before, int(b.base), true) {
+		lines = nil
 	}
-	if err := s.insertPicked(ctx, q, listID, block.ID, lines); err != nil {
+	items, err := s.insertPicked(ctx, q, a, b.id, lines)
+	if err != nil {
 		return err
 	}
-	if whole {
-		if err := q.SetShoppingEntryWhole(ctx, sqlc.SetShoppingEntryWholeParams{WholeBatch: 1, ID: block.ID}); err != nil {
+	b.items = append(b.items, items...)
+	if whole && !b.whole {
+		if err := q.SetShoppingEntryWhole(ctx, sqlc.SetShoppingEntryWholeParams{WholeBatch: 1, ID: b.id}); err != nil {
 			return fmt.Errorf("set linked entry whole: %w", err)
 		}
+		b.whole = true
 	}
 	return nil
 }
@@ -197,8 +293,8 @@ func (s *Service) join(ctx context.Context, q *sqlc.Queries, userID, listID stri
 // meetNeeds puts the needs of recipe n that have no block into it, of one
 // entry or of all on the list, with lines of n. It returns the servings of n
 // they need together, 0 when there are none and nothing was done.
-func (s *Service) meetNeeds(ctx context.Context, q *sqlc.Queries, userID, listID string, entryID *string, n recipe.LinkedNeed, lines []pickedLine) (float64, error) {
-	unmet, err := q.ListUnmetShoppingNeeds(ctx, sqlc.ListUnmetShoppingNeedsParams{ListID: listID, RecipeID: &n.RecipeID, EntryID: entryID})
+func (s *Service) meetNeeds(ctx context.Context, q *sqlc.Queries, userID string, a *adding, entryID *string, n recipe.LinkedNeed, lines []pickedLine) (float64, error) {
+	unmet, err := q.ListUnmetShoppingNeeds(ctx, sqlc.ListUnmetShoppingNeedsParams{ListID: a.listID, RecipeIds: []*string{&n.RecipeID}, EntryID: entryID})
 	if err != nil {
 		return 0, fmt.Errorf("list unmet shopping needs: %w", err)
 	}
@@ -206,17 +302,21 @@ func (s *Service) meetNeeds(ctx context.Context, q *sqlc.Queries, userID, listID
 		return 0, nil
 	}
 	total := 0.0
-	err = s.join(ctx, q, userID, listID, n, lines, false, func(blockID string, base, perServing float64) error {
+	err = s.join(ctx, q, userID, a, n, lines, false, func(b *block, perServing float64) error {
 		for _, u := range unmet {
-			need := recounted(u, n.Servings, base, perServing)
-			total += need / perServing * u.Times
+			need := recounted(u, n.Servings, float64(b.base), perServing)
+			total += need / perServing * times(u)
 			if err := q.MeetShoppingEntryNeed(ctx, sqlc.MeetShoppingEntryNeedParams{
-				LinkedEntryID: &blockID, Title: n.Title, Need: need, Batch: int64(base), EntryID: u.EntryID, Position: u.Position,
+				LinkedEntryID: &b.id, Title: n.Title, Need: need, Batch: b.base, EntryID: u.EntryID, Position: u.Position,
 			}); err != nil {
 				return err
 			}
 		}
-		return nil
+		// These needs are older than some the block has, so where they stand
+		// in its sum is read.
+		// ponytail: one read per recipe that a list was waiting for; give
+		// ListUnmetShoppingNeeds the rowid, by hand, should lists wait for many.
+		return a.readNeeds(ctx, q)
 	})
 	return total, err
 }
@@ -230,6 +330,11 @@ func recounted(u sqlc.ListUnmetShoppingNeedsRow, servings int, base, perServing 
 		return u.Need * perServing
 	}
 	return ScaleQuantity(u.Need, float64(u.Batch), base)
+}
+
+// times is how many of its base servings the entry of a need is on for.
+func times(u sqlc.ListUnmetShoppingNeedsRow) float64 {
+	return float64(u.Servings) / float64(u.BaseServings)
 }
 
 // links says whether an entry of the list links the recipe; without it there
@@ -249,20 +354,22 @@ func links(ctx context.Context, q *sqlc.Queries, listID, entryID, recipeID strin
 // its block was taken off or left out of the add. One that is there stays.
 func (s *Service) AddLink(ctx context.Context, userID, listID, entryID, recipeID string) (List, error) {
 	return s.mutate(ctx, userID, listID, func(q *sqlc.Queries) error {
-		if err := dropEmptyEntries(ctx, q, listID); err != nil {
-			return err
-		}
-		n, err := recipe.Linked(ctx, q, recipeID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrRecipeNotFound
-		}
+		a, err := startAdding(ctx, q, listID)
 		if err != nil {
 			return err
+		}
+		linked, err := recipe.LinkedByID(ctx, q, []string{recipeID})
+		if err != nil {
+			return err
+		}
+		n, ok := linked[recipeID]
+		if !ok {
+			return ErrRecipeNotFound
 		}
 		if err := links(ctx, q, listID, entryID, recipeID); err != nil {
 			return err
 		}
-		_, err = s.meetNeeds(ctx, q, userID, listID, &entryID, n, allLines(n.Groups))
+		_, err = s.meetNeeds(ctx, q, userID, a, &entryID, n, allLines(n.Groups))
 		return err
 	})
 }
@@ -285,7 +392,7 @@ func (s *Service) RemoveLink(ctx context.Context, userID, listID, entryID, recip
 // block of base servings has: how much larger a batch is now (batchRatio), and
 // the item of each line (match). It gives lines the amounts of the block's
 // batch.
-func meet(groups []recipe.IngredientGroup, lines []pickedLine, servings, base int, has []sqlc.ListShoppingEntryItemsRow) (grown float64, items []string) {
+func meet(groups []recipe.IngredientGroup, lines []pickedLine, servings, base int, has []sqlc.ListLinkedShoppingItemsRow) (grown float64, items []string) {
 	grown = 1
 	if servings != base {
 		grown = batchRatio(groups, has)
@@ -313,7 +420,7 @@ func startOver(ctx context.Context, q *sqlc.Queries, blockID string) error {
 // whose items a block has. The first line decides that has an amount on both
 // sides and whose name the recipe lists once; without one, the batch is taken
 // to be the same.
-func batchRatio(groups []recipe.IngredientGroup, has []sqlc.ListShoppingEntryItemsRow) float64 {
+func batchRatio(groups []recipe.IngredientGroup, has []sqlc.ListLinkedShoppingItemsRow) float64 {
 	lines := allLines(groups)
 	listed := map[string]int{}
 	for _, p := range lines {
@@ -332,7 +439,7 @@ func batchRatio(groups []recipe.IngredientGroup, has []sqlc.ListShoppingEntryIte
 }
 
 // isItem reports whether it is this line on a list, whatever its amount.
-func (p pickedLine) isItem(it sqlc.ListShoppingEntryItemsRow) bool {
+func (p pickedLine) isItem(it sqlc.ListLinkedShoppingItemsRow) bool {
 	return it.NameKey == p.key && recipe.Deref(it.Unit) == recipe.Deref(p.Unit) &&
 		recipe.Deref(it.GroupName) == recipe.Deref(p.group)
 }
@@ -375,7 +482,7 @@ func lacking(lines []pickedLine, items []string) (out []pickedLine) {
 // ponytail: every line looks through the items left, lines x items compares
 // of three strings; both are one recipe's lines. Group the items by key in a
 // map if a recipe ever has thousands.
-func match(lines []pickedLine, has []sqlc.ListShoppingEntryItemsRow) []string {
+func match(lines []pickedLine, has []sqlc.ListLinkedShoppingItemsRow) []string {
 	ids := make([]string, len(lines))
 	has = slices.Clone(has)
 	for _, exact := range []bool{true, false} {
@@ -383,7 +490,7 @@ func match(lines []pickedLine, has []sqlc.ListShoppingEntryItemsRow) []string {
 			if ids[i] != "" {
 				continue
 			}
-			at := slices.IndexFunc(has, func(it sqlc.ListShoppingEntryItemsRow) bool {
+			at := slices.IndexFunc(has, func(it sqlc.ListLinkedShoppingItemsRow) bool {
 				return p.isItem(it) && (!exact || recipe.Deref(it.Quantity) == recipe.Deref(p.Quantity))
 			})
 			if at >= 0 {
@@ -398,8 +505,8 @@ func match(lines []pickedLine, has []sqlc.ListShoppingEntryItemsRow) []string {
 // LinkedRecipes says how each linked recipe on a list meets its block there,
 // by the rules an add follows, and what entries miss of it. A block whose
 // recipe is deleted has none. It reads as Get does, outside a transaction: one
-// here would hold the database's write lock for a hundred statements that
-// write nothing.
+// here would hold the database's write lock for statements that write
+// nothing. They are as many for fifty linked recipes as for one.
 func (s *Service) LinkedRecipes(ctx context.Context, userID, listID string) ([]LinkedOnList, error) {
 	l, err := get(ctx, s.q, userID, listID)
 	if err != nil {
@@ -419,33 +526,50 @@ func (s *Service) LinkedRecipes(ctx context.Context, userID, listID string) ([]L
 		}
 	}
 	slices.Sort(ids)
+	ids = slices.Compact(ids)
 	out := []LinkedOnList{}
-	for _, id := range slices.Compact(ids) {
-		n, err := recipe.Linked(ctx, s.q, id)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue // deleted since the list was read
+	if len(ids) == 0 {
+		return out, nil
+	}
+	recipes, err := recipe.LinkedByID(ctx, s.q, ids)
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.q.ListLinkedShoppingItems(ctx, listID)
+	if err != nil {
+		return nil, fmt.Errorf("list linked shopping items: %w", err)
+	}
+	has := map[string][]sqlc.ListLinkedShoppingItemsRow{}
+	for _, it := range items {
+		has[*it.EntryID] = append(has[*it.EntryID], it)
+	}
+	p := sqlc.ListUnmetShoppingNeedsParams{ListID: listID}
+	for i := range ids {
+		p.RecipeIds = append(p.RecipeIds, &ids[i])
+	}
+	needs, err := s.q.ListUnmetShoppingNeeds(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("list unmet shopping needs: %w", err)
+	}
+	unmet := map[string][]sqlc.ListUnmetShoppingNeedsRow{}
+	for _, u := range needs {
+		unmet[*u.RecipeID] = append(unmet[*u.RecipeID], u)
+	}
+	for _, id := range ids {
+		// One deleted since the list was read is not among them.
+		if n, ok := recipes[id]; ok {
+			out = append(out, onList(n, blocks[id], has[blocks[id].ID], unmet[id]))
 		}
-		if err != nil {
-			return nil, err
-		}
-		r, err := onList(ctx, s.q, listID, n, blocks[id])
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
 	}
 	return out, nil
 }
 
-// onList is the linked recipe n against its block, the zero Entry for none.
-func onList(ctx context.Context, q *sqlc.Queries, listID string, n recipe.LinkedNeed, block Entry) (LinkedOnList, error) {
+// onList is the linked recipe n against its block, the zero Entry for none,
+// which has the items has; unmet are the needs of n without a block.
+func onList(n recipe.LinkedNeed, block Entry, has []sqlc.ListLinkedShoppingItemsRow, unmet []sqlc.ListUnmetShoppingNeedsRow) LinkedOnList {
 	r := LinkedOnList{RecipeID: n.RecipeID, Batch: float64(n.Servings), Items: []LinkedItem{}, Missing: []NeedRef{}}
 	base, perServing := float64(n.Servings), 1.0
 	if block.ID != "" {
-		has, err := q.ListShoppingEntryItems(ctx, &block.ID)
-		if err != nil {
-			return r, fmt.Errorf("list shopping entry items: %w", err)
-		}
 		grown, ids := meet(n.Groups, allLines(n.Groups), n.Servings, block.BaseServings, has)
 		base = float64(block.BaseServings)
 		r.Batch = base * grown
@@ -459,14 +583,10 @@ func onList(ctx context.Context, q *sqlc.Queries, listID string, n recipe.Linked
 			}
 		}
 	}
-	unmet, err := q.ListUnmetShoppingNeeds(ctx, sqlc.ListUnmetShoppingNeedsParams{ListID: listID, RecipeID: &n.RecipeID})
-	if err != nil {
-		return r, fmt.Errorf("list unmet shopping needs: %w", err)
-	}
 	for _, u := range unmet {
-		r.Missing = append(r.Missing, NeedRef{EntryID: u.EntryID, Title: u.Title, Need: recounted(u, n.Servings, base, perServing) / perServing * u.Times, Typed: u.Typed && u.Batch == int64(n.Servings)})
+		r.Missing = append(r.Missing, NeedRef{EntryID: u.EntryID, Title: u.Title, Need: recounted(u, n.Servings, base, perServing) / perServing * times(u), Typed: u.Typed && u.Batch == int64(n.Servings)})
 	}
-	return r, nil
+	return r
 }
 
 // isLinked reports whether an entry of the list is a linked recipe's block.

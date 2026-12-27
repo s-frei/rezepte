@@ -522,7 +522,19 @@ func (s *Service) AddRecipe(ctx context.Context, userID, listID, recipeID string
 		return List{}, err
 	}
 	return s.mutate(ctx, userID, listID, func(q *sqlc.Queries) error {
-		return s.addRecipe(ctx, q, userID, listID, recipeID, servings, include, linked, nil)
+		recipes, err := recipe.ListedByID(ctx, q, []string{recipeID})
+		if err != nil {
+			return err
+		}
+		rec, ok := recipes[recipeID]
+		if !ok {
+			return ErrRecipeNotFound
+		}
+		a, err := startAdding(ctx, q, listID)
+		if err != nil {
+			return err
+		}
+		return s.addRecipe(ctx, q, userID, a, recipeID, rec, servings, include, linked, nil)
 	})
 }
 
@@ -537,7 +549,8 @@ type PlannedRecipe struct {
 // AddPlanned puts plan entries on a list inside the caller's transaction, one
 // recipe entry each, linked to its plan entry. It checks the caller's access
 // to the list but does not publish; the caller does after commit. linked is
-// as for AddRecipe, for all of adds together.
+// as for AddRecipe, for all of adds together. It reads the recipes and the
+// list once for all of them: the statements that read do not grow with adds.
 func (s *Service) AddPlanned(ctx context.Context, q *sqlc.Queries, userID, listID string, adds []PlannedRecipe, linked []LinkedAdd) error {
 	if err := checkLinked(linked); err != nil {
 		return err
@@ -550,11 +563,30 @@ func (s *Service) AddPlanned(ctx context.Context, q *sqlc.Queries, userID, listI
 		return ErrNotFound
 	}
 	return reopenGrown(ctx, q, listID, func() error {
-		for _, a := range adds {
-			if err := CheckServings(a.Servings); err != nil {
+		if len(adds) == 0 {
+			return nil
+		}
+		ids := make([]string, len(adds))
+		for i, add := range adds {
+			ids[i] = add.RecipeID
+		}
+		recipes, err := recipe.ListedByID(ctx, q, ids)
+		if err != nil {
+			return err
+		}
+		a, err := startAdding(ctx, q, listID)
+		if err != nil {
+			return err
+		}
+		for _, add := range adds {
+			if err := CheckServings(add.Servings); err != nil {
 				return err
 			}
-			if err := s.addRecipe(ctx, q, userID, listID, a.RecipeID, a.Servings, a.Include, linked, &a.PlanEntryID); err != nil {
+			rec, ok := recipes[add.RecipeID]
+			if !ok {
+				return ErrRecipeNotFound
+			}
+			if err := s.addRecipe(ctx, q, userID, a, add.RecipeID, rec, add.Servings, add.Include, linked, &add.PlanEntryID); err != nil {
 				return err
 			}
 		}
@@ -601,38 +633,22 @@ func FollowPlan(ctx context.Context, q *sqlc.Queries, planEntryIDs []string, ser
 	return listIDs, nil
 }
 
-// addRecipe inserts one recipe entry with its picked items as userID, tied to
-// planEntryID when given, and puts the recipes its picked lines link in their
-// blocks (addLinked).
-func (s *Service) addRecipe(ctx context.Context, q *sqlc.Queries, userID, listID, recipeID string, servings int, include []IngredientPick, linked []LinkedAdd, planEntryID *string) error {
-	rec, err := q.GetRecipe(ctx, recipeID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrRecipeNotFound
-	}
-	if err != nil {
-		return fmt.Errorf("get recipe: %w", err)
-	}
+// addRecipe inserts one entry of the recipe rec with its picked items as
+// userID, tied to planEntryID when given, and puts the recipes its picked
+// lines link in their blocks (addLinked).
+func (s *Service) addRecipe(ctx context.Context, q *sqlc.Queries, userID string, a *adding, recipeID string, rec recipe.Listed, servings int, include []IngredientPick, linked []LinkedAdd, planEntryID *string) error {
 	if len(include) == 0 {
 		return invalid(problem.Required, "pick at least one ingredient")
 	}
-	// A block whose last needing entry was purged with its meal is still
-	// stored, hidden, though nothing can bring it back.
-	if err := dropEmptyEntries(ctx, q, listID); err != nil {
-		return err
-	}
-	groups, needs, err := recipe.LinkedNeeds(ctx, q, recipeID)
-	if err != nil {
-		return err
-	}
-	picked, err := pick(groups, include, "")
+	picked, err := pick(rec.Groups, include, "")
 	if err != nil {
 		return err
 	}
 	// Put on the list by hand, a recipe that entries there miss goes to them
 	// first; only whole servings beyond what they need get an entry of their own.
-	if planEntryID == nil && !slices.ContainsFunc(picked, func(p pickedLine) bool { return p.Needs(needs) }) {
-		n := recipe.LinkedNeed{RecipeID: recipeID, Title: rec.Title, Servings: int(rec.Servings), Groups: groups}
-		need, err := s.meetNeeds(ctx, q, userID, listID, nil, n, picked)
+	if planEntryID == nil && !slices.ContainsFunc(picked, func(p pickedLine) bool { return p.Needs(rec.Needs) }) {
+		n := recipe.LinkedNeed{RecipeID: recipeID, Title: rec.Title, Servings: rec.Servings, Groups: rec.Groups}
+		need, err := s.meetNeeds(ctx, q, userID, a, nil, n, picked)
 		if err != nil {
 			return err
 		}
@@ -642,16 +658,16 @@ func (s *Service) addRecipe(ctx context.Context, q *sqlc.Queries, userID, listID
 	}
 	entryID := newID()
 	if err := q.InsertShoppingEntry(ctx, sqlc.InsertShoppingEntryParams{
-		ID: entryID, ListID: listID, RecipeID: &recipeID, Title: rec.Title,
-		BaseServings: rec.Servings, Servings: int64(servings), CreatedAt: s.stamp(), PlanEntryID: planEntryID, AddedBy: &userID,
+		ID: entryID, ListID: a.listID, RecipeID: &recipeID, Title: rec.Title,
+		BaseServings: int64(rec.Servings), Servings: int64(servings), CreatedAt: s.stamp(), PlanEntryID: planEntryID, AddedBy: &userID,
 	}); err != nil {
 		return fmt.Errorf("insert shopping entry: %w", err)
 	}
-	own := slices.DeleteFunc(slices.Clone(picked), func(p pickedLine) bool { return p.Needs(needs) })
-	if err := s.insertPicked(ctx, q, listID, entryID, own); err != nil {
+	own := slices.DeleteFunc(slices.Clone(picked), func(p pickedLine) bool { return p.Needs(rec.Needs) })
+	if _, err := s.insertPicked(ctx, q, a, entryID, own); err != nil {
 		return err
 	}
-	return s.addLinked(ctx, q, userID, listID, entryID, picked, needs, linked)
+	return s.addLinked(ctx, q, userID, a, entryID, float64(servings), float64(rec.Servings), picked, rec.Needs, linked)
 }
 
 // pickedLine is a recipe line to copy onto a list, with its group's name and
@@ -680,23 +696,27 @@ func pick(groups []recipe.IngredientGroup, include []IngredientPick, field strin
 	return out, nil
 }
 
-// insertPicked adds lines as items of an entry, after the list's last item.
-func (s *Service) insertPicked(ctx context.Context, q *sqlc.Queries, listID, entryID string, lines []pickedLine) error {
-	pos, err := q.MaxShoppingItemPosition(ctx, listID)
-	if err != nil {
-		return fmt.Errorf("max item position: %w", err)
-	}
+// insertPicked adds lines as items of an entry, after the list's last item,
+// and returns them as a read of the entry's items would.
+//
+// ponytail: one statement per line, about 10 µs each inside the transaction;
+// a single INSERT ... SELECT FROM json_each(?) if a list ever takes far more
+// than the 4,000 lines of two months of meals.
+func (s *Service) insertPicked(ctx context.Context, q *sqlc.Queries, a *adding, entryID string, lines []pickedLine) ([]sqlc.ListLinkedShoppingItemsRow, error) {
+	items := make([]sqlc.ListLinkedShoppingItemsRow, 0, len(lines))
 	for _, ing := range lines {
-		pos++
+		a.pos++
+		id := newID()
 		if err := q.InsertShoppingItem(ctx, sqlc.InsertShoppingItemParams{
-			ID: newID(), ListID: listID, EntryID: &entryID, Name: ing.Name, NameKey: ing.key,
+			ID: id, ListID: a.listID, EntryID: &entryID, Name: ing.Name, NameKey: ing.key,
 			Quantity: ing.Quantity, Unit: ing.Unit, LinkedAs: string(ing.LinkedAs), Note: ing.Note, GroupName: ing.group,
-			Position: pos, CreatedAt: s.stamp(),
+			Position: a.pos, CreatedAt: s.stamp(),
 		}); err != nil {
-			return fmt.Errorf("insert shopping item: %w", err)
+			return nil, fmt.Errorf("insert shopping item: %w", err)
 		}
+		items = append(items, sqlc.ListLinkedShoppingItemsRow{EntryID: &entryID, ID: id, NameKey: ing.key, Unit: ing.Unit, Quantity: ing.Quantity, GroupName: ing.group})
 	}
-	return nil
+	return items, nil
 }
 
 // SetServings changes an entry's servings; its items rescale and keep ticks.

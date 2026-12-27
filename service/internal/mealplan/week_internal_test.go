@@ -40,12 +40,13 @@ func TestCheckRangeIsCoded(t *testing.T) {
 func TestPreviewSkipsDeletedRecipe(t *testing.T) {
 	conn := dbtest.Open(t)
 	s := NewService(conn, shopping.NewService(conn))
-	pv, err := s.previewer(t.Context(), "no-plan")
+	gone, servings := "gone", 2
+	entries := []PlanEntry{{ID: "e", RecipeID: &gone, Servings: &servings}}
+	pv, err := s.previewer(t.Context(), "no-plan", entries)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gone, servings := "gone", 2
-	if err := pv.add(t.Context(), PlanEntry{ID: "e", RecipeID: &gone, Servings: &servings}, true); err != nil || len(pv.out.Entries) != 0 {
-		t.Fatalf("a deleted recipe previews as %+v, err %v", pv.out.Entries, err)
+	if pv.add(entries[0], true); len(pv.out.Entries) != 0 {
+		t.Fatalf("a deleted recipe previews as %+v", pv.out.Entries)
 	}
 }

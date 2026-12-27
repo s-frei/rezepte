@@ -404,6 +404,29 @@ func TestLinkedRecipesMatchAsAnAddDoes(t *testing.T) {
 	}
 }
 
+// Two linked recipes taken off a list are both missed, each by its entry: the
+// needs of all of them come from one statement.
+func TestLinkedRecipesNameWhatEachOfSeveralMisses(t *testing.T) {
+	k := newKitchen(t)
+	tarte := k.block(k.add(k.tarte), "Tarte").ID
+	for _, r := range []recipe.Recipe{k.dough, k.custard} {
+		k.must(k.svc.RemoveLink(t.Context(), k.a.ID, k.id, tarte, r.ID))
+	}
+	got, err := k.svc.LinkedRecipes(t.Context(), k.a.ID, k.id)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("linked recipes = %+v, %v; want dough and custard", got, err)
+	}
+	for _, r := range got {
+		want := []shopping.NeedRef{{EntryID: tarte, Title: "Tarte", Need: 1, Typed: true}}
+		if r.RecipeID == k.custard.ID {
+			want[0].Need, want[0].Typed = 4, false
+		}
+		if !reflect.DeepEqual(r.Missing, want) {
+			t.Errorf("missing = %+v, want %+v", r.Missing, want)
+		}
+	}
+}
+
 // A need is typed while it is the number of the one line that has it: not one
 // converted from whole recipes, not a scaled one, nor what two lines add up to.
 func TestNeedSaysWhetherItIsTyped(t *testing.T) {

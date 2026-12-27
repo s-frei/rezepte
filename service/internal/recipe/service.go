@@ -626,11 +626,8 @@ func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 	if err != nil {
 		return Recipe{}, err
 	}
-	for i := range r.LinkedRecipes {
-		l := &r.LinkedRecipes[i]
-		if l.Links, err = refs(ctx, s.q, linkTargets(l.IngredientGroups)); err != nil {
-			return Recipe{}, err
-		}
+	if err := s.nameLinks(ctx, r.LinkedRecipes); err != nil {
+		return Recipe{}, err
 	}
 	if r.UsedIn, r.CannotLink, err = users(ctx, s.q, row.ID); err != nil {
 		return Recipe{}, err
@@ -687,7 +684,7 @@ func (s *Service) page(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 
 // own is page without the recipes the lines link.
 func (s *Service) own(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
-	groups, steps, images, err := s.content(ctx, row.ID)
+	contents, err := s.contents(ctx, []string{row.ID})
 	if err != nil {
 		return Recipe{}, err
 	}
@@ -703,6 +700,7 @@ func (s *Service) own(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 	if err != nil {
 		return Recipe{}, err
 	}
+	content := contents[row.ID]
 	return Recipe{
 		ID:               row.ID,
 		Slug:             row.Slug,
@@ -714,92 +712,109 @@ func (s *Service) own(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 		SourceURL:        row.SourceUrl,
 		SourceName:       row.SourceName,
 		Tags:             tagNames,
-		IngredientGroups: groups,
-		Steps:            steps,
+		IngredientGroups: content.groups,
+		Steps:            content.steps,
 		EditPolicy:       PolicyFromDB(row.EditPolicy),
 		TotalMinutes:     totalMinutes(row.PrepMinutes, row.CookMinutes),
 		CoverImageID:     row.CoverImageID,
-		Images:           images,
+		Images:           content.images,
 		CreatedAt:        created,
 		UpdatedAt:        updated,
 	}, nil
 }
 
-// content loads what a recipe and one embedded in another both show: its
+// recipeContent is what a recipe and one embedded in another both show: its
 // ingredient groups, its steps with their references, times and photos, and
 // its images. No list in it is nil.
-func (s *Service) content(ctx context.Context, id string) ([]IngredientGroup, []Step, []Image, error) {
-	outGroups, err := IngredientGroups(ctx, s.q, id)
+type recipeContent struct {
+	groups []IngredientGroup
+	steps  []Step
+	images []Image
+}
+
+// contents loads the content of any number of recipes in one statement per
+// table, seven however many there are. Every id has an entry.
+func (s *Service) contents(ctx context.Context, ids []string) (map[string]*recipeContent, error) {
+	groups, _, err := groupsAndLines(ctx, s.q, ids)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
-	steps, err := s.q.ListStepsByRecipe(ctx, id)
+	steps, err := s.q.ListStepsByRecipes(ctx, ids)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("list steps: %w", err)
+		return nil, fmt.Errorf("list steps: %w", err)
 	}
-	refRows, err := s.q.ListStepReferencesByRecipe(ctx, id)
+	refRows, err := s.q.ListStepReferencesByRecipes(ctx, ids)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("list step references: %w", err)
+		return nil, fmt.Errorf("list step references: %w", err)
 	}
-	timeRows, err := s.q.ListStepTimesByRecipe(ctx, id)
+	timeRows, err := s.q.ListStepTimesByRecipes(ctx, ids)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("list step times: %w", err)
+		return nil, fmt.Errorf("list step times: %w", err)
 	}
-	photoRows, err := s.q.ListStepPhotosByRecipe(ctx, id)
+	photoRows, err := s.q.ListStepPhotosByRecipes(ctx, ids)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("list step photos: %w", err)
+		return nil, fmt.Errorf("list step photos: %w", err)
 	}
-	imgRows, err := s.q.ListImagesByRecipe(ctx, id)
+	imgRows, err := s.q.ListImagesByRecipes(ctx, ids)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("list images: %w", err)
+		return nil, fmt.Errorf("list images: %w", err)
 	}
 
-	refsByStep := make(map[string][]IngredientRef, len(steps))
+	out := make(map[string]*recipeContent, len(ids))
+	for _, id := range ids {
+		out[id] = &recipeContent{groups: groups[id], steps: []Step{}, images: []Image{}}
+		if out[id].groups == nil {
+			out[id].groups = []IngredientGroup{}
+		}
+	}
+	// A step's lists are never nil: a null would break a GET -> PUT round-trip.
+	for _, st := range steps {
+		out[st.RecipeID].steps = append(out[st.RecipeID].steps, Step{
+			Text: st.Text, References: []IngredientRef{}, Times: []StepTime{}, Photos: []StepPhoto{},
+		})
+	}
+	// Only now: appending moved the steps while they were collected.
+	stepAt, n := make(map[string]*Step, len(steps)), map[string]int{}
+	for _, st := range steps {
+		stepAt[st.ID] = &out[st.RecipeID].steps[n[st.RecipeID]]
+		n[st.RecipeID]++
+	}
+	// The reads share no snapshot: a save between them gives the steps new ids,
+	// and a row of one that was not read lands on a step nobody keeps.
+	stepOf := func(id string) *Step {
+		if st := stepAt[id]; st != nil {
+			return st
+		}
+		return &Step{}
+	}
 	for _, r := range refRows {
-		refsByStep[r.StepID] = append(refsByStep[r.StepID], IngredientRef{
+		st := stepOf(r.StepID)
+		st.References = append(st.References, IngredientRef{
 			Word:           r.Word,
 			GroupName:      r.GroupName,
 			IngredientName: r.IngredientName,
 		})
 	}
-	timesByStep := make(map[string][]StepTime, len(steps))
 	for _, r := range timeRows {
-		timesByStep[r.StepID] = append(timesByStep[r.StepID], StepTime{
+		st := stepOf(r.StepID)
+		st.Times = append(st.Times, StepTime{
 			Phrase:     r.Phrase,
 			Seconds:    int(r.Seconds),
 			MaxSeconds: db.Conv[int](r.MaxSeconds),
 		})
 	}
-	photosByStep := make(map[string][]StepPhoto, len(steps))
 	for _, r := range photoRows {
-		photosByStep[r.StepID] = append(photosByStep[r.StepID], StepPhoto{Phrase: r.Phrase, ImageID: r.ImageID})
+		st := stepOf(r.StepID)
+		st.Photos = append(st.Photos, StepPhoto{Phrase: r.Phrase, ImageID: r.ImageID})
 	}
-	outSteps := make([]Step, len(steps))
-	for i, st := range steps {
-		refs := refsByStep[st.ID]
-		if refs == nil {
-			// Never nil: a null here would break a GET -> PUT round-trip.
-			refs = []IngredientRef{}
+	for _, im := range imgRows {
+		image, err := ToImage(im)
+		if err != nil {
+			return nil, err
 		}
-		times := timesByStep[st.ID]
-		if times == nil {
-			// Never nil, for the same round-trip reason as the references.
-			times = []StepTime{}
-		}
-		photos := photosByStep[st.ID]
-		if photos == nil {
-			photos = []StepPhoto{}
-		}
-		outSteps[i] = Step{Text: st.Text, References: refs, Times: times, Photos: photos}
+		out[im.RecipeID].images = append(out[im.RecipeID].images, image)
 	}
-
-	images := make([]Image, len(imgRows))
-	for i, im := range imgRows {
-		if images[i], err = ToImage(im); err != nil {
-			return nil, nil, nil, err
-		}
-	}
-	return outGroups, outSteps, images, nil
+	return out, nil
 }
 
 // collectionsOf lists the collections recipeID sits in, by title.

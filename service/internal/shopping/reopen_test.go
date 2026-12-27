@@ -1,41 +1,13 @@
 package shopping_test
 
 import (
-	"context"
-	"database/sql"
-	"database/sql/driver"
 	"slices"
 	"strings"
 	"testing"
 
-	"modernc.org/sqlite"
-
+	"github.com/s-frei/rezepte/service/internal/db/dbtest"
 	"github.com/s-frei/rezepte/service/internal/shopping"
 )
-
-// noted opens database/sql connections that note every statement they
-// prepare; without the driver's shortcuts, database/sql prepares them all.
-type noted struct {
-	dsn  string
-	seen *[]string
-}
-
-func (n noted) Connect(context.Context) (driver.Conn, error) {
-	c, err := (&sqlite.Driver{}).Open(n.dsn)
-	return notedConn{c, n.seen}, err
-}
-
-func (n noted) Driver() driver.Driver { return &sqlite.Driver{} }
-
-type notedConn struct {
-	driver.Conn
-	seen *[]string
-}
-
-func (c notedConn) Prepare(query string) (driver.Stmt, error) {
-	*c.seen = append(*c.seen, query)
-	return c.Conn.Prepare(query)
-}
 
 // A tick, an untick, a typed item and a deletion make nothing grow, so they
 // do not read the ticked amounts; a change of servings reads them before and
@@ -45,19 +17,13 @@ func TestOnlyAChangeThatCanGrowReadsTheTickedAmounts(t *testing.T) {
 	l := k.add(k.tarte)
 	flour, milk := k.item(l, "Yeast dough", "Flour"), k.item(l, "Yeast dough", "Milk")
 
-	var path string
-	if err := k.conn.QueryRow(`SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&path); err != nil {
-		t.Fatal(err)
-	}
-	var seen []string
-	conn := sql.OpenDB(noted{"file:" + path + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_txlock=immediate", &seen})
-	t.Cleanup(func() { _ = conn.Close() })
+	conn, seen := dbtest.Noted(t, k.conn)
 	svc := shopping.NewService(conn)
 	reads := func(change func() (shopping.List, error)) int {
 		t.Helper()
-		seen = nil
+		*seen = nil
 		k.must(change())
-		return len(slices.DeleteFunc(seen, func(q string) bool { return !strings.Contains(q, "name: ListTickedShoppingAmounts ") }))
+		return len(slices.DeleteFunc(*seen, func(q string) bool { return !strings.Contains(q, "name: ListTickedShoppingAmounts ") }))
 	}
 
 	// Something is ticked throughout, or there would be nothing to compare.

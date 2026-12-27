@@ -305,6 +305,54 @@ func (q *Queries) ListImagesByRecipe(ctx context.Context, recipeID string) ([]Im
 	return items, nil
 }
 
+const listImagesByRecipes = `-- name: ListImagesByRecipes :many
+SELECT id, recipe_id, filename, width, height, size_bytes, position, created_at, focus_x, focus_y FROM images WHERE recipe_id IN (/*SLICE:recipe_ids*/?) ORDER BY recipe_id, position, id
+`
+
+func (q *Queries) ListImagesByRecipes(ctx context.Context, recipeIds []string) ([]Image, error) {
+	query := listImagesByRecipes
+	var queryParams []interface{}
+	if len(recipeIds) > 0 {
+		for _, v := range recipeIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", strings.Repeat(",?", len(recipeIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Image{}
+	for rows.Next() {
+		var i Image
+		if err := rows.Scan(
+			&i.ID,
+			&i.RecipeID,
+			&i.Filename,
+			&i.Width,
+			&i.Height,
+			&i.SizeBytes,
+			&i.Position,
+			&i.CreatedAt,
+			&i.FocusX,
+			&i.FocusY,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const nextImagePosition = `-- name: NextImagePosition :one
 SELECT CAST(COALESCE(MAX(position), -1) + 1 AS INTEGER) FROM images WHERE recipe_id = ?
 `

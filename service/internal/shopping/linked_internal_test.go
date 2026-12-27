@@ -24,7 +24,7 @@ func TestMatchingReadsTheKeyALineWasMadeWith(t *testing.T) {
 		t.Fatalf("keys = %q, %q and %q, want tomato, onion and onion", lines[0].key, lines[1].key, picked[0].key)
 	}
 
-	has := []sqlc.ListShoppingEntryItemsRow{{ID: "a", NameKey: "flour", Quantity: new(2.0)}}
+	has := []sqlc.ListLinkedShoppingItemsRow{{ID: "a", NameKey: "flour", Quantity: new(2.0)}}
 	odd := []pickedLine{{recipe.Ingredient{Name: "Never read", Quantity: new(4.0)}, nil, "flour"}}
 	if got := match(odd, has); !slices.Equal(got, []string{"a"}) {
 		t.Fatalf("match = %q, want the item of the line's key", got)

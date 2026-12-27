@@ -510,7 +510,7 @@ func TestLinkedServings(t *testing.T) {
 	}
 }
 
-func TestLinkedNeedsSumsLinesAndKeepsOrder(t *testing.T) {
+func TestListedByIDSumsLinesAndKeepsOrder(t *testing.T) {
 	svc, uid := setup(t)
 	spice := mustCreate(t, svc, uid, doc("Spice mix", 10, recipe.Ingredient{Name: "Cumin"}))
 	dough := mustCreate(t, svc, uid, doc("Dough", 3, recipe.Ingredient{Quantity: new(500.0), Unit: new("g"), Name: "Flour"}, linked("our spices", spice.ID, 2, recipe.LinkServings)))
@@ -525,10 +525,14 @@ func TestLinkedNeedsSumsLinesAndKeepsOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	groups, needs, err := recipe.LinkedNeeds(t.Context(), sqlc.New(testConns[t]), pie.ID)
+	listed, err := recipe.ListedByID(t.Context(), sqlc.New(testConns[t]), []string{pie.ID, gone.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(listed) != 1 || listed[pie.ID].Title != "Pie" || listed[pie.ID].Servings != 1 {
+		t.Fatalf("listed = %+v, want the pie alone", listed)
+	}
+	groups, needs := listed[pie.ID].Groups, listed[pie.ID].Needs
 	if len(needs) != 2 || needs[0].Title != "Dough" || needs[0].Need != 2 || needs[0].Servings != 3 || needs[1].Title != "Custard" || needs[1].Need != 4 {
 		t.Fatalf("needs = %+v, want 2 servings of the dough, then 4 of the custard", needs)
 	}

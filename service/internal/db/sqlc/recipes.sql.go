@@ -716,12 +716,27 @@ func (q *Queries) ListFavoriteRecipeIDs(ctx context.Context, arg ListFavoriteRec
 	return items, nil
 }
 
-const listIngredientGroupsByRecipe = `-- name: ListIngredientGroupsByRecipe :many
-SELECT id, recipe_id, name, position FROM ingredient_groups WHERE recipe_id = ? ORDER BY position
+const listIngredientGroupsByRecipes = `-- name: ListIngredientGroupsByRecipes :many
+SELECT id, recipe_id, name, position FROM ingredient_groups WHERE recipe_id IN (/*SLICE:recipe_ids*/?) ORDER BY recipe_id, position
 `
 
-func (q *Queries) ListIngredientGroupsByRecipe(ctx context.Context, recipeID string) ([]IngredientGroup, error) {
-	rows, err := q.db.QueryContext(ctx, listIngredientGroupsByRecipe, recipeID)
+// A recipe's content is read for any number of recipes in one statement per
+// table (the seven ...ByRecipes): the recipes a recipe links are read with
+// it, and a statement per linked recipe is what that must never cost.
+//
+// The groups of several recipes, each recipe's in order.
+func (q *Queries) ListIngredientGroupsByRecipes(ctx context.Context, recipeIds []string) ([]IngredientGroup, error) {
+	query := listIngredientGroupsByRecipes
+	var queryParams []interface{}
+	if len(recipeIds) > 0 {
+		for _, v := range recipeIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", strings.Repeat(",?", len(recipeIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -831,16 +846,27 @@ func (q *Queries) ListIngredientNamesForRecipes(ctx context.Context, recipeIds [
 	return items, nil
 }
 
-const listIngredientsByRecipe = `-- name: ListIngredientsByRecipe :many
+const listIngredientsByRecipes = `-- name: ListIngredientsByRecipes :many
 SELECT i.id, i.group_id, i.quantity, i.unit, i.name, i.note, i.position, i.linked_recipe_id, i.linked_as
 FROM ingredients i
 JOIN ingredient_groups g ON g.id = i.group_id
-WHERE g.recipe_id = ?
-ORDER BY g.position, i.position
+WHERE g.recipe_id IN (/*SLICE:recipe_ids*/?)
+ORDER BY g.recipe_id, g.position, i.position
 `
 
-func (q *Queries) ListIngredientsByRecipe(ctx context.Context, recipeID string) ([]Ingredient, error) {
-	rows, err := q.db.QueryContext(ctx, listIngredientsByRecipe, recipeID)
+// The ingredients of several recipes, each group's in order.
+func (q *Queries) ListIngredientsByRecipes(ctx context.Context, recipeIds []string) ([]Ingredient, error) {
+	query := listIngredientsByRecipes
+	var queryParams []interface{}
+	if len(recipeIds) > 0 {
+		for _, v := range recipeIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", strings.Repeat(",?", len(recipeIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -967,6 +993,60 @@ func (q *Queries) ListRecipeUsers(ctx context.Context, linkedRecipeID *string) (
 	return items, nil
 }
 
+const listRecipesByID = `-- name: ListRecipesByID :many
+SELECT id, slug, title, description, servings, prep_minutes, cook_minutes, source_url, cover_image_id, created_by, created_at, updated_by, updated_at, edit_policy, source_name, announce_pending FROM recipes WHERE id IN (/*SLICE:ids*/?)
+`
+
+func (q *Queries) ListRecipesByID(ctx context.Context, ids []string) ([]Recipe, error) {
+	query := listRecipesByID
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Recipe{}
+	for rows.Next() {
+		var i Recipe
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Title,
+			&i.Description,
+			&i.Servings,
+			&i.PrepMinutes,
+			&i.CookMinutes,
+			&i.SourceUrl,
+			&i.CoverImageID,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedBy,
+			&i.UpdatedAt,
+			&i.EditPolicy,
+			&i.SourceName,
+			&i.AnnouncePending,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecipesBySourcePrefix = `-- name: ListRecipesBySourcePrefix :many
 SELECT id, slug, title, source_url, created_by FROM recipes
 WHERE source_url LIKE ?1 || '%'
@@ -1050,29 +1130,39 @@ func (q *Queries) ListRecipesLeadingTo(ctx context.Context, id *string) ([]strin
 	return items, nil
 }
 
-const listStepPhotosByRecipe = `-- name: ListStepPhotosByRecipe :many
+const listStepPhotosByRecipes = `-- name: ListStepPhotosByRecipes :many
 SELECT sp.step_id, sp.image_id, sp.phrase
 FROM step_photos sp
 JOIN steps s ON s.id = sp.step_id
-WHERE s.recipe_id = ?
-ORDER BY s.position, sp.position
+WHERE s.recipe_id IN (/*SLICE:recipe_ids*/?)
+ORDER BY s.recipe_id, s.position, sp.position
 `
 
-type ListStepPhotosByRecipeRow struct {
+type ListStepPhotosByRecipesRow struct {
 	StepID  string
 	ImageID string
 	Phrase  string
 }
 
-func (q *Queries) ListStepPhotosByRecipe(ctx context.Context, recipeID string) ([]ListStepPhotosByRecipeRow, error) {
-	rows, err := q.db.QueryContext(ctx, listStepPhotosByRecipe, recipeID)
+func (q *Queries) ListStepPhotosByRecipes(ctx context.Context, recipeIds []string) ([]ListStepPhotosByRecipesRow, error) {
+	query := listStepPhotosByRecipes
+	var queryParams []interface{}
+	if len(recipeIds) > 0 {
+		for _, v := range recipeIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", strings.Repeat(",?", len(recipeIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListStepPhotosByRecipeRow{}
+	items := []ListStepPhotosByRecipesRow{}
 	for rows.Next() {
-		var i ListStepPhotosByRecipeRow
+		var i ListStepPhotosByRecipesRow
 		if err := rows.Scan(&i.StepID, &i.ImageID, &i.Phrase); err != nil {
 			return nil, err
 		}
@@ -1087,32 +1177,42 @@ func (q *Queries) ListStepPhotosByRecipe(ctx context.Context, recipeID string) (
 	return items, nil
 }
 
-const listStepReferencesByRecipe = `-- name: ListStepReferencesByRecipe :many
+const listStepReferencesByRecipes = `-- name: ListStepReferencesByRecipes :many
 SELECT sr.step_id, sr.word, g.name AS group_name, i.name AS ingredient_name
 FROM step_references sr
 JOIN steps s ON s.id = sr.step_id
 JOIN ingredients i ON i.id = sr.ingredient_id
 JOIN ingredient_groups g ON g.id = i.group_id
-WHERE s.recipe_id = ?
-ORDER BY s.position, sr.position
+WHERE s.recipe_id IN (/*SLICE:recipe_ids*/?)
+ORDER BY s.recipe_id, s.position, sr.position
 `
 
-type ListStepReferencesByRecipeRow struct {
+type ListStepReferencesByRecipesRow struct {
 	StepID         string
 	Word           string
 	GroupName      *string
 	IngredientName string
 }
 
-func (q *Queries) ListStepReferencesByRecipe(ctx context.Context, recipeID string) ([]ListStepReferencesByRecipeRow, error) {
-	rows, err := q.db.QueryContext(ctx, listStepReferencesByRecipe, recipeID)
+func (q *Queries) ListStepReferencesByRecipes(ctx context.Context, recipeIds []string) ([]ListStepReferencesByRecipesRow, error) {
+	query := listStepReferencesByRecipes
+	var queryParams []interface{}
+	if len(recipeIds) > 0 {
+		for _, v := range recipeIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", strings.Repeat(",?", len(recipeIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListStepReferencesByRecipeRow{}
+	items := []ListStepReferencesByRecipesRow{}
 	for rows.Next() {
-		var i ListStepReferencesByRecipeRow
+		var i ListStepReferencesByRecipesRow
 		if err := rows.Scan(
 			&i.StepID,
 			&i.Word,
@@ -1132,30 +1232,40 @@ func (q *Queries) ListStepReferencesByRecipe(ctx context.Context, recipeID strin
 	return items, nil
 }
 
-const listStepTimesByRecipe = `-- name: ListStepTimesByRecipe :many
+const listStepTimesByRecipes = `-- name: ListStepTimesByRecipes :many
 SELECT st.step_id, st.phrase, st.seconds, st.max_seconds
 FROM step_times st
 JOIN steps s ON s.id = st.step_id
-WHERE s.recipe_id = ?
-ORDER BY s.position, st.position
+WHERE s.recipe_id IN (/*SLICE:recipe_ids*/?)
+ORDER BY s.recipe_id, s.position, st.position
 `
 
-type ListStepTimesByRecipeRow struct {
+type ListStepTimesByRecipesRow struct {
 	StepID     string
 	Phrase     string
 	Seconds    int64
 	MaxSeconds *int64
 }
 
-func (q *Queries) ListStepTimesByRecipe(ctx context.Context, recipeID string) ([]ListStepTimesByRecipeRow, error) {
-	rows, err := q.db.QueryContext(ctx, listStepTimesByRecipe, recipeID)
+func (q *Queries) ListStepTimesByRecipes(ctx context.Context, recipeIds []string) ([]ListStepTimesByRecipesRow, error) {
+	query := listStepTimesByRecipes
+	var queryParams []interface{}
+	if len(recipeIds) > 0 {
+		for _, v := range recipeIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", strings.Repeat(",?", len(recipeIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListStepTimesByRecipeRow{}
+	items := []ListStepTimesByRecipesRow{}
 	for rows.Next() {
-		var i ListStepTimesByRecipeRow
+		var i ListStepTimesByRecipesRow
 		if err := rows.Scan(
 			&i.StepID,
 			&i.Phrase,
@@ -1175,12 +1285,22 @@ func (q *Queries) ListStepTimesByRecipe(ctx context.Context, recipeID string) ([
 	return items, nil
 }
 
-const listStepsByRecipe = `-- name: ListStepsByRecipe :many
-SELECT id, recipe_id, position, text FROM steps WHERE recipe_id = ? ORDER BY position
+const listStepsByRecipes = `-- name: ListStepsByRecipes :many
+SELECT id, recipe_id, position, text FROM steps WHERE recipe_id IN (/*SLICE:recipe_ids*/?) ORDER BY recipe_id, position
 `
 
-func (q *Queries) ListStepsByRecipe(ctx context.Context, recipeID string) ([]Step, error) {
-	rows, err := q.db.QueryContext(ctx, listStepsByRecipe, recipeID)
+func (q *Queries) ListStepsByRecipes(ctx context.Context, recipeIds []string) ([]Step, error) {
+	query := listStepsByRecipes
+	var queryParams []interface{}
+	if len(recipeIds) > 0 {
+		for _, v := range recipeIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", strings.Repeat(",?", len(recipeIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}

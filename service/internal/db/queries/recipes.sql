@@ -62,6 +62,9 @@ WITH RECURSIVE leading AS (
 )
 SELECT recipe_id FROM leading ORDER BY recipe_id;
 
+-- name: ListRecipesByID :many
+SELECT * FROM recipes WHERE id IN (sqlc.slice(ids));
+
 -- name: ListRecipeRefs :many
 SELECT id, slug, title, cover_image_id, servings FROM recipes WHERE id IN (sqlc.slice(ids));
 
@@ -74,15 +77,21 @@ DELETE FROM ingredient_groups WHERE recipe_id = ?;
 -- name: DeleteStepsByRecipe :exec
 DELETE FROM steps WHERE recipe_id = ?;
 
--- name: ListIngredientGroupsByRecipe :many
-SELECT * FROM ingredient_groups WHERE recipe_id = ? ORDER BY position;
+-- A recipe's content is read for any number of recipes in one statement per
+-- table (the seven ...ByRecipes): the recipes a recipe links are read with
+-- it, and a statement per linked recipe is what that must never cost.
+--
+-- The groups of several recipes, each recipe's in order.
+-- name: ListIngredientGroupsByRecipes :many
+SELECT * FROM ingredient_groups WHERE recipe_id IN (sqlc.slice(recipe_ids)) ORDER BY recipe_id, position;
 
--- name: ListIngredientsByRecipe :many
+-- The ingredients of several recipes, each group's in order.
+-- name: ListIngredientsByRecipes :many
 SELECT i.*
 FROM ingredients i
 JOIN ingredient_groups g ON g.id = i.group_id
-WHERE g.recipe_id = ?
-ORDER BY g.position, i.position;
+WHERE g.recipe_id IN (sqlc.slice(recipe_ids))
+ORDER BY g.recipe_id, g.position, i.position;
 
 -- The ingredient names of a page of search hits, batched like
 -- ListTagNamesForRecipes, for what each card says it was found by.
@@ -93,40 +102,40 @@ JOIN ingredient_groups g ON g.id = i.group_id
 WHERE g.recipe_id IN (sqlc.slice(recipe_ids))
 ORDER BY g.recipe_id, g.position, i.position;
 
--- name: ListStepsByRecipe :many
-SELECT * FROM steps WHERE recipe_id = ? ORDER BY position;
+-- name: ListStepsByRecipes :many
+SELECT * FROM steps WHERE recipe_id IN (sqlc.slice(recipe_ids)) ORDER BY recipe_id, position;
 
 -- name: InsertStepReference :exec
 INSERT INTO step_references (step_id, ingredient_id, word, position) VALUES (?, ?, ?, ?);
 
--- name: ListStepReferencesByRecipe :many
+-- name: ListStepReferencesByRecipes :many
 SELECT sr.step_id, sr.word, g.name AS group_name, i.name AS ingredient_name
 FROM step_references sr
 JOIN steps s ON s.id = sr.step_id
 JOIN ingredients i ON i.id = sr.ingredient_id
 JOIN ingredient_groups g ON g.id = i.group_id
-WHERE s.recipe_id = ?
-ORDER BY s.position, sr.position;
+WHERE s.recipe_id IN (sqlc.slice(recipe_ids))
+ORDER BY s.recipe_id, s.position, sr.position;
 
 -- name: InsertStepTime :exec
 INSERT INTO step_times (step_id, phrase, seconds, max_seconds, position) VALUES (?, ?, ?, ?, ?);
 
--- name: ListStepTimesByRecipe :many
+-- name: ListStepTimesByRecipes :many
 SELECT st.step_id, st.phrase, st.seconds, st.max_seconds
 FROM step_times st
 JOIN steps s ON s.id = st.step_id
-WHERE s.recipe_id = ?
-ORDER BY s.position, st.position;
+WHERE s.recipe_id IN (sqlc.slice(recipe_ids))
+ORDER BY s.recipe_id, s.position, st.position;
 
 -- name: InsertStepPhoto :exec
 INSERT INTO step_photos (step_id, image_id, phrase, position) VALUES (?, ?, ?, ?);
 
--- name: ListStepPhotosByRecipe :many
+-- name: ListStepPhotosByRecipes :many
 SELECT sp.step_id, sp.image_id, sp.phrase
 FROM step_photos sp
 JOIN steps s ON s.id = sp.step_id
-WHERE s.recipe_id = ?
-ORDER BY s.position, sp.position;
+WHERE s.recipe_id IN (sqlc.slice(recipe_ids))
+ORDER BY s.recipe_id, s.position, sp.position;
 
 -- name: ListTagNamesByRecipe :many
 SELECT t.name

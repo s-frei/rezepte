@@ -3,12 +3,13 @@ title: Linked recipes on a shopping list
 description: The block a linked recipe gets on a list, how much of it is bought, and when it leaves
 ---
 
-A recipe that another one links goes on a shopping list as a block of its own: the plum cake brings its yeast dough, and a second cake that needs the same dough adds to that block. The service side is `service/internal/shopping/linked.go`, on top of `recipe.LinkedNeeds` in `service/internal/recipe/links.go`; the link itself is on [Linked recipes](/features/linked-recipes), what the browser shows on [Linked recipes in the list's dialogs](/features/linked-recipes-shopping-ui).
+A recipe that another one links goes on a shopping list as a block of its own: the plum cake brings its yeast dough, and a second cake that needs the same dough adds to that block. The service side is `service/internal/shopping/linked.go`, on top of `recipe.ListedByID` in `service/internal/recipe/links.go`; the link itself is on [Linked recipes](/features/linked-recipes), what the browser shows on [Linked recipes in the list's dialogs](/features/linked-recipes-shopping-ui).
 
 <Callout type="warn" title="Traps">
 
 - A new read, count or delete of list rows leaves out `hidden_shopping_entries`, never only the entries of removed plan entries ([hidden blocks](#hidden-blocks)).
 - An entry without items of its own can still be needed on the list ([when a block leaves](#when-a-block-leaves)).
+- Whatever an add writes to a block, its items or the last position, it also writes to `adding`: the next recipe of the same request reads it there.
 - A later migration that rebuilds a table `hidden_shopping_entries` names has to drop that view first and create it again after.
 
 </Callout>
@@ -19,7 +20,7 @@ A recipe that another one links goes on a shopping list as a block of its own: t
 
 **A linked recipe is one entry per list, `shopping_list_entries.linked`, whoever needs it.** A unique index holds that. Each entry that needs it has a row in `shopping_list_entry_needs` with the servings it needs at its own base servings, the `batch` they are counted in, and the `recipe_id`, which outlives the block. The line that links becomes no item. The same recipe put on the list by itself is an ordinary entry beside the block, once the recipes that miss it have [their share](#off-the-list-and-back).
 
-**`LinkedNeeds` says what a list takes of a recipe.** Lines that link the same recipe add up. A nested link is an ordinary item, because links are followed one level deep. So is a link whose recipe is deleted or has no ingredients. Their `linkedAs` lets the page write "2 servings" or "2 ×" in the reader's language.
+**`recipe.ListedByID` says what a list takes of recipes**, all those of a request in seven statements. Lines that link the same recipe add up. A nested link is an ordinary item, because links are followed one level deep. So is a link whose recipe is deleted or has no ingredients. Their `linkedAs` lets the page write "2 servings" or "2 ×" in the reader's language.
 
 **A second recipe joins the block, and only the ingredients it lacks are added** (`match`). What the list then shows more of is [open again](/features/shopping-lists#adding-and-scaling). A block bought whole that still covers the need gets no lines at all, or one taken off would come back (`TestAddToAWholeBlock`). Its name stays, too.
 
@@ -30,6 +31,8 @@ A recipe that another one links goes on a shopping list as a block of its own: t
 ### How much is bought
 
 **Need is computed on read, as a fraction, and nothing rounds it.** `placeLinked` sums the needs at each entry's current servings, so a change of servings or of the plan reaches the block by itself. `Bought` rounds up to full recipes only with `whole_batch`, or when the need is a full number of them but for [the slack of 1 %](/features/linked-recipes). The items scale to `bought` as every list item does ([Adding and scaling](/features/shopping-lists#adding-and-scaling)).
+
+**An add sums a block's needs as SQLite's `SUM` does, in `rowid` order** (`block.need`), since it reads a list's needs once and not once per linked recipe. A plain `+=` differs in the last bit, enough to cross the slack (`TestBlockNeedIsWhatSQLiteSums`, `TestAnAddHoldsTheNeedSQLiteSums`).
 
 **Whole recipes are a flag of the block.** `PATCH …/recipes/{entryId}` takes `whole` for a linked block and `servings` for any other entry, exactly one of them; the wrong one is a 422 at its field. It outlasts later adds (`TestWholeOutlastsLaterAdds`) and goes with the block (`TestWholeIsNotRemembered`). With it, `bought / baseServings` is the number of recipes.
 
