@@ -1,25 +1,14 @@
-import { expect, test, type Page } from '@playwright/test';
-import { createUser, signIn, uniqueToken } from './helpers';
+import { createUser, expect, SIGNED_OUT, signInAs, test, uniqueToken } from './helpers';
 
-/**
- * Signs in an admin of the test's own: tokens pile up on whoever creates
- * them, and the shared `admin` is every worker's.
- */
-async function signInFreshAdmin(page: Page): Promise<void> {
-	const username = `tok${uniqueToken()}`.slice(0, 20);
-	await signIn(page);
-	await createUser(page, { username, role: 'admin' });
-	await page.context().clearCookies();
-	await signIn(page, username);
-}
+// Tokens pile up on whoever creates them, and an admin's page lists everyone's.
+test.use({ account: 'admin' });
 
 test('an admin creates, sees once and revokes an API token', async ({ page }) => {
 	const name = `token-${uniqueToken()}`;
-	await signInFreshAdmin(page);
 	await page.goto('/settings/api');
 
 	// One create button, in the token card, with or without tokens.
-	await page.getByRole('button', { name: 'Create token' }).click();
+	await page.getByRole('button', { name: 'Create token', exact: true }).click();
 	// Scoped to the dialog from here on: "Create" is otherwise a substring
 	// match of the page's own "Create token" button(s) (getByRole's name
 	// match is substring, not exact, unless asked), so the bare query is
@@ -33,7 +22,7 @@ test('an admin creates, sees once and revokes an API token', async ({ page }) =>
 	// select-trigger.svelte in bits-ui, which renders `<button>` with no role
 	// override. The popover items are real `role="option"`s.
 	await createDialog.getByRole('button', { name: 'Lifetime' }).click();
-	await page.getByRole('option', { name: 'No expiry' }).click();
+	await page.getByRole('option', { name: 'No expiry', exact: true }).click();
 	await createDialog.getByRole('button', { name: 'Create', exact: true }).click();
 
 	// Shown exactly once, in the dialog that only its own button closes.
@@ -44,17 +33,19 @@ test('an admin creates, sees once and revokes an API token', async ({ page }) =>
 	expect(raw.startsWith('rzp_')).toBe(true);
 	await page.keyboard.press('Escape');
 	await expect(secret).toBeVisible();
-	await page.getByRole('button', { name: 'I have saved it' }).click();
+	await page.getByRole('button', { name: 'I have saved it', exact: true }).click();
 	await expect(secret).toBeHidden();
 
 	// With a valid token, step one of the AI-assistant recipe is done.
-	await expect(page.getByText('Done. Your tokens are listed below.')).toBeVisible();
+	await expect(
+		page.getByText('Done. Your tokens are listed below.', { exact: true })
+	).toBeVisible();
 
 	// The list never shows the secret. TokenTable/TokenRow are a `<ul>`/`<li>`,
 	// not a `<table>`, so this is a listitem rather than a row - see
 	// settings.test.ts's own user-list flow for the same list/listitem pattern.
 	const row = page
-		.getByRole('list', { name: 'API tokens' })
+		.getByRole('list', { name: 'API tokens', exact: true })
 		.getByRole('listitem')
 		.filter({ hasText: name });
 	await expect(row).toBeVisible();
@@ -68,72 +59,67 @@ test('an admin creates, sees once and revokes an API token', async ({ page }) =>
 	await expect(row).toBeHidden();
 });
 
-test('a Delete recipes token carries the delete scope, a users-only one no MCP snippet', async ({
-	page
-}) => {
-	await signInFreshAdmin(page);
-	await test.step('a Delete recipes token carries the delete scope', async () => {
-		const name = `full-${uniqueToken()}`;
-		await page.goto('/settings/api');
-		await page.getByRole('button', { name: 'Create token' }).click();
-		const dialog = page.getByRole('dialog');
-		await dialog.getByLabel('Name').fill(name);
-		const recipes = dialog.getByRole('radiogroup', { name: 'Recipes' });
-		await recipes.getByRole('radio', { name: 'Delete' }).click();
-		// The levels stack, so the sentence under the ladder names all three.
-		await expect(recipes).toHaveAccessibleDescription(
-			'Can read, write and delete recipes and collections.'
-		);
-		await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+test('a Delete recipes token carries the delete scope', async ({ page }) => {
+	const name = `full-${uniqueToken()}`;
+	await page.goto('/settings/api');
+	await page.getByRole('button', { name: 'Create token', exact: true }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Name').fill(name);
+	const recipes = dialog.getByRole('radiogroup', { name: 'Recipes' });
+	await recipes.getByRole('radio', { name: 'Delete' }).click();
+	// The levels stack, so the sentence under the ladder names all three.
+	await expect(recipes).toHaveAccessibleDescription(
+		'Can read, write and delete recipes and collections.'
+	);
+	await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 
-		const reveal = page.getByRole('dialog');
-		await expect(reveal.getByRole('radio', { name: 'Claude Code' })).toBeVisible();
-		await expect(
-			reveal.getByText(/claude mcp add --transport http rezepte http:\/\/.+\/mcp/)
-		).toBeVisible();
-		await reveal.getByRole('radio', { name: 'JSON' }).click();
-		await expect(reveal.getByText('"mcpServers"')).toBeVisible();
+	const reveal = page.getByRole('dialog');
+	await expect(reveal.getByRole('radio', { name: 'Claude Code' })).toBeVisible();
+	await expect(
+		reveal.getByText(/claude mcp add --transport http rezepte http:\/\/.+\/mcp/)
+	).toBeVisible();
+	await reveal.getByRole('radio', { name: 'JSON' }).click();
+	await expect(reveal.getByText('"mcpServers"')).toBeVisible();
 
-		await page.getByRole('dialog').getByRole('button', { name: 'I have saved it' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'I have saved it' }).click();
 
-		// Scoped to this token's own row: parallel workers share the account,
-		// and an unscoped text match can catch another test's row with the
-		// identical scope list.
-		const row = page
-			.getByRole('list', { name: 'API tokens' })
-			.getByRole('listitem')
-			.filter({ hasText: name });
-		// One plaque per area, naming the deepest level rather than the scopes.
-		await expect(row.getByRole('listitem').filter({ hasText: 'Recipes' })).toContainText('Delete');
-		await expect(row.getByRole('listitem').filter({ hasText: 'Accounts' })).toContainText('None');
-	});
-	await test.step('a users-only token gets no MCP snippet', async () => {
-		const name = `users-${uniqueToken()}`;
-		await page.goto('/settings/api');
-		await page.getByRole('button', { name: 'Create token' }).click();
-		const dialog = page.getByRole('dialog');
-		await dialog.getByLabel('Name').fill(name);
-		await dialog
-			.getByRole('radiogroup', { name: 'Recipes' })
-			.getByRole('radio', { name: 'None' })
-			.click();
-		await dialog
-			.getByRole('radiogroup', { name: 'Accounts' })
-			.getByRole('radio', { name: 'Read' })
-			.click();
-		await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+	// Scoped to this token's own row: parallel workers share the account,
+	// and an unscoped text match can catch another test's row with the
+	// identical scope list.
+	const row = page
+		.getByRole('list', { name: 'API tokens', exact: true })
+		.getByRole('listitem')
+		.filter({ hasText: name });
+	// One plaque per area, naming the deepest level rather than the scopes.
+	await expect(row.getByRole('listitem').filter({ hasText: 'Recipes' })).toContainText('Delete');
+	await expect(row.getByRole('listitem').filter({ hasText: 'Accounts' })).toContainText('None');
+});
 
-		const reveal = page.getByRole('dialog');
-		await expect(reveal.getByText(/^rzp_/)).toBeVisible();
-		await expect(reveal.getByRole('radio', { name: 'Claude Code' })).toHaveCount(0);
-		await reveal.getByRole('button', { name: 'I have saved it' }).click();
-	});
+test('a users-only token gets no MCP snippet', async ({ page }) => {
+	const name = `users-${uniqueToken()}`;
+	await page.goto('/settings/api');
+	await page.getByRole('button', { name: 'Create token', exact: true }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Name').fill(name);
+	await dialog
+		.getByRole('radiogroup', { name: 'Recipes' })
+		.getByRole('radio', { name: 'None' })
+		.click();
+	await dialog
+		.getByRole('radiogroup', { name: 'Accounts' })
+		.getByRole('radio', { name: 'Read' })
+		.click();
+	await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+
+	const reveal = page.getByRole('dialog');
+	await expect(reveal.getByText(/^rzp_/)).toBeVisible();
+	await expect(reveal.getByRole('radio', { name: 'Claude Code' })).toHaveCount(0);
+	await reveal.getByRole('button', { name: 'I have saved it' }).click();
 });
 
 test('a token with no access says so before it is submitted', async ({ page }) => {
-	await signIn(page);
 	await page.goto('/settings/api');
-	await page.getByRole('button', { name: 'Create token' }).click();
+	await page.getByRole('button', { name: 'Create token', exact: true }).click();
 	const dialog = page.getByRole('dialog');
 	const hint = dialog.getByRole('alert').filter({ hasText: 'This token could do nothing' });
 	const recipes = dialog.getByRole('radiogroup', { name: 'Recipes' });
@@ -147,29 +133,31 @@ test('a token with no access says so before it is submitted', async ({ page }) =
 	await expect(hint).toBeHidden();
 });
 
-test("an admin sees another admin's token only in the everyone view", async ({ page }) => {
-	const issuer = `iss${uniqueToken()}`;
+test("an admin sees another admin's token only in the everyone view", async ({
+	page,
+	owner,
+	me
+}) => {
 	const theirs = `theirs-${uniqueToken()}`;
-	await signIn(page);
-	await createUser(page, { username: issuer, role: 'admin' });
-
+	const mine = `mine-${uniqueToken()}`;
+	const issue = async (name: string) => {
+		const created = await page.request.post('/api/v1/tokens', {
+			data: { name, scopes: ['recipes:read'] }
+		});
+		expect(created.ok(), await created.text()).toBeTruthy();
+	};
 	// The other admin issues a token of their own.
-	await page.context().clearCookies();
-	await signIn(page, issuer);
-	const created = await page.request.post('/api/v1/tokens', {
-		data: { name: theirs, scopes: ['recipes:read'] }
-	});
-	expect(created.ok()).toBeTruthy();
+	const { username: issuer } = await createUser(owner, { username: 'iss', role: 'admin' });
+	await signInAs(page, issuer);
+	await issue(theirs);
 
-	await page.context().clearCookies();
-	await signIn(page);
-	const listed = page.waitForResponse(
-		(r) => new URL(r.url()).pathname === '/api/v1/tokens' && r.request().method() === 'GET'
-	);
+	// The reader has one too: the chips stand only with two issuers or more.
+	await signInAs(page, me.username);
+	await issue(mine);
 	await page.goto('/settings/api');
-	await listed;
-	const list = page.getByRole('region', { name: 'API tokens' });
+	const list = page.getByRole('region', { name: 'API tokens', exact: true });
 	// Own tokens by default: theirs is not in the list.
+	await expect(list.getByRole('heading', { name: mine })).toBeVisible();
 	await expect(list.getByRole('heading', { name: theirs })).toHaveCount(0);
 
 	await list.getByRole('switch', { name: 'Everyone’s tokens' }).click();
@@ -198,11 +186,10 @@ test("an admin sees another admin's token only in the everyone view", async ({ p
 	).toHaveText([theirs]);
 });
 
-test('a Shopping lists token reaches the lists API', async ({ page, request }) => {
+test('a Shopping lists token reaches the lists API', async ({ page, playwright, baseURL }) => {
 	const name = `lists-${uniqueToken()}`;
-	await signInFreshAdmin(page);
 	await page.goto('/settings/api');
-	await page.getByRole('button', { name: 'Create token' }).click();
+	await page.getByRole('button', { name: 'Create token', exact: true }).click();
 	const dialog = page.getByRole('dialog');
 	await dialog.getByLabel('Name').fill(name);
 	await dialog
@@ -218,14 +205,16 @@ test('a Shopping lists token reaches the lists API', async ({ page, request }) =
 	await reveal.getByRole('button', { name: 'I have saved it' }).click();
 
 	const row = page
-		.getByRole('list', { name: 'API tokens' })
+		.getByRole('list', { name: 'API tokens', exact: true })
 		.getByRole('listitem')
 		.filter({ hasText: name });
 	await expect(row.getByRole('listitem').filter({ hasText: 'Shopping lists' })).toContainText(
 		'Write'
 	);
 
-	const res = await request.get('/api/v1/shopping-lists', {
+	// A client with the token alone: the test's own `request` is signed in.
+	const client = await playwright.request.newContext({ baseURL, storageState: SIGNED_OUT });
+	const res = await client.get('/api/v1/shopping-lists', {
 		headers: { Authorization: `Bearer ${raw}` }
 	});
 	expect(res.status()).toBe(200);
