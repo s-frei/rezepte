@@ -26,9 +26,19 @@ export function findText(find: SearchFind): string {
 	return find.items.map(itemText).join(', ');
 }
 
-/** What a recipe still needs once the ticks have covered what they serve. */
-export function missingAfterTicks(missing: PantryItem[], ticked: PantryItem[]): PantryItem[] {
-	return missing.filter((need) => !tickCovers(ticked, need.key));
+/**
+ * What a recipe still needs once the ticks have covered what they serve:
+ * `before` itself when a tick leaves it as it was, so a card whose list
+ * stays draws nothing again.
+ */
+export function missingAfterTicks(
+	missing: PantryItem[],
+	ticked: PantryItem[],
+	before?: PantryItem[]
+): PantryItem[] {
+	const next = missing.filter((need) => !tickCovers(ticked, need.key));
+	const same = before?.length === next.length && next.every((need, i) => need === before[i]);
+	return same ? before : next;
 }
 
 /**

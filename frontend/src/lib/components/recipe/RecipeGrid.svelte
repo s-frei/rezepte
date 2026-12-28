@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { afterPass } from '#lib/layout-pass.js';
 	import { cardSize } from '#lib/recipe/card-size.svelte.js';
 	import { placeCards } from '#lib/recipe/masonry.js';
 
@@ -77,8 +78,7 @@
 
 		let frame = 0;
 		let width = -1;
-		const layout = () => {
-			frame = 0;
+		const layout = (early = false) => {
 			const cards = [...grid.children] as HTMLElement[];
 			// Absolute cards add no tracks, so the computed track list holds
 			// only the real ones, whatever the cards were last placed for. The
@@ -124,10 +124,15 @@
 				cards[i].style.top = `${top}px`;
 				bottoms[column] = top + heights[i];
 			});
-			grid.style.height = `${Math.max(0, ...bottoms)}px`;
+			// Not from inside an observer's answer, where the grid's own resize
+			// would be a "ResizeObserver loop": the next frame's layout writes it.
+			if (!early) grid.style.height = `${Math.max(0, ...bottoms)}px`;
 		};
 		const schedule = () => {
-			if (!frame) frame = requestAnimationFrame(layout);
+			frame ||= requestAnimationFrame(() => {
+				frame = 0;
+				layout();
+			});
 		};
 
 		// The grid only counts when its width changes: that is a new column
@@ -162,13 +167,18 @@
 				}
 			}
 			cancelAnimationFrame(frame);
+			frame = 0;
 			layout();
 		});
 		mutations.observe(grid, { childList: true });
 		// The same for the first cards, which are already there.
 		layout();
+		// A card its measures lengthened moves the ones below before the frame
+		// paints; a frame later, the cards showed over each other and jumped.
+		const unplace = afterPass(() => layout(true));
 
 		return () => {
+			unplace();
 			cancelAnimationFrame(frame);
 			resizes.disconnect();
 			mutations.disconnect();

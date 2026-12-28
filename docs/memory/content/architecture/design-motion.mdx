@@ -39,7 +39,7 @@ This page owns how the UI moves: the reduced-motion rule, document and element v
 
 **No animation frame runs while an update is pending**, so an update callback that waits (a fetched card, a `decode()`) polls with timers. Nothing is hit-tested either: `elementFromPoint` lands on the document, so whether a photo is covered is measured from boxes (`sheetOver` in `frontend/src/lib/page-transition.ts`).
 
-**Root rules hang off an attribute set only for that transition** (`html[data-page-transition]`, `[data-theme-transition]`, `[data-switching]`). A component's styles stay loaded after it is left, and an unscoped root rule switches off every later cross-fade. A glide does not start while another's attribute is set. Never `:has()` on the root before a descendant, nor a custom property set on it: both restyle the page, and Back froze (the "does not restyle the whole page" test counts it). `hold` dresses one picture instead.
+**Root rules hang off an attribute set only for that transition** (`html[data-page-transition]`, `[data-theme-transition]`, `[data-switching]`). A component's styles stay loaded after it is left, and an unscoped root rule switches off every later cross-fade. A glide does not start while another's attribute is set. Never `:has()` on the root, a `*` under a changing root attribute, nor a custom property set on it: each restyles the page and froze Back (`src/root-selectors.test.ts`, the "does not restyle the whole page" test). `hold` dresses one picture instead.
 
 **A component's keyframes for the pseudo-elements are `@keyframes -global-name`, referenced as `name`**; written `-global-` in `animation`, the name silently matches nothing.
 
@@ -51,7 +51,7 @@ This page owns how the UI moves: the reduced-motion rule, document and element v
 
 **A navigation that starts while a transition still holds the previous one waits for it and goes without (`held`).** SvelteKit renders a held navigation once its `onNavigate` promise resolves and only then drops it as superseded. Remove `held` once SvelteKit drops a superseded navigation before rendering it; `back while the recipe still opens shows the list` in `frontend/e2e/recipes-overview.test.ts` holds that gap open.
 
-**A page's `+page.ts` preload is reused however old it is**, because SvelteKit keeps it until the next navigation consumes it. A write before a `goto` to that page needs `{ refreshAll: true }` (`leaveTo` drops it itself), and links that lead back to a loaded place preload on `tap`, never on hover.
+**A page's `+page.ts` preload is reused however old it is**, because SvelteKit keeps it until the next navigation consumes it. A write before a `goto` to that page needs `{ refreshAll: true }` (`leaveTo` drops it itself), and links that lead back to a loaded place preload on `tap`, never on hover. The recipe's load takes the settings from `recentSettings`, one answer for a minute, since every hovered card runs it.
 
 **Lists and plans have no page transition between them.** They are the two sides of one place under one head, and a fade takes the head along and reads as a reload. The swap is instant, so both sides read their data in `+page.ts`, and the old side stays until the new one's data is there, with no skeleton. `/lists` returns `failed` for the page to say, since a load also preloads and never toasts. `e2e/meal-plan.test.ts` ("the switch swaps the sides in place") records every DOM change through a `MutationObserver` and asserts that no skeleton, bare `main` or `data-page-transition` showed.
 

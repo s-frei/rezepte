@@ -1,4 +1,4 @@
-import { look, measuringCopy, watch } from '#lib/layout-pass.js';
+import { fontsLoaded, look, measuringCopy, stagedCopy, watch } from '#lib/layout-pass.js';
 
 /**
  * A text may also break after a comma, slash, semicolon or underscore a
@@ -14,8 +14,8 @@ export type Fit = { size: string; hyphens: 'manual' | 'auto'; limit?: string };
 const pixels = (length: string) => parseFloat(length) || 0;
 const words = (text: string) => text.split(/\s+/).flatMap(pieces);
 
-/** The width a copy's text needs with no word broken but at its hyphens. */
-export function widest(copy: HTMLElement, text?: string) {
+/** Lays a copy out as wide as its text needs with no word broken but at its hyphens. */
+function narrow(copy: HTMLElement, text?: string) {
 	if (text !== undefined) copy.textContent = text;
 	Object.assign(copy.style, {
 		display: 'block',
@@ -23,7 +23,27 @@ export function widest(copy: HTMLElement, text?: string) {
 		paddingInlineEnd: '0',
 		overflowWrap: 'normal'
 	});
+}
+/** The width a copy's text needs with no word broken but at its hyphens. */
+export function widest(copy: HTMLElement, text?: string) {
+	narrow(copy, text);
 	return copy.getBoundingClientRect().width;
+}
+
+/** A copy's line height per font size, as it was laid out: `setFit` keeps it. */
+const leading = (copy: HTMLElement) => pixels(copy.style.lineHeight) / pixels(copy.style.fontSize);
+function setFit(copy: HTMLElement, fit: Fit, lineHeight: number): Fit {
+	copy.style.fontSize = fit.size;
+	if (lineHeight) copy.style.lineHeight = String(lineHeight);
+	copy.style.hyphens = fit.hyphens;
+	if (fit.limit) copy.style.setProperty('hyphenate-limit-chars', fit.limit);
+	return fit;
+}
+/** The text in a copy, with the breaks of `pieces`. */
+function fill(copy: HTMLElement, text: string) {
+	copy.replaceChildren(
+		...pieces(text).flatMap((piece, i) => (i ? [document.createElement('wbr'), piece] : [piece]))
+	);
 }
 
 /**
@@ -44,15 +64,9 @@ function fitWords(
 	least: string
 ): Fit {
 	copy.style.cssText = layout;
-	const lineHeight = pixels(copy.style.lineHeight) / pixels(copy.style.fontSize);
+	const lineHeight = leading(copy);
 	const room = pixels(copy.style.width);
-	const set = (fit: Fit): Fit => {
-		copy.style.fontSize = fit.size;
-		if (lineHeight) copy.style.lineHeight = String(lineHeight);
-		copy.style.hyphens = fit.hyphens;
-		if (fit.limit) copy.style.setProperty('hyphenate-limit-chars', fit.limit);
-		return fit;
-	};
+	const set = (fit: Fit) => setFit(copy, fit, lineHeight);
 	set({ size: least, hyphens: 'manual' });
 	const floor = pixels(getComputedStyle(copy).fontSize);
 	let size = pixels(base);
@@ -129,6 +143,13 @@ export const SOFT_BREAKS =
  * its `softened` words, or `null` when the text can stand as it is. Runs in
  * the page's one layout pass (`watch`, `#lib/layout-pass`).
  *
+ * Most texts stand as they are, so the pass first asks only that, of every
+ * text at once: each stages two copies, one as the text is laid out and one
+ * as narrow as its widest word, and all are read after a single layout. A
+ * copy per text, written and read in turn, laid the measurer out three
+ * times per title, 6,000 times for a collection of 500. Only a text that
+ * does not stand goes on to `cut`, which starts over on a copy of its own.
+ *
  * With `fit` the text first takes the size its longest word needs
  * (`fitWords`), from its parent's size down to `least`, or without a
  * `least` keeps its own and only its words whole. That changes the text's own
@@ -145,13 +166,10 @@ export function watchCut(
 	return (element: HTMLElement) => {
 		const whole = full().trim();
 		const room = pad();
+		const fills = (copy: HTMLElement) => copy.scrollHeight <= copy.clientHeight + 1;
 		const fits = (copy: HTMLElement, text: string) => {
-			copy.replaceChildren(
-				...pieces(text).flatMap((piece, i) =>
-					i ? [document.createElement('wbr'), piece] : [piece]
-				)
-			);
-			return copy.scrollHeight <= copy.clientHeight + 1;
+			fill(copy, text);
+			return fills(copy);
 		};
 		let fitted: Fit | null = null;
 		const cutAt = (text: string, end: number) =>
@@ -191,8 +209,42 @@ export function watchCut(
 				const sized = fit?.least ? element.parentElement! : element;
 				const base = fit ? getComputedStyle(sized).fontSize : '';
 				let shortened: string | null = null;
+				// What `cut` answers for a text that stands: its words whole at
+				// the full size, and nothing to draw in its place.
+				const stands: Fit | null = fit ? { size: `${pixels(base)}px`, hyphens: 'manual' } : null;
+				let line: HTMLElement;
+				let word: HTMLElement;
+				let least: HTMLElement;
+				const copy = (size = stands?.size) => {
+					const staged = stagedCopy(element);
+					staged.style.cssText = layout;
+					if (stands && size) setFit(staged, { ...stands, size }, leading(staged));
+					return staged;
+				};
 				return {
-					probe: () => (shortened = cut(layout, base)),
+					settled: fontsLoaded(element, `${whole}…-`),
+					stage: () => {
+						fill((line = copy()), whole);
+						word = copy();
+						if (stands) fill(word, whole);
+						narrow(word, stands ? undefined : whole);
+						least = fit?.least ? copy(fit.least) : line;
+					},
+					probe: () => {
+						// The whole line for a word's size, the line without the
+						// kept room for its hyphens: as `fitWords` and `softened`.
+						const width =
+							pixels(line.style.width) - (stands ? 0 : pixels(line.style.paddingInlineEnd));
+						if (
+							(!stands || pixels(base) >= pixels(getComputedStyle(least).fontSize)) &&
+							word.getBoundingClientRect().width <= width &&
+							fills(line)
+						) {
+							fitted = stands;
+							return;
+						}
+						return () => void (shortened = cut(layout, base));
+					},
 					write: () => {
 						if (fitted) fit?.set(fitted);
 						set(shortened);

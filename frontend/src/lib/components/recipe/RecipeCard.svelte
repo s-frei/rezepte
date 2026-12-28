@@ -28,7 +28,7 @@
 	import { dedupeTextFinds, missingAfterTicks } from '#lib/recipe/finds.js';
 	import { formatMinutes } from '#lib/recipe/format.js';
 	import { CENTER, liftPhoto, MAX_LIFT_ZOOM, TILE_MAX, tileRatio } from '#lib/images/focus.js';
-	import { look, measuringCopy, watch } from '#lib/layout-pass.js';
+	import { look, measuringCopy, stagedCopy, watch } from '#lib/layout-pass.js';
 	import { pieces, watchCut, widest, type Fit } from '#lib/recipe/title-cut.js';
 	import { coverMotifs, type Motif } from '#lib/recipe/motif.js';
 	import { tintFor } from '#lib/recipe/placeholder.js';
@@ -99,8 +99,14 @@
 	);
 	// With ingredient chips: what the recipe still needs once the ticks
 	// have covered what they serve, and the text finds without the
-	// ingredients its pantry lines already name.
-	const missing = $derived(recipe.pantry ? missingAfterTicks(recipe.pantry.missing, ticked) : []);
+	// ingredients its pantry lines already name. The same list as long as
+	// a tick leaves it as it was: every card reads the ticks, and a new
+	// list drew the lines of each one again for a tick that served one.
+	let listed: PantryItem[] = [];
+	const missing = $derived.by(() => {
+		listed = recipe.pantry ? missingAfterTicks(recipe.pantry.missing, ticked, listed) : [];
+		return listed;
+	});
 	const finds = $derived(
 		recipe.pantry && recipe.match
 			? dedupeTextFinds(recipe.match.finds, [
@@ -436,25 +442,28 @@
 		void subtitled;
 		// The marks stand at the last line's right end, clear of its last glyph.
 		const CLEAR = 6;
-		const lastLine = (layout: string, width: number, lineHeight: number) =>
+		const overflows = (copy: HTMLElement) => copy.scrollHeight > copy.clientHeight + 1;
+		// Whether the marks fit after the last line as it is; read only, so
+		// every card's copy is read after one layout (`stage`).
+		const fitsAsIs = (copy: HTMLElement, width: number, lineHeight: number) => {
+			// A text cut without the padding ends in a full line and a "…".
+			if (overflows(copy)) return false;
+			const range = document.createRange();
+			range.selectNodeContents(copy);
+			const lines = [...range.getClientRects()].filter((line) => line.width > 0);
+			const last = Math.max(...lines.map((line) => line.bottom));
+			const left = copy.getBoundingClientRect().right - width;
+			return lines
+				.filter((line) => line.bottom > last - lineHeight / 2)
+				.every((line) => line.right <= left);
+		};
+		// With the padding, on a copy of its own: the staged ones are gone.
+		const padded = (layout: string, width: number, lineHeight: number) =>
 			measuringCopy(text, true, (copy) => {
 				copy.style.cssText = layout;
-				const overflows = () => copy.scrollHeight > copy.clientHeight + 1;
-				// A text cut without the padding ends in a full line and a "…".
-				if (!overflows()) {
-					const range = document.createRange();
-					range.selectNodeContents(copy);
-					const lines = [...range.getClientRects()].filter((line) => line.width > 0);
-					const last = Math.max(...lines.map((line) => line.bottom));
-					const left = copy.getBoundingClientRect().right - width;
-					const fit = lines
-						.filter((line) => line.bottom > last - lineHeight / 2)
-						.every((line) => line.right <= left);
-					if (fit) return { fit, pad: 0 };
-				}
 				const height = copy.scrollHeight;
 				copy.style.paddingInlineEnd = `${width}px`;
-				let fit = overflows() || copy.scrollHeight <= height + lineHeight + 1;
+				let fit = overflows(copy) || copy.scrollHeight <= height + lineHeight + 1;
 				// A word that fits the line stays whole, so it does not give way.
 				if (copy.style.hyphens === 'manual') {
 					const room = copy.getBoundingClientRect().width - width;
@@ -469,8 +478,16 @@
 				const shift = ((marks?.offsetHeight ?? 0) - lineHeight) / 2;
 				const layout = look(text, '0px');
 				let found = { fit: true, pad: 0 };
+				let copy: HTMLElement;
 				return {
-					probe: () => (found = lastLine(layout, width, lineHeight)),
+					stage: () => {
+						copy = stagedCopy(text, true);
+						copy.style.cssText = layout;
+					},
+					probe: () => {
+						if (fitsAsIs(copy, width, lineHeight)) return;
+						return () => void (found = padded(layout, width, lineHeight));
+					},
 					write: () => {
 						marksFit = found.fit;
 						marksPad = found.pad;

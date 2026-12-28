@@ -1,3 +1,5 @@
+import { tick } from 'svelte';
+
 /**
  * One `ResizeObserver` for every overview card's measures, which runs them
  * in phases: every measure reads the live page first, then each probes a
@@ -5,15 +7,28 @@
  * measure that writes before the next one reads makes the browser lay the
  * whole overview out once per card; this way a delivery lays it out at
  * most twice.
+ *
+ * A probe that writes a copy and then reads it lays the measurer out once
+ * per measure. So a measure may `stage` its copies first (`stagedCopy`),
+ * writing only: every probe then reads after one layout, and returns what
+ * is left to do, on a `measuringCopy` of its own, for the few that need it.
+ * `settled` says that no web font still to load can change the answer, so
+ * a font's arrival leaves the measure out.
  */
-export type Measured = { probe?: () => void; write?: () => void } | void;
+export type Measured = {
+	stage?: () => void;
+	probe?: () => void | (() => void);
+	write?: () => void;
+	settled?: boolean;
+} | void;
 /** Reads the page, never writes it; what it returns runs once every measure has read. */
 export type Measure = () => Measured;
 export type Watch = (measure: Measure, ...elements: (Element | null)[]) => () => void;
 
 /**
- * Runs every measure's reads, then every probe, then every write. A measure
- * that throws is reported and skipped, so one broken card breaks only itself.
+ * Runs every measure's reads, then every stage, every probe and what the
+ * probes left, then every write. A measure that throws is reported and
+ * skipped, so one broken card breaks only itself.
  */
 export function runPass(measures: Iterable<Measure>) {
 	const safely = <T>(run: () => T) => {
@@ -24,7 +39,12 @@ export function runPass(measures: Iterable<Measure>) {
 		}
 	};
 	const read = [...measures].map((measure) => safely(measure));
-	for (const done of read) if (done?.probe) safely(done.probe);
+	for (const done of read) if (done?.stage) safely(done.stage);
+	const left = read.map((done) => done?.probe && safely(done.probe));
+	// Before the rest: with every staged copy still in, each layout of the
+	// measurer cost as much as there were copies.
+	measurer?.replaceChildren();
+	for (const rest of left) if (typeof rest === 'function') safely(rest);
 	for (const done of read) if (done?.write) safely(done.write);
 }
 
@@ -33,14 +53,18 @@ export function runPass(measures: Iterable<Measure>) {
  * observer's first call comes before the first paint), and again whenever
  * web fonts finish loading: a face changes every width, and a text may keep
  * its size while its lines break elsewhere. A face can start loading long
- * after the cards are in, when a text first needs it. `loadingdone` says so
- * everywhere but in WebKit, which never fires it; there a pass that ran
- * while a face was loading waits for `fonts.ready`.
+ * after the cards are in, when a text first needs it (a toast's weight), so
+ * a measure that had all its faces (`settled`) is left out: a list of 500
+ * titles was measured again for a weight none of them uses. `loadingdone`
+ * says so everywhere but in WebKit, which never fires it; there a pass that
+ * ran while a face was loading waits for `fonts.ready`, which elsewhere
+ * follows the event and then runs nothing.
  */
 export function createPass(
 	Observer: typeof ResizeObserver,
 	fonts?: Pick<FontFaceSet, 'addEventListener' | 'ready' | 'status'>
-): { watch: Watch } {
+): { watch: Watch; afterPass: (place: () => void) => () => void } {
+	const placers = new Set<() => void>();
 	const measures = new Map<Element, Set<Measure>>();
 	// Observed, the first delivery still to come.
 	const fresh = new Set<Element>();
@@ -53,18 +77,39 @@ export function createPass(
 		}
 		run(due);
 	});
-	const runAll = () => runPass(new Set([...measures.values()].flatMap((set) => [...set])));
-	fonts?.addEventListener('loadingdone', runAll);
+	const settled = new WeakSet<Measure>();
+	const pass = (due: Iterable<Measure>) => {
+		runPass(
+			[...due].map((measure) => () => {
+				const done = measure();
+				if (done?.settled) settled.add(measure);
+				else settled.delete(measure);
+				return done;
+			})
+		);
+		// `tick`: the writes are state, in the document once Svelte is done.
+		if (placers.size) void tick().then(() => placers.forEach((place) => place()));
+	};
+	const runOpen = () => {
+		const all = new Set([...measures.values()].flatMap((set) => [...set]));
+		pass([...all].filter((measure) => !settled.has(measure)));
+	};
 	let waiting = false;
+	let heard = false;
+	fonts?.addEventListener('loadingdone', () => {
+		heard = true;
+		runOpen();
+	});
 	const run = (due: Iterable<Measure>) => {
-		runPass(due);
+		pass(due);
 		if (waiting || fonts?.status !== 'loading') return;
 		waiting = true;
+		heard = false;
 		void fonts.ready.then(() => {
 			waiting = false;
 			// Not `run`: Chromium's `ready` can still be the last, resolved
 			// one here, and waiting on it again would never end.
-			runAll();
+			if (!heard) runOpen();
 		});
 	};
 	// A measure attached again for elements that stay observed (new text, new
@@ -109,13 +154,19 @@ export function createPass(
 			});
 		};
 	};
-	return { watch };
+	const afterPass = (place: () => void) => {
+		placers.add(place);
+		return () => void placers.delete(place);
+	};
+	return { watch, afterPass };
 }
 
-let shared: { watch: Watch } | undefined;
+let shared: ReturnType<typeof createPass> | undefined;
+const page = () => (shared ??= createPass(ResizeObserver, document.fonts));
 /** The page's one pass, for every card of every overview grid. */
-export const watch: Watch = (measure, ...elements) =>
-	(shared ??= createPass(ResizeObserver, document.fonts)).watch(measure, ...elements);
+export const watch: Watch = (measure, ...elements) => page().watch(measure, ...elements);
+/** Runs `place` after each pass, its writes in the document, before the frame paints. */
+export const afterPass = (place: () => void) => page().afterPass(place);
 
 let measurer: HTMLElement | undefined;
 // What lays a text out, copied from the element: outside its card, a copy
@@ -170,14 +221,10 @@ const TEXT = [
  * A hidden copy of `element` in the page's off-flow measurer, whose changes
  * lay out only the measurer (`contain: strict`), never the overview. `look`
  * gives it the element's text layout, read in a measure's read phase. Made
- * for `measure` in a probe and removed once it returns or throws, so no
- * second title or link stays in the page between fits.
+ * in a pass's `stage`, which empties the measurer once its probes have read,
+ * so no second title or link stays in the page between fits.
  */
-export function measuringCopy<T>(
-	element: HTMLElement,
-	deep: boolean,
-	measure: (copy: HTMLElement) => T
-): T {
+export function stagedCopy(element: HTMLElement, deep = false): HTMLElement {
 	if (!measurer?.isConnected) {
 		measurer = document.createElement('div');
 		measurer.setAttribute('aria-hidden', 'true');
@@ -191,10 +238,33 @@ export function measuringCopy<T>(
 	copy.removeAttribute('style');
 	for (const child of copy.querySelectorAll('[id]')) child.removeAttribute('id');
 	measurer.append(copy);
+	return copy;
+}
+
+/** A `stagedCopy` for `measure` alone, removed once it returns or throws. */
+export function measuringCopy<T>(
+	element: HTMLElement,
+	deep: boolean,
+	measure: (copy: HTMLElement) => T
+): T {
+	const copy = stagedCopy(element, deep);
 	try {
 		return measure(copy);
 	} finally {
 		copy.remove();
+	}
+}
+
+/**
+ * Whether every web font that draws `text` in `element` has loaded: then
+ * no face that arrives later changes its lines (a measure's `settled`).
+ */
+export function fontsLoaded(element: Element, text: string): boolean {
+	const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(element);
+	try {
+		return document.fonts.check(`${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`, text);
+	} catch {
+		return false;
 	}
 }
 

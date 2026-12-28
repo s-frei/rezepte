@@ -9,6 +9,7 @@ This page owns how `RecipeCard` measures itself; what the card looks like is [Ov
 
 - A clamped title's last glyph lies hidden below the clamp, so the inline marks of a card without facts measure the whole text and pad it before it is cut ([A bare card's marks](#a-bare-cards-marks)).
 - Measuring the text in the padded layout it was given flipped the answer every time, so both layouts are measured on one copy ([A bare card's marks](#a-bare-cards-marks)).
+- Staged copies left in the measurer make each later layout of it cost as much as there are copies ([Measuring in one pass](#measuring-in-one-pass)).
 - Chromium reports a clamped box's `display: -webkit-box` as `flow-root`, so a measuring copy that took the computed `display` clamped nothing; `look` sets it by hand ([Measuring in one pass](#measuring-in-one-pass)).
 
 </Callout>
@@ -21,11 +22,13 @@ This page owns how `RecipeCard` measures itself; what the card looks like is [Ov
 
 ## Measuring in one pass
 
-**Every measure on a card runs from the page's one `ResizeObserver` (`watch` in `#lib/layout-pass.ts`)**: the cut, the bare card's marks, the facts' marks, the tags and the photo's place (`placeCover`). A delivery runs each measure once, in phases: all of them read the cards, then each probes its copy, then all write. A card that writes before the next one reads makes the browser lay the whole overview out again, so the phases keep it to two layouts per delivery. A web font that arrives after the cards runs one pass over every measure, since it may resize no box: on `loadingdone`, or on `fonts.ready` in WebKit, which never fires that event. A measure that throws is reported and skipped.
+**Every measure on a card runs from the page's one `ResizeObserver` (`watch` in `#lib/layout-pass.ts`)**: the cut, the bare card's marks, the facts' marks, the tags and the photo's place (`placeCover`). A delivery runs each measure once, in phases: all read the cards, all stage their copies, all probe them, then all write. A card that writes before the next one reads makes the browser lay the whole overview out again, so the phases keep it to two layouts per delivery. The masonry then places its cards again (`afterPass`), still before the paint. A measure that throws is reported and skipped.
 
-**`e2e/overview-cost.test.ts` counts the layouts per delivery.** An image's or a font's event ends a count: that task can run before the count's timeout, and its layouts are no delivery's.
+**A web font that arrives after the cards runs one pass over the measures it can change**, since it may resize no box: on `loadingdone`, or on `fonts.ready` in WebKit, which never fires that event. A cut whose text had every face it needs (`fontsLoaded`, the browser's `fonts.check`) returns `settled` and is left out: a toast's weight measured 500 titles again.
 
-**The copies live in one off-flow measurer** (`measuringCopy`, `contain: strict`, appended to `body`), so the halving lays out only the measurer, never the list. A probe makes its copy and removes it, so no second title or link stays in the page. Outside its card a copy matches none of the container queries (`desk:`, `narrow-card:`), so `look` copies the text's computed layout onto it instead of its classes. A measure attached again to elements already observed runs after that update; a new element waits for its first delivery, which comes before the first paint.
+**The copies live in one off-flow measurer** (`stagedCopy`, `contain: strict`, appended to `body`), so the halving lays out only the measurer, never the list. Every measure stages its copies and writes nothing more, so all probes read after one layout. The cut first asks only whether the text stands as it is, on one copy laid out like the text and one as narrow as its widest word. Only a text that does not stand goes on, on a `measuringCopy` of its own, once the pass has emptied the measurer.
+
+**Outside its card a copy matches none of the container queries (`desk:`, `narrow-card:`), so `look` copies the text's computed layout onto it instead of its classes. A measure attached again to elements already observed runs after that update; a new element waits for its first delivery, which comes before the first paint.
 
 **A write may resize no observed box at the depth of that delivery or above**, or the browser reports a "ResizeObserver loop" and delivers a frame late. So `placeCover` observes the title alone, whose size never follows `--lift-room`, while the photo's box and the text grow with it. A new room is state (`liftRoom`), which attaches the measure afresh and places the photo again in the box it made; so does a row of marks or tags that comes or goes and moves the title. A line of names that drops what does not fit (`PantryLine`) is watched through an empty block as wide as it, never tall. `e2e/recipes-overview.test.ts` resizes the overview and fails on a loop error.
 

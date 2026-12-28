@@ -2,7 +2,7 @@ import { getLocalTimeZone, today } from '@internationalized/date';
 import { listComments } from '#lib/api/comments.js';
 import { getRecipePlanDates } from '#lib/api/mealplan.js';
 import { getMyPublicShare } from '#lib/api/shares.js';
-import { getSettings } from '#lib/api/settings.js';
+import { recentSettings } from '#lib/api/settings.js';
 import { loadRecipeBySlug } from '#lib/recipe/load.js';
 import type { PageLoad } from './$types';
 
@@ -22,7 +22,7 @@ import type { PageLoad } from './$types';
  * the network.
  */
 export const load: PageLoad = async ({ params, parent }) => {
-	const settingsPromise = getSettings().catch(() => null);
+	const settingsPromise = recentSettings().catch(() => null);
 	const recipe = await loadRecipeBySlug(params.slug);
 	const { user } = await parent();
 	// The day the dates are counted from, as `getRecipePlanDates` sends it.

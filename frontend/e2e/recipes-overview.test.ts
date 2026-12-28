@@ -1223,6 +1223,7 @@ test('a photo card grown for its title lies over no other card', async ({ page }
 	await expect.poll(grown, 'cards that grew').toBeGreaterThan(0);
 	expectNoOverlap(await settledBoxes(page));
 });
+
 // A photo card's near-black ground showed as a line round the corners of the
 // light box that stands in for its photo.
 test(

@@ -1506,10 +1506,11 @@ html[data-page-transition] [data-timer-indicator] {
 
 /* A sheet or dialog left by one of its links fades with the page, and the
    bars it covers go with it, under it: with pictures of their own they
-   showed over it, bright, for as long as it faded. The value comes from
+   showed over it, bright, for as long as it faded. The attribute comes from
    page-transition.ts, never from a `:has()` on the root (see
-   `:root[data-bare]`): Back to a long list stood still for a second. */
-html[data-page-transition='covered'] * {
+   `:root[data-bare]`): Back to a long list stood still for a second. It is
+   set only under a dialog: the `*` restyles every element when it changes. */
+html[data-page-covered] * {
 	view-transition-name: none;
 }
 

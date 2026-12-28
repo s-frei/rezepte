@@ -40,14 +40,34 @@ export function getSettings(): Promise<Settings> {
 	return api<Settings>('/settings');
 }
 
+let recent: { at: number; settings: Promise<Settings> } | undefined;
+/**
+ * The settings as fetched within the last minute, for a page that only
+ * reads them: a recipe is loaded for every card the mouse rests on, and
+ * each of those asked for the same settings again. A save here, or an
+ * answer that failed, is not kept.
+ */
+export function recentSettings(): Promise<Settings> {
+	if (!recent || Date.now() - recent.at > 60_000) {
+		const asked = { at: Date.now(), settings: getSettings() };
+		recent = asked;
+		asked.settings.catch(() => {
+			if (recent === asked) recent = undefined;
+		});
+	}
+	return recent.settings;
+}
+
 /** Owner only; everybody else gets a 403. Changes only the fields named. */
 export function updateSettings(
 	patch: Partial<Omit<Settings, 'mailEnabled' | 'pdf' | 'ai'>>
 ): Promise<Settings> {
+	recent = undefined;
 	return api<Settings>('/settings', {
 		method: 'PATCH',
 		body: JSON.stringify(patch)
-	});
+		// A read during the save may have kept the answer from before it.
+	}).finally(() => (recent = undefined));
 }
 
 export type UpdateState = 'current' | 'available' | 'unknown' | 'off';

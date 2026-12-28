@@ -154,11 +154,15 @@ async function arrived(route: string, slug: string, returns: boolean): Promise<H
  * Marks the root for app.css, and whether an open dialog covers the page: read
  * before each of the two pictures the browser takes, the only times it asks
  * for names. A dialog that opens later ends the transition (Overlay.svelte).
+ * Covered is an attribute of its own, touched only under a dialog: its rule
+ * ends in `*`, so every change to the attribute it reads restyles every
+ * element, and as a value of `data-page-transition` it did so twice per
+ * recipe opened from a long list.
  */
 function markPageTransition(): void {
-	document.documentElement.dataset.pageTransition = document.querySelector('[data-dialog-overlay]')
-		? 'covered'
-		: '';
+	const root = document.documentElement;
+	root.dataset.pageTransition = '';
+	root.toggleAttribute('data-page-covered', !!document.querySelector('[data-dialog-overlay]'));
 }
 
 /**
@@ -351,6 +355,7 @@ function transitionFor(navigation: OnNavigate, tapped: boolean): Promise<void> |
 				// A transition that skipped this one has set the root up for itself.
 				if (current === transition) {
 					delete root.dataset.pageTransition;
+					root.removeAttribute('data-page-covered');
 					delete root.dataset.coverLeaves;
 					delete root.dataset.cardCloth;
 				}

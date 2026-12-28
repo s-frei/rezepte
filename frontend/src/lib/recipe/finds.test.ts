@@ -20,6 +20,20 @@ describe('missingAfterTicks', () => {
 		const missing = [item('Salz')];
 		expect(missingAfterTicks(missing, [])).toEqual(missing);
 	});
+
+	test('a tick that serves nothing here gives the list it had back', () => {
+		const missing = [item('Rotweinessig'), item('Salz')];
+		const before = missingAfterTicks(missing, [item('Essig')]);
+		expect(missingAfterTicks(missing, [item('Essig'), item('Zimt')], before)).toBe(before);
+	});
+
+	test('a tick that serves something here gives a new list', () => {
+		const missing = [item('Rotweinessig'), item('Salz')];
+		const before = missingAfterTicks(missing, []);
+		const after = missingAfterTicks(missing, [item('Salz')], before);
+		expect(after).not.toBe(before);
+		expect(after).toEqual([item('Rotweinessig')]);
+	});
 });
 
 describe('missingParts', () => {

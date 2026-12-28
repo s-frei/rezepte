@@ -33,10 +33,37 @@ describe('runPass', () => {
 			(name: string): Measure =>
 			() => {
 				log.push(`read ${name}`);
-				return { probe: () => log.push(`probe ${name}`), write: () => log.push(`write ${name}`) };
+				return {
+					probe: () => void log.push(`probe ${name}`),
+					write: () => log.push(`write ${name}`)
+				};
 			};
 		runPass([measure('a'), () => void log.push('read b'), measure('c')]);
 		expect(log).toEqual(['read a', 'read b', 'read c', 'probe a', 'probe c', 'write a', 'write c']);
+	});
+
+	it('stages every copy before a probe reads, and leaves the rest for after the probes', () => {
+		const log: string[] = [];
+		const measure =
+			(name: string, rest: boolean): Measure =>
+			() => ({
+				stage: () => log.push(`stage ${name}`),
+				probe: () => {
+					log.push(`probe ${name}`);
+					if (rest) return () => void log.push(`rest ${name}`);
+				},
+				write: () => log.push(`write ${name}`)
+			});
+		runPass([measure('a', true), measure('b', false)]);
+		expect(log).toEqual([
+			'stage a',
+			'stage b',
+			'probe a',
+			'probe b',
+			'rest a',
+			'write a',
+			'write b'
+		]);
 	});
 
 	it('reports a measure that throws and runs the others', () => {
@@ -60,6 +87,24 @@ describe('runPass', () => {
 });
 
 describe('createPass', () => {
+	// Before the frame paints: a frame later, a card that grew lay over the next.
+	it('places the cards after a pass, before any task or frame, until told not to', async () => {
+		const { watch, afterPass } = createPass(Observer);
+		const log: string[] = [];
+		const card = element();
+		watch(() => ({ write: () => void log.push('write') }), card);
+		const stop = afterPass(() => void log.push('place'));
+		setTimeout(() => log.push('task'));
+		FakeObserver.last.deliver(card);
+		await new Promise((done) => setTimeout(done));
+		expect(log).toEqual(['write', 'place', 'task']);
+		log.length = 0;
+		stop();
+		FakeObserver.last.deliver(card);
+		await new Promise((done) => setTimeout(done));
+		expect(log).toEqual(['write']);
+	});
+
 	it('observes once and runs a measure once per delivery, whichever of its elements changed', () => {
 		const { watch } = createPass(Observer);
 		const [a, b] = [element(), element()];
@@ -135,6 +180,48 @@ describe('createPass', () => {
 			'write a',
 			'write b'
 		]);
+	});
+
+	it('leaves a measure out that had all its fonts, until it is unsure again', () => {
+		let loadingdone = () => {};
+		const fonts = {
+			addEventListener: (_type: string, listener: () => void) => (loadingdone = listener)
+		} as unknown as FontFaceSet;
+		const { watch } = createPass(Observer, fonts);
+		const [a, b] = [element(), element()];
+		let loaded = true;
+		const runs = { sure: 0, open: 0 };
+		watch(() => (runs.sure++, { settled: loaded }), a);
+		watch(() => void runs.open++, b);
+		FakeObserver.last.deliver(a, b);
+		loadingdone();
+		expect(runs).toEqual({ sure: 1, open: 2 });
+		// Its box resized into a text that needs a face still to come.
+		loaded = false;
+		FakeObserver.last.deliver(a);
+		loadingdone();
+		expect(runs).toEqual({ sure: 3, open: 3 });
+	});
+
+	// Chromium and Gecko fire `loadingdone` and then resolve `ready`.
+	it('runs once for fonts that say so twice', async () => {
+		let loadingdone = () => {};
+		let arrive = () => {};
+		const fonts = {
+			addEventListener: (_type: string, listener: () => void) => (loadingdone = listener),
+			status: 'loading',
+			ready: new Promise<void>((done) => (arrive = done))
+		};
+		const { watch } = createPass(Observer, fonts as unknown as FontFaceSet);
+		const a = element();
+		let runs = 0;
+		watch(() => void runs++, a);
+		FakeObserver.last.deliver(a);
+		fonts.status = 'loaded';
+		loadingdone();
+		arrive();
+		await settled();
+		expect(runs).toBe(2);
 	});
 
 	// WebKit fires no `loadingdone`.
