@@ -1,24 +1,34 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import type { Collection } from '../src/lib/api/collections';
+import type { Recipe } from '../src/lib/api/recipes';
 import {
+	comeDue,
 	createCollection,
 	createRecipe,
+	expect,
 	expectCollectionsScope,
 	frames,
 	holdFonts,
+	holdTimer,
+	holdToasts,
+	installUntil,
+	listOnly,
 	loadFixture,
-	login,
 	openAccountMenu,
+	pinLocale,
 	plate,
 	search,
+	searchField,
 	setCollectionPicture,
+	stopClock,
+	test,
+	timerHeld,
 	tinyPng,
 	uniqueToken,
 	uploadImage
 } from './helpers';
 
 test.beforeEach(async ({ page }) => {
-	await login(page);
 	// The overview shows its plate only once something is stored.
 	await createRecipe(page, loadFixture(0));
 });
@@ -29,16 +39,6 @@ const collectionsField = (page: Page) =>
 /** The collection cards on screen. */
 const cards = (page: Page) => page.locator('main article.collection-card');
 const card = (page: Page, title: string) => cards(page).filter({ hasText: title });
-/** Narrows the plain list to one test's collections: tests beside it make
- * enough to push them off the first page. */
-const listOnly = (page: Page, token: string) =>
-	page.route(
-		(url) => url.pathname === '/api/v1/collections' && !url.searchParams.has('q'),
-		async (route) => {
-			if (route.request().method() !== 'GET') return route.fallback();
-			await route.continue({ url: `${route.request().url()}&q=${token}` });
-		}
-	);
 
 /** The field's well: 42px tall in either scope. */
 const well = (page: Page) =>
@@ -156,7 +156,7 @@ test('collections are searched by title and description only', async ({ page }) 
 	await expect(cards(page)).toHaveCount(2);
 	await expect(card(page, 'Sonntagsbraten')).toBeVisible();
 	await expect(card(page, 'Am Tisch')).toBeVisible();
-	await expect(page.getByText('2 found')).toBeVisible();
+	await expect(page.getByText('2 found', { exact: true })).toBeVisible();
 });
 
 test(
@@ -181,21 +181,19 @@ test(
 				(all) => new Set(all.map((c) => Math.round(c.getBoundingClientRect().left))).size
 			);
 		const sizes = plate(page).getByRole('radiogroup', { name: 'Card size' });
+		const medium = await columns();
 		await sizes.getByRole('radio', { name: 'Large cards' }).click();
-		await expect.poll(columns).toBeGreaterThan(0);
-		const large = await columns();
+		await expect.poll(columns).toBeLessThan(medium);
 		await sizes.getByRole('radio', { name: 'Small cards' }).click();
-		await expect.poll(columns).toBeGreaterThan(large);
+		await expect.poll(columns).toBeGreaterThan(medium);
 	}
 );
 
 test('a card shows its picture or the shelf, its creator and its recipes', async ({ page }) => {
 	const token = uniqueToken();
-	const recipes = await Promise.all(
-		Array.from({ length: 12 }, (_, i) =>
-			createRecipe(page, { ...loadFixture(i % 3), title: `${token} R${i}` })
-		)
-	);
+	const recipes: Recipe[] = [];
+	for (let i = 0; i < 12; i++)
+		recipes.push(await createRecipe(page, { ...loadFixture(i % 3), title: `${token} R${i}` }));
 	const full = await createCollection(page, {
 		title: `${token} Voll`,
 		recipeIds: recipes.map((r) => r.id)
@@ -223,11 +221,9 @@ for (const width of [320, 640]) {
 		page
 	}) => {
 		const token = uniqueToken();
-		const recipes = await Promise.all(
-			Array.from({ length: 6 }, (_, i) =>
-				createRecipe(page, { ...loadFixture(i % 3), title: `${token} R${i}` })
-			)
-		);
+		const recipes: Recipe[] = [];
+		for (let i = 0; i < 6; i++)
+			recipes.push(await createRecipe(page, { ...loadFixture(i % 3), title: `${token} R${i}` }));
 		await createCollection(page, {
 			title: `${token}${'Sonntagsbratenrezeptesammlung'.repeat(3)}`.slice(0, 90),
 			description: 'Was am Sonntag auf den Tisch kommt, wenn alle da sind. '
@@ -299,17 +295,19 @@ test('neighboring titles have one size, a smaller one only to keep a word whole'
 	await page.setViewportSize({ width: 390, height: 780 });
 	await page.goto(`/?scope=collections&q=${token}`);
 	await expect.poll(lines).toBe(1);
+	// Both titles stand in the web font from here on.
+	await page.evaluate(() => document.fonts.ready);
+	await expect.poll(async () => (await size(long.title)) < (await size(short.title))).toBe(true);
 	const full = await size(short.title);
-	expect(await size(long.title)).toBeLessThan(full);
 
 	// Too long for this card at any size: at full size, broken.
 	await page.setViewportSize({ width: 320, height: 780 });
 	await expect.poll(lines).toBe(2);
-	expect(await size(long.title)).toBe(full);
+	await expect.poll(() => size(long.title)).toBe(full);
 
 	await page.setViewportSize({ width: 700, height: 780 });
 	await expect.poll(lines).toBe(1);
-	expect(await size(long.title)).toBe(await size(short.title));
+	await expect.poll(async () => (await size(long.title)) === (await size(short.title))).toBe(true);
 });
 
 test('"Load more" brings the next collections', async ({ page }) => {
@@ -317,7 +315,7 @@ test('"Load more" brings the next collections', async ({ page }) => {
 	for (let i = 0; i < 26; i++) await createCollection(page, { title: `${token} ${i}` });
 	await page.goto(`/?scope=collections&q=${token}`);
 	await expect(cards(page)).toHaveCount(24);
-	await page.getByRole('button', { name: 'Load more' }).click();
+	await page.getByRole('button', { name: 'Load more', exact: true }).click();
 	await expect(cards(page)).toHaveCount(26);
 	await expect(page).toHaveURL(/page=2/);
 	await page.reload();
@@ -436,7 +434,9 @@ test('a link whose list failed loads it when pressed again', async ({ page }) =>
 	await page.route(RECIPES, (route) => route.fulfill({ status: 500 }));
 	const link = page.getByRole('navigation').getByRole('link', { name: 'Recipes', exact: true });
 	await link.click();
-	await expect(page.getByText('Recipes could not be loaded.').first()).toBeVisible();
+	await expect(
+		page.getByText('Recipes could not be loaded.', { exact: true }).first()
+	).toBeVisible();
 	await page.unroute(RECIPES);
 	await link.click();
 	await expect(recipeCards(page).first()).toBeVisible();
@@ -463,19 +463,20 @@ test('a filter panel left open is closed on the way back to the recipes', async 
 for (const scope of ['recipes', 'collections'] as const) {
 	test(`a first list that failed says so and is tried again: ${scope}`, async ({ page }) => {
 		await createCollection(page, { title: `${uniqueToken()} Da` });
-		const url = scope === 'recipes' ? RECIPES : /\/api\/v1\/collections\?/;
+		const url = scope === 'recipes' ? RECIPES : COLLECTIONS;
 		await page.route(url, (route) => route.fulfill({ status: 500 }));
 		await page.goto(`/?scope=${scope}`);
 		const title = page.getByRole('heading', {
 			name:
 				scope === 'recipes'
 					? 'Recipes could not be loaded.'
-					: 'The collections could not be loaded.'
+					: 'The collections could not be loaded.',
+			exact: true
 		});
 		await expect(title).toBeVisible();
 		await expect(page.getByText(/^No (recipes|collections) yet$/)).toHaveCount(0);
 		await page.unroute(url);
-		await page.getByRole('button', { name: 'Try again' }).click();
+		await page.getByRole('button', { name: 'Try again', exact: true }).click();
 		await expect(
 			scope === 'recipes' ? recipeCards(page).first() : cards(page).first()
 		).toBeVisible();
@@ -508,16 +509,20 @@ test('a stamp does nothing on recipes that wait for the collections', async ({ p
 		note: null
 	});
 	await createRecipe(page, { ...recipe, title: `${token} Held` });
+	await page.clock.install();
 	await page.goto(`/?ingredients=${token}nut`);
 	const stamp = recipeCards(page)
 		.first()
 		.getByRole('button', { name: /missing/ });
 	await expect(stamp).toBeVisible();
 	const collections = await hold(page, '**/api/v1/collections*');
+	// Paused, less than the 300 ms after which the skeleton takes the recipes' place.
+	await stopClock(page);
 	await pick(page, 'Collections');
+	await page.clock.runFor(100);
 	await collections.asked;
 	await stamp.click();
-	await frames(page, 4);
+	await page.clock.runFor(100);
 	await expect(page.locator('main [data-results][style*="min-height"]')).toHaveCount(0);
 	collections.release();
 	await collections.done();
@@ -558,14 +563,14 @@ test('a search without a hit offers to clear it or search the recipes', async ({
 	await expect(
 		page.getByRole('heading', { name: `No collection matches “${token}-none”` })
 	).toBeVisible();
-	await page.getByRole('button', { name: 'Search recipes' }).click();
+	await page.getByRole('button', { name: 'Search recipes', exact: true }).click();
 	await expect(page).not.toHaveURL(/scope=/);
 	await expect(page).toHaveURL(new RegExp(`q=${token}-none`));
 	// Not the field, whose focus raises a phone's keyboard over the results.
 	await expect(radio(page, 'Recipes')).toBeFocused();
 
 	await scopeSwitch(page).getByRole('radio', { name: 'Collections' }).click();
-	await page.getByRole('button', { name: 'Clear search' }).click();
+	await page.getByRole('button', { name: 'Clear search', exact: true }).click();
 	await expect(collectionsField(page)).toHaveValue('');
 	await expect(collectionsField(page)).toBeFocused();
 	await expect(cards(page).first()).toBeVisible();
@@ -585,7 +590,7 @@ test('a recipe search without a hit goes on in the collections', async ({ page }
 
 	// Filters alone go nowhere there: only the text carries over.
 	await page.goto(`/?tags=${token}`);
-	await expect(page.getByRole('heading', { name: 'Nothing found' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Nothing found', exact: true })).toBeVisible();
 	await expect(main.getByRole('button', { name: 'Search collections' })).toHaveCount(0);
 });
 
@@ -594,78 +599,84 @@ test('an instance without collections says how to start', async ({ page }) => {
 		route.fulfill({ json: { items: [], page: 1, limit: 24, total: 0 } })
 	);
 	await page.goto('/?scope=collections');
-	await expect(page.getByRole('heading', { name: 'No collections yet' })).toBeVisible();
+	await expect(
+		page.getByRole('heading', { name: 'No collections yet', exact: true })
+	).toBeVisible();
 	await expect(page.locator('main ol > li')).toHaveCount(3);
-	await page.getByRole('main').getByRole('link', { name: 'Create collection' }).click();
+	await page
+		.getByRole('main')
+		.getByRole('link', { name: 'Create collection', exact: true })
+		.click();
 	await expect(page).toHaveURL('/collections/new');
 	await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toBeVisible();
 });
 
-for (const locale of ['en', 'de'] as const) {
-	test(`an empty overview keeps clear of the phone's bar and the mascot: ${locale}`, async ({
+for (const [locale, path, target] of [
+	['en', '/?scope=collections', '/collections/new'],
+	['en', '/', '/recipes/new'],
+	['de', '/?scope=collections', '/collections/new'],
+	['de', '/', '/recipes/new']
+] as const) {
+	test(`an empty overview keeps clear of the phone's bar and the mascot: ${path} in ${locale}`, async ({
 		page
 	}) => {
 		await page.route('**/api/v1/auth/me', async (route) => {
 			const response = await route.fetch();
 			await route.fulfill({ response, json: { ...(await response.json()), locale } });
 		});
-		await page
-			.context()
-			.addCookies([{ name: 'PARAGLIDE_LOCALE', value: locale, url: new URL(page.url()).origin }]);
+		await pinLocale(page, locale);
 		await page.route(/\/api\/v1\/(collections|recipes)(\?|$)/, (route) =>
 			route.fulfill({ json: { items: [], page: 1, limit: 24, total: 0 } })
 		);
 		await page.route(/\/api\/v1\/tags(\?|$)/, (route) => route.fulfill({ json: { items: [] } }));
-		for (const [path, target] of [
-			['/?scope=collections', '/collections/new'],
-			['/', '/recipes/new']
+		await page.setViewportSize({ width: 320, height: 780 });
+		await page.goto(path);
+		const note = page.locator('main [data-empty]');
+		await expect(note.getByRole('heading')).toBeVisible();
+		await expect(page.locator('html')).toHaveAttribute('lang', locale);
+		// One load for all sizes: which one the page opened at changes nothing.
+		for (const [width, height] of [
+			[320, 780],
+			[360, 780],
+			[390, 844],
+			[412, 915],
+			[320, 568]
 		]) {
-			for (const [width, height] of [
-				[320, 780],
-				[360, 780],
-				[390, 844],
-				[412, 915],
-				// Last: a reload keeps its scroll.
-				[320, 568]
-			]) {
-				const at = `${path} at ${width}x${height}`;
-				await page.setViewportSize({ width, height });
-				await page.goto(path);
-				const note = page.locator('main [data-empty]');
-				await expect(note.getByRole('heading')).toBeVisible();
-				await expect(page.locator('html')).toHaveAttribute('lang', locale);
-				// The smallest phone scrolls to the button, the others show it at once.
-				if (height === 568) await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
-				const bar = (await page.locator('[data-bottom-nav]').boundingBox())!;
-				await expect(note.locator(`a[href="${target}"]`)).toBeVisible();
-				// Every action, where a second one stands under the first too.
-				const actions = note.locator('.cta');
-				await expect
-					.poll(async () => {
-						const box = (await actions.boundingBox())!;
-						return bar.y - (box.y + box.height);
-					}, at)
-					.toBeGreaterThanOrEqual(8);
+			const at = `${path} at ${width}x${height}`;
+			await page.setViewportSize({ width, height });
+			await page.evaluate(() => scrollTo(0, 0));
+			// The smallest phone scrolls to the button, the others show it at once.
+			if (height === 568) await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+			const nav = page.locator('[data-bottom-nav]');
+			await expect(note.locator(`a[href="${target}"]`)).toBeVisible();
+			// Every action, where a second one stands under the first too.
+			const actions = note.locator('.cta');
+			await expect
+				.poll(async () => {
+					const box = (await actions.boundingBox())!;
+					return (await nav.boundingBox())!.y - (box.y + box.height);
+				}, at)
+				.toBeGreaterThanOrEqual(8);
 
-				// At the end of the page the whole note is clear, a second button too.
-				await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
-				await expect
-					.poll(async () => {
-						const box = (await note.locator('.note').boundingBox())!;
-						return bar.y - (box.y + box.height);
-					}, at)
-					.toBeGreaterThanOrEqual(0);
+			// At the end of the page the whole note is clear, a second button too.
+			await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+			await expect
+				.poll(async () => {
+					const box = (await note.locator('.note').boundingBox())!;
+					return (await nav.boundingBox())!.y - (box.y + box.height);
+				}, at)
+				.toBeGreaterThanOrEqual(0);
 
-				// The words, not the heading's box, against the mascot's photo.
-				const gap = await note.evaluate((el) => {
+			// The words, not the heading's box, against the mascot's photo.
+			const gap = () =>
+				note.evaluate((el) => {
 					const words = document.createRange();
 					words.selectNodeContents(el.querySelector('h2')!);
 					const photo = el.querySelector('.art')!.getBoundingClientRect();
 					const beside = [...words.getClientRects()].filter((r) => r.top < photo.bottom);
 					return photo.left - Math.max(...beside.map((r) => r.right));
 				});
-				expect(gap, at).toBeGreaterThanOrEqual(8);
-			}
+			await expect.poll(gap, at).toBeGreaterThanOrEqual(8);
 		}
 	});
 }
@@ -692,7 +703,7 @@ test(
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
 		await page.goto('/?scope=collections');
-		const add = page.getByRole('button', { name: 'New collection' });
+		const add = page.getByRole('button', { name: 'New collection', exact: true });
 		await expect(add).toBeVisible();
 		await expect(add).not.toHaveAttribute('aria-haspopup');
 		await scopeSwitch(page).getByRole('radio', { name: 'Recipes' }).click();
@@ -710,17 +721,23 @@ test('a new collection is made from the overview and leads back to it', async ({
 	const title = `Neu ${token}`;
 	await page.goto('/');
 	await pick(page, 'Collections');
-	await page.getByRole(isMobile ? 'button' : 'link', { name: 'New collection' }).click();
+	await page
+		.getByRole(isMobile ? 'button' : 'link', { name: 'New collection', exact: true })
+		.click();
 	await expect(page).toHaveURL('/collections/new');
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 	await page.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
-	await page.getByRole('button', { name: 'Save' }).filter({ visible: true }).first().click();
+	await page
+		.getByRole('button', { name: 'Save', exact: true })
+		.filter({ visible: true })
+		.first()
+		.click();
 	await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 	await expect(page).toHaveURL(/\/collections\/neu-/);
 
 	const made = { title } as Collection;
 	await listOnly(page, token);
-	await page.getByRole('link', { name: 'Back to collections' }).click();
+	await page.getByRole('link', { name: 'Back to collections', exact: true }).click();
 	await expectCollectionsScope(page, made);
 	await card(page, title).getByRole('link').first().click();
 	await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
@@ -752,7 +769,7 @@ async function manyRecipes(page: Page, count: number): Promise<string> {
 const recipeCards = (page: Page) => page.locator('main article[data-card]:not(.collection-card)');
 const pick = (page: Page, name: 'Recipes' | 'Collections') =>
 	scopeSwitch(page).getByRole('radio', { name }).click();
-const loadMore = (page: Page) => page.getByRole('button', { name: 'Load more' });
+const loadMore = (page: Page) => page.getByRole('button', { name: 'Load more', exact: true });
 
 test('"Load more" after Back from the collections keeps the place', async ({ page }) => {
 	const token = await manyRecipes(page, 26);
@@ -765,6 +782,8 @@ test('"Load more" after Back from the collections keeps the place', async ({ pag
 	await loadMore(page).scrollIntoViewIfNeeded();
 	const y = () => page.evaluate(() => scrollY);
 	await expect.poll(y).toBeGreaterThan(200);
+	await page.evaluate(() => document.fonts.ready);
+	await frames(page);
 	const place = await y();
 	await loadMore(page).click();
 	await expect(recipeCards(page)).toHaveCount(26);
@@ -808,7 +827,7 @@ for (const way of ['"Load more"', 'the checked segment']) {
 		await expect(recipeCards(page)).toHaveCount(24);
 		await page.route('**/api/v1/collections*', (route) => route.abort());
 		await pick(page, 'Collections');
-		await expect(page.getByText(/could not be loaded/).first()).toBeVisible();
+		await expect(page.getByText(/^The collections could not be loaded/).first()).toBeVisible();
 		await page.unroute('**/api/v1/collections*');
 		if (way === '"Load more"') await loadMore(page).click();
 		else await pick(page, 'Collections');
@@ -828,7 +847,7 @@ for (const scope of ['recipes', 'collections'] as const) {
 					: createCollection(page, { title });
 			for (let i = 0; i < 26; i++) await make(`${token} ${i}`);
 			const shown = scope === 'recipes' ? recipeCards(page) : cards(page);
-			const url = scope === 'recipes' ? RECIPES : /\/api\/v1\/collections\?/;
+			const url = scope === 'recipes' ? RECIPES : COLLECTIONS;
 			await page.goto(`/?scope=${scope}&q=${token}`);
 			await expect(shown).toHaveCount(24);
 			await page.route(url, (route) => route.fulfill({ status: 500 }));
@@ -839,11 +858,11 @@ for (const scope of ['recipes', 'collections'] as const) {
 			await expect(alert).toContainText('could not be loaded');
 			// The cards of the search before stay, under their own count.
 			await expect(shown).toHaveCount(24);
-			await expect(page.getByText('26 found').first()).toBeVisible();
+			await expect(page.getByText('26 found', { exact: true }).first()).toBeVisible();
 			await page.unroute(url);
 			await page.getByRole('button', { name: way }).click();
 			await expect(shown).toHaveCount(1);
-			await expect(page.getByText('1 found').first()).toBeVisible();
+			await expect(page.getByText('1 found', { exact: true }).first()).toBeVisible();
 			await expect(alert).toHaveCount(0);
 			await expect(page).not.toHaveURL(/page=/);
 		});
@@ -878,21 +897,21 @@ test('a search given up whose error arrives late says nothing', async ({ page })
 	await expect(recipeCards(page)).toHaveCount(1);
 	await page.evaluate(() => (window as unknown as { refuse: () => void }).refuse());
 	await frames(page, 4);
-	await expect(page.getByText(/could not be loaded/)).toHaveCount(0);
+	await expect(page.getByText(/^(Recipes|The collections) could not be loaded/)).toHaveCount(0);
 });
 
 test('an empty list whose switch failed leaves none of its buttons', async ({ page }) => {
 	const token = uniqueToken();
 	await page.goto(`/?q=${token}-none`);
-	await expect(page.getByRole('heading', { name: 'Nothing found' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Nothing found', exact: true })).toBeVisible();
 	await page.route('**/api/v1/collections*', (route) => route.abort());
 	await pick(page, 'Collections');
 	await expect(
-		page.getByRole('heading', { name: 'The collections could not be loaded.' })
+		page.getByRole('heading', { name: 'The collections could not be loaded.', exact: true })
 	).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Clear search' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Clear search', exact: true })).toHaveCount(0);
 	await page.unroute('**/api/v1/collections*');
-	await page.getByRole('button', { name: 'Try again' }).click();
+	await page.getByRole('button', { name: 'Try again', exact: true }).click();
 	await expect(page.getByRole('heading', { name: /^No collection matches/ })).toBeVisible();
 });
 
@@ -998,8 +1017,8 @@ test('the switch is as wide in either scope', { tag: '@desktop-only' }, async ({
 	expect(await widths()).toEqual(before);
 });
 
-test("the author's band stays until the collections are here", async ({ page }) => {
-	await page.goto('/?author=admin');
+test("the author's band stays until the collections are here", async ({ page, me }) => {
+	await page.goto(`/?author=${me.username}`);
 	const band = page.locator('main [data-results] [data-author-band]');
 	await expect(band).toBeVisible();
 	let release = () => {};
@@ -1094,19 +1113,25 @@ test('a failed search keeps its words while the other scope loads', async ({ pag
 
 // The notice stands over the first cards: out of sight behind the filters.
 test('a failure out of sight is a toast as well', async ({ page }) => {
+	await page.clock.install();
+	await holdToasts(page);
 	const token = uniqueToken();
 	await createRecipe(page, { ...loadFixture(1), title: `${token} Da` });
 	await page.goto(`/?q=${token}`);
 	await expect(recipeCards(page)).toHaveCount(1);
 	await page.route(RECIPES, (route) => route.fulfill({ status: 500 }));
 	const toasts = page.locator('[data-sonner-toast]');
+	// Typing asks after a pause of its own: with the clock standing only Enter
+	// asks, and a second failure in a row would bring the toast.
+	await stopClock(page);
 	await search(page, `${token} x`);
+	await page.clock.resume();
 	await expect(page.getByRole('main').getByRole('alert')).toBeVisible();
 	await frames(page, 4);
 	await expect(toasts).toHaveCount(0);
 	await page.unroute(RECIPES);
-	await page.getByRole('button', { name: 'Try again' }).click();
-	await expect(page.getByRole('heading', { name: 'Nothing found' })).toBeVisible();
+	await page.getByRole('button', { name: 'Try again', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Nothing found', exact: true })).toBeVisible();
 	await search(page, token);
 	await expect(recipeCards(page)).toHaveCount(1);
 	await page.route(RECIPES, (route) => route.fulfill({ status: 500 }));
@@ -1147,7 +1172,9 @@ test(
 test('/collections leads to the collections and leaves no step in the history', async ({
 	page
 }) => {
-	const collection = await createCollection(page, { title: `Short ${uniqueToken()}` });
+	const token = uniqueToken();
+	const collection = await createCollection(page, { title: `Short ${token}` });
+	await listOnly(page, token);
 	await page.goto('/lists');
 	await page.goto('/collections');
 	await expect(page).toHaveURL('/?scope=collections');
@@ -1156,54 +1183,74 @@ test('/collections leads to the collections and leaves no step in the history', 
 	await expect(page).toHaveURL('/lists');
 });
 
-// The recipes shown again lay out once more in the next frame, and Chromium's
-// scroll anchoring followed a card that moved off the place just restored.
-test(
-	'Back from the collections keeps the place in the recipes',
-	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		const token = uniqueToken();
-		await Promise.all([
-			...Array.from({ length: 24 }, async (_, i) => {
-				const recipe = await createRecipe(page, {
-					...loadFixture(i % 6),
-					title: `${'Long title '.repeat(i % 4)}${token} ${i}`
-				});
-				if (i % 3) {
-					await uploadImage(
-						page,
-						recipe.id,
-						tinyPng([200, 120, 40], ...(i % 2 ? [300, 400] : [400, 300]))
-					);
-				}
-			}),
-			...Array.from({ length: 12 }, (_, i) => createCollection(page, { title: `${token} ${i}` }))
-		]);
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.emulateMedia({ reducedMotion: 'no-preference' });
-		await page.goto(`/?q=${token}`);
-		await expect(recipeCards(page)).toHaveCount(24);
-		await scopeSwitch(page).getByRole('radio', { name: 'Collections' }).click();
-		await expect(card(page, `${token} 0`)).toBeVisible();
-		await page.goBack();
-		await expect(recipeCards(page)).toHaveCount(24);
-		const y = () => page.evaluate(() => scrollY);
-		// The plate still folds open for the recipes and moves the page with it.
-		const rest = () =>
-			expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
-		for (const place of [500, 600, 700, 800]) {
-			await rest();
+// The router scrolls before the recipes are back, on a page too short for the
+// place: the overview scrolls there itself (`showAtOnce`).
+test.describe('Back from the collections keeps the place in the recipes', () => {
+	// Read only, so the places share them: in one worker, which makes them once.
+	test.describe.configure({ mode: 'default' });
+	let token: string;
+	test.beforeAll(async ({ browser }) => {
+		token = uniqueToken();
+		const page = await browser.newPage();
+		// One after the other: SQLite has one writer, and a burst waits past its patience.
+		for (let i = 0; i < 24; i++)
+			await createRecipe(page, {
+				...loadFixture(i % 6),
+				title: `${'Long title '.repeat(i % 4)}${token} ${i}`
+			});
+		for (let i = 0; i < 12; i++) await createCollection(page, { title: `${token} ${i}` });
+		await page.close();
+	});
+	// Two in three wear a photo, upright or lying, so the cards differ in height.
+	test.beforeEach(async ({ page }) => {
+		await page.route(RECIPES, async (route) => {
+			const response = await route.fetch();
+			const list = (await response.json()) as { items: Recipe[] };
+			list.items.forEach((recipe, i) => {
+				if (i % 3 === 0) return;
+				const [coverWidth, coverHeight] = i % 2 ? [300, 400] : [400, 300];
+				Object.assign(recipe, { coverImageId: `photo${i % 2}`, coverWidth, coverHeight });
+			});
+			await route.fulfill({ response, json: list });
+		});
+		await page.route('**/images/*/photo*/**', (route) =>
+			route.fulfill({
+				contentType: 'image/png',
+				body: route.request().url().includes('/photo1/')
+					? tinyPng([200, 120, 40], 300, 400)
+					: tinyPng([200, 120, 40], 400, 300)
+			})
+		);
+	});
+
+	for (const place of [500, 600, 700, 800]) {
+		test(`left at ${place}`, { tag: '@desktop-only' }, async ({ page }) => {
+			await page.setViewportSize({ width: 1440, height: 900 });
+			await page.emulateMedia({ reducedMotion: 'no-preference' });
+			await page.goto(`/?q=${token}`);
+			await expect(recipeCards(page)).toHaveCount(24);
+			await scopeSwitch(page).getByRole('radio', { name: 'Collections' }).click();
+			await expect(card(page, `${token} 0`)).toBeVisible();
+			// The recipes are gone once their dissolve ends: counted before, the
+			// leaving cards pass for those Back brings.
+			await expect(recipeCards(page)).toHaveCount(0);
+			await page.goBack();
+			await expect(recipeCards(page)).toHaveCount(24);
+			const y = () => page.evaluate(() => scrollY);
+			// The plate still folds open for the recipes and moves the page with it.
+			await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
 			await page.evaluate((to) => window.scrollTo(0, to), place);
 			await expect.poll(y).toBe(place);
 			await page.goForward();
 			await expect(card(page, `${token} 0`)).toBeVisible();
+			await expect(recipeCards(page)).toHaveCount(0);
 			await page.goBack();
 			await expect(recipeCards(page)).toHaveCount(24);
 			await frames(page, 6);
-			expect(await y(), `left at ${place}`).toBe(place);
-		}
+			expect(await y()).toBe(place);
+		});
 	}
-);
+});
 
 // Motion on, for the photo's fade: read before the card knew its photo was
 // there, the style faded in once more what had just been on screen.
@@ -1237,18 +1284,19 @@ test(
 		await scopeSwitch(page).getByRole('radio', { name: 'Collections' }).click();
 		await expect(card(page, token)).toBeVisible();
 		await expect(photos).toHaveCount(0);
-		// The first frame that has them, from inside the page.
-		const seen = await scopeSwitch(page).evaluate(async (radios) => {
-			[...radios.querySelectorAll<HTMLElement>('[role="radio"]')]
-				.find((el) => el.textContent!.includes('Recipes'))!
-				.click();
-			let imgs: HTMLImageElement[] = [];
-			while (imgs.length === 0) {
-				await new Promise(requestAnimationFrame);
-				imgs = [...document.querySelectorAll<HTMLImageElement>('main [data-cover] img')];
-			}
-			return imgs.map((img) => ({ there: img.complete, opacity: getComputedStyle(img).opacity }));
+		// A photo that fades in announces it, however briefly it does.
+		await page.evaluate(() => {
+			const w = window as unknown as { faded: number };
+			w.faded = 0;
+			document.addEventListener('transitionrun', (event) => {
+				if ((event.target as Element).matches('main [data-cover] img')) w.faded++;
+			});
 		});
-		expect(seen).toEqual(Array(3).fill({ there: true, opacity: '1' }));
+		await scopeSwitch(page).getByRole('radio', { name: 'Recipes' }).click();
+		await expect(photos).toHaveCount(3);
+		for (const photo of await photos.all()) await expect(photo).toHaveCSS('opacity', '1');
+		await frames(page);
+		const faded = await page.evaluate(() => (window as unknown as { faded: number }).faded);
+		expect(faded).toBe(0);
 	}
 );

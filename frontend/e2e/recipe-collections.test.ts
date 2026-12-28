@@ -1,19 +1,22 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { Recipe } from '../src/lib/api/recipes';
 import type { Collection, CollectionCard, CollectionPage } from '../src/lib/api/collections';
 import {
+	type Caller,
 	cards,
 	createCollection,
 	createRecipe,
 	createUser,
+	expect,
 	expectNoToast,
 	frames,
+	holdToasts,
 	liveToasts,
 	loadFixture,
-	login,
 	openRecipeMenu,
 	setCollectionPicture,
-	switchTo,
+	signInAs,
+	test,
 	uniqueToken
 } from './helpers';
 
@@ -35,17 +38,15 @@ async function openPicker(page: Page) {
 	return dialog;
 }
 
-/** Two members of the test's own, created by `admin`. */
-async function twoMembers(page: Page, token: string) {
-	const mila = `mila${token}`.slice(0, 20);
-	const jonas = `jonas${token}`.slice(0, 20);
-	await createUser(page, { username: mila, role: 'user' });
-	await createUser(page, { username: jonas, role: 'user' });
+/** Two members of the test's own. */
+async function twoMembers(owner: Caller) {
+	const { username: mila } = await createUser(owner, { username: 'mila' });
+	const { username: jonas } = await createUser(owner, { username: 'jonas' });
 	return { mila, jonas };
 }
 
 test.beforeEach(async ({ page }) => {
-	await login(page);
+	await holdToasts(page);
 });
 
 test('a recipe in no collection shows no pill', async ({ page }) => {
@@ -85,7 +86,7 @@ test('a recipe in three collections opens their list', async ({ page }) => {
 	});
 	await open(page, recipe);
 
-	await page.getByRole('button', { name: 'In 3 collections' }).click();
+	await page.getByRole('button', { name: 'In 3 collections', exact: true }).click();
 	const dialog = page.getByRole('dialog', { name: 'In 3 collections' });
 	const rows = dialog.getByRole('link');
 	await expect(rows).toHaveCount(3);
@@ -115,7 +116,7 @@ test('a collection without a picture shows the placeholder in the list', async (
 	const bare = await createCollection(page, { title: `Bare ${token}`, recipeIds: [recipe.id] });
 	await open(page, recipe);
 
-	await page.getByRole('button', { name: 'In 2 collections' }).click();
+	await page.getByRole('button', { name: 'In 2 collections', exact: true }).click();
 	const dialog = page.getByRole('dialog', { name: 'In 2 collections' });
 	const bareRow = dialog.getByRole('link', { name: bare.title });
 	await expect(bareRow.locator('[data-motif="shelf"]')).toBeVisible();
@@ -125,14 +126,14 @@ test('a collection without a picture shows the placeholder in the list', async (
 	await expect(picturedRow.locator('[data-motif="shelf"]')).toHaveCount(0);
 });
 
-test('the recipe menu adds the recipe to a collection and takes it out again', async ({ page }) => {
+test('the recipe menu adds the recipe to a collection', async ({ page }) => {
 	const token = uniqueToken();
 	const recipe = await ownRecipe(page, token);
 	const own = await createCollection(page, { title: `Shelf ${token}` });
 	await open(page, recipe);
 	const pill = page.getByRole('main').getByRole('link', { name: `In ${own.title}` });
 
-	let dialog = await openPicker(page);
+	const dialog = await openPicker(page);
 	const box = dialog.getByRole('checkbox', { name: own.title });
 	await expect(box).not.toBeChecked();
 	await box.click();
@@ -141,8 +142,19 @@ test('the recipe menu adds the recipe to a collection and takes it out again', a
 	await page.keyboard.press('Escape');
 	await expect(dialog).toBeHidden();
 	await expect(pill).toBeVisible();
+});
 
-	dialog = await openPicker(page);
+test('the recipe menu takes the recipe out of a collection, and Undo puts it back', async ({
+	page
+}) => {
+	const token = uniqueToken();
+	const recipe = await ownRecipe(page, token);
+	const own = await createCollection(page, { title: `Shelf ${token}`, recipeIds: [recipe.id] });
+	await open(page, recipe);
+	const pill = page.getByRole('main').getByRole('link', { name: `In ${own.title}` });
+	await expect(pill).toBeVisible();
+
+	const dialog = await openPicker(page);
 	await dialog.getByRole('checkbox', { name: own.title }).click();
 	await expect(page.getByText(`Removed from “${own.title}”`)).toBeVisible();
 	await page.keyboard.press('Escape');
@@ -157,17 +169,17 @@ test('the recipe menu adds the recipe to a collection and takes it out again', a
 	await expect(pill).toBeVisible();
 });
 
-test('the picker offers only collections the reader may edit', async ({ page }) => {
+test('the picker offers only collections the reader may edit', async ({ page, owner }) => {
 	const token = uniqueToken();
-	const { mila, jonas } = await twoMembers(page, token);
-	await switchTo(page, mila);
+	const { mila, jonas } = await twoMembers(owner);
+	await signInAs(page, mila);
 	const recipe = await ownRecipe(page, token);
 	const milaOpen = await createCollection(page, { title: `Open ${token}`, editPolicy: 'open' });
 	const milaLocked = await createCollection(page, {
 		title: `Closed ${token}`,
 		editPolicy: 'locked'
 	});
-	await switchTo(page, jonas);
+	await signInAs(page, jonas);
 	const jonasLocked = await createCollection(page, {
 		title: `Mine ${token}`,
 		editPolicy: 'locked'
@@ -187,16 +199,19 @@ test('the picker offers only collections the reader may edit', async ({ page }) 
 	await expect(dialog.getByRole('checkbox', { name: milaLocked.title })).toHaveCount(0);
 });
 
-test('a reader adds a recipe they may not edit to their own collection', async ({ page }) => {
+test('a reader adds a recipe they may not edit to their own collection', async ({
+	page,
+	owner
+}) => {
 	const token = uniqueToken();
-	const { mila, jonas } = await twoMembers(page, token);
-	await switchTo(page, mila);
+	const { mila, jonas } = await twoMembers(owner);
+	await signInAs(page, mila);
 	const recipe = await createRecipe(page, {
 		...loadFixture(0),
 		title: `Locked pie ${token}`,
 		editPolicy: 'locked'
 	});
-	await switchTo(page, jonas);
+	await signInAs(page, jonas);
 	const own = await createCollection(page, { title: `Jonas ${token}` });
 	await open(page, recipe);
 
@@ -260,7 +275,7 @@ test('collections that hold the recipe lead the picker, and a tick moves none', 
 	const names = (order: number[]) => order.map((i) => `Shelf ${i} ${token}`);
 	const first = names([8, 4, 1, 9, 7, 6, 5, 3, 2, 0]);
 	await open(page, recipe);
-	let dialog = await openPicker(page);
+	const dialog = await openPicker(page);
 	await expect(inPicker(dialog, token)).toHaveCount(10);
 	expect(await rowNames(dialog, token)).toEqual(first);
 
@@ -274,7 +289,10 @@ test('collections that hold the recipe lead the picker, and a tick moves none', 
 
 	await page.keyboard.press('Escape');
 	await expect(dialog).toBeHidden();
-	dialog = await openPicker(page);
+	// Clicked past the toasts of the two ticks, which still stand over the button. Not
+	// by key: the menu focuses its first item twice, and a quick Enter lands there.
+	await page.getByRole('button', { name: 'More actions', exact: true }).press('Enter');
+	await page.getByRole('menuitem', { name: 'Add to collection' }).dispatchEvent('click');
 	await expect(inPicker(dialog, token)).toHaveCount(10);
 	expect(await rowNames(dialog, token)).toEqual(names([8, 1, 0, 9, 7, 6, 5, 4, 3, 2]));
 });
@@ -598,37 +616,43 @@ test('Undo of a new collection takes the collection away', async ({ page }) => {
 	await expect(page.getByRole('main').getByRole('link', { name: /^In / })).toHaveCount(0);
 });
 
-test('a long title leaves the toast three lines', { tag: '@mobile-only' }, async ({ page }) => {
-	const token = uniqueToken();
-	const username = `mila${token}`.slice(0, 20);
-	// The longer words.
-	await createUser(page, { username, role: 'user', locale: 'de' });
-	await switchTo(page, username);
-	const recipe = await ownRecipe(page, token);
-	const title = `Omas liebste Weihnachtsbäckerei für die ganze Familie ${token}`;
-	await createCollection(page, { title });
-	await page.setViewportSize({ width: 360, height: 780 });
-	await open(page, recipe);
-	await page.getByRole('button', { name: 'Weitere Aktionen' }).filter({ visible: true }).click();
-	await page.getByRole('menuitem', { name: 'Zur Sammlung hinzufügen' }).click();
-	const dialog = page.getByRole('dialog');
-	const lines = (text: string) => async () =>
-		page
-			.locator('[data-sonner-toast]')
-			.filter({ hasText: text })
-			.locator('[data-title]')
-			.evaluate((el) => el.clientHeight / parseFloat(getComputedStyle(el).lineHeight));
-	const box = dialog.getByRole('checkbox', { name: title });
-	await box.click();
-	await expect.poll(lines('gelegt')).toBeLessThan(3.5);
-	await expect(box).toBeChecked();
-	await box.click();
-	await expect.poll(lines('genommen')).toBeLessThan(3.5);
-	await dialog.getByRole('button', { name: 'Neue Sammlung …' }).click();
-	await dialog.getByLabel('Titel der neuen Sammlung').fill(title);
-	await dialog.getByRole('button', { name: 'Anlegen' }).click();
-	await expect.poll(lines('angelegt')).toBeLessThan(3.5);
-});
+test(
+	'a long title leaves the toast three lines',
+	{ tag: '@mobile-only' },
+	async ({ page, owner }) => {
+		const token = uniqueToken();
+		// The longer words.
+		const { username } = await createUser(owner, { locale: 'de' });
+		await signInAs(page, username);
+		const recipe = await ownRecipe(page, token);
+		const title = `Omas liebste Weihnachtsbäckerei für die ganze Familie ${token}`;
+		await createCollection(page, { title });
+		await page.setViewportSize({ width: 360, height: 780 });
+		await open(page, recipe);
+		await page
+			.getByRole('button', { name: 'Weitere Aktionen', exact: true })
+			.filter({ visible: true })
+			.click();
+		await page.getByRole('menuitem', { name: 'Zur Sammlung hinzufügen' }).click();
+		const dialog = page.getByRole('dialog');
+		const lines = (text: string) => async () =>
+			page
+				.locator('[data-sonner-toast]')
+				.filter({ hasText: text })
+				.locator('[data-title]')
+				.evaluate((el) => el.clientHeight / parseFloat(getComputedStyle(el).lineHeight));
+		const box = dialog.getByRole('checkbox', { name: title });
+		await box.click();
+		await expect.poll(lines('gelegt')).toBeLessThan(3.5);
+		await expect(box).toBeChecked();
+		await box.click();
+		await expect.poll(lines('genommen')).toBeLessThan(3.5);
+		await dialog.getByRole('button', { name: 'Neue Sammlung …' }).click();
+		await dialog.getByLabel('Titel der neuen Sammlung').fill(title);
+		await dialog.getByRole('button', { name: 'Anlegen' }).click();
+		await expect.poll(lines('angelegt')).toBeLessThan(3.5);
+	}
+);
 
 test('Undo of a new collection others filled only takes the recipe out', async ({ page }) => {
 	const token = uniqueToken();
@@ -684,7 +708,7 @@ test('a new try in the picker takes the error of the one before', async ({ page 
 	await expect(liveToasts(page, `Added to “${own.title}”`)).toBeVisible();
 	await expectNoToast(page, `“${own.title}” could not be changed.`);
 
-	const create = (url: URL) => url.pathname === '/api/v1/collections';
+	const create = '**/api/v1/collections';
 	await page.route(create, (route) =>
 		route.request().method() === 'POST' ? route.abort() : route.fallback()
 	);
@@ -847,7 +871,9 @@ test('an older reload of the recipe does not overwrite the pill', async ({ page 
 	await expect.poll(() => reloads).toBe(1);
 	await dialog.getByRole('checkbox', { name: b.title }).click();
 	await page.keyboard.press('Escape');
-	const pill = page.getByRole('main').getByRole('button', { name: 'In 2 collections' });
+	const pill = page
+		.getByRole('main')
+		.getByRole('button', { name: 'In 2 collections', exact: true });
 	await expect(pill).toBeVisible();
 
 	const stale = page.waitForResponse(`**/api/v1/recipes/by-slug/${recipe.slug}`);
@@ -867,9 +893,11 @@ test('closing the picker gives focus back to what opened it', async ({ page }) =
 	let dialog = await openPicker(page);
 	await page.keyboard.press('Escape');
 	await expect(dialog).toBeHidden();
-	await expect(page.getByRole('button', { name: 'More actions' })).toBeFocused();
+	await expect(page.getByRole('button', { name: 'More actions', exact: true })).toBeFocused();
 
-	const pill = page.getByRole('main').getByRole('button', { name: 'In 2 collections' });
+	const pill = page
+		.getByRole('main')
+		.getByRole('button', { name: 'In 2 collections', exact: true });
 	await pill.click();
 	await page
 		.getByRole('dialog', { name: 'In 2 collections' })
@@ -960,7 +988,7 @@ test('the picker opened again during a write ends on what was written', async ({
 	await expect(box).toBeChecked();
 	await expect(row).toContainText('1 recipe');
 	// Undo moves the row on screen, though it was made before this list was loaded.
-	await page.getByRole('button', { name: 'Undo' }).dispatchEvent('click');
+	await page.getByRole('button', { name: 'Undo', exact: true }).dispatchEvent('click');
 	await expect(box).not.toBeChecked();
 	await expect(row).toContainText('No recipes yet');
 });

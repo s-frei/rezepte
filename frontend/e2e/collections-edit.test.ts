@@ -1,19 +1,27 @@
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import type { Collection } from '../src/lib/api/collections';
 import type { Recipe } from '../src/lib/api/recipes';
 import {
+	type Caller,
 	createCollection,
-	expectCollectionsScope,
-	expectNoToast,
 	createRecipe,
 	createUser,
+	expect,
+	expectCollectionsScope,
+	expectNoToast,
 	frames,
+	holdToasts,
+	listOnly,
 	liveToasts,
-	login,
-	switchTo,
+	signedInAs,
+	signInAs,
+	stopClock,
+	test,
 	tinyPng,
 	uniqueToken
 } from './helpers';
+
+test.beforeEach(({ page }) => holdToasts(page));
 
 const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click();
 
@@ -50,7 +58,6 @@ async function dishes(page: Page, token: string, names: string[]): Promise<Recip
 /** Signs in and opens the editor of a new collection holding Anis, Brot and Curry. */
 async function openWithThree(page: Page) {
 	const token = uniqueToken();
-	await login(page);
 	const [a, b, c] = await dishes(page, token, ['Anis', 'Brot', 'Curry']);
 	const own = await createCollection(page, {
 		title: `Drei ${token}`,
@@ -82,19 +89,17 @@ async function saveAndExpect(page: Page, slug: string, recipes: { title: string 
 }
 
 /** Two members of the test's own: mila creates, jonas visits. */
-async function members(page: Page) {
+async function members(owner: Caller) {
 	const token = uniqueToken();
 	const mila = `mila${token}`.slice(0, 20);
 	const jonas = `jonas${token}`.slice(0, 20);
-	await login(page);
-	await createUser(page, { username: mila, role: 'user', displayName: 'Mila' });
-	await createUser(page, { username: jonas, role: 'user', displayName: 'Jonas' });
+	await createUser(owner, { username: mila, displayName: 'Mila' });
+	await createUser(owner, { username: jonas, displayName: 'Jonas' });
 	return { token, mila, jonas };
 }
 
 test('a new collection is saved and opens', async ({ page }) => {
 	const title = `Grillabende ${uniqueToken()}`;
-	await login(page);
 	await page.goto('/collections/new');
 
 	const field = page.getByRole('textbox', { name: 'Title', exact: true });
@@ -113,14 +118,13 @@ test('a new collection is saved and opens', async ({ page }) => {
 test('the editing rights are the last section, as in the recipe editor', async ({
 	page
 }, testInfo) => {
-	await login(page);
 	const own = await createCollection(page, { title: `Reihe ${uniqueToken()}` });
 	await page.goto(`/collections/${own.slug}/edit`);
 
 	const order = ['Basics', 'Picture', 'Recipes', 'Editing'];
 	await expect(page.locator('form').getByRole('heading', { level: 2 })).toHaveText(order);
 	if (testInfo.project.name === 'mobile') {
-		await page.getByRole('button', { name: 'Basics, open contents' }).click();
+		await page.getByRole('button', { name: 'Basics, open contents', exact: true }).click();
 		const entries = page.getByRole('dialog', { name: 'Contents' }).getByRole('listitem');
 		await expect(entries).toContainText(order);
 	} else {
@@ -130,7 +134,6 @@ test('the editing rights are the last section, as in the recipe editor', async (
 });
 
 test('title, description and lock of a collection are changed', async ({ page }) => {
-	await login(page);
 	const own = await createCollection(page, { title: `Sonntag ${uniqueToken()}` });
 	await page.goto(`/collections/${own.slug}/edit`);
 
@@ -152,7 +155,6 @@ test(
 	'leaving with changes asks, after saving it does not',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		await login(page);
 		const own = await createCollection(page, { title: `Brunch ${uniqueToken()}` });
 		await page.goto(`/collections/${own.slug}/edit`);
 		const home = page.getByRole('banner').getByRole('link', { name: 'Rezepte', exact: true });
@@ -172,12 +174,15 @@ test(
 	}
 );
 
-test('without the right to edit the editor leads back to the collection', async ({ page }) => {
-	const { token, mila, jonas } = await members(page);
-	await switchTo(page, mila);
+test('without the right to edit the editor leads back to the collection', async ({
+	page,
+	owner
+}) => {
+	const { token, mila, jonas } = await members(owner);
+	await signInAs(page, mila);
 	const locked = await createCollection(page, { title: `Mila ${token}`, editPolicy: 'locked' });
 
-	await switchTo(page, jonas);
+	await signInAs(page, jonas);
 	await page.goto(`/collections/${locked.slug}/edit`);
 	await expect(page).toHaveURL(`/collections/${locked.slug}`);
 	await expect(page.getByRole('heading', { level: 1, name: locked.title })).toBeVisible();
@@ -186,20 +191,21 @@ test('without the right to edit the editor leads back to the collection', async 
 test(
 	'a member who is not the creator sees the lock but cannot change it',
 	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		const { token, mila, jonas } = await members(page);
-		await switchTo(page, mila);
+	async ({ page, owner }) => {
+		const { token, mila, jonas } = await members(owner);
+		await signInAs(page, mila);
 		const open = await createCollection(page, { title: `Offen ${token}`, editPolicy: 'open' });
 
-		await switchTo(page, jonas);
+		await signInAs(page, jonas);
 		await page.goto(`/collections/${open.slug}/edit`);
-		await expect(page.getByText('Mila opened this collection for everyone.')).toBeVisible();
+		await expect(
+			page.getByText('Mila opened this collection for everyone.', { exact: true })
+		).toBeVisible();
 		await expect(page.getByRole('radio')).toHaveCount(0);
 	}
 );
 
 test("a scrolled description leaves its field's corner whole", async ({ page }) => {
-	await login(page);
 	await page.goto('/collections/new');
 	const description = page.getByRole('textbox', { name: 'Description' });
 	await description.fill('Line\n'.repeat(40));
@@ -221,7 +227,6 @@ test("a scrolled description leaves its field's corner whole", async ({ page }) 
 });
 
 test('title and description stop at their limits', { tag: '@desktop-only' }, async ({ page }) => {
-	await login(page);
 	const own = await createCollection(page, { title: `Lang ${uniqueToken()}` });
 	await page.goto(`/collections/${own.slug}/edit`);
 
@@ -246,9 +251,10 @@ test(
 	'saving a collection deleted elsewhere says so and leaves',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		await login(page);
 		const own = await createCollection(page, { title: `Weg ${uniqueToken()}` });
-		const stays = await createCollection(page, { title: `Bleibt ${uniqueToken()}` });
+		const token = uniqueToken();
+		const stays = await createCollection(page, { title: `Bleibt ${token}` });
+		await listOnly(page, token);
 		await page.goto(`/collections/${own.slug}`);
 		await page.getByRole('link', { name: 'Edit', exact: true }).click();
 		await page.getByRole('textbox', { name: 'Description' }).fill('Zu spät.');
@@ -256,7 +262,9 @@ test(
 		const left = page.waitForURL('/?scope=collections');
 		await save(page);
 		await left;
-		await expect(page.getByText('This collection no longer exists.')).toBeVisible();
+		await expect(
+			page.getByText('This collection no longer exists.', { exact: true })
+		).toBeVisible();
 		await expectCollectionsScope(page, stays);
 	}
 );
@@ -264,19 +272,18 @@ test(
 test(
 	'saving a collection locked meanwhile names who may edit it',
 	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		const { token, mila, jonas } = await members(page);
-		await switchTo(page, mila);
+	async ({ page, owner, browser }) => {
+		const { token, mila, jonas } = await members(owner);
+		await signInAs(page, mila);
 		const open = await createCollection(page, { title: `Offen ${token}`, editPolicy: 'open' });
-		await switchTo(page, jonas);
+		await signInAs(page, jonas);
 		await page.goto(`/collections/${open.slug}/edit`);
 		const description = page.getByRole('textbox', { name: 'Description' });
 		await description.fill('Von Jonas.');
 
 		// The admin locks it in a session of its own.
-		const other = await page.context().browser()!.newContext();
-		const boss = await other.newPage();
-		await login(boss);
+		const admin = await createUser(owner, { username: 'boss', role: 'admin' });
+		const { context: other, page: boss } = await signedInAs(browser, admin.username);
 		const locked = await boss.request.put(`/api/v1/collections/${open.id}`, {
 			data: { title: open.title, description: '', editPolicy: 'locked', recipeIds: [] }
 		});
@@ -284,14 +291,15 @@ test(
 		await other.close();
 
 		await save(page);
-		await expect(page.getByText('Only Mila and admins can edit this collection.')).toBeVisible();
+		await expect(
+			page.getByText('Only Mila and admins can edit this collection.', { exact: true })
+		).toBeVisible();
 		await expect(page).toHaveURL(`/collections/${open.slug}/edit`);
 		await expect(description).toHaveValue('Von Jonas.');
 	}
 );
 
 test('Back with unsaved changes asks and Discard leaves', async ({ page }) => {
-	await login(page);
 	const own = await createCollection(page, { title: `Zurück ${uniqueToken()}` });
 	await page.goto(`/collections/${own.slug}`);
 	await page.getByRole('link', { name: 'Edit', exact: true }).click();
@@ -316,7 +324,6 @@ test(
 	'the arrow keys of both axes choose who may edit',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		await login(page);
 		await page.goto('/collections/new');
 		const choice = page.getByRole('radiogroup', { name: 'Who may edit this collection' });
 		const radio = (name: string) => choice.getByRole('radio', { name });
@@ -332,13 +339,16 @@ test(
 test(
 	'an admin edits a collection its creator locked',
 	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		const { token, mila } = await members(page);
-		await switchTo(page, mila);
+	async ({ page, owner }) => {
+		const { token, mila } = await members(owner);
+		await signInAs(page, mila);
 		const locked = await createCollection(page, { title: `Mila ${token}`, editPolicy: 'locked' });
-		await switchTo(page);
+		const admin = await createUser(owner, { username: 'boss', role: 'admin' });
+		await signInAs(page, admin.username);
 		await page.goto(`/collections/${locked.slug}/edit`);
-		await expect(page.getByText('Only Mila and admins may edit and delete.')).toBeVisible();
+		await expect(
+			page.getByText('Only Mila and admins may edit and delete.', { exact: true })
+		).toBeVisible();
 		await expect(page.getByRole('radio', { name: 'Locked' })).toBeChecked();
 		await page.getByRole('textbox', { name: 'Description' }).fill('Vom Admin.');
 		await save(page);
@@ -409,6 +419,8 @@ test(
 		const pick = async (title: string, item: string) => {
 			await page.getByRole('button', { name: `More for ${title}` }).click();
 			await page.getByRole('menuitem', { name: item }).click();
+			// Two menus at once would both hold the next item.
+			await expect(page.getByRole('menu')).toHaveCount(0);
 		};
 
 		await pick(c.title, 'Move up');
@@ -417,7 +429,7 @@ test(
 
 		await pick(a.title, 'Take out');
 		await expectRows(page, [c, b]);
-		await page.getByRole('button', { name: 'Undo' }).click();
+		await page.getByRole('button', { name: 'Undo', exact: true }).click();
 		await expectRows(page, [a, c, b]);
 		await saveAndExpect(page, own.slug, [a, c, b]);
 	}
@@ -468,7 +480,7 @@ test('Undo outlives a leave that was called off', { tag: '@desktop-only' }, asyn
 	const dialog = page.getByRole('dialog');
 	await dialog.getByRole('button', { name: 'Cancel' }).click();
 	await expect(dialog).toBeHidden();
-	await page.getByRole('button', { name: 'Undo' }).click();
+	await page.getByRole('button', { name: 'Undo', exact: true }).click();
 	await expectRows(page, [a, b, c]);
 });
 
@@ -493,7 +505,6 @@ const addButton = (page: Page) =>
 
 test('several recipes are added at the end in the order they were ticked', async ({ page }) => {
 	const token = uniqueToken();
-	await login(page);
 	const [a, b, c] = await dishes(page, token, ['Anis', 'Brot', 'Curry']);
 	const own = await createCollection(page, { title: `Eins ${token}`, recipeIds: [b.id] });
 	await page.goto(`/collections/${own.slug}/edit`);
@@ -517,7 +528,6 @@ test('several recipes are added at the end in the order they were ticked', async
 
 test('a long word in a recipe name breaks inside its row', async ({ page }) => {
 	const token = uniqueToken();
-	await login(page);
 	const [a] = await dishes(page, token, ['Donaudampfschifffahrtsgesellschaftskapitaen'.repeat(3)]);
 	const own = await createCollection(page, { title: `Lang ${token}`, recipeIds: [a.id] });
 	await page.setViewportSize({ width: 320, height: 800 });
@@ -540,7 +550,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		const token = uniqueToken();
-		await login(page);
 		const [a, b] = await dishes(page, token, ['Anis', 'Brot']);
 		await page.goto('/collections/new');
 		await addButton(page).click();
@@ -563,14 +572,34 @@ test(
 	}
 );
 
-/** 499 or 500 members cost too much to create: the loader's answer is filled in. */
-async function stubMembers(page: Page, own: Collection, count: () => number) {
+/**
+ * A collection is full at five recipes: the page's own limit is rewritten on
+ * its way in, since 500 rows take a busy machine longer than a test may last.
+ * The real number stands in "a full collection takes no more".
+ */
+const FULL = 5;
+/** The script holding the limit, once a test of this worker has met it: only it is rewritten then. */
+let limitScript: string | undefined;
+const lowerLimit = (page: Page) =>
+	page.route(limitScript ?? /\/_app\/immutable\/chunks\/[^/]+\.js$/, async (route) => {
+		const response = await route.fetch();
+		const text = await response.text();
+		const body = text.replace(
+			/(["'`]create-collection["'`]:\{.*?recipeIds:\{maxItems:)500/,
+			`$1${FULL}`
+		);
+		if (body !== text) limitScript = route.request().url();
+		await route.fulfill({ response, body });
+	});
+
+/** That many members cost too much to create: the loader's answer is filled in. */
+async function stubMembers(page: Page, own: Collection, count: number) {
 	await page.route(`**/api/v1/collections/by-slug/${own.slug}`, (route) =>
 		route.fulfill({
 			json: {
 				...own,
-				recipeCount: count(),
-				recipes: Array.from({ length: count() }, (_, i) => ({
+				recipeCount: count,
+				recipes: Array.from({ length: count }, (_, i) => ({
 					id: `voll-${i}`,
 					slug: `voll-${i}`,
 					title: `Voll ${i}`,
@@ -584,38 +613,46 @@ async function stubMembers(page: Page, own: Collection, count: () => number) {
 	);
 }
 
+test(
+	'the picker takes no more than a collection has room for',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		const token = uniqueToken();
+		const [a, b] = await dishes(page, token, ['Anis', 'Brot']);
+		const own = await createCollection(page, { title: `Voll ${token}` });
+		await lowerLimit(page);
+		await stubMembers(page, own, FULL - 1);
+
+		await page.goto(`/collections/${own.slug}/edit`);
+		await addButton(page).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByRole('textbox', { name: 'Search' }).fill(token);
+		await dialog.getByRole('checkbox', { name: a.title }).click();
+		await expect(dialog.getByRole('checkbox', { name: b.title })).toBeDisabled();
+		await expect(dialog.getByText('A collection holds at most 5 recipes.')).toBeVisible();
+		await dialog.getByRole('checkbox', { name: a.title }).click();
+		await expect(dialog.getByRole('checkbox', { name: b.title })).toBeEnabled();
+	}
+);
+
 test('a full collection takes no more', { tag: '@desktop-only' }, async ({ page }) => {
-	const token = uniqueToken();
-	await login(page);
-	const [a, b] = await dishes(page, token, ['Anis', 'Brot']);
-	const own = await createCollection(page, { title: `Voll ${token}` });
-	let members = 499;
-	await stubMembers(page, own, () => members);
-
+	const own = await createCollection(page, { title: `Voll ${uniqueToken()}` });
+	await stubMembers(page, own, 500);
 	await page.goto(`/collections/${own.slug}/edit`);
-	await addButton(page).click();
-	const dialog = page.getByRole('dialog');
-	await dialog.getByRole('textbox', { name: 'Search' }).fill(token);
-	await dialog.getByRole('checkbox', { name: a.title }).click();
-	await expect(dialog.getByRole('checkbox', { name: b.title })).toBeDisabled();
-	await expect(dialog.getByText('A collection holds at most 500 recipes.')).toBeVisible();
-	await dialog.getByRole('checkbox', { name: a.title }).click();
-	await expect(dialog.getByRole('checkbox', { name: b.title })).toBeEnabled();
-
-	members = 500;
-	await page.reload();
 	const adds = page.getByRole('button', { name: 'Add recipes', exact: true });
+	// 500 rows take their time.
+	await adds.last().waitFor();
 	await expect(adds).toHaveCount(2);
 	for (const add of await adds.all()) await expect(add).toBeDisabled();
-	await expect(page.getByText('A collection holds at most 500 recipes.')).toHaveCount(2);
+	await expect(page.getByText(/^A collection holds at most 500 recipes\./)).toHaveCount(2);
 });
 
 test('filling a collection up hands the focus to the last row', async ({ page }) => {
 	const token = uniqueToken();
-	await login(page);
 	const [a] = await dishes(page, token, ['Anis']);
 	const own = await createCollection(page, { title: `Voll ${token}` });
-	await stubMembers(page, own, () => 499);
+	await lowerLimit(page);
+	await stubMembers(page, own, FULL - 1);
 	await page.goto(`/collections/${own.slug}/edit`);
 	await addButton(page).click();
 	const dialog = page.getByRole('dialog');
@@ -642,28 +679,33 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		const token = uniqueToken();
-		await login(page);
+		await page.clock.install();
 		const [a] = await dishes(page, token, ['Anis']);
 		const own = await createCollection(page, { title: `Voll ${token}` });
-		await stubMembers(page, own, () => 500);
+		await lowerLimit(page);
+		await stubMembers(page, own, FULL);
 		await page.goto(`/collections/${own.slug}/edit`);
+		await wayOut(page, 'Voll 0').waitFor();
+		// Paused: on one CPU the steps up to Undo outlast its toast's 8 s.
+		await stopClock(page);
 
 		await takeOut(page, 'Voll 0');
-		await expect(rows(page)).toHaveCount(499);
+		await expect(rows(page)).toHaveCount(FULL - 1);
 		await addButton(page).click();
 		const dialog = page.getByRole('dialog');
 		await dialog.getByRole('textbox', { name: 'Search' }).fill(token);
+		await page.clock.runFor(200);
 		await dialog.getByRole('checkbox', { name: a.title }).click();
 		await dialog.getByRole('button', { name: 'Add (1)' }).click();
-		await expect(rows(page)).toHaveCount(500);
+		await expect(rows(page)).toHaveCount(FULL);
 
-		await page.getByRole('button', { name: 'Undo' }).click();
+		await page.getByRole('button', { name: 'Undo', exact: true }).click();
 		await expect(
 			page
-				.getByRole('region', { name: /Notifications/ })
-				.getByText('A collection holds at most 500 recipes.')
+				.getByRole('region', { name: /^Notifications/ })
+				.getByText('A collection holds at most 5 recipes.')
 		).toBeVisible();
-		await expect(rows(page)).toHaveCount(500);
+		await expect(rows(page)).toHaveCount(FULL);
 	}
 );
 
@@ -671,7 +713,6 @@ test(
 	'the add dialog shows that it loads and that there are no recipes',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		await login(page);
 		let release = () => {};
 		const held = new Promise<void>((done) => (release = done));
 		await page.route('**/api/v1/recipes?*', async (route) => {
@@ -689,7 +730,6 @@ test(
 
 test('a failed search says so, a cut-off one too', { tag: '@desktop-only' }, async ({ page }) => {
 	const token = uniqueToken();
-	await login(page);
 	const [a] = await dishes(page, token, ['Anis']);
 	let answer: 'fail' | 'cut' = 'fail';
 	await page.route(`**/api/v1/recipes?*q=${token}*`, async (route) => {
@@ -724,7 +764,6 @@ const tile = (page: Page) => page.locator('[data-picture-frame] img');
 
 /** Signs in and opens the editor of a new collection, with a stored picture if asked. */
 async function openPictured(page: Page, pictured: boolean) {
-	await login(page);
 	const own = await createCollection(page, { title: `Bild ${uniqueToken()}` });
 	if (pictured) {
 		const put = await page.request.put(`/api/v1/collections/${own.id}/picture`, {
@@ -739,10 +778,10 @@ async function openPictured(page: Page, pictured: boolean) {
 
 test('a picture is added, cropped and saved', async ({ page }) => {
 	const own = await openPictured(page, false);
-	await page.getByLabel('Add picture').setInputFiles(png());
+	await page.getByLabel('Add picture', { exact: true }).setInputFiles(png());
 	await expect(tile(page)).toBeVisible();
 
-	await page.getByRole('button', { name: 'Crop' }).click();
+	await page.getByRole('button', { name: 'Crop', exact: true }).click();
 	const stage = page.getByRole('application');
 	const box = (await stage.boundingBox())!;
 	await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.3);
@@ -760,11 +799,10 @@ test('a picture is added, cropped and saved', async ({ page }) => {
 });
 
 test('a new collection is saved with its picture', { tag: '@desktop-only' }, async ({ page }) => {
-	await login(page);
 	await page.goto('/collections/new');
 	const title = `Mit Bild ${uniqueToken()}`;
 	await page.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
-	await page.getByLabel('Add picture').setInputFiles(png());
+	await page.getByLabel('Add picture', { exact: true }).setInputFiles(png());
 	await save(page);
 	await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 	expect((await stored(page, new URL(page.url()).pathname.split('/').pop()!)).picture).toBeTruthy();
@@ -773,9 +811,9 @@ test('a new collection is saved with its picture', { tag: '@desktop-only' }, asy
 test('a picture is changed and removed', { tag: '@desktop-only' }, async ({ page }) => {
 	const own = await openPictured(page, true);
 	const before = (await stored(page, own.slug)).picture!.id;
-	await expect(page.getByText('Your picture')).toBeVisible();
+	await expect(page.getByText('Your picture', { exact: true })).toBeVisible();
 	const chooser = page.waitForEvent('filechooser');
-	await page.getByRole('button', { name: 'Change picture' }).click();
+	await page.getByRole('button', { name: 'Change picture', exact: true }).click();
 	await (await chooser).setFiles(png([20, 90, 160]));
 	await expect(tile(page)).toHaveAttribute('src', /^blob:/);
 	await save(page);
@@ -786,8 +824,8 @@ test('a picture is changed and removed', { tag: '@desktop-only' }, async ({ page
 
 	await page.goto(`/collections/${own.slug}/edit`);
 	await page.getByRole('button', { name: 'Remove', exact: true }).click();
-	await expect(page.getByText('No picture yet')).toBeVisible();
-	await expect(page.getByLabel('Add picture')).toBeAttached();
+	await expect(page.getByText('No picture yet', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('Add picture', { exact: true })).toBeAttached();
 	await save(page);
 	await expect(page).toHaveURL(`/collections/${own.slug}`);
 	expect((await stored(page, own.slug)).picture).toBeNull();
@@ -798,14 +836,14 @@ test(
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
 		const own = await openPictured(page, true);
-		await expect(page.getByRole('button', { name: 'Crop' })).toBeVisible();
-		await page.getByRole('button', { name: 'Picture options' }).click();
+		await expect(page.getByRole('button', { name: 'Crop', exact: true })).toBeVisible();
+		await page.getByRole('button', { name: 'Picture options', exact: true }).click();
 		const chooser = page.waitForEvent('filechooser');
 		await page.getByRole('menuitem', { name: 'Change picture' }).click();
 		await (await chooser).setFiles(png([20, 90, 160]));
 		await expect(tile(page)).toHaveAttribute('src', /^blob:/);
 
-		await page.getByRole('button', { name: 'Picture options' }).click();
+		await page.getByRole('button', { name: 'Picture options', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Remove' }).click();
 		await expect(tile(page)).toHaveCount(0);
 		await save(page);
@@ -817,17 +855,18 @@ test(
 test('a file the service refuses is reported and the collection is still saved', async ({
 	page
 }) => {
-	await login(page);
 	const token = uniqueToken();
 	await page.goto('/collections/new');
 	await page.getByRole('textbox', { name: 'Title', exact: true }).fill(`Zu groß ${token}`);
-	await page.getByLabel('Add picture').setInputFiles(png());
+	await page.getByLabel('Add picture', { exact: true }).setInputFiles(png());
 	const isPicture = '**/api/v1/collections/*/picture';
 	await page.route(isPicture, (route) => route.fulfill({ status: 413 }));
 	await save(page);
 
-	await expect(page.getByText('The collection is saved, its picture is not.')).toBeVisible();
-	await expect(page.getByText('Photos can be 10 MB at most.')).toBeVisible();
+	await expect(
+		page.getByText('The collection is saved, its picture is not.', { exact: true })
+	).toBeVisible();
+	await expect(page.getByText('Photos can be 10 MB at most.', { exact: true })).toBeVisible();
 	// The new collection has its own editor now, and the picture is still there to send.
 	await expect(page).toHaveURL(/\/collections\/zu-gross-[a-z0-9]+\/edit$/);
 	const slug = page.url().split('/').at(-2)!;
@@ -843,7 +882,6 @@ test('a file the service refuses is reported and the collection is still saved',
 test('forward onto a new collection saved without its picture opens its editor', async ({
 	page
 }) => {
-	await login(page);
 	const token = uniqueToken();
 	// By the app's own link: Back stays inside the app.
 	await page.goto('/?scope=collections');
@@ -852,15 +890,21 @@ test('forward onto a new collection saved without its picture opens its editor',
 		.filter({ visible: true })
 		.click();
 	await page.getByRole('textbox', { name: 'Title', exact: true }).fill(`Vor ${token}`);
-	await page.getByLabel('Add picture').setInputFiles(png());
+	await page.getByLabel('Add picture', { exact: true }).setInputFiles(png());
 	await page.route('**/api/v1/collections/*/picture', (route) => route.fulfill({ status: 413 }));
 	await save(page);
 	await expect(page).toHaveURL(/\/edit$/);
 	const editor = page.url();
 
 	await page.goBack();
-	await page.getByRole('dialog').getByRole('button', { name: 'Discard' }).click();
+	// The guard holds the step back: the dialog can stand before the address is the editor's again.
+	await expect(page.getByRole('dialog')).toBeVisible();
+	await expect(page).toHaveURL(editor);
+	// By keyboard: the error's toast still stands over the button on a phone.
+	await page.getByRole('dialog').getByRole('button', { name: 'Discard' }).press('Enter');
 	await expect(page).toHaveURL('/?scope=collections');
+	// Shown, not only addressed: Forward before that keeps the form that was left.
+	await expect(page.getByRole('radio', { name: 'Collections' })).toBeChecked();
 	await page.goForward();
 	await expect(page).toHaveURL(editor);
 	const title = page.getByRole('textbox', { name: 'Title', exact: true });
@@ -873,17 +917,16 @@ test('forward onto a new collection saved without its picture opens its editor',
 });
 
 test('what the service trimmed is not left as a change', async ({ page }) => {
-	await login(page);
 	await page.goto('/collections/new');
 	const title = `Rand ${uniqueToken()}`;
 	await page.getByRole('textbox', { name: 'Title', exact: true }).fill(`  ${title} `);
 	await page.getByRole('textbox', { name: 'Description' }).fill('Mit Rand. \n');
-	await page.getByLabel('Add picture').setInputFiles(png());
+	await page.getByLabel('Add picture', { exact: true }).setInputFiles(png());
 	await page.route('**/api/v1/collections/*/picture', (route) => route.fulfill({ status: 413 }));
 	await save(page);
 	await expect(page).toHaveURL(/\/edit$/);
 	if (onPhone(page)) {
-		await page.getByRole('button', { name: 'Picture options' }).click();
+		await page.getByRole('button', { name: 'Picture options', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Remove' }).click();
 	} else {
 		await page.getByRole('button', { name: 'Remove', exact: true }).click();
@@ -895,13 +938,15 @@ test('what the service trimmed is not left as a change', async ({ page }) => {
 
 test('a file that is no picture is not taken', { tag: '@desktop-only' }, async ({ page }) => {
 	await openPictured(page, false);
-	const input = page.getByLabel('Add picture');
+	const input = page.getByLabel('Add picture', { exact: true });
 	await input.setInputFiles({ name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
-	await expect(page.getByText('Only JPEG, PNG and WebP are supported.')).toBeVisible();
+	await expect(
+		page.getByText('Only JPEG, PNG and WebP are supported.', { exact: true })
+	).toBeVisible();
 	await input.setInputFiles({ ...png(), buffer: Buffer.from('not a picture') });
-	await expect(page.getByText('This photo cannot be read')).toBeVisible();
+	await expect(page.getByText(/^This photo cannot be read/)).toBeVisible();
 	await expect(tile(page)).toHaveCount(0);
-	await expect(page.getByText('No picture yet')).toBeVisible();
+	await expect(page.getByText('No picture yet', { exact: true })).toBeVisible();
 });
 
 test('a picture can be dropped onto the card', { tag: '@desktop-only' }, async ({ page }) => {
@@ -916,30 +961,33 @@ test('a picture can be dropped onto the card', { tag: '@desktop-only' }, async (
 	);
 	const card = page.locator('#collection-section-picture');
 	await card.dispatchEvent('dragover', { dataTransfer: data });
-	await expect(page.getByText('Let go to use it')).toBeVisible();
+	await expect(page.getByText('Let go to use it', { exact: true })).toBeVisible();
 	await card.dispatchEvent('drop', { dataTransfer: data });
 	await expect(tile(page)).toHaveAttribute('src', /^blob:/);
 });
 
 test('adding a picture moves the focus on to its actions', async ({ page }) => {
 	await openPictured(page, false);
-	const input = page.getByLabel('Add picture');
+	const input = page.getByLabel('Add picture', { exact: true });
 	await input.focus();
 	await input.setInputFiles(png());
 	await expect(
-		page.getByRole('button', { name: onPhone(page) ? 'Picture options' : 'Change picture' })
+		page.getByRole('button', {
+			name: onPhone(page) ? 'Picture options' : 'Change picture',
+			exact: true
+		})
 	).toBeFocused();
 });
 
 test('removing the picture moves the focus to the add tile', async ({ page }) => {
 	await openPictured(page, true);
 	if (onPhone(page)) {
-		await page.getByRole('button', { name: 'Picture options' }).click();
+		await page.getByRole('button', { name: 'Picture options', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Remove' }).click();
 	} else {
 		await page.getByRole('button', { name: 'Remove', exact: true }).click();
 	}
-	await expect(page.getByLabel('Add picture')).toBeFocused();
+	await expect(page.getByLabel('Add picture', { exact: true })).toBeFocused();
 });
 
 test(
@@ -947,7 +995,7 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		const own = await openPictured(page, false);
-		await page.getByLabel('Add picture').setInputFiles(png());
+		await page.getByLabel('Add picture', { exact: true }).setInputFiles(png());
 		await expect(tile(page)).toBeVisible();
 		let refuse = () => {};
 		const held = new Promise<void>((done) => (refuse = done));
@@ -963,7 +1011,9 @@ test(
 		const form = page.locator('form:has(#collection-title)');
 		await expect(form).toHaveJSProperty('inert', true);
 		refuse();
-		await expect(page.getByText('The collection is saved, its picture is not.')).toBeVisible();
+		await expect(
+			page.getByText('The collection is saved, its picture is not.', { exact: true })
+		).toBeVisible();
 		await expect(form).toHaveJSProperty('inert', false);
 		await description.fill('Noch schnell getippt.');
 		await expect(tile(page)).toHaveAttribute('src', /^blob:/);
@@ -978,15 +1028,16 @@ test(
 );
 
 test('deleting a collection keeps its recipes', async ({ page }) => {
-	const { own, a, b, c } = await openWithThree(page);
-	const stays = await createCollection(page, { title: `Bleibt ${uniqueToken()}` });
+	const { token, own, a, b, c } = await openWithThree(page);
+	const stays = await createCollection(page, { title: `Bleibt ${token}` });
+	await listOnly(page, token);
 	// By the way a reader comes: from the collection's page.
 	await page.goto(`/collections/${own.slug}`);
 	await page.getByRole('link', { name: 'Edit', exact: true }).click();
 	await expectRows(page, [a, b, c]);
 	// Unsaved changes do not get in the way of a delete.
 	await page.getByRole('textbox', { name: 'Description' }).fill('Bald weg.');
-	await page.getByRole('button', { name: 'Delete collection' }).click();
+	await page.getByRole('button', { name: 'Delete collection', exact: true }).click();
 	const dialog = page.getByRole('dialog');
 	await expect(dialog.getByText(`Delete “${own.title}”?`)).toBeVisible();
 	await expect(
@@ -998,7 +1049,7 @@ test('deleting a collection keeps its recipes', async ({ page }) => {
 	await dialog.getByRole('button', { name: 'Delete collection' }).click();
 
 	await left;
-	await expect(page.getByText('Collection deleted')).toBeVisible();
+	await expect(page.getByText('Collection deleted', { exact: true })).toBeVisible();
 	await expectCollectionsScope(page, stays);
 	expect((await page.request.get(`/api/v1/collections/${own.id}`)).status()).toBe(404);
 	for (const recipe of [a, b, c]) {
@@ -1011,7 +1062,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		const token = uniqueToken();
-		await login(page);
 		const [a] = await dishes(page, token, ['Anis']);
 		const one = await createCollection(page, { title: `Eins ${token}`, recipeIds: [a.id] });
 		const none = await createCollection(page, { title: `Leer ${token}` });
@@ -1023,7 +1073,7 @@ test(
 			[none.slug, 'It has no recipes.']
 		]) {
 			await page.goto(`/collections/${slug}/edit`);
-			await page.getByRole('button', { name: 'Delete collection' }).click();
+			await page.getByRole('button', { name: 'Delete collection', exact: true }).click();
 			await expect(page.getByRole('dialog').getByText(text)).toBeVisible();
 		}
 	}
@@ -1032,16 +1082,20 @@ test(
 test(
 	'someone who may edit but not delete sees no delete',
 	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		const { token, mila, jonas } = await members(page);
-		await switchTo(page, mila);
+	async ({ page, owner }) => {
+		const { token, mila, jonas } = await members(owner);
+		await signInAs(page, mila);
 		const open = await createCollection(page, { title: `Offen ${token}`, editPolicy: 'open' });
 		await page.goto(`/collections/${open.slug}/edit`);
-		await expect(page.getByRole('button', { name: 'Delete collection' })).toBeVisible();
-		await switchTo(page, jonas);
+		await expect(
+			page.getByRole('button', { name: 'Delete collection', exact: true })
+		).toBeVisible();
+		await signInAs(page, jonas);
 		await page.goto(`/collections/${open.slug}/edit`);
 		await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Delete collection' })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Delete collection', exact: true })).toHaveCount(
+			0
+		);
 	}
 );
 
@@ -1071,10 +1125,10 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		const token = uniqueToken();
-		await login(page);
 		const [a] = await dishes(page, token, ['Anis']);
 		const own = await createCollection(page, { title: `Voll ${token}` });
-		await stubMembers(page, own, () => 500);
+		await lowerLimit(page);
+		await stubMembers(page, own, FULL);
 		await page.goto(`/collections/${own.slug}/edit`);
 		await takeOut(page, 'Voll 0');
 		await addButton(page).click();
@@ -1083,9 +1137,9 @@ test(
 		await dialog.getByRole('checkbox', { name: a.title }).click();
 		await page.getByText('Undo', { exact: true }).dispatchEvent('click');
 		await expect(dialog.getByRole('button', { name: 'Add (1)' })).toBeDisabled();
-		await expect(dialog.getByText('A collection holds at most 500 recipes.')).toBeVisible();
+		await expect(dialog.getByText('A collection holds at most 5 recipes.')).toBeVisible();
 		await dialog.getByRole('button', { name: 'Cancel' }).click();
-		await expect(rows(page)).toHaveCount(500);
+		await expect(rows(page)).toHaveCount(FULL);
 		await expect(rows(page).first()).toHaveAccessibleName('Voll 0');
 	}
 );
@@ -1134,10 +1188,10 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		const picks = await holdPicks(page);
-		await openPictured(page, false);
 		await page.clock.install();
-		await page.clock.pauseAt(Date.now() + 60_000);
-		await page.getByLabel('Add picture').setInputFiles(png());
+		await openPictured(page, false);
+		await stopClock(page);
+		await page.getByLabel('Add picture', { exact: true }).setInputFiles(png());
 		await picks.waiting(1);
 		const section = page.locator('#collection-section-picture');
 		await page.clock.runFor(100);
@@ -1154,7 +1208,7 @@ test(
 test('Save waits for a picture still being read', async ({ page }) => {
 	const picks = await holdPicks(page);
 	const own = await openPictured(page, false);
-	await page.getByLabel('Add picture').setInputFiles(png());
+	await page.getByLabel('Add picture', { exact: true }).setInputFiles(png());
 	await picks.waiting(1);
 	const sent: string[] = [];
 	page.on('request', (request) => {
@@ -1162,7 +1216,7 @@ test('Save waits for a picture still being read', async ({ page }) => {
 	});
 	await save(page);
 	await expect(
-		page.getByRole('button', { name: 'Saving' }).filter({ visible: true })
+		page.getByRole('button', { name: 'Saving…', exact: true }).filter({ visible: true })
 	).toBeVisible();
 	await frames(page, 4);
 	expect(sent).toEqual([]);
@@ -1177,7 +1231,7 @@ test(
 	async ({ page }) => {
 		const picks = await holdPicks(page);
 		await openPictured(page, false);
-		await page.getByLabel('Add picture').setInputFiles(png());
+		await page.getByLabel('Add picture', { exact: true }).setInputFiles(png());
 		await picks.waiting(1);
 		await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 		await expect(page.getByRole('dialog').getByText('Discard changes?')).toBeVisible();
@@ -1190,7 +1244,7 @@ test(
 	async ({ page }) => {
 		const picks = await holdPicks(page);
 		await openPictured(page, false);
-		const input = page.getByLabel('Add picture');
+		const input = page.getByLabel('Add picture', { exact: true });
 		await input.setInputFiles({ ...png(), buffer: tinyPng([200, 0, 0], 90, 60) });
 		await input.setInputFiles({ ...png(), buffer: tinyPng([0, 0, 200], 120, 60) });
 		await picks.waiting(2);
@@ -1205,7 +1259,7 @@ test(
 test('a broken picture picked after a good one keeps the good one', async ({ page }) => {
 	const picks = await holdPicks(page);
 	const own = await openPictured(page, false);
-	const input = page.getByLabel('Add picture');
+	const input = page.getByLabel('Add picture', { exact: true });
 	await input.setInputFiles(png());
 	await picks.waiting(1);
 	await input.setInputFiles({ ...png(), buffer: Buffer.from('not a picture') });
@@ -1216,7 +1270,7 @@ test('a broken picture picked after a good one keeps the good one', async ({ pag
 	});
 	await save(page);
 	await picks.read(1);
-	await expect(page.getByText('This photo cannot be read')).toBeVisible();
+	await expect(page.getByText(/^This photo cannot be read/)).toBeVisible();
 	// It failed after the press, so the save stops with that word.
 	await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
 	await frames(page, 4);
@@ -1225,7 +1279,7 @@ test('a broken picture picked after a good one keeps the good one', async ({ pag
 	// Pressed once more, the save waits for the good one.
 	await save(page);
 	await expect(
-		page.getByRole('button', { name: 'Saving' }).filter({ visible: true })
+		page.getByRole('button', { name: 'Saving…', exact: true }).filter({ visible: true })
 	).toBeVisible();
 	await picks.read(0);
 	await expect(page).toHaveURL(`/collections/${own.slug}`);
@@ -1235,7 +1289,7 @@ test('a broken picture picked after a good one keeps the good one', async ({ pag
 test('a good picture outlives two broken ones picked after it', async ({ page }) => {
 	const picks = await holdPicks(page);
 	const own = await openPictured(page, false);
-	const input = page.getByLabel('Add picture');
+	const input = page.getByLabel('Add picture', { exact: true });
 	const broken = { ...png(), buffer: Buffer.from('not a picture') };
 	for (const [i, file] of [png(), broken, broken].entries()) {
 		await input.setInputFiles(file);
@@ -1245,10 +1299,10 @@ test('a good picture outlives two broken ones picked after it', async ({ page })
 	await picks.read(1);
 	await frames(page);
 	await picks.read(2);
-	await expect(page.getByText('This photo cannot be read')).toHaveCount(1);
+	await expect(page.getByText(/^This photo cannot be read/)).toHaveCount(1);
 	await save(page);
 	await expect(
-		page.getByRole('button', { name: 'Saving' }).filter({ visible: true })
+		page.getByRole('button', { name: 'Saving…', exact: true }).filter({ visible: true })
 	).toBeVisible();
 	await picks.read(0);
 	await expect(page).toHaveURL(`/collections/${own.slug}`);
@@ -1272,7 +1326,9 @@ for (const [what, refuse, why] of [
 		await page.route(document, refuse);
 		await save(page);
 		await expect(
-			page.getByText('The collection could not be saved. Your changes are still here.')
+			page.getByText('The collection could not be saved. Your changes are still here.', {
+				exact: true
+			})
 		).toBeVisible();
 		await expect(page.getByText(why)).toBeVisible();
 		await expect(page).toHaveURL(`/collections/${own.slug}/edit`);
@@ -1286,7 +1342,7 @@ for (const [what, refuse, why] of [
 
 test('a new try takes the error of the one before', { tag: '@desktop-only' }, async ({ page }) => {
 	const own = await openPictured(page, false);
-	const input = page.getByLabel('Add picture');
+	const input = page.getByLabel('Add picture', { exact: true });
 	await input.setInputFiles({ ...png(), buffer: Buffer.from('not a picture') });
 	await expect(liveToasts(page, 'This photo cannot be read')).toBeVisible();
 	await input.setInputFiles(png());
@@ -1304,7 +1360,7 @@ test('a new try takes the error of the one before', { tag: '@desktop-only' }, as
 	await save(page);
 	await expect(liveToasts(page, 'The collection could not be saved.')).toBeVisible();
 	await save(page);
-	await expect(page.getByRole('button', { name: 'Saving' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Saving…', exact: true })).toBeVisible();
 	await expectNoToast(page, 'The collection could not be saved.');
 	release();
 	await expect(page).toHaveURL(`/collections/${own.slug}`);
@@ -1312,7 +1368,7 @@ test('a new try takes the error of the one before', { tag: '@desktop-only' }, as
 
 test('Save takes the Undo of a row taken out with it', async ({ page }) => {
 	const { own, b } = await openWithThree(page);
-	const undo = page.getByRole('button', { name: 'Undo' });
+	const undo = page.getByRole('button', { name: 'Undo', exact: true });
 	await takeOut(page, b.title);
 	await expect(undo).toBeVisible();
 	let release = () => {};
@@ -1329,7 +1385,7 @@ test('Save takes the Undo of a row taken out with it', async ({ page }) => {
 
 test('an upload without a network says to check the connection', async ({ page }) => {
 	await openPictured(page, false);
-	await page.getByLabel('Add picture').setInputFiles(png());
+	await page.getByLabel('Add picture', { exact: true }).setInputFiles(png());
 	await expect(tile(page)).toBeVisible();
 	await page.route('**/api/v1/collections/*/picture', (route) => route.abort());
 	await save(page);
@@ -1339,11 +1395,10 @@ test('an upload without a network says to check the connection', async ({ page }
 
 test('recipes ticked and not added show at the button that opened the dialog', async ({ page }) => {
 	const token = uniqueToken();
-	await login(page);
 	const [a, b, c] = await dishes(page, token, ['Anis', 'Brot', 'Curry']);
 	await page.goto('/collections/new');
 	const dialog = page.getByRole('dialog');
-	const hint = page.getByRole('main').getByText('not added yet');
+	const hint = page.getByRole('main').getByText(/^\d+ recipes? selected, not added yet/);
 	const tickIn = async (...recipes: { title: string }[]) => {
 		await dialog.getByRole('textbox', { name: 'Search' }).fill(token);
 		for (const { title } of recipes) await dialog.getByRole('checkbox', { name: title }).click();
@@ -1364,13 +1419,21 @@ test('recipes ticked and not added show at the button that opened the dialog', a
 	await expect(hint).toHaveCount(0);
 
 	// Above the list now, where the other button stands.
-	await page.getByRole('main').getByRole('button', { name: 'Add recipes' }).first().click();
+	await page
+		.getByRole('main')
+		.getByRole('button', { name: 'Add recipes', exact: true })
+		.first()
+		.click();
 	await tickIn(c);
 	await page.keyboard.press('Escape');
 	await expect(hint).toHaveText('1 recipe selected, not added yet');
 	const row = page.locator('[data-collection-rows]');
 	expect((await hint.boundingBox())!.y).toBeLessThan((await row.boundingBox())!.y);
-	await page.getByRole('main').getByRole('button', { name: 'Add recipes' }).first().click();
+	await page
+		.getByRole('main')
+		.getByRole('button', { name: 'Add recipes', exact: true })
+		.first()
+		.click();
 	await dialog.getByRole('button', { name: 'Cancel' }).click();
 	await expect(dialog).toBeHidden();
 	await expect(hint).toHaveCount(0);
@@ -1384,7 +1447,7 @@ test('nothing deletes a collection while it is saved', async ({ page }) => {
 		await held;
 		await route.continue();
 	});
-	const remove = page.getByRole('button', { name: 'Delete collection' });
+	const remove = page.getByRole('button', { name: 'Delete collection', exact: true });
 	await expect(remove).toBeEnabled();
 	await page.getByRole('textbox', { name: 'Description' }).fill('Gleich.');
 	await save(page);
@@ -1399,12 +1462,12 @@ test(
 	async ({ page }) => {
 		const { a, b, c } = await openWithThree(page);
 		await takeOut(page, b.title);
-		await page.getByRole('button', { name: /open contents$/ }).click();
+		await page.getByRole('button', { name: /^[^,]+, open contents$/ }).click();
 		const sheet = page.getByRole('dialog');
 		await expect(sheet).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(sheet).toBeHidden();
-		await page.getByRole('button', { name: 'Undo' }).click();
+		await page.getByRole('button', { name: 'Undo', exact: true }).click();
 		await expectRows(page, [a, b, c]);
 	}
 );
@@ -1453,14 +1516,18 @@ test(
 	async ({ page }) => {
 		const own = await openPictured(page, false);
 		await page.route('**/api/v1/collections/*/picture', (route) => route.fulfill(locked));
-		await page.getByLabel('Add picture').setInputFiles(png());
+		await page.getByLabel('Add picture', { exact: true }).setInputFiles(png());
 		await save(page);
-		await expect(page.getByText('You can no longer edit this collection.')).toBeVisible();
+		await expect(
+			page.getByText('You can no longer edit this collection.', { exact: true })
+		).toBeVisible();
 
 		await page.route(`**/api/v1/collections/${own.id}`, (route) => route.fulfill(locked));
-		await page.getByRole('button', { name: 'Delete collection' }).click();
+		await page.getByRole('button', { name: 'Delete collection', exact: true }).click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Delete collection' }).click();
-		await expect(page.getByText('You may not delete this collection.')).toBeVisible();
+		await expect(
+			page.getByText('You may not delete this collection.', { exact: true })
+		).toBeVisible();
 		await expect(page).toHaveURL(`/collections/${own.slug}/edit`);
 	}
 );
@@ -1470,8 +1537,8 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		const own = await openPictured(page, false);
-		await page.getByLabel('Add picture').setInputFiles(png());
-		await page.getByRole('button', { name: 'Crop' }).click();
+		await page.getByLabel('Add picture', { exact: true }).setInputFiles(png());
+		await page.getByRole('button', { name: 'Crop', exact: true }).click();
 		const dialog = page.getByRole('dialog', { name: 'Crop' });
 		// The words are the collection's, not a dish's.
 		await expect(dialog.getByText(/^The card and the top of the collection/)).toBeVisible();
@@ -1488,12 +1555,14 @@ test(
 			return route.continue();
 		});
 		await save(page);
-		await expect(page.getByText('The collection is saved, its picture is not.')).toBeVisible();
+		await expect(
+			page.getByText('The collection is saved, its picture is not.', { exact: true })
+		).toBeVisible();
 		const { picture } = await stored(page, own.slug);
 		expect(picture!.focus.y).toBe(0.5);
 		// The tile shows the stored picture now, and the crop is still unsaved.
 		await expect(tile(page)).toHaveAttribute('src', new RegExp(picture!.id));
-		await expect(page.getByText('A crop is set.')).toBeVisible();
+		await expect(page.getByText(/^Shown on the collection.+A crop is set\.$/)).toBeVisible();
 
 		await save(page);
 		await expect(page).toHaveURL(`/collections/${own.slug}`);
