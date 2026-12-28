@@ -25,6 +25,14 @@ import {
 const nothingFocused = (page: Page) =>
 	page.evaluate(() => document.activeElement === document.body);
 
+/** Counts the page's `GET /auth/me`; read `asked.me` after the navigation settled. */
+function countMe(page: Page): { me: number } {
+	const asked = { me: 0 };
+	page.on('request', (r) => {
+		if (r.method() === 'GET' && r.url().endsWith('/api/v1/auth/me')) asked.me++;
+	});
+	return asked;
+}
 
 test.describe('nobody signed in', () => {
 	test.use({ storageState: SIGNED_OUT });

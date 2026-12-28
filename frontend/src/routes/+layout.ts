@@ -35,6 +35,11 @@ export const load: LayoutLoad = async ({ url, route }) => {
 	if (url.pathname.startsWith('/s/')) {
 		return { user: session.user ?? null };
 	}
+	// The session just ended or was found gone, and this run is the way to a
+	// sign-in page: `me()` would only say so again. Told once, so the next
+	// visit asks; any other page always asks.
+	if (!session.user && session.takeGone() && authPages.includes(url.pathname))
+		return { user: null };
 	// Fetched beside the session, not after it; signed out, the login needs
 	// none. A 401 leaves it unawaited.
 	const Shell = session.user || !authPages.includes(url.pathname) ? shell() : null;
@@ -51,6 +56,7 @@ export const load: LayoutLoad = async ({ url, route }) => {
 	} catch (e) {
 		if (e instanceof ApiError && e.status === 401) {
 			if (authPages.includes(url.pathname)) return { user: null };
+			session.user = null;
 			redirect(302, await signedOutTarget(url.pathname + url.search));
 		}
 		if (route.id === null) return { user: null, unreachable: true };

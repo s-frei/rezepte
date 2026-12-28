@@ -2,6 +2,8 @@ import type { User } from './api/auth';
 import { getLocale, setLocale } from '#lib/paraglide/runtime.js';
 
 let user = $state<User | null>(null);
+// Whether the session was just ended or found gone, and nobody has asked since.
+let gone = false;
 const signInListeners: (() => void)[] = [];
 
 /**
@@ -15,9 +17,19 @@ export const session = {
 	set user(next: User | null) {
 		const changed = next !== null && next.id !== user?.id;
 		user = next;
+		gone = next === null;
 		if (changed) {
 			for (const fn of signInListeners) fn();
 		}
+	},
+	/**
+	 * Whether `user` was just set to nobody (a sign-out, a 401), told once: the
+	 * root load on its way to a sign-in page then knows what `me()` would say.
+	 */
+	takeGone(): boolean {
+		const was = gone;
+		gone = false;
+		return was;
 	}
 };
 
