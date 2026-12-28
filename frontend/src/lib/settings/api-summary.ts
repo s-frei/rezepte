@@ -7,8 +7,8 @@ const METHODS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'pat
 
 /**
  * Counts the operations of an OpenAPI document, the figure the API page shows.
- * Pure and separate from the fetch so the 75 KB document is thrown away at the
- * call site instead of living in component state.
+ * `scripts/limits.ts` runs it at build time and writes the answer into
+ * `limits.gen.ts`, so the page never downloads the document for it.
  */
 export function countOperations(doc: SpecDocument): number {
 	let operations = 0;

@@ -1620,3 +1620,6 @@ export const errorCodes = [
 	'active_account'
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
+
+/** How many operations the API has. */
+export const operationCount = 181;

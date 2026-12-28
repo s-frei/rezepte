@@ -3,11 +3,13 @@
  * or a multipart form) or query parameter in docs/user/public/openapi.json carries, keyed by
  * operationId and then by JSON path (`[]` for an array item, `query.` for a
  * parameter), so the form checks the very limits the server enforces; and
- * the codes the server names a refusal with, so the app holds copy for each.
+ * the codes the server names a refusal with, so the app holds copy for each;
+ * and how many operations the document holds, the figure the API page shows.
  * With `--check` it writes nothing and fails when the file is out of date.
  */
 import { join } from 'node:path';
 import { format, resolveConfig } from 'prettier';
+import { countOperations } from '../src/lib/settings/api-summary';
 import type { Rule } from '../src/lib/validation/rule';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- an OpenAPI document, walked loosely
@@ -110,6 +112,9 @@ export const limits = ${JSON.stringify(limitsOf(doc), null, '\t')} as const sati
 /** Every code the API names a refusal with (\`ErrorDetail.code\`). */
 export const errorCodes = ${JSON.stringify(errorCodesOf(doc))} as const;
 export type ErrorCode = (typeof errorCodes)[number];
+
+/** How many operations the API has. */
+export const operationCount = ${countOperations(doc)};
 `;
 	const options = await resolveConfig(target);
 	const generated = await format(source, { ...options, filepath: target });

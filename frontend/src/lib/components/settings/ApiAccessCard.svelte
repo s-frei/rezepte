@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
-	import { fetchOperationCount } from '#lib/api/spec.js';
+	import { operationCount } from '#lib/api/limits.gen.js';
 	import CopyIcon from '#lib/components/icons/CopyIcon.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import { MCP_GUIDE_URL } from '#lib/docs.js';
@@ -29,16 +28,6 @@
 	const origin = typeof window === 'undefined' ? '' : window.location.origin;
 	const apiUrl = `${origin}/api/v1`;
 	const mcpAddress = mcpUrl(origin);
-
-	// Decoration on a step that reads fine without it, so a failed fetch drops
-	// the figure silently instead of turning the card into an error.
-	let operations = $state<number | undefined>(undefined);
-	onMount(() => {
-		fetchOperationCount().then(
-			(count) => (operations = count),
-			() => {}
-		);
-	});
 
 	const tokenDone = $derived(isAdmin && supply?.kind === 'valid');
 	const tokenWanted = $derived(
@@ -204,9 +193,7 @@
 				<li class="grid grid-cols-[auto_1fr] items-baseline gap-x-3">
 					{@render step(2, m.access_step_start_title(), false)}
 					<p class="col-start-2 mt-0.5 text-text-muted">
-						{operations === undefined
-							? m.access_step_start_text()
-							: m.access_step_start_count({ count: operations })}
+						{m.access_step_start_count({ count: operationCount })}
 					</p>
 					<p class="col-start-2 mt-1 flex flex-wrap gap-x-4">
 						{@render external('/api/v1/docs', m.api_docs_link())}

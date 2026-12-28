@@ -4,7 +4,13 @@
 	import { Dialog } from 'bits-ui';
 	import { toast } from 'svelte-sonner';
 	import { ApiError, isSignedOut } from '#lib/api/client.js';
-	import { saveAiModel, type AiKind, type AiModel, type AiModelInput } from '#lib/api/ai.js';
+	import {
+		saveAiModel,
+		type AiKind,
+		type AiModel,
+		type AiModelInput,
+		type AiSettings
+	} from '#lib/api/ai.js';
 	import ResponsiveDialog from '#lib/components/ui/ResponsiveDialog.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import SaveButton from '#lib/components/ui/SaveButton.svelte';
@@ -34,7 +40,8 @@
 		current: AiModel;
 		/** The other kind's model, whose connection this one can take over. */
 		other: AiModel;
-		onsaved: () => void;
+		/** With the models as the save answered them. */
+		onsaved: (next: AiSettings) => void;
 	} = $props();
 
 	const uid = $props.id();
@@ -153,8 +160,10 @@
 		event.preventDefault();
 		if (!saving.idle || v.submit().length > 0) return;
 		try {
-			await saving.run(() => saveAiModel(kind, input()));
-			onsaved();
+			// Handed over after the pause, as the mail dialog does.
+			let next: AiSettings | undefined;
+			await saving.run(async () => (next = await saveAiModel(kind, input())));
+			if (next) onsaved(next);
 			open = false;
 		} catch (error) {
 			if (isSignedOut(error)) return;

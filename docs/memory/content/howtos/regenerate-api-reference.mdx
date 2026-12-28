@@ -20,7 +20,7 @@ mise run //frontend:limits
 
 **Run both whenever an endpoint, parameter, schema or tag changes**, in the same commit. The first starts the binary with `--demo` on its own port and data directory, writes `docs/user/public/openapi.json` and generates the pages; how that works is on [Documentation sites](/architecture/docs#api-reference). It keeps the committed `info.version`, so a regeneration between releases never changes it ([version](/architecture/api#version)). CI reruns the task and fails on any `git diff`.
 
-**The second writes `frontend/src/lib/api/limits.gen.ts`** from the new document: the request constraints the forms check before sending, and the `errorCodes` the app holds copy for ([API errors](/architecture/api-errors)). `mise run check` fails when it is stale.
+**The second writes `frontend/src/lib/api/limits.gen.ts`** from the new document: the request constraints the forms check before sending, the `errorCodes` the app holds copy for ([API errors](/architecture/api-errors)), and the `operationCount` the API page shows. `mise run check` fails when it is stale.
 
 **A new tag needs its declaration** in `apiTags` first ([API tags](/architecture/api#tags)); undeclared, it still renders, but with a raw title, no description and the last position.
 

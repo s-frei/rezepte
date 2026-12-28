@@ -40,7 +40,7 @@
 				current={models[kind]}
 				other={models[kind === 'text' ? 'image' : 'text']}
 				textFrom={models.textFrom}
-				onchange={() => void load()}
+				onchange={(next) => (next ? (models = next) : void load())}
 			/>
 		{/each}
 		<div class="max-w-[60ch] space-y-1 text-caption text-text-muted">

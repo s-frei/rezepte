@@ -1,11 +1,3 @@
-import { countOperations, type SpecDocument } from '#lib/settings/api-summary.js';
-import { api } from './client';
-
-/** The number of operations in the OpenAPI document the instance serves. */
-export async function fetchOperationCount(): Promise<number> {
-	return countOperations(await api<SpecDocument>('/openapi.json'));
-}
-
 /**
  * The version of the running instance, from `/healthz`. That route sits
  * outside `/api/v1`, needs no session and is the one place an operator can

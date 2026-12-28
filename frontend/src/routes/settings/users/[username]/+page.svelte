@@ -155,6 +155,17 @@
 		people = people.map((p) => (p.id === updated.id ? { ...p, ...updated } : p));
 	}
 
+	/**
+	 * Reads the accounts alone, for what the service fills in after a setup
+	 * link: the people, the provider and the settings do not change with it.
+	 * A failed read leaves the rows as they are.
+	 */
+	async function reloadAccounts() {
+		const seq = loadSeq;
+		const users = await listUsers().catch(() => null);
+		if (users && seq === loadSeq) accounts = Object.fromEntries(users.map((a) => [a.id, a]));
+	}
+
 	// Only the fields a write is known to change: a PATCH answer carries no
 	// identity or activity.
 	function patchAccount(id: string, patch: Partial<UserAccount>) {
@@ -405,7 +416,7 @@
 		setupLinkInfo = link;
 		// Which mail the address got changed with the link; the email row
 		// reads it from the account.
-		void load(true);
+		void reloadAccounts();
 		// The step closes a tick before the result opens: two dialogs flipped
 		// in one update leave both open, the step stuck behind the result.
 		if (sendOpen) {
@@ -492,7 +503,7 @@
 		let stopped = false;
 		let timer: ReturnType<typeof setTimeout>;
 		const look = async () => {
-			await load(true);
+			await reloadAccounts();
 			if (stopped || untrack(() => setup?.emailSetupLink) || ++tries >= 5) return;
 			timer = setTimeout(look, 2000);
 		};

@@ -59,7 +59,7 @@ Every account carries a display name, a palette color, an optional picture and a
 
 ### The person page
 
-**`/settings/users/[username]` holds every account action for one person**, keyed by username because it never changes. `personPageTarget` sends the own username to `/settings` and anyone the viewer may not act on back to the list; there is no read-only person page. `loadSeq` names the newest load, so an answer for a person already left neither lands nor redirects.
+**`/settings/users/[username]` holds every account action for one person**, keyed by username because it never changes. The load sends the own username to `/settings` before the page reads anything. `personPageTarget` sends anyone the viewer may not act on back to the list; there is no read-only person page. `loadSeq` names the newest load, so an answer for a person already left neither lands nor redirects.
 
 - Groups follow `rowPermissions`: the editable head under `editProfile`, Account under `manageAccount`, Role under `changeRole`, "May share publicly" under `toggleSharing`, Overview for all.
 - A color or role takes effect at once with an Undo toast that sends the old value back.

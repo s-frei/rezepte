@@ -1150,7 +1150,6 @@
 	"access_step_sign_in_text": "Mit dem Token im Authorization-Header, oder wie die App über POST /auth/login.",
 	"access_step_start_title": "Loslegen.",
 	"access_step_start_count": "{count} Endpunkte, dieselben, die diese App benutzt.",
-	"access_step_start_text": "Dieselben Endpunkte, die diese App benutzt.",
 	"api_base_url_copy": "Basis-URL kopieren",
 	"api_base_url_copied": "Basis-URL kopiert",
 	"api_docs_link": "Interaktive Doku",

@@ -34,8 +34,8 @@
 		other: AiModel;
 		/** The model text mode goes to, as the service decides it. */
 		textFrom: AiSettings['textFrom'];
-		/** After a save or a removal, so the page reads both back. */
-		onchange: () => void;
+		/** After a save, with the models it answered; after a removal without, so the page reads them. */
+		onchange: (next?: AiSettings) => void;
 	} = $props();
 
 	let editOpen = $state(false);
@@ -232,5 +232,5 @@
 	{title}
 	{current}
 	{other}
-	onsaved={() => ((result = null), onchange())}
+	onsaved={(next) => ((result = null), onchange(next))}
 />

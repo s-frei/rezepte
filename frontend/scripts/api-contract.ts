@@ -47,10 +47,6 @@ const ALLOWED: { match: RegExp; why: string }[] = [
 		why: "PersonEntry also stands for an admin's UserAccount row, which has no counts; the tile reads absent as none"
 	},
 	{
-		match: /^src\/lib\/api\/spec\.ts\t-\tNO OPERATION for GET \/openapi\.json/,
-		why: 'the document itself is served beside the operations, not as one'
-	},
-	{
 		match: /^list-tags\tquery\.(ingredients|have|sort|page|scope)\tNOT A QUERY PARAMETER/,
 		why: 'listTags shares buildListQuery with the overview but passes no ingredients, the default sort, page 1 and the recipes scope, which it leaves out'
 	},

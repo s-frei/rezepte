@@ -1150,7 +1150,6 @@
 	"access_step_sign_in_text": "With the token in the Authorization header, or like this app through POST /auth/login.",
 	"access_step_start_title": "Get going.",
 	"access_step_start_count": "{count} endpoints, the same ones this app uses.",
-	"access_step_start_text": "The same endpoints this app uses.",
 	"api_base_url_copy": "Copy the base URL",
 	"api_base_url_copied": "Base URL copied",
 	"api_docs_link": "Interactive docs",
