@@ -1,6 +1,6 @@
 ---
 title: Run the end-to-end tests
-description: mise run e2e, its port, and how to read a failure or a race
+description: mise run e2e, its port, and how to read a failure
 ---
 
 <Callout type="warn" title="Traps">
@@ -11,13 +11,14 @@ description: mise run e2e, its port, and how to read a failure or a race
 
 </Callout>
 
-The rules for writing a spec live in [End-to-end tests](/conventions/e2e-tests); this page runs them.
+[End-to-end tests](/conventions/e2e-tests) holds the rules for a spec; this page runs them, and [Find a race in an e2e test](/howtos/find-e2e-race) is for one that failed once.
 
 ## Run it
 
 ```bash
 mise run e2e e2e/tokens.test.ts --grep 'revoke'                # arguments go to Playwright
 mise run e2e:prove e2e/tokens.test.ts                          # ten times over, after editing a spec
+mise run e2e:slow reads e2e/tokens.test.ts                     # with slow requests, to find a race
 REZEPTE_E2E_PORT=8051 mise run e2e e2e/tokens.test.ts          # when something foreign holds the e2e port
 REZEPTE_LOG_LEVEL=debug mise run e2e e2e/tokens.test.ts        # log every request
 ```

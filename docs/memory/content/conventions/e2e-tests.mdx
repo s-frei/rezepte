@@ -79,19 +79,12 @@ Each instance-wide setting is flipped by one owning spec file only, listed with 
 
 **Before every commit `check` runs in full, with the e2e specs that cover the change through `mise run e2e-ci`; before a branch lands, the full suite runs the same way, without a spec file.** It is GitHub's image and GitHub's configuration at the machine's full speed ([Run it as GitHub does](/howtos/run-e2e#run-it-as-github-does)), so green here means green there. The mail and OIDC specs run apart, with Mailpit and Dex. `check` does not regenerate `openapi.json` ([Regenerate the API reference](/howtos/regenerate-api-reference)).
 
-**A changed spec file is verified in one `e2e-ci` call, every set a fresh instance**: the whole file twice, the changed tests ten times, and tests that have failed on CI before twenty times.
-
-```bash
-mise run e2e-ci e2e/<file>.test.ts --repeat-each 2 \
-  --next e2e/<file>.test.ts -g '<changed titles>' --repeat-each 10
-```
-
-An owning file of an instance-wide setting or of a shared outside account (Dex's `mila`) takes no parallel `--repeat-each`: its copies fight over that one thing. Repeat it with `--workers 1`, or as sets: `mise run e2e-ci e2e/<file>.test.ts --next e2e/<file>.test.ts`. Repeats catch gross flakes only; a test that fails one run in fifty passes ten runs most of the time.
+**After editing a spec, prove it: `mise run e2e:prove e2e/<file>.test.ts`** runs every test in it ten times over in a random order, beside its own copies. [`e2e:slow`](/howtos/find-e2e-race) then shows what leans on speed. Then plant the fault a rebuilt test guards and see it go red. An owning file of an instance-wide setting or of a shared outside account (Dex's `mila`) adds `--workers 1`: its copies would fight over that one thing.
 
 **Find the touched specs by grepping `frontend/e2e/` for what the change reaches** (a route, a button's name), and run `smoke`, `auth` and `user-switch` beside them after a change to `helpers.ts`. **`check` is never narrowed by path**: a change that crosses folders would be missed.
 
 ## A test that fails once
 
-**A test that fails once is fixed or explained before the branch lands, never rerun until green.** Locally nothing retries. Debug it from the trace in `frontend/test-results/` ([Races](/howtos/run-e2e#races)) and fix the test or the app, never with a wait or a retry, even when the branch never touched it. CI retries once and lists a test the retry saved in the job summary (`frontend/scripts/flaky-summary.ts`); that is the same finding as a failure. The failed attempt's trace is in the shard's `playwright-results-<n>` artifact.
+**A test that fails once breaks [the rule](#the-rule) or found a fault: it is fixed before the branch lands, never rerun until green**, even when the branch never touched it. Nothing retries, here or on GitHub. Debug it from the trace in `frontend/test-results/` ([Find a race](/howtos/find-e2e-race)); on GitHub it is in the job's `playwright-results-<job>` artifact.
 
 **A CI run is rerun only for a failure outside the test and the app**, such as a service container that did not start, and the rerun names that evidence.

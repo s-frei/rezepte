@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { SLOW } from './scripts/slow-down';
 
 // An iPhone at one device pixel per CSS pixel. Linux WebKit paints on the
 // CPU, and at the iPhone's 3x every repaint blurs nine times the pixels of
@@ -23,7 +24,8 @@ export default defineConfig({
 	forbidOnly: !!process.env.CI,
 	// Two browsers beside the service binary on a hosted runner's four cores.
 	workers: process.env.CI ? 2 : undefined,
-	timeout: TEST_BUDGET,
+	// Every step of an `e2e:slow` run is late on purpose, so only their sum grows.
+	timeout: SLOW ? 4 * TEST_BUDGET : TEST_BUDGET,
 	// toPass has no budget of its own by default: it would retry until the test times out.
 	expect: { timeout: EXPECT_BUDGET, toPass: { timeout: EXPECT_BUDGET } },
 	// The second names the tests that came near their budget; it fails nothing.

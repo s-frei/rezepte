@@ -1,0 +1,39 @@
+---
+title: Find a race in an e2e test
+description: mise run e2e:slow, which makes requests or frames late, and the shapes a race takes
+---
+
+[End-to-end tests](/conventions/e2e-tests#the-rule) says why no test may lean on speed; this page shows how to find one that does. Debug a failure from its [trace](/howtos/run-e2e#run-it).
+
+## Make the app slow
+
+```bash
+mise run e2e:slow reads e2e/<file>.test.ts                     # or writes, or frames
+```
+
+**`e2e:slow` makes one thing late in every page a test opens, so a race fails each time instead of once in a thousand runs.** `reads` and `writes` let each `/api/` request leave 600 ms late, `frames` runs each animation frame callback ten frames late (`frontend/scripts/slow-down.ts`). Run all three on a new spec and on one that failed only once. A failure is a test that acts before the state it needs, or an app that loses input on a slow device.
+
+- **A request also leaves late for a test that counts it**: count from the state that says the earlier ones are out ("an undo reads the list once" in `linked-lists.test.ts`).
+- **Pictures, streams and a `keepalive` write are not slowed.**
+- **A test's budget is four times the usual here alone**, since every step is late on purpose.
+
+## Races
+
+**Wait for the state; never read the page once right after an action**: `expect(await count()).toBe(1)` reads before the click landed, `await expect.poll(count).toBe(1)` waits. Every race found so far sat in the test or the page, never in the runner. The common shapes:
+
+- **A helper that branches on what the page looks like right after a click** takes the wrong branch when the click has already navigated. Wait for the state the branch depends on first.
+- **A helper that returns before what it started has finished** lets the next step race it: `signOut` returns only once the app has reached `/login`.
+- **Content that arrives late moves what is under the pointer**: the page reserves the space from the first frame, and the test waits for what it acts on.
+- **After a click that navigates, wait for the new page's heading, not its URL**. A back changes the URL first; a check then reads the old page, or fails at once on two matches.
+- **The SPA is not up when `page.goto` returns** at the load event; its route, data and listeners come after. A message dispatched then is lost, a stub routed then answers the first read (`meal-plan.test.ts`): wait for something on the page first.
+- **A shortcut pressed while a just-closed dialog still fades out is swallowed.** Wait for the dialog to be gone first (`import.test.ts`).
+- **A layout poll right after something slides in can pass on a frame of the slide**, or fail once the slide ended first: wait for its `getAnimations()` to finish (`import-photo.test.ts`).
+- **A tap before the page holds the content it acts on does nothing.** The search field scrolls to the top once on focus, and a page without its cards is too short to scroll.
+- **An `autofocus` field takes the focus again a frame after it appears**, undoing a `blur()` before that: `await frames(page)` first. So does Tiptap's `focus` command, with the caret of that frame.
+- **An assertion the screen left behind already satisfies waits for nothing**, and a uniform delay can miss it: `e2e:slow` ends the test before the late answer matters. Wait for a state only the new screen has, as "Back right after typing" in `collections-overview.test.ts` does.
+- **A web font landing after a scroll moves `scrollY`** by scroll anchoring: await `document.fonts.ready` first (`field-limits.test.ts`).
+
+Two rules follow from those shapes:
+
+- **A wall-clock budget on the app's answer measures the machine, not the app.** To prove that a click lands during an animation, stretch the animation in the test with `page.addStyleTag` and wait as long as usual.
+- **Two Playwright calls that must fall inside one short window run inside the page, a frame apart**, as closing and reopening a dialog during its fade does in `import.test.ts`.
