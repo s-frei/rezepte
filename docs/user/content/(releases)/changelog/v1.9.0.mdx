@@ -1,0 +1,76 @@
+---
+title: "v1.9.0 — Collections, and recipes that use other recipes"
+description: "Collections keep recipes that belong together in your order, and an ingredient line can link another recipe, which comes along when you cook, shop, print and share."
+date: 2026-12-28
+upgrade: "Nothing breaks coming from 1.8.2; back up your data directory, then pull and start `ghcr.io/s-frei/rezepte:1.9.0`."
+thanks:
+  - "@rdoering suggested using a recipe as a building block of other recipes and helped shape how it works (#8, #12)"
+  - "@phroggar suggested recipe collections (#9, #13) and helped shape how linked recipes work (#8, #12)"
+---
+
+Upgrade as usual (see [Updates](/operations/updates)). A few things are worth knowing as the one who runs it:
+
+- **Going back to 1.8 loses what is new.** `--migrate-down-to 41` takes the database back. Collections are gone then, and a line that linked a recipe is an ordinary ingredient again (see [Go back to the previous version](/operations/updates#go-back-to-the-previous-version)).
+- **Rezepte compresses its answers itself.** Pages and API answers go out with gzip, so the proxy needs no directive for it (see [Reverse proxy](/operations/reverse-proxy)).
+- **A busy database answers `503`, not `500`.** Writes now take turns. A request whose turn does not come within 30 seconds wrote nothing and can be repeated.
+- **An export with linked recipes needs 1.9.0 to import.** Update an older Rezepte before you import such a file there.
+- **Your own PDF templates keep working.** They print a recipe without its linked recipes until they read the new fields (see [PDF templates](/operations/pdf-templates)).
+
+## Keep recipes together in collections
+
+A collection keeps recipes that belong together, such as "Grandma's Christmas baking", in the order you choose. Switch the overview from **Recipes** to **Collections** to see them. Each has a title, a description and a picture, and a recipe can be in as many as you like.
+
+Add a recipe from its page, or search and tick many at once. Everyone with an account sees every collection. Its creator can lock it, and the owner can lock all of them at once. Export and import take collections to another Rezepte. See [Collections](/guide/collections).
+
+<Screenshot name="collections" caption="Collections on the overview" />
+
+## Use a recipe inside another recipe
+
+A dough or a sauce that several recipes need is written once. An ingredient line of another recipe links it, as whole recipes or as servings. From then on it comes along:
+
+- **On the recipe's page**, it unfolds under its line and under the step that needs it, in the amount you need.
+- **In cook mode**, it opens from the step that names it and leads back to where you were. See [Cook mode](/guide/cook-mode#cook-a-recipe-with-the-recipes-it-links).
+- **On a shopping list**, it is a block of its own, as much as you need or as whole recipes. A meal plan puts a recipe that several meals need on the list once.
+- **In a PDF and on the image you pass on**, it is included. Printing can leave it out. See [Linked recipes](/guide/printing#linked-recipes).
+- **On a public link**, visitors can read it too, also when you link it later. **Pass on** names the linked recipes before you create the link.
+
+A recipe's page also says where it is used. See [Recipes in recipes](/guide/linked-recipes).
+
+<Screenshot name="linked-recipe" caption="A linked recipe unfolded under its line and its step" />
+
+## API
+
+Nothing an existing client sends or reads changed. New for clients:
+
+- **Collections:** `/api/v1/collections` lists, reads, creates, changes and deletes them and sets their picture, under the recipe scopes. `GET /api/v1/recipes` takes `collection`, `notInCollection`, `exclude` and `sort=collection`. A recipe carries `collections`.
+- **Linked recipes:** an ingredient carries `linkedRecipeId` and `linkedAs`. Saving rewrites every line, so send back what you read: a line saved without `linkedRecipeId` is unlinked. A `422` refuses an unknown recipe and a circle. A recipe carries `linkedRecipes`, `usedIn` and `cannotLink`.
+- **Public links:** a recipe carries `public` and `publicThrough`, the shared recipes that link it.
+- **Shopping lists:** adding a recipe or a plan takes `linked`, and an entry carries `links`. `PATCH` on an entry takes `whole` for a linked recipe's block. `GET /api/v1/shopping-lists/{id}/linked-recipes` and the `links` routes of an entry are new.
+- **Export and import:** `POST /api/v1/export` takes `collectionIds`. `POST /api/v1/import` takes `linked` and answers `collections`.
+- **Settings:** `collectionsLockedByDefault` holds the owner's switch for collections.
+- **`503`:** every operation can answer it with `Retry-After`. Nothing was written, so repeat the request.
+- **MCP:** seven new tools read and change collections, from `list_collections` to `remove_recipe_from_collection`. The recipe tools link a recipe in an ingredient line, and a recipe put on a list brings its linked recipes. See [Connect an AI assistant](/api/mcp).
+
+## Also in this release
+
+- **New:** Search, filters, sorting and card size share one plate on the overview. A crowded row of tags folds behind **+N more** instead of scrolling sideways. See [Tags and search](/guide/tags-and-search).
+- **New:** Everyone with an account sees **Shared publicly** on a recipe that has a public link, but not who shared it. See [Sharing recipes](/guide/sharing#public-links).
+- **Improved:** Scaled amounts round the way a kitchen measures: spoons and cups to fractions such as ⅓ or ¾, grams and milliliters to whole numbers. See [Servings](/guide/servings).
+- **Improved:** Long recipes, long shopping lists and full meal plans stay quick. A tick or a drag redraws only what it changed.
+- **Improved:** Several people saving at the same moment take turns, instead of one of them getting an error.
+- **Improved:** A failed save or delete says why, right in its dialog.
+- **Improved:** A text field for longer text grows with what you type, up to twelve lines.
+- **Improved:** Every message with **Undo** stays for 8 seconds.
+- **Improved:** A long title keeps its words whole. Only a word wider than its line is hyphenated.
+- **Improved:** Small orange text is darker and easier to read on a light page.
+- **Improved:** On a tablet, tags and checkboxes are easier to hit with a finger.
+- **Improved:** A search hit marks exactly the letters you typed.
+- **Improved:** A PDF of a recipe without steps or without ingredients keeps its layout.
+- **Fixed:** Opening a photo's menu in a short window no longer picks the item under the pointer, which could remove the photo.
+- **Fixed:** A quick tap beside a sheet or dialog closes it.
+- **Fixed:** Back to the overview returns to your place without a stall or a flash, also in Safari.
+- **Fixed:** Signing out while a page still loads no longer opens the sign-in page twice.
+- **Fixed:** On a small phone, an empty page's buttons no longer hide under the bottom bar.
+- **Fixed:** Messages no longer cover a dialog's buttons.
+- **Fixed:** A new invitation shows its dot even when the connection is slow.
+- **Fixed:** Uploads no longer leave temporary files behind on the server.

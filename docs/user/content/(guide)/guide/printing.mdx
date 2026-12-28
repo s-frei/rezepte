@@ -4,6 +4,8 @@ description: Print a recipe as a cookbook page or a card, or save it as a PDF fi
 new: v1.7.0
 ---
 
+import { NewIn } from '@/components/new-in';
+
 Print a recipe on paper, or save and share it as a PDF. Printing prints that PDF, so paper and file look the same, with the quantities for the servings set on the recipe's page.
 
 ## Print a recipe
@@ -46,7 +48,7 @@ The design is Rezepte's own unless whoever runs your Rezepte gives it theirs: pr
   PDFs are off when the server cannot run its PDF tool ([PDFs](/getting-started/configuration#pdfs)). Ctrl+P (⌘P on a Mac) then prints the screen page as it is.
 </Callout>
 
-## Linked recipes
+## Linked recipes<NewIn release="v1.9.0" />
 
 Each linked recipe follows on a sheet of its own, with the amounts this recipe takes: 167 g of flour for a third of the dough. Its footer is its own: who added that recipe and the QR code to it. **Goes with it**, before the first step, says how long it takes, which steps need it and on which page it is. Every page then carries its number, such as 2 / 3.
 

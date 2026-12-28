@@ -9831,7 +9831,7 @@
   },
   "info": {
     "title": "Rezepte API",
-    "version": "1.8.2"
+    "version": "1.9.0"
   },
   "openapi": "3.1.0",
   "paths": {
