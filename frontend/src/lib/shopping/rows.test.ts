@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import type { PlanRef, ShoppingItem, ShoppingList } from '#lib/api/shopping.js';
+import type { PlanRef, ShoppingEntry, ShoppingItem, ShoppingList } from '#lib/api/shopping.js';
+import { keep } from '#lib/keep.js';
+import { random } from '#lib/random.test-helper.js';
 import { DEPARTMENTS } from './departments';
+import { withoutHidden } from './need';
 import {
 	amountsText,
 	checkedRows,
 	groupByDepartment,
 	groupByRecipe,
+	itemCounts,
 	itemLine,
 	listText,
+	listViews,
 	removedText,
 	stapleOrigins,
-	tickedItemRows
+	tickedItemRows,
+	type Now
 } from './rows';
 
 /** The plan fields of an entry added by hand. */
@@ -280,6 +286,21 @@ describe('groupByRecipe', () => {
 });
 
 describe('listText', () => {
+	it('reads the list as often for forty rows as for four', () => {
+		const reads = (rows: number) => {
+			let n = 0;
+			const items = Array.from({ length: rows }, (_, i) =>
+				item({ id: `i${i}`, name: `N${i}`, nameKey: `n${i}`, quantity: 1, unit: 'g' })
+			);
+			const counting = new Proxy(list(items), {
+				get: (l, key, self) => (key === 'items' && n++, Reflect.get(l, key, self))
+			});
+			expect(listText(counting).split('\n')).toHaveLength(rows);
+			return n;
+		};
+		expect(reads(40)).toBe(reads(4));
+	});
+
 	it('writes open rows in aisle order, amounts added up, checked rows left out', () => {
 		const l = list([
 			item({
@@ -311,6 +332,21 @@ describe('listText', () => {
 	// Plain data: the Go round-trip test of the list import copies these strings.
 	it.each(LIST_TEXT_CASES)('$name', ({ items, text }) => {
 		expect(listText(list(items.map((over, i) => item({ id: `i${i}`, ...over }))))).toBe(text);
+	});
+});
+
+describe('itemCounts', () => {
+	it('counts the items of every entry in one pass, free items left out', () => {
+		const counts = itemCounts([
+			item({ id: 'a', entryId: 'e1' }),
+			item({ id: 'b', entryId: 'e2' }),
+			item({ id: 'c', entryId: 'e1' }),
+			item({ id: 'd' })
+		]);
+		expect([...counts]).toEqual([
+			['e1', 2],
+			['e2', 1]
+		]);
 	});
 });
 
@@ -529,6 +565,53 @@ describe('planned entries', () => {
 	});
 });
 
+describe('listViews', () => {
+	const at = { locale: 'de' as const, today: '2026-11-20' };
+	const items = [
+		item({ id: 'a', entryId: 'e1', quantity: 1 }),
+		item({ id: 'b', entryId: 'e2', quantity: 2, checked: true }),
+		item({ id: 'c', name: 'Milk', nameKey: 'milk', department: 'chilled', checked: true })
+	];
+	const planned = (title: () => string): ShoppingList => ({
+		...list(items),
+		entries: [
+			{ ...entry('e1', 'Curry'), planId: 'p', planDay: '2026-11-18' },
+			{
+				...entry('e2', 'Stew'),
+				planId: 'p',
+				planDay: '2026-11-25',
+				get title() {
+					return title();
+				}
+			}
+		]
+	});
+
+	it('shows what each view shows by itself', () => {
+		const l = planned(() => 'Stew');
+		for (const view of ['department', 'recipe'] as const) {
+			expect(listViews(l, view, at)).toEqual({
+				departments: groupByDepartment(l, at),
+				recipes: groupByRecipe(l, at),
+				done: view === 'department' ? checkedRows(l, at) : tickedItemRows(l, at),
+				openRows: 1,
+				doneRows: 1
+			});
+		}
+	});
+
+	// Titled once per group, a tick on a long planned list took a second.
+	it('titles an entry once for all its groups', () => {
+		let titled = 0;
+		listViews(
+			planned(() => (titled++, 'Stew')),
+			'recipe',
+			at
+		);
+		expect(titled).toBe(1);
+	});
+});
+
 describe('amountsText', () => {
 	it('keeps an amount as typed while it stands alone', () => {
 		const spoons = { quantity: 12.5, unit: 'tbsp', typed: true };
@@ -541,5 +624,169 @@ describe('amountsText', () => {
 		expect(amountsText([{ quantity: 1, unit: 'kg' }, grams(40)])).toBe('1.04 kg');
 		expect(amountsText([grams(500), grams(750)])).toBe('1.25 kg');
 		expect(amountsText([grams(1300)])).toBe('1.3 kg');
+	});
+});
+
+describe('rows kept from one answer to the next', () => {
+	const at: Now = { locale: 'en', today: '2026-11-20' };
+	const ann = { id: 'ann', displayName: 'Ann Lee', color: 'clay' as const, avatarId: null };
+	const ben = { ...ann, id: 'ben', displayName: 'Ben Ott' };
+	const block = (servings: number) => ({
+		need: servings,
+		bought: servings,
+		whole: false,
+		for: [{ entryId: 'e1', title: 'Curry', need: servings }]
+	});
+	const start = (): ShoppingList => ({
+		...list([
+			item({ id: 'a', entryId: 'e1', quantity: 1 }),
+			item({ id: 'b', entryId: 'e2', quantity: 2 }),
+			item({ id: 'c', entryId: 'e3', quantity: 12.5, unit: 'tbsp', name: 'Rice', nameKey: 'rice' }),
+			item({ id: 'd', name: 'Milk', nameKey: 'milk', addedBy: ann, department: 'chilled' }),
+			item({ id: 'e', name: 'Salt', nameKey: 'salt', addedBy: ben, checked: true, checkedBy: ann })
+		]),
+		entries: [
+			{
+				...entry('e1', 'Curry'),
+				planId: 'p',
+				planDay: '2026-11-18',
+				links: [{ entryId: 'e3', recipeId: 're3', title: 'Dough' }]
+			},
+			entry('e2', 'Stew'),
+			{ ...entry('e3', 'Dough'), linked: block(4) }
+		],
+		members: [ann, ben]
+	});
+	const rowsIn = (l: ShoppingList, when = at) =>
+		(['department', 'recipe'] as const).flatMap((view) => {
+			const { departments, recipes, done } = listViews(l, view, when);
+			return [...departments, ...recipes].flatMap((g) => g.rows).concat(done);
+		});
+	/** Clones are new objects, which no row is known by. */
+	const expectFresh = (l: ShoppingList, when = at) => {
+		// The recipe view differs from the department view in its "Done" only.
+		const views = (of: ShoppingList) => [
+			listViews(of, 'department', when),
+			tickedItemRows(of, when)
+		];
+		expect(views(l)).toEqual(views(structuredClone(l)));
+	};
+
+	it('makes a new row only for what a tick changed', () => {
+		const before = start();
+		const rows = new Set(rowsIn(before));
+		const answer = structuredClone(before);
+		answer.items[3].checked = true;
+		const made = rowsIn(keep(before, answer)).filter((r) => !rows.has(r));
+		expect(new Set(made.map((r) => r.key))).toEqual(new Set(['milk']));
+	});
+
+	it('makes no new row for the same list, also while a removal waits', () => {
+		const before = start();
+		expect(new Set(rowsIn(before)).isSupersetOf(new Set(rowsIn(keep(before, start()))))).toBe(true);
+		const rows = new Set(rowsIn(withoutHidden(before, ['d'])));
+		expect(rowsIn(withoutHidden(before, ['d'])).filter((r) => !rows.has(r))).toEqual([]);
+	});
+
+	// The items stay the same objects in all of these: only what a row reads beside them moves.
+	it.each<[string, (l: ShoppingList) => void]>([
+		['title', (l) => (l.entries[1].title = 'Goulash')],
+		['planned day', (l) => (l.entries[0].planDay = '2026-11-25')],
+		['plan', (l) => (l.entries[0].planName = 'Home')],
+		['plan of an entry by hand', (l) => (l.entries[1].planId = 'q')],
+		['servings', (l) => (l.entries[2].linked = block(5))],
+		['recipe', (l) => (l.entries[1].recipeId = l.entries[0].recipeId)],
+		['names', (l) => l.members.push({ ...ann, id: 'x', displayName: 'Ann Roe' })]
+	])("follows an entry's or the list's %s alone", (_, change) => {
+		const before = start();
+		const old = structuredClone(rowsIn(before));
+		const answer = structuredClone(before);
+		change(answer);
+		const after = keep(before, answer);
+		expect(after.items.every((i, n) => i === before.items[n])).toBe(true);
+		expect(rowsIn(after)).not.toEqual(old);
+		expectFresh(after);
+	});
+
+	it('follows midnight and the language', () => {
+		const l = start();
+		const old = structuredClone(rowsIn(l));
+		for (const when of <Now[]>[
+			{ ...at, today: '2026-11-23' },
+			{ locale: 'de', today: at.today }
+		]) {
+			expect(rowsIn(l, when)).not.toEqual(old);
+			expectFresh(l, when);
+		}
+	});
+
+	// Every kind of change in turn, on a list just long enough to merge rows: picked
+	// at random, it took hundreds of steps on a long list to reach them all.
+	it('shows what a fresh build shows, whatever changes', () => {
+		const { int, pick } = random(11);
+		const names = ['Onion', 'Milk', 'Rice'];
+		const some = (id: string, entries: ShoppingEntry[]) => {
+			const name = pick(names);
+			const by = pick([null, ...entries]);
+			return item({
+				id,
+				name,
+				nameKey: name.toLowerCase(),
+				entryId: by?.id ?? null,
+				addedBy: by ? null : pick([ann, ben, null]),
+				quantity: pick([null, 1, 12.5, 300]),
+				unit: pick([null, 'g', 'kg']),
+				department: pick(DEPARTMENTS)
+			});
+		};
+		let shown = start();
+		for (let i = 0; i < 7; i++) shown.items.push(some(`s${i}`, shown.entries));
+		const changes: ((l: ShoppingList, step: number) => void)[] = [
+			(l) => Object.assign(pick(l.items), { checked: true, checkedBy: pick([ann, ben, null]) }),
+			(l) => Object.assign(pick(l.items), { checked: false, checkedBy: null }),
+			(l) => (pick(l.items).quantity = pick([null, 0.5, 3, 750])),
+			(l) => (pick(l.items).note = pick([null, 'red', 'ripe'])),
+			(l) => {
+				const name = pick(names);
+				Object.assign(pick(l.items), { name, nameKey: name.toLowerCase() });
+			},
+			(l) => {
+				const [{ nameKey }, department] = [pick(l.items), pick(DEPARTMENTS)];
+				for (const i of l.items) if (i.nameKey === nameKey) i.department = department;
+			},
+			(l, step) => l.items.splice(int(l.items.length), 0, some(`n${step}`, l.entries)),
+			(l) => l.items.splice(int(l.items.length), 1),
+			(l) => (pick(l.entries).title = pick(['Curry', 'Stew', 'Pie'])),
+			(l) => (pick(l.entries).planDay = pick([null, '2026-11-18', '2026-11-26'])),
+			(l) =>
+				Object.assign(pick(l.entries), { planId: pick([null, 'p']), planName: pick([null, 'P']) }),
+			(l) => (pick(l.entries).servings = pick([2, 4, 6])),
+			(l) => (l.entries[2].linked = block(pick([2, 4, 5]))),
+			(l) => (l.entries[1].recipeId = l.entries[1].recipeId === 're1' ? null : 're1'),
+			(l) => (l.members = pick([[ann, ben], [ann], [ann, ben, { ...ann, id: 'x' }]]))
+		];
+		for (let step = 0; step < 4 * changes.length; step++) {
+			const answer = structuredClone(shown);
+			changes[step % changes.length](answer, step);
+			shown = keep(shown, answer);
+			expect(shown).toEqual(answer);
+			const when: Now = {
+				locale: pick<Now['locale']>(['en', 'de']),
+				today: pick([at.today, '2026-11-24'])
+			};
+			expectFresh(shown, when);
+			// As `ListState.shown` has it: a removal waiting, a row lingering.
+			expectFresh(withoutHidden(shown, [pick(shown.items).id, pick(['', 'e1', 'e2'])]), when);
+			const lingers = pick(shown.items);
+			expectFresh(
+				{
+					...shown,
+					items: shown.items.map((i) =>
+						i === lingers ? { ...i, checked: false, lingering: true } : i
+					)
+				},
+				when
+			);
+		}
 	});
 });

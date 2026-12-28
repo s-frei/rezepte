@@ -56,7 +56,14 @@
 	import { departmentLabel } from '#lib/shopping/departments.js';
 	import { leaving } from '#lib/shopping/need.js';
 	import { changedText, reopened, undoGrowth } from '#lib/shopping/growth.js';
-	import { listText, listViews, removedText, stapleOrigins, type Row } from '#lib/shopping/rows.js';
+	import {
+		among,
+		listText,
+		listViews,
+		removedText,
+		stapleOrigins,
+		type Row
+	} from '#lib/shopping/rows.js';
 	import { failList, type Refuse } from '#lib/shopping/fail.js';
 	import { ListState } from '#lib/shopping/list-state.svelte.js';
 	import { shopHref } from '#lib/shopping/href.js';
@@ -177,7 +184,6 @@
 	}
 
 	const held = heldDeletes<Promise<unknown> | undefined>();
-	const unhide = (ids: string[]) => (lst.hidden = lst.hidden.filter((id) => !ids.includes(id)));
 
 	/**
 	 * Takes `ids` (items, or a recipe entry with its items) off the list at
@@ -193,12 +199,12 @@
 	) {
 		lst.hidden = [...lst.hidden, ...ids];
 		held.hold(ids.join(), message, {
-			undo: () => unhide(ids),
+			undo: () => lst.unhide(ids),
 			commit: (unloading) => {
 				const request = send(unloading);
 				if (!request) return;
 				if (unloading) return void request.catch(() => {});
-				return lst.apply(request).then((done) => done || unhide(ids));
+				return lst.apply(request).then((done) => done || lst.unhide(ids));
 			}
 		});
 	}
@@ -222,8 +228,9 @@
 			count === 1 ? m.list_cleared_one() : m.list_cleared({ count }),
 			(keepalive) => {
 				// Unticked on another device meanwhile: back on the list, not deleted.
-				const still = ids.filter((at) => lst.list.items.some((i) => i.id === at && i.checked));
-				unhide(ids.filter((at) => !still.includes(at)));
+				const ticked = among(lst.list.items.filter((i) => i.checked).map((i) => i.id));
+				const still = ids.filter(ticked);
+				lst.unhide(ids.filter((at) => !ticked(at)));
 				return still.length > 0 ? removeItems(id, still, { keepalive }) : undefined;
 			}
 		);

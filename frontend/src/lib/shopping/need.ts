@@ -71,7 +71,8 @@ export function withoutHidden(list: ShoppingList, hidden: string[]): ShoppingLis
 		);
 		// Bought itself, an entry still stays while a recipe it links is to buy.
 		if (!hasItems.has(e.id) && !links.some((l) => l.entryId)) continue;
-		entries.push({ ...e, links });
+		// Unchanged, it stays the same object, which `rowsOf` knows its rows by.
+		entries.push(links.every((l, i) => l === e.links[i]) ? e : { ...e, links });
 		for (const { entryId } of links) {
 			const block = entryId ? blocks.get(entryId) : undefined;
 			if (block?.linked?.for[0].entryId === e.id) entries.push(block);

@@ -37,4 +37,5 @@ Playwright tests have a page of their own: [End-to-end tests](/conventions/e2e-t
 
 - **Vitest for pure logic** (`src/**/*.test.ts`); no component tests. `svelte-check` also type-checks the Playwright specs; the service worker is its own project (`tsc -p src/service-worker`).
 - **A file that re-imports a `.svelte.ts` store per test imports it once in a `beforeAll` with a long timeout first** (`push-store.test.ts`): the first import compiles the module graph and overruns a test's 5 s under load.
+- **A property test stays far below its 5 s, on a busy machine too**: a seeded walk takes every kind of change in turn on the smallest list that reaches each branch (`rows.test.ts`), never hundreds of random steps. Plant a fault per branch to show that it still goes red; a longer timeout or a split into several walks fixes nothing.
 - **Assert against the real message `m.key()`**: Paraglide's Vite plugin rewrites `m.key` past any `vi.mock`.

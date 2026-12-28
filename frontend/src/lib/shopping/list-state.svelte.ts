@@ -6,7 +6,7 @@ import {
 } from '#lib/api/shopping.js';
 import { LiveState } from '#lib/live-state.svelte.js';
 import { withoutHidden } from './need';
-import type { Row } from './rows';
+import { among, type Row } from './rows';
 
 /** How long a row another device ticked stays in its place, ticked and lit, before it moves to Done. */
 export const LINGER_MS = 1500;
@@ -45,22 +45,26 @@ export class ListState extends LiveState<ShoppingList> {
 	 * `rowsOf` marks the row, and `ShoppingRow` shows it ticked and lit.
 	 */
 	get shown(): ShoppingList {
-		const ids = this.lingering;
 		const list = this.hidden.length === 0 ? this.list : withoutHidden(this.list, this.hidden);
-		if (ids.length === 0) return list;
+		if (this.lingering.length === 0) return list;
+		const lingers = among(this.lingering);
 		return {
 			...list,
-			items: list.items.map((i) =>
-				ids.includes(i.id) ? { ...i, checked: false, lingering: true } : i
-			)
+			items: list.items.map((i) => (lingers(i.id) ? { ...i, checked: false, lingering: true } : i))
 		};
+	}
+
+	/** Shows `ids` again: an undo, or a delete that failed or found them unticked. */
+	unhide(ids: string[]) {
+		const back = among(ids);
+		this.hidden = this.hidden.filter((id) => !back(id));
 	}
 
 	/** A refetched list; what it ticked since lingers in place for a moment. */
 	protected take(answer: ShoppingList) {
-		const open = this.list.items.filter((i) => !i.checked).map((i) => i.id);
-		const ticked = answer.items.filter((i) => i.checked && open.includes(i.id)).map((i) => i.id);
-		this.list = answer;
+		const open = among(this.list.items.filter((i) => !i.checked).map((i) => i.id));
+		const ticked = answer.items.filter((i) => i.checked && open(i.id)).map((i) => i.id);
+		super.take(answer);
 		if (ticked.length === 0) return;
 		clearTimeout(this.#lingerTimer);
 		this.lingering = [...this.lingering, ...ticked];

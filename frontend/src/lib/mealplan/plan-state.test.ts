@@ -36,4 +36,19 @@ describe('PlanState', () => {
 		expect(get).toHaveBeenCalledWith('p1', { from: '2026-11-16', to: '2026-11-16' });
 		expect(state.plan.entries[0].title).toBe('B');
 	});
+
+	it('keeps the entries an answer leaves as they were, however it comes', async () => {
+		const week = (revision: number, title = 'B') => {
+			const plan = make('2026-11-16', revision);
+			return { ...plan, entries: [...plan.entries, { ...plan.entries[0], id: 'e2', title }] };
+		};
+		const state = new PlanState(week(1), vi.fn());
+		const [first] = state.plan.entries;
+		await state.apply(Promise.resolve(week(2, 'C')));
+		get.mockResolvedValue(week(3, 'D'));
+		await state.refresh();
+		state.load(week(4, 'E'));
+		expect(state.plan).toEqual(week(4, 'E'));
+		expect(state.plan.entries[0]).toBe(first);
+	});
 });

@@ -65,7 +65,7 @@ A signed-in person keeps any number of shopping lists, alone or shared, fills th
 
 ### The list page
 
-**The list page groups on the client.** `frontend/src/lib/shopping/rows.ts` builds both views from the server's list. By department, items with one `nameKey` form one row; ticking it ticks every item behind it, and it shows ticked only when all are. By recipe, each entry is a block with its own menu; every head has picture and ⋯ on the title's first line.
+**The list page groups on the client.** `frontend/src/lib/shopping/rows.ts` builds both views from the server's list. `listViews` builds what every row reads of the whole list once (`lookupOf`) and hands it to each group's `rowsOf`, or a tick costs entries times groups. By department, items with one `nameKey` form one row; ticking it ticks every item behind it, and it shows ticked only when all are. By recipe, each entry is a block with its own menu; every head has picture and ⋯ on the title's first line.
 
 **A recipe block leaves the list with its last item.** `ListShoppingEntries` and `ListShoppingEntryTitlesForUser` return only entries that have items or still need [a linked recipe's block](/features/linked-recipes-shopping#when-a-block-leaves), so an emptied block is gone from the recipe view, the side panel and the overview, however its items went (`TestRemovingLastItemsHidesBlock`). While an undo toast holds its last items, `ListState.shown` leaves it out as well. `RemoveItems` and `ClearChecked` delete an emptied entry without a plan link in the same transaction; a linked one stays hidden ([Shopped blocks](/features/meal-plan-shopping#shopped-blocks)).
 

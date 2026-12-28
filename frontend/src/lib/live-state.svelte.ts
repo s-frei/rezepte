@@ -1,4 +1,7 @@
+import { untrack } from 'svelte';
+import { withinLimit } from '#lib/abort.js';
 import { ApiError, isSignedOut } from '#lib/api/client.js';
+import { keep } from '#lib/keep.js';
 import { follow } from '#lib/live.js';
 
 /**
@@ -13,9 +16,15 @@ import { follow } from '#lib/live.js';
  * another `key` (another list or plan, another week) are dropped too - the page
  * stays mounted when one links to the next or the pager moves on, so the turn
  * moves on with each load as well.
+ *
+ * The value is never changed in place: a field written into it would not
+ * reach the page. An optimistic step assigns a changed copy, and an answer
+ * keeps the objects of the entries it leaves as they were (`keep`).
  */
 export abstract class LiveState<T extends { id: string; revision: number }> {
-	value = $state<T>() as T;
+	// Raw: every change replaces the value whole, and a deep proxy would put a
+	// trap under each field a page reads - a long list reads tens of thousands a tick.
+	value = $state.raw<T>() as T;
 	#rev = 0;
 
 	/** `onfail` is the page's own error handling (toast, redirect when the thing is gone). */
@@ -36,7 +45,7 @@ export abstract class LiveState<T extends { id: string; revision: number }> {
 	}
 	/** A refetched value replaces the shown one. */
 	protected take(answer: T) {
-		this.value = answer;
+		this.value = keep(this.value, answer);
 	}
 
 	/**
@@ -54,7 +63,12 @@ export abstract class LiveState<T extends { id: string; revision: number }> {
 	/** A new page load: its value replaces the current one and outranks answers in flight. */
 	load(next: T) {
 		this.#rev++;
-		this.value = next;
+		// Untracked: `connect` loads in an effect, which must follow the page's data
+		// alone, or each change of the value would put the loaded one back.
+		const shown = untrack(() => this.value);
+		// Another list, plan or week waits for no read of the one before.
+		if (this.key(next) !== this.key(shown)) this.#reading = null;
+		this.value = keep(shown, next);
 	}
 
 	#current(answer: T, mine: number) {
@@ -71,15 +85,41 @@ export abstract class LiveState<T extends { id: string; revision: number }> {
 	 */
 	follow(revision?: number) {
 		if (revision !== undefined && revision <= this.value.revision) return;
-		return this.refresh();
+		return this.refresh(revision);
 	}
+
+	/** The read in flight, and the newest revision asked for while it runs (-1: none). */
+	#reading: Promise<void> | null = null;
+	#asked = -1;
 
 	/**
 	 * Refetches unless a newer change has started meanwhile (its answer will
-	 * do). Only a gone thing or a lost session reaches `onfail`; any other
+	 * do). One read at a time: events that arrive while it runs (a member
+	 * ticking down a list over a slow line) do not each start their own, and
+	 * one more follows only if its answer is older than what they announced.
+	 * A read that hangs holds them up for `READ_LIMIT_MS` at most.
+	 * Only a gone thing or a lost session reaches `onfail`; any other
 	 * failure passes quietly, since the next event or reconnect retries.
 	 */
-	async refresh() {
+	refresh(revision = Infinity): Promise<void> {
+		if (this.#reading) {
+			this.#asked = Math.max(this.#asked, revision);
+			return this.#reading;
+		}
+		// False once `load` let go of this read for another key.
+		const mine = () => this.#reading === reading;
+		const reading: Promise<void> = (async () => {
+			do {
+				this.#asked = -1;
+				await withinLimit(this.#read());
+			} while (mine() && this.#asked > this.value.revision);
+		})().finally(() => {
+			if (mine()) this.#reading = null;
+		});
+		return (this.#reading = reading);
+	}
+
+	async #read() {
 		const mine = this.#rev;
 		try {
 			const answer = await this.fetch();
@@ -102,7 +142,7 @@ export abstract class LiveState<T extends { id: string; revision: number }> {
 		const key = this.key(this.value);
 		try {
 			const answer = await request;
-			if (this.#current(answer, mine)) this.value = answer;
+			if (this.#current(answer, mine)) this.value = keep(this.value, answer);
 			return true;
 		} catch (error) {
 			onfail(error);

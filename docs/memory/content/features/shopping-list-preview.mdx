@@ -26,7 +26,9 @@ Text added to an open shopping list, pasted or written by the AI, is first shown
 
 ### Captions
 
-**A caption says what the item does to the list by the list's own rules.** `mergeCaption` runs the list's items of the row's key, plus the ticked preview rows of that key, through `rowsOf` and `sumByUnit` (`rows.ts`). Without a list (`null`) every row is new. It names a sum onto the open row with its total, a row that opens again, an amount in another unit, or a new row under its department. The edit's hint says it whole; the footer counts a merging row as "added up". The captions follow the live list, and a change under the preview shows a notice and flashes the rows it touched.
+**A caption says what the item does to the list by the list's own rules.** `mergeCaption` runs the list's items of the row's key, plus the ticked preview rows of that key, through `rowsOf` and `sumByUnit` (`rows.ts`). Without a list (`null`) every row is new. It names a sum onto the open row with its total, a row that opens again, an amount in another unit, or a new row under its department. `captionLookup` reads the list and the preview's rows once for all captions.
+
+The edit's hint says it whole; the footer counts a merging row as "added up". The captions follow the live list, and a change under the preview shows a notice and flashes the rows it touched.
 
 ### Adding and closing
 

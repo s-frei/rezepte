@@ -21,7 +21,7 @@
 	import { app, blankToNull, rowFields, type RowFields } from '#lib/recipe/form.js';
 	import { cut, MARK } from '#lib/i18n/mark.js';
 	import { departmentLabel } from '#lib/shopping/departments.js';
-	import { mergeCaption, type PreviewRow } from '#lib/shopping/preview.js';
+	import { captionLookup, mergeCaption, type PreviewRow } from '#lib/shopping/preview.js';
 	import { itemLine } from '#lib/shopping/rows.js';
 	import { firstWord } from '#lib/user/holders.js';
 
@@ -63,9 +63,12 @@
 
 	const lines = $derived(text.split('\n'));
 
+	/** What the captions read of the list and the rows as a whole, once for all rows. */
+	const lookup = $derived(captionLookup(list, rows));
+
 	/** A row taken onto a row already there counts as added up, not new. */
 	const merges = (row: PreviewRow) => {
-		const kind = mergeCaption(list, row, rows).kind;
+		const kind = mergeCaption(list, row, rows, lookup).kind;
 		return kind !== 'new' && kind !== 'own-line';
 	};
 	/** The footer counts from copies: what merges follows the list, not the rows' state. */
@@ -209,7 +212,7 @@
 <!-- What adding `row` does to the list, `all` the preview's rows with it;
      `short` for the row's caption, which keeps a sum to one line. -->
 {#snippet outcome(row: PreviewRow, all: PreviewRow[], short = false)}
-	{@const c = mergeCaption(list, row, all)}
+	{@const c = mergeCaption(list, row, all, all === rows ? lookup : undefined)}
 	{#if c.kind === 'new' || c.kind === 'own-line'}
 		{#if c.add}{@render strong(c.add, row.pick === 'on')}{SEP}{/if}{departmentLabel(
 			c.department ?? row.department

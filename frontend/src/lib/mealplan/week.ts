@@ -9,6 +9,8 @@ import { getLocale, type Locale } from '#lib/paraglide/runtime.js';
 
 const monday = (date: CalendarDate) => date.subtract({ days: getDayOfWeek(date, 'en', 'mon') });
 
+/** The formatter for `options` on a plan day, which is a date in UTC. */
+
 /** The Monday of the week `day` falls in. */
 export const mondayOf = (day: string): string => monday(parseDate(day)).toString();
 
@@ -126,11 +128,8 @@ export function dayNames(day: string, locale: Locale) {
 
 /** "16.11." / "11/16": a stamp's date beside its weekday. */
 export function stampDate(day: string): string {
-	return new Intl.DateTimeFormat(getLocale(), {
-		day: 'numeric',
-		month: 'numeric',
-		timeZone: 'UTC'
-	}).format(parseDate(day).toDate('UTC'));
+		parseDate(day).toDate('UTC')
+	);
 }
 
 /**

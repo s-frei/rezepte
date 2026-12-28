@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PreviewItem, ShoppingItem, ShoppingList } from '#lib/api/shopping.js';
-import { commitText, mergeCaption, previewRows } from './preview';
+import { captionLookup, commitText, mergeCaption, previewRows } from './preview';
 import { rowsOf } from './rows';
 
 const item = (over: Partial<ShoppingItem> & { id: string }): ShoppingItem => ({
@@ -55,6 +55,40 @@ const committed = (l: ShoppingList, items: PreviewItem[]) =>
 	list([...l.items, ...items.map((p, i) => item({ ...p, id: `new${i}` }))]);
 
 describe('mergeCaption', () => {
+	it('reads the list once for all rows, not once per row', () => {
+		const rows = previewRows([
+			preview({ quantity: 2, unit: 'Stück' }),
+			preview({ quantity: 200, unit: 'g' }),
+			preview({ name: 'rote Zwiebeln', nameKey: 'rote zwiebel', quantity: 2 }),
+			preview({ name: 'Brot', nameKey: 'brot' })
+		]);
+		let reads = 0;
+		const counting = new Proxy(onions, {
+			get: (l, key, self) => (key === 'items' && reads++, Reflect.get(l, key, self))
+		});
+		const from = captionLookup(counting, rows);
+		reads = 0;
+		const captions = rows.map((row) => mergeCaption(counting, row, rows, from));
+		expect(reads).toBe(0);
+		expect(captions).toEqual(rows.map((row) => mergeCaption(onions, row, rows)));
+		expect(captions.map((c) => c.kind)).toEqual(['sum', 'mixed', 'own-line', 'new']);
+	});
+
+	it('names the first open row on the list a longer name ends in', () => {
+		const l = list([
+			item({ id: 'a', name: 'Zwiebeln', nameKey: 'zwiebel' }),
+			item({ id: 'b', name: 'Rote Zwiebeln', nameKey: 'rote zwiebel' }),
+			item({ id: 'c', name: 'Lauch', nameKey: 'lauch', checked: true })
+		]);
+		const other = (name: string) => {
+			const [row] = previewRows([preview({ name, nameKey: name })]);
+			return mergeCaption(l, row, [row]).other;
+		};
+		expect(other('kleine rote zwiebel')).toBe('Zwiebeln');
+		expect(other('junger lauch')).toBeUndefined();
+		expect(other('rotezwiebel')).toBeUndefined();
+	});
+
 	it('sums onto an open row', () => {
 		const [row] = previewRows([preview({ quantity: 2, unit: 'Stück' })]);
 		expect(mergeCaption(onions, row, [row])).toEqual({

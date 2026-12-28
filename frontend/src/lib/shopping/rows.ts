@@ -147,13 +147,18 @@ export const amountsText = (items: Amount[], text: (sum: Amount) => string = amo
 		.filter(Boolean)
 		.join(' + ');
 
-/** The items of a list as amounts: `typed` where they stand for the servings they were written for. */
-export function withTyped(list: ShoppingList, items: ShoppingItem[]) {
-	const scaled = new Set(
+/** The entries whose amounts are scaled from the servings they were written for. */
+const scaledOf = (list: ShoppingList) =>
+	new Set(
 		list.entries.filter((e) => (e.linked?.bought ?? e.servings) !== e.baseServings).map((e) => e.id)
 	);
-	return items.map((i) => ({ ...i, typed: !i.entryId || !scaled.has(i.entryId) }));
-}
+
+const typedBy = (scaled: Set<string>, items: ShoppingItem[]) =>
+	items.map((i) => ({ ...i, typed: !i.entryId || !scaled.has(i.entryId) }));
+
+/** The items of a list as amounts: `typed` where they stand for the servings they were written for. */
+export const withTyped = (list: ShoppingList, items: ShoppingItem[]) =>
+	typedBy(scaledOf(list), items);
 
 /** One line of list text: the amount, the name, then the notes after a comma. */
 const textLine = (amount: string, name: string, notes: string) => {
@@ -228,71 +233,143 @@ function namesOf(list: ShoppingList): Map<string, string> {
 	return new Map(all.map((p, i) => [p.id, names[i]]));
 }
 
-/** The list's rows for `items`, merged by `nameKey` as every view merges them. */
-export function rowsOf(list: ShoppingList, shown: ShoppingItem[], at: Now = now()): Row[] {
-	const items = withTyped(list, shown);
-	const names = namesOf(list);
-	const titles = new Map(list.entries.map((e) => [e.id, entryTitle(e, at)]));
-	const plans = new Map(list.entries.filter((e) => e.planId).map((e) => [e.id, e]));
-	// The same recipe added twice is one origin: its lines add up instead of repeating.
-	const recipeOf = new Map(list.entries.map((e) => [e.id, e.recipeId ?? e.id]));
-	const rows = new Map<string, { row: Row; items: typeof items }>();
-	for (const it of items) {
-		let entry = rows.get(it.nameKey);
-		if (!entry) {
-			entry = {
-				row: {
-					key: it.nameKey,
-					name: it.name,
-					itemIds: [],
-					sources: [],
-					total: '',
-					checked: true,
-					lingering: false,
-					checkedBy: []
-				},
-				items: []
-			};
-			rows.set(it.nameKey, entry);
-		}
-		const { row } = entry;
-		row.itemIds.push(it.id);
-		row.checked &&= it.checked;
-		const by = it.checkedBy;
-		if (by && !row.checkedBy.some((p) => p.id === by.id)) row.checkedBy.push(by);
-		entry.items.push(it);
+/**
+ * What every row reads of the list as a whole. A view cuts the list into a
+ * group per department or recipe, so `listViews` builds this once and hands it
+ * to each `rowsOf`: built per group, a tick on a long planned list took a second.
+ */
+export function lookupOf(list: ShoppingList, at: Now = now()) {
+	return {
+		scaled: scaledOf(list),
+		names: namesOf(list),
+		titles: new Map(list.entries.map((e) => [e.id, entryTitle(e, at)])),
+		plans: new Map(list.entries.filter((e) => e.planId).map((e) => [e.id, e])),
+		// The same recipe added twice is one origin: its lines add up instead of repeating.
+		recipeOf: new Map(list.entries.map((e) => [e.id, e.recipeId ?? e.id]))
+	};
+}
+type Lookup = ReturnType<typeof lookupOf>;
+
+/** A row and all it was built from: its items and what each reads of the list. */
+type Made = { from: unknown[]; row: Row };
+
+/**
+ * The rows built last, by their first item, so a tick makes one new row and
+ * not all of them. One map per builder, since within one an item is in one
+ * row only. An item changed is a new object (`keep`), so nothing here outlives
+ * the list, and rows are never changed once built.
+ */
+type Rows = WeakMap<ShoppingItem, Made>;
+const made: Record<'department' | 'checked' | 'ticked' | 'recipe', Rows> = {
+	department: new WeakMap(),
+	checked: new WeakMap(),
+	ticked: new WeakMap(),
+	recipe: new WeakMap()
+};
+
+/** `items` under what `key` reads of each, in list order: one pass, where a filter per group reads the list once each. */
+export function groupItems<T, K>(items: T[], key: (item: T) => K) {
+	const groups = new Map<K, T[]>();
+	for (const item of items) {
+		const k = key(item);
+		const group = groups.get(k);
+		if (group) group.push(item);
+		else groups.set(k, [item]);
 	}
-	return [...rows.values()].map(({ row, items }) => {
-		// One source per recipe (or adder) and unit: a recipe listing the same
-		// ingredient in two groups, or added twice, reads as one amount.
-		const origins = new Map<string, typeof items>();
-		for (const it of items) {
-			const origin = it.entryId ? recipeOf.get(it.entryId) : `free:${it.addedBy?.id ?? ''}`;
-			const key = `${origin}|${unitKey(it)}`;
-			origins.set(key, [...(origins.get(key) ?? []), it]);
-		}
-		row.sources = [...origins.values()].map((group) => {
-			const [first] = group;
-			const [sum] = sumByUnit(group);
-			const notes = [...new Set(group.map((i) => i.note).filter(Boolean))];
-			return {
-				itemId: first.id,
-				amount: amountText(sum),
-				recipe: first.entryId ? (titles.get(first.entryId) ?? null) : null,
-				plan: (first.entryId && plans.get(first.entryId)) || null,
-				addedBy: first.addedBy,
-				addedByName: first.addedBy ? (names.get(first.addedBy.id) ?? null) : null,
-				note: notes.length > 0 ? notes.join(', ') : null,
-				formerMember: first.entryId === null && first.addedBy === null,
-				checked: !row.checked && group.every((i) => i.checked)
-			};
-		});
-		// An open row adds up what is still open; a done row, what was bought.
-		const counted = row.checked ? items : items.filter((i) => !i.checked);
-		row.total = counted.some((i) => i.quantity === null) ? '' : amountsText(counted);
-		row.lingering = items.some((i) => i.lingering) && items.every((i) => i.checked || i.lingering);
+	return groups;
+}
+
+/** Whether an id is one of `ids`: one look per question, where `includes` reads the ids each time. */
+export function among(ids: string[]): (id: string) => boolean {
+	const set = new Set(ids);
+	return (id) => set.has(id);
+}
+
+/** How many of `items` each entry holds: one pass for all the entries beside the list. */
+export function itemCounts(items: ShoppingItem[]): Map<string, number> {
+	const counts = new Map<string, number>();
+	for (const { entryId } of items) {
+		if (entryId) counts.set(entryId, (counts.get(entryId) ?? 0) + 1);
+	}
+	return counts;
+}
+
+/**
+ * The list's rows for `items`, merged by `nameKey` as every view merges them.
+ * With `known`, a row built before from the very same things is that row again.
+ * What `rowOf` reads of the lookup belongs in `from` too, or a row goes stale.
+ */
+export function rowsOf(
+	list: ShoppingList,
+	shown: ShoppingItem[],
+	at: Now = now(),
+	lookup: Lookup = lookupOf(list, at),
+	known?: Rows
+): Row[] {
+	const { scaled, names, titles, plans, recipeOf } = lookup;
+	return [...groupItems(shown, (i) => i.nameKey).values()].map((items) => {
+		const from = items.flatMap((i) => [
+			i,
+			i.entryId && scaled.has(i.entryId),
+			i.entryId && titles.get(i.entryId),
+			i.entryId && plans.get(i.entryId),
+			i.entryId && recipeOf.get(i.entryId),
+			i.addedBy && names.get(i.addedBy.id)
+		]);
+		const last = known?.get(items[0]);
+		if (last?.from.length === from.length && from.every((part, i) => part === last.from[i]))
+			return last.row;
+		const row = rowOf(items, lookup);
+		known?.set(items[0], { from, row });
 		return row;
 	});
+}
+
+/** The row of items that share a `nameKey`. */
+function rowOf(shown: ShoppingItem[], { scaled, names, titles, plans, recipeOf }: Lookup): Row {
+	const items = typedBy(scaled, shown);
+	const row: Row = {
+		key: items[0].nameKey,
+		name: items[0].name,
+		itemIds: items.map((i) => i.id),
+		sources: [],
+		total: '',
+		checked: items.every((i) => i.checked),
+		lingering: false,
+		checkedBy: []
+	};
+	for (const { checkedBy: by } of items) {
+		if (by && !row.checkedBy.some((p) => p.id === by.id)) row.checkedBy.push(by);
+	}
+	// One source per recipe (or adder) and unit: a recipe listing the same
+	// ingredient in two groups, or added twice, reads as one amount.
+	const origins = new Map<string, typeof items>();
+	for (const it of items) {
+		const origin = it.entryId ? recipeOf.get(it.entryId) : `free:${it.addedBy?.id ?? ''}`;
+		const key = `${origin}|${unitKey(it)}`;
+		origins.set(key, [...(origins.get(key) ?? []), it]);
+	}
+	row.sources = [...origins.values()].map((group) => {
+		const [first] = group;
+		const [sum] = sumByUnit(group);
+		const notes = [...new Set(group.map((i) => i.note).filter(Boolean))];
+		return {
+			itemId: first.id,
+			amount: amountText(sum),
+			recipe: first.entryId ? (titles.get(first.entryId) ?? null) : null,
+			plan: (first.entryId && plans.get(first.entryId)) || null,
+			addedBy: first.addedBy,
+			addedByName: first.addedBy ? (names.get(first.addedBy.id) ?? null) : null,
+			note: notes.length > 0 ? notes.join(', ') : null,
+			formerMember: first.entryId === null && first.addedBy === null,
+			checked: !row.checked && group.every((i) => i.checked)
+		};
+	});
+	// An open row adds up what is still open; a done row, what was bought.
+	const counted = row.checked ? items : items.filter((i) => !i.checked);
+	row.total = counted.some((i) => i.quantity === null) ? '' : amountsText(counted);
+	row.lingering = items.some((i) => i.lingering) && items.every((i) => i.checked || i.lingering);
+	return row;
 }
 
 /**
@@ -320,31 +397,41 @@ export function stapleOrigins(list: ShoppingList, key: string): PlanRef[] {
 /** Open rows by department, in aisle order; empty departments are omitted. */
 export function groupByDepartment(
 	list: ShoppingList,
-	at: Now = now()
+	at: Now = now(),
+	from: Lookup = lookupOf(list, at)
 ): { department: Department; rows: Row[] }[] {
+	const items = groupItems(list.items, (i) => i.department);
 	return DEPARTMENTS.map((department) => ({
 		department,
-		rows: rowsOf(
-			list,
-			list.items.filter((i) => i.department === department),
-			at
-		).filter((r) => !r.checked)
+		rows: rowsOf(list, items.get(department) ?? [], at, from, made.department).filter(
+			(r) => !r.checked
+		)
 	})).filter((g) => g.rows.length > 0);
 }
 
-export function checkedRows(list: ShoppingList, at: Now = now()): Row[] {
-	return rowsOf(list, list.items, at).filter((r) => r.checked);
+export function checkedRows(
+	list: ShoppingList,
+	at: Now = now(),
+	from: Lookup = lookupOf(list, at)
+): Row[] {
+	return rowsOf(list, list.items, at, from, made.checked).filter((r) => r.checked);
 }
 
 /**
  * Every ticked item, merged by name - the recipe view's "Done", where each
  * item shows its own tick, so a half-ticked name still lists its ticked part.
  */
-export function tickedItemRows(list: ShoppingList, at: Now = now()): Row[] {
+export function tickedItemRows(
+	list: ShoppingList,
+	at: Now = now(),
+	from: Lookup = lookupOf(list, at)
+): Row[] {
 	return rowsOf(
 		list,
 		list.items.filter((i) => i.checked),
-		at
+		at,
+		from,
+		made.ticked
 	);
 }
 
@@ -354,23 +441,17 @@ export function tickedItemRows(list: ShoppingList, at: Now = now()): Row[] {
  */
 export function groupByRecipe(
 	list: ShoppingList,
-	at: Now = now()
+	at: Now = now(),
+	from: Lookup = lookupOf(list, at)
 ): { entry: ShoppingEntry | null; day: string | null; rows: Row[] }[] {
+	const items = groupItems(list.items, (i) => i.entryId);
 	const groups: { entry: ShoppingEntry | null; day: string | null; rows: Row[] }[] =
 		list.entries.map((entry) => ({
 			entry,
 			day: plannedDay(entry, at),
-			rows: rowsOf(
-				list,
-				list.items.filter((i) => i.entryId === entry.id),
-				at
-			)
+			rows: rowsOf(list, items.get(entry.id) ?? [], at, from, made.recipe)
 		}));
-	const free = rowsOf(
-		list,
-		list.items.filter((i) => i.entryId === null),
-		at
-	);
+	const free = rowsOf(list, items.get(null) ?? [], at, from, made.recipe);
 	// Every entry stays, even without items, so it can still be rescaled or removed.
 	if (free.length > 0) groups.push({ entry: null, day: null, rows: free });
 	return groups;
@@ -385,11 +466,14 @@ export function groupByRecipe(
  * numbers. A row mixing items with and without an amount shows those that exist.
  */
 export function listText(list: ShoppingList): string {
+	const items = new Map(list.items.map((i) => [i.id, i]));
+	const scaled = scaledOf(list);
 	return groupByDepartment(list)
 		.flatMap((g) => g.rows)
 		.map((row) => {
-			const open = list.items.filter((i) => row.itemIds.includes(i.id) && !i.checked);
-			const amount = amountsText(withTyped(list, open), exactText);
+			// A row's ids stand in list order, so its items do too.
+			const open = row.itemIds.flatMap((id) => items.get(id) ?? []).filter((i) => !i.checked);
+			const amount = amountsText(typedBy(scaled, open), exactText);
 			const notes = [...new Set(open.map((i) => i.note).filter(Boolean))].join(', ');
 			return textLine(amount, row.name, notes);
 		})
@@ -404,12 +488,13 @@ export function listText(list: ShoppingList): string {
  * overview card.
  */
 export function listViews(list: ShoppingList, view: ListView, at: Now = now()) {
-	const departments = groupByDepartment(list, at);
-	const doneRows = checkedRows(list, at);
+	const from = lookupOf(list, at);
+	const departments = groupByDepartment(list, at, from);
+	const doneRows = checkedRows(list, at, from);
 	return {
 		departments,
-		recipes: groupByRecipe(list, at),
-		done: view === 'department' ? doneRows : tickedItemRows(list, at),
+		recipes: groupByRecipe(list, at, from),
+		done: view === 'department' ? doneRows : tickedItemRows(list, at, from),
 		openRows: departments.reduce((n, g) => n + g.rows.length, 0),
 		doneRows: doneRows.length
 	};

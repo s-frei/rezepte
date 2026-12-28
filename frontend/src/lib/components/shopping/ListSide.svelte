@@ -9,7 +9,7 @@
 	import type { EntryLink, ShoppingEntry, ShoppingList } from '#lib/api/shopping.js';
 	import DotLine from '#lib/components/ui/DotLine.svelte';
 	import { formatServings } from '#lib/recipe/format.js';
-	import { plannedDay } from '#lib/shopping/rows.js';
+	import { itemCounts, plannedDay } from '#lib/shopping/rows.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import RecipeThumb, { coverOf } from '#lib/components/recipe/RecipeThumb.svelte';
@@ -40,9 +40,10 @@
 	);
 
 	/** "4 servings · 9 ingredients", with those of the recipes it links; none left, only the servings. */
+	const counts = $derived(itemCounts(list.items));
 	function facts(entry: ShoppingEntry): string[] {
-		const ids = [entry.id, ...entry.links.map((l) => l.entryId)];
-		const count = list.items.filter((i) => i.entryId && ids.includes(i.entryId)).length;
+		const ids = new Set([entry.id, ...entry.links.flatMap((l) => l.entryId ?? [])]);
+		const count = [...ids].reduce((sum, id) => sum + (counts.get(id) ?? 0), 0);
 		const items = count === 1 ? m.list_entry_items_one() : m.list_entry_items({ count });
 		return [formatServings(entry.servings), ...(count > 0 ? [items] : [])];
 	}

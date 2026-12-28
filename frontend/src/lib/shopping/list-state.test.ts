@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { READ_LIMIT_MS } from '#lib/abort.js';
 import { ApiError } from '#lib/api/client.js';
 import { getShoppingList, setItemsChecked, type ShoppingList } from '#lib/api/shopping.js';
 import { LINGER_MS, ListState } from './list-state.svelte';
@@ -37,6 +38,88 @@ describe('ListState', () => {
 		await refreshing;
 		await done;
 		expect(state.list.items[0].checked).toBe(true);
+	});
+
+	// Another member ticks five rows while the first read is still on its way.
+	it('reads once at a time, and once more only for what the answer lacks', async () => {
+		const at = (revision: number) => ({ ...make(), revision });
+		const first = deferred<ShoppingList>();
+		get.mockReturnValueOnce(first.promise).mockResolvedValue(at(5));
+		const state = new ListState(make(), vi.fn());
+		const read = state.follow(1);
+		for (let revision = 2; revision <= 5; revision++) void state.follow(revision);
+		expect(get).toHaveBeenCalledTimes(1);
+		// The answer left before the last three ticks: one more read brings them.
+		first.resolve(at(2));
+		await read;
+		expect(get).toHaveBeenCalledTimes(2);
+		expect(state.list.revision).toBe(5);
+
+		// An answer that has all that was announced is the last read.
+		const whole = deferred<ShoppingList>();
+		get.mockReturnValueOnce(whole.promise);
+		const reading = state.follow(6);
+		void state.follow(7);
+		whole.resolve(at(7));
+		await reading;
+		expect(get).toHaveBeenCalledTimes(3);
+	});
+
+	// A phone changes networks in the shop: the read under way never answers.
+	it('waits for a read that hangs only so long, and still takes its late answer', async () => {
+		vi.useFakeTimers();
+		try {
+			const at = (revision: number) => ({ ...make(), revision });
+			const hung = deferred<ShoppingList>();
+			get.mockReturnValueOnce(hung.promise).mockResolvedValueOnce(at(9));
+			const state = new ListState(make(), vi.fn());
+			void state.follow(2);
+			void state.follow(9);
+			expect(get).toHaveBeenCalledTimes(1);
+			await vi.advanceTimersByTimeAsync(READ_LIMIT_MS);
+			expect(get).toHaveBeenCalledTimes(2);
+			expect(state.list.revision).toBe(9);
+
+			// Older than what shows now, then newer.
+			hung.resolve(at(2));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(state.list.revision).toBe(9);
+			const slow = deferred<ShoppingList>();
+			get.mockReturnValueOnce(slow.promise);
+			void state.follow(10);
+			await vi.advanceTimersByTimeAsync(READ_LIMIT_MS + 1);
+			const [row] = state.list.items;
+			slow.resolve(at(10));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(state.list.revision).toBe(10);
+			// Late or not, an answer keeps the rows it leaves as they were.
+			expect(state.list.items[0]).toBe(row);
+			expect(get).toHaveBeenCalledTimes(3);
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("does not make the next list wait for the last one's read", async () => {
+		const hung = deferred<ShoppingList>();
+		const next = { ...make(false, 'l2'), revision: 4 };
+		get.mockReturnValueOnce(hung.promise).mockResolvedValue(next);
+		const state = new ListState(make(), vi.fn());
+		const old = state.follow(2);
+		state.load(make(false, 'l2'));
+		await state.follow(4);
+		expect(state.list.revision).toBe(4);
+
+		// The old read ends beside a new one, and neither repeats nor ends it.
+		const running = deferred<ShoppingList>();
+		get.mockReturnValueOnce(running.promise);
+		void state.follow(5);
+		hung.resolve({ ...make(), revision: 9 });
+		await old;
+		void state.follow(5);
+		expect(get).toHaveBeenCalledTimes(3);
+		expect(state.list).toEqual(next);
 	});
 
 	it('apply keeps only the newest answer', async () => {
@@ -186,5 +269,42 @@ describe('ListState live', () => {
 		expect(state.shown.items.map((i) => i.id)).toEqual(['f1']);
 		state.hidden = ['i1'];
 		expect(state.shown.entries.map((e) => e.id)).toEqual(['e1']);
+	});
+
+	it('lingers what a refetch ticked and shows hidden items again, without a search per item', async () => {
+		const many = (checked: boolean) =>
+			({
+				...make(),
+				items: Array.from({ length: 60 }, (_, i) => ({ id: `i${i}`, checked }))
+			}) as unknown as ShoppingList;
+		const state = new ListState(many(false), vi.fn());
+		const ids = state.list.items.map((i) => i.id);
+		state.hidden = ids;
+		get.mockResolvedValue(many(true));
+		const includes = vi.spyOn(Array.prototype, 'includes');
+		await state.refresh();
+		state.unhide(ids.slice(1));
+		const shown = state.shown.items;
+		const searched = includes.mock.contexts.filter((list) => (list as unknown[]).length >= 60);
+		includes.mockRestore();
+		expect(searched).toHaveLength(0);
+		expect(state.hidden).toEqual(['i0']);
+		expect(state.lingering).toEqual(ids);
+		expect(shown).toHaveLength(59);
+		expect(shown.every((i) => i.lingering && !i.checked)).toBe(true);
+	});
+
+	it('a refresh keeps the items it leaves as they were', async () => {
+		const two = (checked: boolean) => ({
+			...make(checked),
+			items: [...make(checked).items, ...make().items.map((i) => ({ ...i, id: 'i2' }))]
+		});
+		const state = new ListState(two(false), vi.fn());
+		const [ticked, other] = state.list.items;
+		get.mockResolvedValue(two(true));
+		await state.refresh();
+		expect(state.list).toEqual(two(true));
+		expect(state.list.items[0]).not.toBe(ticked);
+		expect(state.list.items[1]).toBe(other);
 	});
 });

@@ -40,7 +40,12 @@ An open shopping list or meal plan refreshes when another person, device or plan
 
 **A stream the server ended leads the page away.** When the source closes for good, `follow` fires once. The refetch meets the same 404 and the page's `onfail` shows it gone (`failList` with `list_gone` for a list, `plan_gone` for a plan).
 
+**`LiveState` holds its value in `$state.raw` and every change replaces it whole.** An optimistic step assigns a changed copy (`ListState.toggle`, `WeekView`'s moves); a field written into the value would not reach the page. A deep `$state` put a proxy trap under every field read, which doubled the function calls of a tick on a long list. No unit test tells the two apart: Vitest compiles runes for the server, where `$state` is a plain field.
+
+
 **`LiveState` owns the race rules, and `ListState` and `PlanState` extend it.** `connect` ties it to the page: every later load replaces the value, and only a new id reopens the stream. `follow` refetches unless the page shows that revision. `refresh` passes only a 404 or a lost session to `onfail`; other failures pass quietly, since the next event retries. `ListState` (`frontend/src/lib/shopping/list-state.svelte.ts`) adds ticking and lets another device's ticks linger for `LINGER_MS` before the row moves to Done; `PlanState` keys by plan and week. A removal waiting behind its undo toast sits in `ListState.hidden`, which `shown` leaves out whatever a refetch brings ([Deleting](/architecture/design-save-cancel-delete#deleting)).
+
+**One read runs at a time** (`LiveState.refresh`). An event that arrives meanwhile starts none, and one more follows only when the answer is older than it announced. A read that hangs, as when a phone changes networks, holds the next one up for `READ_LIMIT_MS` at most (`withinLimit` in `lib/abort.ts`), and another list, plan or week not at all. A late answer still counts if it is newer.
 
 ### Out-of-order answers
 

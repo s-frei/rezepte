@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+	dayLabel,
 	dayNames,
 	aroundToday,
 	dayRange,
@@ -13,6 +14,7 @@ import {
 	weekDays,
 	weekFromNow,
 	spanLabel,
+	stampDate,
 	weekRange,
 	windowFromNow
 } from './week';
@@ -126,6 +128,23 @@ describe('dayNames', () => {
 			number: '20',
 			full: 'Friday, November 20'
 		});
+	});
+
+	// A shopping list names a day per planned entry on every tick: a formatter
+	// built per call made a tick on a long list take a second.
+	it('builds no formatter for a day it has the words for', () => {
+		const words = () =>
+			weekDays('2026-11-16').map((day) => [
+				dayNames(day, 'de'),
+				dayLabel(day, 'en'),
+				dayRange('2026-11-16', day, 'de', 'short'),
+				stampDate(day)
+			]);
+		const first = words();
+		const built = vi.spyOn(Intl, 'DateTimeFormat');
+		expect(words()).toEqual(first);
+		expect(built).not.toHaveBeenCalled();
+		built.mockRestore();
 	});
 });
 
