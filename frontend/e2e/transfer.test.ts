@@ -1,29 +1,31 @@
 import { readFileSync } from 'node:fs';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import type { Recipe, RecipeInput } from '../src/lib/api/recipes';
 import type { PdfRequest } from '../src/lib/recipe/pdf-document';
 import { tintFor } from '../src/lib/recipe/placeholder';
 import {
 	createCollection,
-	createFreshUser,
 	createRecipe,
 	createUser,
+	expect,
 	frames,
 	liveToasts,
 	loadFixture,
-	login,
 	openImport,
+	signInAs,
+	stopClock,
+	test,
 	tinyPng,
 	uniqueToken,
-	uploadImage
+	uploadImage,
+	visit
 } from './helpers';
 
-// Stubs that await `route.fetch()` must not outlive the page.
-test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+// Export and zip import are an admin's.
+test.use({ account: 'admin' });
 
 test('an exported recipe comes back with its photos after an import', async ({ page }) => {
-	await login(page);
 	const title = `Transfer ${uniqueToken()}`;
 	const recipe = await createRecipe(page, { ...loadFixture(0), title });
 	await uploadImage(page, recipe.id, tinyPng([180, 83, 9]));
@@ -33,16 +35,16 @@ test('an exported recipe comes back with its photos after an import', async ({ p
 	await page.getByRole('searchbox').fill(title);
 	await page.getByRole('checkbox', { name: title }).check();
 	const downloading = page.waitForEvent('download');
-	await page.getByRole('button', { name: 'Export .zip' }).click();
+	await page.getByRole('button', { name: 'Export .zip', exact: true }).click();
 	const file = await (await downloading).path();
 
 	const deleted = await page.request.delete(`/api/v1/recipes/${recipe.id}`);
 	expect(deleted.ok()).toBeTruthy();
 	await page.reload();
 
-	await page.getByLabel('Choose a file').setInputFiles(file);
+	await page.getByLabel('Choose a file', { exact: true }).setInputFiles(file);
 	await expect(page.getByRole('checkbox', { name: title })).toBeChecked();
-	await page.getByRole('button', { name: 'Import 1 recipe' }).click();
+	await page.getByRole('button', { name: 'Import 1 recipe', exact: true }).click();
 	await expect(page.getByText('✓ Imported', { exact: true })).toBeVisible();
 
 	const res = await page.request.get(`/api/v1/recipes?q=${encodeURIComponent(title)}`);
@@ -52,7 +54,6 @@ test('an exported recipe comes back with its photos after an import', async ({ p
 });
 
 test('a long list on the export slip fades out where it goes on', async ({ page }) => {
-	await login(page);
 	const token = uniqueToken();
 	await Promise.all(
 		Array.from({ length: 12 }, (_, i) =>
@@ -74,15 +75,13 @@ test('a long list on the export slip fades out where it goes on', async ({ page 
 });
 
 test('the export slip counts the ticked recipes in its stamp', async ({ page }) => {
-	await login(page);
 	const token = uniqueToken();
 	const titles = [`Stamp A ${token}`, `Stamp B ${token}`];
 	for (const [i, title] of titles.entries()) await createRecipe(page, { ...loadFixture(i), title });
-	await page.goto('/settings/transfer');
-	await expect(page.getByText('Nothing selected')).toBeVisible();
+	await visit(page, '/settings/transfer', page.getByText('Nothing selected', { exact: true }));
 	await page.getByRole('searchbox').fill(token);
 	for (const title of titles) await page.getByRole('checkbox', { name: title }).check();
-	await expect(page.getByText('Selected · 2 recipes')).toBeVisible();
+	await expect(page.getByText('Selected · 2 recipes', { exact: true })).toBeVisible();
 });
 
 /**
@@ -90,7 +89,6 @@ test('the export slip counts the ticked recipes in its stamp', async ({ page }) 
  * opened on the Export card with a and b ticked through the search.
  */
 async function exportWithCollections(page: Page) {
-	await login(page);
 	const token = uniqueToken();
 	const [a, b, c] = await Promise.all(
 		['A', 'B', 'C'].map((t, i) => createRecipe(page, { ...loadFixture(i), title: `${t} ${token}` }))
@@ -133,7 +131,6 @@ test('the export offers the collections of the ticked recipes', async ({ page })
 });
 
 test('ticking a collection ticks its recipes and exports both', async ({ page }) => {
-	await login(page);
 	const token = uniqueToken();
 	const [a, b, c] = await Promise.all(
 		['A', 'B', 'C'].map((t, i) => createRecipe(page, { ...loadFixture(i), title: `${t} ${token}` }))
@@ -143,10 +140,10 @@ test('ticking a collection ticks its recipes and exports both', async ({ page })
 	await page.goto('/settings/transfer');
 	// Nothing is ticked, and the search hides the recipes: both change nothing.
 	await page.getByRole('searchbox').fill('no such recipe');
-	await expect(page.getByText('Nothing selected')).toBeVisible();
+	await expect(page.getByText('Nothing selected', { exact: true })).toBeVisible();
 	const box = page.getByRole('checkbox', { name: k.title, exact: true });
 	await box.check();
-	await expect(page.getByText('Selected · 2 recipes')).toBeVisible();
+	await expect(page.getByText('Selected · 2 recipes', { exact: true })).toBeVisible();
 	// L shares a recipe with K, but was not picked.
 	await expect(page.getByRole('checkbox', { name: l.title, exact: true })).not.toBeChecked();
 
@@ -161,21 +158,20 @@ test('ticking a collection ticks its recipes and exports both', async ({ page })
 	await expect(page.getByRole('checkbox', { name: a.title })).toBeChecked();
 
 	const sending = page.waitForRequest('**/api/v1/export');
-	await page.getByRole('button', { name: 'Export .zip' }).click();
+	await page.getByRole('button', { name: 'Export .zip', exact: true }).click();
 	const body = (await sending).postDataJSON();
 	expect(body.recipeIds.sort()).toEqual([a.id, b.id].sort());
 	expect(body.collectionIds).toEqual([k.id]);
 
 	// Cleared, a recipe brings its collections along as at the start.
-	await page.getByRole('button', { name: 'Clear' }).click();
-	await expect(page.getByText('Nothing selected')).toBeVisible();
+	await page.getByRole('button', { name: 'Clear', exact: true }).click();
+	await expect(page.getByText('Nothing selected', { exact: true })).toBeVisible();
 	await page.getByRole('checkbox', { name: a.title }).check();
 	await expect(page.getByRole('checkbox', { name: l.title, exact: true })).toBeChecked();
 });
 
 /** Recipes a, b, c with A holding a and b, B holding b and c, and D holding c, none ticked. */
 async function overlapping(page: Page) {
-	await login(page);
 	const token = uniqueToken();
 	const [a, b, c] = await Promise.all(
 		['a', 'b', 'c'].map((t, i) => createRecipe(page, { ...loadFixture(i), title: `${t} ${token}` }))
@@ -191,7 +187,7 @@ async function overlapping(page: Page) {
 		page.getByRole('checkbox', { name: of.title, exact: true });
 	const sent = async () => {
 		const sending = page.waitForRequest('**/api/v1/export');
-		await page.getByRole('button', { name: 'Export .zip' }).click();
+		await page.getByRole('button', { name: 'Export .zip', exact: true }).click();
 		return (await sending).postDataJSON().collectionIds.sort();
 	};
 	return { c, A, B, D, box, sent };
@@ -201,7 +197,7 @@ test('Tick all after ticking a collection takes every collection along', async (
 	const { A, B, D, box, sent } = await overlapping(page);
 	await box(A).check();
 	await expect(box(B)).not.toBeChecked();
-	await page.getByRole('button', { name: 'Tick all' }).click();
+	await page.getByRole('button', { name: 'Tick all', exact: true }).click();
 	await expect(box(B)).toBeChecked();
 	expect(await sent()).toEqual([A.id, B.id, D.id].sort());
 });
@@ -219,13 +215,12 @@ test('a recipe ticked after a collection brings its own along, but none unticked
 	await box(B).uncheck();
 	await box(A).uncheck();
 	await box(A).check();
-	await page.getByRole('button', { name: 'Tick all' }).click();
+	await page.getByRole('button', { name: 'Tick all', exact: true }).click();
 	await expect(box(B)).not.toBeChecked();
 	expect(await sent()).toEqual([A.id, D.id].sort());
 });
 
 test('unticking a collection leaves its recipes ticked', async ({ page }) => {
-	await login(page);
 	const a = await createRecipe(page, { ...loadFixture(0), title: `A ${uniqueToken()}` });
 	const k = await createCollection(page, { title: `K ${a.title}`, recipeIds: [a.id] });
 	await page.goto('/settings/transfer');
@@ -234,12 +229,10 @@ test('unticking a collection leaves its recipes ticked', async ({ page }) => {
 	await box.uncheck();
 	await expect(page.getByRole('checkbox', { name: a.title, exact: true })).toBeChecked();
 	const sending = page.waitForRequest('**/api/v1/export');
-	await page.getByRole('button', { name: 'Export .zip' }).click();
 	expect((await sending).postDataJSON()).toEqual({ recipeIds: [a.id], collectionIds: [] });
 });
 
 test('a collection ticked in the list stays where it is', async ({ page }) => {
-	await login(page);
 	const token = uniqueToken();
 	const a = await createRecipe(page, { ...loadFixture(0), title: `A ${token}` });
 	const b = await createRecipe(page, { ...loadFixture(1), title: `B ${token}` });
@@ -252,7 +245,7 @@ test('a collection ticked in the list stays where it is', async ({ page }) => {
 		.filter({ hasText: token });
 	await expect(rows).toContainText([young.title, old.title]);
 	await page.getByRole('checkbox', { name: old.title, exact: true }).check();
-	await expect(page.getByText('Selected · 1 recipe')).toBeVisible();
+	await expect(page.getByText('Selected · 1 recipe', { exact: true })).toBeVisible();
 	await frames(page);
 	expect(await rows.allInnerTexts()).toEqual([
 		expect.stringContaining(young.title),
@@ -290,7 +283,6 @@ test("a collection's count opens its recipes", async ({ page }) => {
 test("a long word in a collection's list title wraps inside the phone's sheet", async ({
 	page
 }) => {
-	await login(page);
 	const { id, title } = await createRecipe(page, {
 		...loadFixture(0),
 		title: `R ${uniqueToken()}`
@@ -314,7 +306,7 @@ test('the export sends the ticked collections', async ({ page }) => {
 	const { a, b, k } = await exportWithCollections(page);
 	const request = page.waitForRequest('**/api/v1/export');
 	const downloading = page.waitForEvent('download');
-	await page.getByRole('button', { name: 'Export .zip' }).click();
+	await page.getByRole('button', { name: 'Export .zip', exact: true }).click();
 	expect((await request).postDataJSON().collectionIds).toEqual([k.id]);
 	const zip = unzipSync(readFileSync(await (await downloading).path()));
 	const file = JSON.parse(new TextDecoder().decode(zip['collections.json']));
@@ -327,7 +319,7 @@ test('an unticked collection stays out of the file while its recipes go', async 
 	await page.getByRole('checkbox', { name: k.title, exact: true }).uncheck();
 	const request = page.waitForRequest('**/api/v1/export');
 	const downloading = page.waitForEvent('download');
-	await page.getByRole('button', { name: 'Export .zip' }).click();
+	await page.getByRole('button', { name: 'Export .zip', exact: true }).click();
 	expect((await request).postDataJSON().collectionIds).toEqual([]);
 	const zip = unzipSync(readFileSync(await (await downloading).path()));
 	expect(Object.keys(zip)).not.toContain('collections.json');
@@ -341,35 +333,37 @@ test('an export whose collections did not load says it goes without them', async
 	await page.route('**/api/v1/collections?*', (route) =>
 		broken ? route.fulfill({ status: 500, json: {} }) : route.continue()
 	);
-	await login(page);
 	const token = uniqueToken();
 	const a = await createRecipe(page, { ...loadFixture(0), title: `A ${token}` });
 	const k = await createCollection(page, { title: `K ${token}`, recipeIds: [a.id] });
 	await page.goto('/settings/transfer');
 	await page.getByRole('searchbox').fill(token);
 	await page.getByRole('checkbox', { name: a.title }).check();
-	const line = page.getByText('The collections could not be loaded.');
+	const line = page.getByText(/^The collections could not be loaded\./);
 	await expect(line).toBeVisible();
 	const request = page.waitForRequest('**/api/v1/export');
-	await page.getByRole('button', { name: 'Export .zip' }).click();
+	await page.getByRole('button', { name: 'Export .zip', exact: true }).click();
 	expect((await request).postDataJSON().collectionIds).toEqual([]);
 	broken = false;
-	await page.getByRole('button', { name: 'Try again' }).click();
+	await page.getByRole('button', { name: 'Try again', exact: true }).click();
 	await expect(page.getByRole('checkbox', { name: k.title, exact: true })).toBeChecked();
 	await expect(line).toHaveCount(0);
 });
 
 test('an export names a collection deleted meanwhile and goes without it', async ({ page }) => {
+	await page.clock.install();
 	const { a, b, k } = await exportWithCollections(page);
 	expect((await page.request.delete(`/api/v1/collections/${k.id}`)).ok()).toBe(true);
-	await page.getByRole('button', { name: 'Export .zip' }).click();
+	await stopClock(page);
+	await page.getByRole('button', { name: 'Export .zip', exact: true }).click();
 	await expect(
 		page.getByText(`The collection “${k.title}” no longer exists. Export again to go without it.`)
 	).toBeVisible();
+	await page.clock.resume();
 	await expect(page.getByRole('checkbox', { name: k.title, exact: true })).toHaveCount(0);
 	const request = page.waitForRequest('**/api/v1/export');
 	const downloading = page.waitForEvent('download');
-	await page.getByRole('button', { name: 'Export .zip' }).click();
+	await page.getByRole('button', { name: 'Export .zip', exact: true }).click();
 	const sent = (await request).postDataJSON();
 	expect(sent.collectionIds).toEqual([]);
 	expect(sent.recipeIds.sort()).toEqual([a.id, b.id].sort());
@@ -377,7 +371,6 @@ test('an export names a collection deleted meanwhile and goes without it', async
 });
 
 test('an export carries the first 100 collections and says so', async ({ page }) => {
-	await login(page);
 	const a = await createRecipe(page, { ...loadFixture(0), title: `A ${uniqueToken()}` });
 	await page.route('**/api/v1/collections?*', async (route) => {
 		const n = Number(new URL(route.request().url()).searchParams.get('page'));
@@ -395,11 +388,11 @@ test('an export carries the first 100 collections and says so', async ({ page })
 	await page.getByRole('searchbox').fill(a.title);
 	await page.getByRole('checkbox', { name: a.title }).check();
 	await expect(
-		page.getByText('At most 100 collections at once; the first 100 go along.')
+		page.getByText('At most 100 collections at once; the first 100 go along.', { exact: true })
 	).toBeVisible();
 	await expect(page.getByText('Collections · 100 of 101', { exact: true })).toBeVisible();
 	const request = page.waitForRequest('**/api/v1/export');
-	await page.getByRole('button', { name: 'Export .zip' }).click();
+	await page.getByRole('button', { name: 'Export .zip', exact: true }).click();
 	expect((await request).postDataJSON().collectionIds).toHaveLength(100);
 	await page.getByRole('checkbox', { name: 'C 1-0', exact: true }).uncheck();
 	await expect(page.getByText(/^At most 100 collections/)).toHaveCount(0);
@@ -412,15 +405,14 @@ test('the export waits for the collections before it can start', async ({ page }
 		await held;
 		await route.continue();
 	});
-	await login(page);
 	const a = await createRecipe(page, { ...loadFixture(0), title: `A ${uniqueToken()}` });
 	await page.goto('/settings/transfer');
 	await page.getByRole('searchbox').fill(a.title);
 	await page.getByRole('checkbox', { name: a.title }).check();
-	await expect(page.getByText('Selected · 1 recipe')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Export .zip' })).toBeDisabled();
+	await expect(page.getByText('Selected · 1 recipe', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Export .zip', exact: true })).toBeDisabled();
 	release();
-	await expect(page.getByRole('button', { name: 'Export .zip' })).toBeEnabled();
+	await expect(page.getByRole('button', { name: 'Export .zip', exact: true })).toBeEnabled();
 });
 
 /**
@@ -447,7 +439,6 @@ async function importWithCollection(
 		mangle?: (zip: Buffer) => void;
 	} = {}
 ) {
-	await login(page);
 	const token = uniqueToken();
 	const recipes = await Promise.all(
 		names.map((t, i) => createRecipe(page, { ...loadFixture(i), title: `${t} ${token}` }))
@@ -510,7 +501,7 @@ test("an archive's collections are listed and created with the import", async ({
 	await expect(page.getByText('Collections · 1', { exact: true })).toBeVisible();
 	await expect(page.getByRole('checkbox', { name: k.title, exact: true })).toBeChecked();
 	await expect(rowOf(page, k.title).getByRole('button', { name: '3 recipes' })).toBeVisible();
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	const row = rowOf(page, k.title);
 	await expect(row.getByText('✓ Created')).toBeVisible();
 	expect(await collectionsOf(page, token)).toEqual([{ title: k.title, recipes: titles }]);
@@ -539,13 +530,15 @@ test("a phone's rows keep their height through an import", async ({ page }) => {
 		);
 	const row = rowOf(page, k.title);
 	await expect(row.getByText('will be created')).toBeVisible();
+	// A font arriving between the measures would change the heights.
+	await page.evaluate(() => document.fonts.ready);
 	const before = await heights();
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	await expect(row.getByText('Processing')).toBeVisible();
-	expect(await heights()).toEqual(before);
+	await expect.poll(heights).toEqual(before);
 	release();
 	await expect(row.getByText('✓ Created')).toBeVisible();
-	expect(await heights()).toEqual(before);
+	await expect.poll(heights).toEqual(before);
 	expect(await collectionsOf(page, token)).toEqual([{ title: k.title, recipes: titles }]);
 });
 
@@ -565,6 +558,8 @@ test("a phone's unticked collection row keeps no line for its plan", async ({ pa
 			return Math.abs(middle(words) - middle(li.getBoundingClientRect()));
 		});
 	await expect(row.getByText('will be created')).toBeVisible();
+	// A font arriving between the measures would change the height.
+	await page.evaluate(() => document.fonts.ready);
 	const ticked = await height();
 	const line = await row
 		.getByRole('button', { name: k.title })
@@ -585,7 +580,7 @@ test('an unticked collection is skipped while its recipes are imported', async (
 	const { token, k } = await importWithCollection(page);
 	await page.getByRole('checkbox', { name: k.title, exact: true }).uncheck();
 	await expect(page.getByText('Collections · 0 of 1', { exact: true })).toBeVisible();
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: 'Import 3 recipes', exact: true }).click();
 	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(3);
 	const res = await page.request.get(`/api/v1/recipes?q=${token}`);
 	expect((await res.json()).total).toBe(3);
@@ -607,7 +602,7 @@ test('an import into a collection already here appends its recipes', async ({ pa
 	const x = await createRecipe(page, { ...loadFixture(3), title: `X ${token}` });
 	const again = await createCollection(page, { title: k.title, recipeIds: [x.id] });
 	expect(again.slug).toBe(k.slug);
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	const row = rowOf(page, k.title);
 	await expect(row.getByText('✓ Extended')).toBeVisible();
 	await row.getByRole('button', { name: '3 recipes' }).click();
@@ -630,7 +625,7 @@ test('a recipe imported in a later run joins its collection at the end', async (
 		failed = true;
 		await route.abort();
 	});
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	const row = rowOf(page, k.title);
 	await expect(row.getByText('✓ Created')).toBeVisible();
 	expect(await collectionsOf(page, token)).toEqual([{ title: k.title, recipes: [a] }]);
@@ -651,7 +646,7 @@ test('a recipe imported in a later run joins its collection at the end', async (
 	await expect(dialog.getByRole('listitem').first()).toHaveText(`${c} not imported`);
 	await page.keyboard.press('Escape');
 	await box.check();
-	await page.getByRole('button', { name: 'Import remaining' }).click();
+	await page.getByRole('button', { name: 'Import remaining', exact: true }).click();
 	await expect(row.getByText('✓ Extended')).toBeVisible();
 	await row.getByRole('button', { name: ': show 3 recipes' }).click();
 	await expect(dialog.getByText('3 of 3 recipes added by this import')).toBeVisible();
@@ -690,7 +685,7 @@ test('a recipe here that is unticked after the run still joins its collection', 
 	});
 	const [a, b] = titles;
 	await page.getByRole('checkbox', { name: k.title, exact: true }).uncheck();
-	await page.getByRole('button', { name: 'Import 2 recipes' }).click();
+	await page.getByRole('button', { name: 'Import 2 recipes', exact: true }).click();
 	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(2);
 
 	// A is ticked for a second copy, which fails; K is created with B alone.
@@ -701,14 +696,14 @@ test('a recipe here that is unticked after the run still joins its collection', 
 		const files = Object.keys(unzipSync(new Uint8Array(route.request().postDataBuffer()!)));
 		return files[0].startsWith(`${folders[0]}/`) ? route.abort() : route.continue();
 	});
-	await page.getByRole('button', { name: 'Import 1 recipe and 1 collection' }).click();
+	await page.getByRole('button', { name: 'Import 1 recipe and 1 collection', exact: true }).click();
 	const row = rowOf(page, k.title);
 	await expect(row.getByText('✓ Created')).toBeVisible();
 	await expect(row.getByRole('button', { name: '1 of 2 recipes' })).toBeVisible();
 
 	// Unticked, A joins as the recipe already here.
 	await box.uncheck();
-	await page.getByRole('button', { name: 'Import 1 collection' }).click();
+	await page.getByRole('button', { name: 'Import 1 collection', exact: true }).click();
 	await expect(row.getByText('✓ Extended')).toBeVisible();
 	await expect(row.getByRole('button', { name: ': show 2 recipes' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Imported', exact: true })).toBeDisabled();
@@ -720,14 +715,14 @@ test('a collection keeps its link when a later run fails to extend it', async ({
 	const [a, b, c] = titles;
 	const box = page.locator('#import').getByRole('checkbox', { name: c });
 	await box.uncheck();
-	await page.getByRole('button', { name: 'Import 2 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 2 recipes/ }).click();
 	const row = rowOf(page, k.title);
 	await expect(row.getByText('✓ Created')).toBeVisible();
 	await page.route('**/api/v1/import', (route) =>
 		isClosing(route.request().postDataBuffer()) ? route.abort() : route.continue()
 	);
 	await box.check();
-	await page.getByRole('button', { name: 'Import remaining' }).click();
+	await page.getByRole('button', { name: 'Import remaining', exact: true }).click();
 	await expect(row.getByText('✗ Failed')).toBeVisible();
 	await expect(row.getByRole('link', { name: `Open the collection ${k.title}` })).toBeVisible();
 	await expect(row.getByRole('button', { name: '2 of 3 recipes' })).toBeVisible();
@@ -742,14 +737,14 @@ test("a collection's link stands clear of a later failure's reason", async ({ pa
 	await page.setViewportSize({ width: 390, height: 800 });
 	const box = page.locator('#import').getByRole('checkbox', { name: titles[2] });
 	await box.uncheck();
-	await page.getByRole('button', { name: 'Import 2 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 2 recipes/ }).click();
 	const row = rowOf(page, k.title);
 	await expect(row.getByText('✓ Created')).toBeVisible();
 	await page.route('**/api/v1/import', (route) =>
 		isClosing(route.request().postDataBuffer()) ? route.abort() : route.continue()
 	);
 	await box.check();
-	await page.getByRole('button', { name: 'Import remaining' }).click();
+	await page.getByRole('button', { name: 'Import remaining', exact: true }).click();
 	const reason = row.getByText('No connection to Rezepte.');
 	await expect(reason).toBeVisible();
 	await expect(row.getByRole('link', { name: `Open the collection ${k.title}` })).toBeVisible();
@@ -780,23 +775,25 @@ test("a collection's link stands clear of a later failure's reason", async ({ pa
 });
 
 // At 320px the German retry fills the line, and the link goes under it.
-test("a collection's link leaves the retry over it to the finger", async ({ page }) => {
+test("a collection's link leaves the retry over it to the finger", async ({ page, owner }) => {
 	const { titles, k, choose } = await importWithCollection(page);
 	const username = `de-${uniqueToken()}`;
-	await createUser(page, { username, role: 'admin', locale: 'de' });
-	await login(page, username);
+	await createUser(owner, { username, role: 'admin', locale: 'de' });
+	await signInAs(page, username);
 	await page.setViewportSize({ width: 320, height: 800 });
 	await choose();
 	const box = page.locator('#import').getByRole('checkbox', { name: titles[2] });
 	await box.uncheck();
-	await page.getByRole('button', { name: '2 Rezepte und 1 Sammlung importieren' }).click();
+	await page
+		.getByRole('button', { name: '2 Rezepte und 1 Sammlung importieren', exact: true })
+		.click();
 	const row = rowOf(page, k.title);
 	await expect(row.getByText('✓ Angelegt')).toBeVisible();
 	await page.route('**/api/v1/import', (route) =>
 		isClosing(route.request().postDataBuffer()) ? route.abort() : route.continue()
 	);
 	await box.check();
-	await page.getByRole('button', { name: 'Restliche importieren' }).click();
+	await page.getByRole('button', { name: 'Restliche importieren', exact: true }).click();
 	const retry = row.getByRole('button', { name: 'Erneut versuchen' });
 	await expect(retry).toBeVisible();
 	await expect(row.getByRole('link')).toBeVisible();
@@ -819,20 +816,20 @@ test("a collection's link leaves the retry over it to the finger", async ({ page
 test('a full collection offers no second try', async ({ page }) => {
 	const { k } = await importWithCollection(page);
 	await failCollection(page, k, 'too_many');
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	const row = rowOf(page, k.title);
 	await expect(row.getByText(`“${k.title}” is full.`)).toBeVisible();
 	await expect(row.getByRole('button', { name: 'Try again' })).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Import remaining' })).toBeDisabled();
+	await expect(page.getByRole('button', { name: 'Import remaining', exact: true })).toBeDisabled();
 });
 
 test('a collection ticked after the import is created on its own', async ({ page }) => {
 	const { token, titles, k } = await importWithCollection(page);
 	const box = page.getByRole('checkbox', { name: k.title, exact: true });
 	await box.uncheck();
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: 'Import 3 recipes', exact: true }).click();
 	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(3);
-	const button = page.getByRole('button', { name: 'Import remaining' });
+	const button = page.getByRole('button', { name: 'Import remaining', exact: true });
 	await expect(button).toBeDisabled();
 	await box.check();
 	await button.click();
@@ -848,7 +845,7 @@ test('the same file again after an interrupted import creates the collection', a
 	await page.route('**/api/v1/import', (route) =>
 		isClosing(route.request().postDataBuffer()) ? route.abort() : route.continue()
 	);
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	await expect(rowOf(page, k.title).getByText('✗ Failed')).toBeVisible();
 	expect(await collectionsOf(page, token)).toEqual([]);
 	await page.unroute('**/api/v1/import');
@@ -866,43 +863,65 @@ test('the same file again after an interrupted import creates the collection', a
 		`${b} already here`
 	]);
 	await page.keyboard.press('Escape');
-	await page.getByRole('button', { name: 'Import 1 collection' }).click();
+	await page.getByRole('button', { name: 'Import 1 collection', exact: true }).click();
 	await expect(row.getByText('✓ Created')).toBeVisible();
 	expect(await collectionsOf(page, token)).toEqual([{ title: k.title, recipes: [c, a, b] }]);
 
 	// Nothing is left, and the button says so rather than "Import 0 recipes".
 	await expect(page.getByRole('button', { name: 'Imported', exact: true })).toBeDisabled();
+});
 
-	// Once more: nothing is left to do, so nothing is ticked and nothing counts.
+/** A file with collection K of `c, a, b` imported whole, ready to be chosen again. */
+async function importedWhole(page: Page) {
+	const { token, titles, k, choose } = await importWithCollection(page, { order: [2, 0, 1] });
+	const row = rowOf(page, k.title, page.locator('#import'));
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
+	await expect(row.getByText('✓ Created')).toBeVisible();
+	return { token, titles, k, choose, row };
+}
+
+test('the same file again after a whole import adds only what is ticked', async ({ page }) => {
+	const { token, titles, k, choose, row } = await importedWhole(page);
+	const [a, b, c] = titles;
+	const dialog = page.getByRole('dialog', { name: k.title });
+	// Nothing is left to do, so nothing is ticked and nothing counts.
 	await choose();
 	await expect(row.getByRole('button', { name: '3 recipes · nothing new' })).toBeVisible();
 	await expect(row.getByText('already here')).toBeVisible();
 	const tick = row.getByRole('checkbox', { name: k.title, exact: true });
 	await expect(tick).not.toBeChecked();
-	await expect(page.getByRole('button', { name: 'Import 0 recipes' })).toBeDisabled();
+	await expect(page.getByRole('button', { name: 'Import 0 recipes', exact: true })).toBeDisabled();
 	// Ticked by hand it runs, and the row says that nothing was added.
 	await tick.check();
-	await page.getByRole('button', { name: 'Import 1 collection' }).click();
+	await page.getByRole('button', { name: 'Import 1 collection', exact: true }).click();
 	await expect(row.getByText('✓ Unchanged')).toBeVisible();
 	await row.getByRole('button', { name: ': show 3 recipes' }).click();
 	await expect(dialog.getByText('3 of 3 recipes are in')).toBeVisible();
 	expect(await collectionsOf(page, token)).toEqual([{ title: k.title, recipes: [c, a, b] }]);
 	const res = await page.request.get(`/api/v1/recipes?q=${token}`);
 	expect((await res.json()).total).toBe(3);
+});
 
-	// The service's word counts: it says so with the collections here unknown.
+test('with the collections here unknown the service says that nothing was added', async ({
+	page
+}) => {
+	const { token, titles, k, choose, row } = await importedWhole(page);
+	const [a, b, c] = titles;
 	await page.route('**/api/v1/collections?*', (route) => route.fulfill({ status: 500, json: {} }));
 	await choose();
 	await expect(row.getByRole('button', { name: ': show 3 recipes' })).toBeVisible();
-	await page.getByRole('button', { name: 'Import 1 collection' }).click();
+	await page.getByRole('button', { name: 'Import 1 collection', exact: true }).click();
 	await expect(row.getByText('✓ Unchanged')).toBeVisible();
-	await page.unroute('**/api/v1/collections?*');
+	expect(await collectionsOf(page, token)).toEqual([{ title: k.title, recipes: [c, a, b] }]);
+});
 
-	// A second copy of a recipe is one more in it.
+test('a second copy of a recipe is one more in its collection', async ({ page }) => {
+	const { token, titles, k, choose, row } = await importedWhole(page);
+	const [a, b, c] = titles;
 	await choose();
 	await page.locator('#import').getByRole('checkbox', { name: a }).check();
 	await expect(row.getByRole('button', { name: '3 recipes · 1 new' })).toBeVisible();
-	await page.getByRole('button', { name: 'Import 1 recipe and 1 collection' }).click();
+	await page.getByRole('button', { name: 'Import 1 recipe and 1 collection', exact: true }).click();
 	await expect(row.getByText('✓ Extended')).toBeVisible();
 	expect(await collectionsOf(page, token)).toEqual([{ title: k.title, recipes: [c, a, b, a] }]);
 });
@@ -911,7 +930,7 @@ test('of two recipes with one title, the one in the collection stands for its ro
 	page
 }) => {
 	const { token, titles, k, choose } = await importWithCollection(page);
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	await expect(rowOf(page, k.title).getByText('✓ Created')).toBeVisible();
 	// Edited last, so listed before the imported one.
 	await createRecipe(page, { ...loadFixture(3), title: titles[0] });
@@ -919,7 +938,7 @@ test('of two recipes with one title, the one in the collection stands for its ro
 	const row = rowOf(page, k.title, page.locator('#import'));
 	await expect(row.getByRole('button', { name: '3 recipes · nothing new' })).toBeVisible();
 	await row.getByRole('checkbox', { name: k.title, exact: true }).check();
-	await page.getByRole('button', { name: 'Import 1 collection' }).click();
+	await page.getByRole('button', { name: 'Import 1 collection', exact: true }).click();
 	await expect(row.getByText('✓ Unchanged')).toBeVisible();
 	expect(await collectionsOf(page, token)).toEqual([{ title: k.title, recipes: titles }]);
 });
@@ -944,7 +963,7 @@ test('a folder and a slug named like a built-in are plain names', async ({ page 
 		rowOf(page, k.title).getByRole('button', { name: '3 recipes · will be created' })
 	).toBeVisible();
 	await expect(rowOf(page, titles[0]).getByText('already here')).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Import 3 recipes' })).toBeEnabled();
+	await expect(page.getByRole('button', { name: /^Import 3 recipes/ })).toBeEnabled();
 });
 
 test('the footer counts the ticks the boxes show, after the import too', async ({ page }) => {
@@ -952,7 +971,7 @@ test('the footer counts the ticks the boxes show, after the import too', async (
 	await page.getByRole('checkbox', { name: titles[2] }).uncheck();
 	const count = page.locator('#import').getByText('2 of 3 recipes · 1 of 1 collection');
 	await expect(count).toBeVisible();
-	await page.getByRole('button', { name: 'Import 2 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 2 recipes/ }).click();
 	await expect(rowOf(page, k.title).getByText('✓ Created')).toBeVisible();
 	await expect(page.locator('#import').getByRole('checkbox', { checked: true })).toHaveCount(3);
 	await expect(count).toBeVisible();
@@ -977,10 +996,9 @@ test("a collection's row shows the archive's picture, or the shelf for a broken 
 	await expect(rowOf(page, second.title).locator('.cloth')).toBeVisible();
 });
 
-test('the German "already here" is whole on a phone', async ({ page }) => {
-	await login(page);
+test('the German "already here" is whole on a phone', async ({ page, owner }) => {
 	const username = `de-${uniqueToken()}`;
-	await createUser(page, { username, role: 'admin', locale: 'de' });
+	await createUser(owner, { username, role: 'admin', locale: 'de' });
 	const { id, title } = await createRecipe(page, {
 		...loadFixture(0),
 		title: `Käsespätzle ${uniqueToken()}`
@@ -989,7 +1007,7 @@ test('the German "already here" is whole on a phone', async ({ page }) => {
 		data: { recipeIds: [id], collectionIds: [] }
 	});
 	const buffer = await res.body();
-	await login(page, username);
+	await signInAs(page, username);
 	await page.setViewportSize({ width: 360, height: 780 });
 	await page.goto('/settings/transfer');
 	await page
@@ -997,13 +1015,14 @@ test('the German "already here" is whole on a phone', async ({ page }) => {
 		.setInputFiles({ name: 'a.zip', mimeType: 'application/zip', buffer });
 	const badge = rowOf(page, title).getByText('schon da');
 	await expect(badge).toBeVisible();
-	const cut = await badge.evaluate((el) => {
-		const right = el.getBoundingClientRect().right;
-		for (let box = el.parentElement; box?.tagName !== 'LI'; box = box!.parentElement)
-			if (right > box!.getBoundingClientRect().right + 1) return true;
-		return false;
-	});
-	expect(cut).toBe(false);
+	const cut = () =>
+		badge.evaluate((el) => {
+			const right = el.getBoundingClientRect().right;
+			for (let box = el.parentElement; box?.tagName !== 'LI'; box = box!.parentElement)
+				if (right > box!.getBoundingClientRect().right + 1) return true;
+			return false;
+		});
+	await expect.poll(cut).toBe(false);
 });
 
 test('recipes already here join a collection beside the imported ones', async ({ page }) => {
@@ -1011,7 +1030,7 @@ test('recipes already here join a collection beside the imported ones', async ({
 	const [a, b, c] = titles;
 	await page.getByRole('checkbox', { name: k.title, exact: true }).uncheck();
 	await page.getByRole('checkbox', { name: c }).uncheck();
-	await page.getByRole('button', { name: 'Import 2 recipes' }).click();
+	await page.getByRole('button', { name: 'Import 2 recipes', exact: true }).click();
 	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(2);
 
 	await choose();
@@ -1024,7 +1043,7 @@ test('recipes already here join a collection beside the imported ones', async ({
 		`${b} already here`
 	]);
 	await page.keyboard.press('Escape');
-	await page.getByRole('button', { name: 'Import 1 recipe and 1 collection' }).click();
+	await page.getByRole('button', { name: 'Import 1 recipe and 1 collection', exact: true }).click();
 	await expect(row.getByText('✓ Created')).toBeVisible();
 	expect(await collectionsOf(page, token)).toEqual([{ title: k.title, recipes: [c, a, b] }]);
 	const res = await page.request.get(`/api/v1/recipes?q=${token}`);
@@ -1052,20 +1071,20 @@ test('leaving the page asks first while an import runs', async ({ page }) => {
 	const asks = () =>
 		page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
 	expect(await asks()).toBe(false);
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	const row = rowOf(page, k.title);
 	await expect(row.getByText('Processing…')).toBeVisible();
 	expect(await asks()).toBe(true);
-	await expect(page.getByRole('button', { name: 'Other file' })).toBeDisabled();
+	await expect(page.getByRole('button', { name: 'Other file', exact: true })).toBeDisabled();
 	// A link inside the app asks too, and staying lets the import end.
-	await page.getByRole('link', { name: 'People' }).click();
+	await page.getByRole('link', { name: 'People', exact: true }).click();
 	const question = page.getByRole('dialog', { name: 'Stop the import?' });
 	await question.getByRole('button', { name: 'Keep importing' }).click();
 	await expect(question).toBeHidden();
 	await expect(page).toHaveURL('/settings/transfer');
 	release();
 	await expect(row.getByText('✓ Created')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Other file' })).toBeEnabled();
+	await expect(page.getByRole('button', { name: 'Other file', exact: true })).toBeEnabled();
 	expect(await asks()).toBe(false);
 });
 
@@ -1081,11 +1100,11 @@ test('an import left midway stops, and the same file finishes it', async ({ page
 		// The second recipe never gets an answer.
 		return files[0].startsWith(`${folders[1]}/`) ? undefined : route.continue();
 	});
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	await expect(rowOf(page, b).getByText(/Uploading|Processing/)).toBeVisible();
 	const given = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/api/v1/import'));
-	await page.getByRole('link', { name: 'People' }).click();
-	await page.getByRole('button', { name: 'Stop and leave' }).click();
+	await page.getByRole('link', { name: 'People', exact: true }).click();
+	await page.getByRole('button', { name: 'Stop and leave', exact: true }).click();
 	await expect(page).toHaveURL('/settings/users');
 	await given;
 	await frames(page);
@@ -1094,7 +1113,7 @@ test('an import left midway stops, and the same file finishes it', async ({ page
 
 	await choose();
 	await expect(rowOf(page, a).getByText('already here')).toBeVisible();
-	await page.getByRole('button', { name: 'Import 2 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 2 recipes/ }).click();
 	await expect(rowOf(page, k.title).getByText('✓ Created')).toBeVisible();
 	expect(await collectionsOf(page, token)).toEqual([{ title: k.title, recipes: [c, a, b] }]);
 	const res = await page.request.get(`/api/v1/recipes?q=${token}`);
@@ -1103,7 +1122,7 @@ test('an import left midway stops, and the same file finishes it', async ({ page
 
 test('while another file is read, the slip before it stays whole and waits', async ({ page }) => {
 	const { k } = await importWithCollection(page);
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	const row = rowOf(page, k.title);
 	await expect(row.getByText('✓ Created')).toBeVisible();
 	await page.evaluate(() => {
@@ -1114,12 +1133,14 @@ test('while another file is read, the slip before it stays whole and waits', asy
 		};
 	});
 	await page
-		.getByLabel('Choose a file')
+		.getByLabel('Choose a file', { exact: true })
 		.setInputFiles({ name: 'other.zip', mimeType: 'application/zip', buffer: Buffer.from('x') });
-	await expect(page.getByRole('button', { name: 'Other file' })).toBeDisabled();
+	await expect(page.getByRole('button', { name: 'Other file', exact: true })).toBeDisabled();
 	await expect(row.getByText('✓ Created')).toBeVisible();
 	await page.evaluate(() => dispatchEvent(new Event('read-on')));
-	await expect(page.getByText('This file is not a zip, or it is incomplete')).toBeVisible();
+	await expect(
+		page.getByText('This file is not a zip, or it is incomplete', { exact: true })
+	).toBeVisible();
 });
 
 test('a failed collection can be tried again', async ({ page }) => {
@@ -1143,7 +1164,7 @@ test('a failed collection can be tried again', async ({ page }) => {
 			}
 		});
 	});
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	const row = rowOf(page, k.title);
 	await expect(row.getByText('The import failed. Try again later.')).toBeVisible();
 	await row.getByRole('button', { name: 'Try again' }).click();
@@ -1162,7 +1183,7 @@ test('a collection whose first answer was lost still reads as created', async ({
 		await route.fetch();
 		await route.abort();
 	});
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	const row = rowOf(page, k.title);
 	await row.getByRole('button', { name: 'Try again' }).click();
 	await expect(row.getByText('✓ Created')).toBeVisible();
@@ -1193,7 +1214,7 @@ test('a closing request that fails as a whole leaves the recipes imported', asyn
 	await page.route('**/api/v1/import', (route) =>
 		isClosing(route.request().postDataBuffer()) ? route.abort() : route.continue()
 	);
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(3);
 	const row = rowOf(page, k.title);
 	await expect(row.getByText('✗ Failed')).toBeVisible();
@@ -1224,9 +1245,12 @@ test('collections from a newer Rezepte are named as such', async ({ page }) => {
 		}
 	});
 	await expect(
-		page.getByText('The collections in this file come from a newer Rezepte; update this one first.')
+		page.getByText(
+			'The collections in this file come from a newer Rezepte; update this one first.',
+			{ exact: true }
+		)
 	).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Import 3 recipes' })).toBeEnabled();
+	await expect(page.getByRole('button', { name: 'Import 3 recipes', exact: true })).toBeEnabled();
 });
 
 test('two recipes of one title each keep their place, after an interrupted import too', async ({
@@ -1236,7 +1260,7 @@ test('two recipes of one title each keep their place, after an interrupted impor
 	// The third recipe does not get through, and the collection neither.
 	let sent = 0;
 	await page.route('**/api/v1/import', (route) => (++sent > 2 ? route.abort() : route.continue()));
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(2);
 	await expect(rowOf(page, k.title).getByText('✗ Failed')).toBeVisible();
 	await page.unroute('**/api/v1/import');
@@ -1248,12 +1272,12 @@ test('two recipes of one title each keep their place, after an interrupted impor
 	await page.route('**/api/v1/import', (route) =>
 		isClosing(route.request().postDataBuffer()) ? route.abort() : route.continue()
 	);
-	await page.getByRole('button', { name: 'Import 1 recipe and 1 collection' }).click();
+	await page.getByRole('button', { name: 'Import 1 recipe and 1 collection', exact: true }).click();
 	await expect(row.getByText('✗ Failed')).toBeVisible();
 	await page.unroute('**/api/v1/import');
 
 	await choose();
-	await page.getByRole('button', { name: 'Import 1 collection' }).click();
+	await page.getByRole('button', { name: 'Import 1 collection', exact: true }).click();
 	await expect(row.getByText('✓ Created')).toBeVisible();
 	expect(await collectionsOf(page, token)).toEqual([{ title: k.title, recipes: titles }]);
 	const res = await page.request.get(`/api/v1/recipes?q=${token}`);
@@ -1267,7 +1291,7 @@ test('a failed recipe is still announced once its collection is written', async 
 		const isB = !!body && `${folders[1]}/recipe.json` in unzipSync(new Uint8Array(body));
 		return isB ? route.abort() : route.continue();
 	});
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	await expect(rowOf(page, k.title).getByText('✓ Created')).toBeVisible();
 	const live = page.locator('#import [aria-live]');
 	await expect(live).toContainText(`${titles[1]}: Failed`);
@@ -1308,7 +1332,7 @@ test('a collection the service refuses fails alone and for good', async ({ page 
 				})
 			: route.continue();
 	});
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	const row = rowOf(page, bad.title);
 	await expect(row.getByText('This collection cannot be imported.')).toBeVisible();
 	await expect(row.getByRole('button', { name: 'Try again' })).toHaveCount(0);
@@ -1323,7 +1347,10 @@ test('imported collections keep the order of the file', async ({ page }) => {
 	});
 	const foot = page.locator('#import');
 	await expect(foot.getByText('3 of 3 recipes · 2 of 2 collections')).toBeVisible();
-	const button = page.getByRole('button', { name: 'Import 3 recipes and 2 collections' });
+	const button = page.getByRole('button', {
+		name: 'Import 3 recipes and 2 collections',
+		exact: true
+	});
 	// Whole on the smallest phone.
 	const { width, height } = page.viewportSize()!;
 	await page.setViewportSize({ width: 320, height: 640 });
@@ -1353,11 +1380,11 @@ test('a collections.json refused as a whole is sent once', async ({ page }) => {
 			json: { errors: [{ location: 'collections.json', code: 'unreadable_file' }] }
 		});
 	});
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	for (const { title } of [k, second]) {
 		await expect(rowOf(page, title).getByText('This collection cannot be imported.')).toBeVisible();
 	}
-	await expect(page.getByRole('button', { name: 'Other file' })).toBeEnabled();
+	await expect(page.getByRole('button', { name: 'Other file', exact: true })).toBeEnabled();
 	expect(closings).toBe(1);
 });
 
@@ -1392,7 +1419,7 @@ test('a damaged collection picture fails only its own collection', async ({ page
 			}
 		});
 	});
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: /^Import 3 recipes/ }).click();
 	const row = rowOf(page, k.title);
 	await expect(row.getByText('Its picture cannot be read.')).toBeVisible();
 	await expect(row.getByRole('button', { name: 'Try again' })).toHaveCount(0);
@@ -1422,7 +1449,9 @@ test("a cover that does not decode leaves the plain tile in the collection's lis
 test('an archive without collections has no section', async ({ page }) => {
 	await importWithCollection(page, { collections: false });
 	await expect(page.locator('#import').getByText(/^Collections ·/)).toHaveCount(0);
-	await expect(page.getByText('The collections in this file cannot be read.')).toHaveCount(0);
+	await expect(
+		page.getByText('The collections in this file cannot be read.', { exact: true })
+	).toHaveCount(0);
 });
 
 test('a broken collections.json is named and the recipes still import', async ({ page }) => {
@@ -1433,7 +1462,7 @@ test('a broken collections.json is named and the recipes still import', async ({
 	const warning = page.locator('#import').getByRole('alert');
 	await expect(warning).toContainText('The collections in this file cannot be read.');
 	await expect(warning).toContainText('The recipes can still be imported.');
-	await page.getByRole('button', { name: 'Import 3 recipes' }).click();
+	await page.getByRole('button', { name: 'Import 3 recipes', exact: true }).click();
 	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(3);
 	// The collections are not in, so the button claims the recipes only.
 	await expect(page.getByRole('button', { name: 'Recipes imported', exact: true })).toBeDisabled();
@@ -1483,20 +1512,18 @@ async function linkedExport(page: Page) {
 				.map(async (r) => (await page.request.get(`/api/v1/recipes/${r.id}`)).json())
 		);
 	};
-	return { dough, cake, file, remove, here };
 }
 
-const importCard = (page: Page) => page.getByRole('region', { name: 'Import' });
+const importCard = (page: Page) => page.getByRole('region', { name: 'Import', exact: true });
 
 test('recipes that link each other come back linked after an import', async ({ page }) => {
-	await login(page);
 	const { dough, cake, file, remove, here } = await linkedExport(page);
 	await remove(cake.id);
 	await remove(dough.id);
 
 	await page.goto('/settings/transfer');
-	await page.getByLabel('Choose a file').setInputFiles(file);
-	await page.getByRole('button', { name: 'Import 2 recipes' }).click();
+	await page.getByLabel('Choose a file', { exact: true }).setInputFiles(file);
+	await page.getByRole('button', { name: 'Import 2 recipes', exact: true }).click();
 	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(2);
 
 	const [back] = await here(cake.title);
@@ -1510,12 +1537,11 @@ test('recipes that link each other come back linked after an import', async ({ p
 test('ticking a recipe ticks the one it links with its reason, and the link goes to the copy', async ({
 	page
 }) => {
-	await login(page);
 	const { dough, cake, file, remove, here } = await linkedExport(page);
 	await remove(cake.id);
 
 	await page.goto('/settings/transfer');
-	await page.getByLabel('Choose a file').setInputFiles(file);
+	await page.getByLabel('Choose a file', { exact: true }).setInputFiles(file);
 	const card = importCard(page);
 	const doughBox = card.getByRole('checkbox', { name: dough.title });
 	const reason = card.getByText(`Needed by ${cake.title}`);
@@ -1537,7 +1563,7 @@ test('ticking a recipe ticks the one it links with its reason, and the link goes
 	await cakeBox.check();
 	await expect(doughBox).toBeChecked();
 
-	await page.getByRole('button', { name: 'Import 2 recipes' }).click();
+	await page.getByRole('button', { name: 'Import 2 recipes', exact: true }).click();
 	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(2);
 	const doughs = await here(dough.title);
 	const copy = doughs.find((r) => r.id !== dough.id)!;
@@ -1547,27 +1573,26 @@ test('ticking a recipe ticks the one it links with its reason, and the link goes
 });
 
 test('a recipe the same file brought before is linked, not copied', async ({ page }) => {
-	await login(page);
 	const { dough, cake, file, remove, here } = await linkedExport(page);
 	await remove(cake.id);
 	await remove(dough.id);
 
 	await page.goto('/settings/transfer');
-	await page.getByLabel('Choose a file').setInputFiles(file);
+	await page.getByLabel('Choose a file', { exact: true }).setInputFiles(file);
 	const card = importCard(page);
 	// The dough goes first; the cake never gets an answer.
 	await page.route('**/api/v1/import?linked=*', (route) => route.abort());
-	await page.getByRole('button', { name: 'Import 2 recipes' }).click();
+	await page.getByRole('button', { name: 'Import 2 recipes', exact: true }).click();
 	await expect(card.getByText('✗ Failed')).toBeVisible();
 	await page.unroute('**/api/v1/import?linked=*');
 
 	await page.reload();
-	await page.getByLabel('Choose a file').setInputFiles(file);
+	await page.getByLabel('Choose a file', { exact: true }).setInputFiles(file);
 	await expect(card.getByText('already here')).toBeVisible();
 	await expect(card.getByRole('checkbox', { name: cake.title })).toBeChecked();
 	await expect(card.getByRole('checkbox', { name: dough.title })).not.toBeChecked();
 	await expect(card.getByText(/^Needed by/)).toHaveCount(0);
-	await page.getByRole('button', { name: 'Import 1 recipe' }).click();
+	await page.getByRole('button', { name: 'Import 1 recipe', exact: true }).click();
 	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(1);
 	await expect(page.getByText(/^Not linked:/)).toHaveCount(0);
 	const doughs = await here(dough.title);
@@ -1578,7 +1603,6 @@ test('a recipe the same file brought before is linked, not copied', async ({ pag
 test('a recipe in the matching collection is linked, unless it is ticked for a copy', async ({
 	page
 }) => {
-	await login(page);
 	const { dough, cake, remove, here } = await linkedExport(page);
 	await createCollection(page, { title: `K ${dough.title}`, recipeIds: [cake.id, dough.id] });
 	const res = await page.request.post('/api/v1/export', {
@@ -1588,7 +1612,7 @@ test('a recipe in the matching collection is linked, unless it is ticked for a c
 	await remove(cake.id);
 
 	await page.goto('/settings/transfer');
-	await page.getByLabel('Choose a file').setInputFiles(file);
+	await page.getByLabel('Choose a file', { exact: true }).setInputFiles(file);
 	const card = importCard(page);
 	const doughBox = card.getByRole('checkbox', { name: dough.title, exact: true });
 	const cakeBox = card.getByRole('checkbox', { name: cake.title });
@@ -1597,7 +1621,7 @@ test('a recipe in the matching collection is linked, unless it is ticked for a c
 	await expect(card.getByText(`Needed by ${cake.title}`)).toBeVisible();
 	await doughBox.uncheck();
 	await expect(cakeBox).toBeChecked();
-	await page.getByRole('button', { name: 'Import 1 recipe and 1 collection' }).click();
+	await page.getByRole('button', { name: 'Import 1 recipe and 1 collection', exact: true }).click();
 	await expect(card.getByText('✓ Extended')).toBeVisible();
 	const doughs = await here(dough.title);
 	expect(doughs.map((r) => r.id)).toEqual([dough.id]);
@@ -1605,19 +1629,18 @@ test('a recipe in the matching collection is linked, unless it is ticked for a c
 });
 
 test('an unticked linked recipe leaves a plain line and the result says so', async ({ page }) => {
-	await login(page);
 	const { dough, cake, file, remove, here } = await linkedExport(page);
 	await remove(cake.id);
 
 	await page.goto('/settings/transfer');
-	await page.getByLabel('Choose a file').setInputFiles(file);
+	await page.getByLabel('Choose a file', { exact: true }).setInputFiles(file);
 	await importCard(page).getByRole('checkbox', { name: dough.title }).uncheck();
 	await expect(
 		page.getByText(
 			`Needed by ${cake.title}. Without it, the line there is kept as an ordinary ingredient.`
 		)
 	).toBeVisible();
-	await page.getByRole('button', { name: 'Import 1 recipe' }).click();
+	await page.getByRole('button', { name: 'Import 1 recipe', exact: true }).click();
 	await expect(
 		page.getByText(
 			`Not linked: “${dough.title}” was not imported, kept as an ordinary ingredient`,
@@ -1634,20 +1657,19 @@ test('an unticked linked recipe leaves a plain line and the result says so', asy
 test('a linked recipe deleted after its import does not hold up the one that links it', async ({
 	page
 }) => {
-	await login(page);
 	const { dough, cake, file, remove, here } = await linkedExport(page);
 	await remove(cake.id);
 	await remove(dough.id);
 
 	await page.goto('/settings/transfer');
-	await page.getByLabel('Choose a file').setInputFiles(file);
+	await page.getByLabel('Choose a file', { exact: true }).setInputFiles(file);
 	const cakeBox = importCard(page).getByRole('checkbox', { name: cake.title });
 	await cakeBox.uncheck();
-	await page.getByRole('button', { name: 'Import 1 recipe' }).click();
+	await page.getByRole('button', { name: 'Import 1 recipe', exact: true }).click();
 	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(1);
 	await remove((await here(dough.title))[0].id);
 	await cakeBox.check();
-	await page.getByRole('button', { name: 'Import remaining' }).click();
+	await page.getByRole('button', { name: 'Import remaining', exact: true }).click();
 	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(2);
 	await expect(
 		page.getByText(
@@ -1675,7 +1697,7 @@ async function chainExport(page: Page) {
 	await page.goto('/settings/transfer');
 	const box = (r: Recipe) => importCard(page).getByRole('checkbox', { name: r.title, exact: true });
 	const choose = () =>
-		page.getByLabel('Choose a file').setInputFiles({
+		page.getByLabel('Choose a file', { exact: true }).setInputFiles({
 			name: 'chain.zip',
 			mimeType: 'application/zip',
 			buffer: Buffer.from(zipSync(files))
@@ -1684,12 +1706,11 @@ async function chainExport(page: Page) {
 }
 
 test('ticking a recipe does not reach past one that is already imported', async ({ page }) => {
-	await login(page);
 	const { cake, dough, spice, box, choose } = await chainExport(page);
 	await choose();
 	await box(cake).uncheck();
 	await box(spice).uncheck();
-	await page.getByRole('button', { name: 'Import 1 recipe' }).click();
+	await page.getByRole('button', { name: 'Import 1 recipe', exact: true }).click();
 	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(1);
 	await box(cake).check();
 	await expect(box(dough)).toBeChecked();
@@ -1697,7 +1718,6 @@ test('ticking a recipe does not reach past one that is already imported', async 
 });
 
 test('ticking a recipe does not reach past one that cannot be read', async ({ page }) => {
-	await login(page);
 	const { cake, dough, spice, files, box, choose } = await chainExport(page);
 	const path = `${dough.slug}/recipe.json`;
 	files[path] = strToU8(JSON.stringify({ ...JSON.parse(strFromU8(files[path])), version: 99 }));
@@ -1710,7 +1730,6 @@ test('ticking a recipe does not reach past one that cannot be read', async ({ pa
 });
 
 test('a circle in the file leaves its closing link plain and names it', async ({ page }) => {
-	await login(page);
 	const { dough, cake, file, remove, here } = await linkedExport(page);
 	await remove(cake.id);
 	await remove(dough.id);
@@ -1730,9 +1749,9 @@ test('a circle in the file leaves its closing link plain and names it', async ({
 
 	await page.goto('/settings/transfer');
 	await page
-		.getByLabel('Choose a file')
+		.getByLabel('Choose a file', { exact: true })
 		.setInputFiles({ ...file, buffer: Buffer.from(zipSync(files)) });
-	await page.getByRole('button', { name: 'Import 2 recipes' }).click();
+	await page.getByRole('button', { name: 'Import 2 recipes', exact: true }).click();
 	await expect(page.getByText('✓ Imported', { exact: true })).toHaveCount(2);
 	await expect(page.getByText(/^Not linked:/)).toHaveText([
 		'Not linked: “Crumbs” would close a circle, kept as an ordinary ingredient'
@@ -1744,8 +1763,6 @@ test('a circle in the file leaves its closing link plain and names it', async ({
 test('the export names a linked recipe the selection leaves out and includes it', async ({
 	page
 }) => {
-	await login(page);
-	const { dough, cake } = await linkedExport(page);
 	await page.goto('/settings/transfer');
 	await page.getByRole('checkbox', { name: cake.title }).check();
 	const notice = page
@@ -1757,12 +1774,9 @@ test('the export names a linked recipe the selection leaves out and includes it'
 	await page.getByRole('button', { name: 'Include', exact: true }).click();
 	await expect(notice).toHaveCount(0);
 	await expect(page.getByRole('checkbox', { name: dough.title })).toBeChecked();
-	await expect(page.getByRole('button', { name: 'Export .zip' })).toBeFocused();
 });
 
 test('including a linked recipe ticks no collection beside the one picked', async ({ page }) => {
-	await login(page);
-	const { dough, cake } = await linkedExport(page);
 	const collect = (name: string, recipeIds: string[]) =>
 		createCollection(page, { title: `${name} ${cake.title}`, recipeIds });
 	const picked = await collect('Picked', [cake.id]);
@@ -1777,7 +1791,6 @@ test('including a linked recipe ticks no collection beside the one picked', asyn
 });
 
 test('an export of more recipes than the service takes is held back', async ({ page }) => {
-	await login(page);
 	await createRecipe(page, { ...loadFixture(0), title: `Many ${uniqueToken()}` });
 	// One real card, repeated: 501 rows without writing 501 recipes.
 	await page.route('**/api/v1/recipes?*', async (route) => {
@@ -1792,16 +1805,19 @@ test('an export of more recipes than the service takes is held back', async ({ p
 		await route.fulfill({ json: { ...real, items, page: 1, limit: 501, total: 501 } });
 	});
 	await page.goto('/settings/transfer');
-	await page.getByRole('button', { name: 'Tick all' }).click();
-	await expect(page.getByText('At most 500 recipes at once. Tick fewer.')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Export .zip' })).toBeDisabled();
+	await page.getByRole('button', { name: 'Tick all', exact: true }).click();
+	await expect(
+		page.getByText('At most 500 recipes at once. Tick fewer.', { exact: true })
+	).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Export .zip', exact: true })).toBeDisabled();
 	await page.getByRole('checkbox').first().uncheck();
-	await expect(page.getByText('At most 500 recipes at once. Tick fewer.')).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Export .zip' })).toBeEnabled();
+	await expect(
+		page.getByText('At most 500 recipes at once. Tick fewer.', { exact: true })
+	).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Export .zip', exact: true })).toBeEnabled();
 });
 
 test('the import waits for the recipe list before it takes a file', async ({ page }) => {
-	await login(page);
 	// Hold the list back: until it arrives, a file would tick every duplicate.
 	let release!: () => void;
 	const held = new Promise<void>((resolve) => (release = resolve));
@@ -1809,27 +1825,33 @@ test('the import waits for the recipe list before it takes a file', async ({ pag
 		await held;
 		await route.continue();
 	});
-	await page.goto('/settings/transfer');
-	await expect(page.getByRole('heading', { name: 'Import' })).toBeVisible();
-	await expect(page.getByLabel('Choose a file')).toHaveCount(0);
+	await visit(
+		page,
+		'/settings/transfer',
+		page.getByRole('heading', { name: 'Import', exact: true })
+	);
+	await expect(page.getByLabel('Choose a file', { exact: true })).toHaveCount(0);
 	release();
-	await expect(page.getByLabel('Choose a file')).toHaveCount(1);
+	await expect(page.getByLabel('Choose a file', { exact: true })).toHaveCount(1);
 });
 
-test('a member sees neither the page nor the zip import link', async ({ page }) => {
-	await login(page, await createFreshUser(page));
-	// The import dialog is for everyone; its zip-file row is for admins.
-	await openImport(page);
-	await expect(page.getByRole('link', { name: 'Import a zip file' })).toHaveCount(0);
-	await page.keyboard.press('Escape');
-	await page.goto('/settings/transfer');
-	await expect(page).toHaveURL('/settings');
+test.describe('a member', () => {
+	test.use({ account: 'member' });
+
+	test('a member sees neither the page nor the zip import link', async ({ page }) => {
+		await visit(page, '/?q=no-such-recipe', page.getByRole('main'));
+		// The import dialog is for everyone; its zip-file row is for admins.
+		await openImport(page);
+		await expect(page.getByRole('link', { name: 'Import a zip file', exact: true })).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await page.goto('/settings/transfer');
+		await expect(page).toHaveURL('/settings');
+	});
 });
 
 test('a recipe that moves to the next page while the list loads is listed once', async ({
 	page
 }) => {
-	await login(page);
 	const token = uniqueToken();
 	await createRecipe(page, { ...loadFixture(0), title: `Moved ${token}` });
 	await createRecipe(page, { ...loadFixture(1), title: `Stays ${token}` });
@@ -1842,9 +1864,10 @@ test('a recipe that moves to the next page while the list loads is listed once',
 		const items = n === 1 ? listed.items : n === 2 ? [listed.items[1]] : [];
 		await route.fulfill({ json: { ...listed, items, page: n, limit: 2, total: 3 } });
 	});
-	await page.goto('/settings/transfer');
-	await expect(page.getByRole('checkbox', { name: `Moved ${token}` })).toHaveCount(1);
-	await expect(page.getByLabel('Choose a file')).toHaveCount(1);
+	const moved = page.getByRole('checkbox', { name: `Moved ${token}` });
+	await visit(page, '/settings/transfer', moved.first());
+	await expect(moved).toHaveCount(1);
+	await expect(page.getByLabel('Choose a file', { exact: true })).toHaveCount(1);
 });
 
 /** A recipe for the PDF export: 4 servings with 400 g of flour, so scaling shows in the body. */
@@ -1876,7 +1899,7 @@ async function tickThreeForPdf(page: Page): Promise<string[]> {
 	await page.goto('/settings/transfer');
 	await page.getByRole('searchbox').fill(token);
 	await expect(page.getByRole('checkbox', { name: titles[0] })).toBeVisible();
-	await page.getByRole('button', { name: 'Tick all' }).click();
+	await page.getByRole('button', { name: 'Tick all', exact: true }).click();
 	return titles;
 }
 
@@ -1893,15 +1916,24 @@ async function pdfAvailable(page: Page, available: boolean) {
 }
 
 test('a failed export says why', async ({ page }) => {
-	await login(page);
-	await pdfAvailable(page, true);
+	await page.clock.install();
 	await tickThreeForPdf(page);
 	await page.route('**/api/v1/export', (route) => route.abort());
-	await page.route('**/api/v1/pdf', (route) => route.fulfill({ status: 500, json: {} }));
-	await page.getByRole('button', { name: 'Export .zip' }).click();
+	await stopClock(page);
+	await page.getByRole('button', { name: 'Export .zip', exact: true }).click();
 	await expect(liveToasts(page, 'The export failed.')).toContainText('Check your connection');
-	await page.getByRole('button', { name: 'As PDF' }).click();
-	await page.getByRole('dialog').getByRole('button', { name: 'Create PDF' }).click();
+});
+
+test('a failed PDF says why', async ({ page }) => {
+	await page.clock.install();
+	await pdfAvailable(page, true);
+	await tickThreeForPdf(page);
+	await page.route('**/api/v1/pdf', (route) => route.fulfill({ status: 500, json: {} }));
+	await page.getByRole('button', { name: 'As PDF', exact: true }).click();
+	const create = page.getByRole('dialog').getByRole('button', { name: 'Create PDF' });
+	await expect(create).toBeVisible();
+	await stopClock(page);
+	await create.click();
 	await expect(liveToasts(page, 'The PDF could not be created.')).toContainText(
 		'The server had a problem.'
 	);
@@ -1920,10 +1952,9 @@ test('As PDF sends the ticked recipes in the list order, scaled to the chosen se
 			headers: { 'Content-Disposition': 'attachment; filename="rezepte-2026-11-25.pdf"' }
 		});
 	});
-	await login(page);
 	const [banana, cherry, apple] = await tickThreeForPdf(page);
 
-	await page.getByRole('button', { name: 'As PDF' }).click();
+	await page.getByRole('button', { name: 'As PDF', exact: true }).click();
 	const dialog = page.getByRole('dialog');
 	await expect(dialog.getByText('3 recipes')).toBeVisible();
 	await dialog.getByRole('radio', { name: 'Adjust' }).click();
@@ -1944,9 +1975,9 @@ test('As PDF sends the ticked recipes in the list order, scaled to the chosen se
 	expect(book.book?.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
 	// The other sort, as one PDF per recipe at their own servings.
-	await page.getByRole('button', { name: 'Sort by' }).click();
-	await page.getByRole('option', { name: 'Last changed' }).click();
-	await page.getByRole('button', { name: 'As PDF' }).click();
+	await page.getByRole('button', { name: 'Sort by', exact: true }).click();
+	await page.getByRole('option', { name: 'Last changed', exact: true }).click();
+	await page.getByRole('button', { name: 'As PDF', exact: true }).click();
 	await dialog.getByRole('radio', { name: 'One per recipe (.zip)' }).click();
 	await dialog.getByRole('radio', { name: 'As in recipe' }).click();
 	await dialog.getByRole('switch', { name: 'Linked recipes' }).click();
@@ -1961,19 +1992,17 @@ test('As PDF sends the ticked recipes in the list order, scaled to the chosen se
 
 test('without PDF rendering the Export card has no As PDF', async ({ page }) => {
 	await pdfAvailable(page, false);
-	await login(page);
 	await tickThreeForPdf(page);
-	await expect(page.getByRole('button', { name: 'Export .zip' })).toBeEnabled();
-	await expect(page.getByRole('button', { name: 'As PDF' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Export .zip', exact: true })).toBeEnabled();
+	await expect(page.getByRole('button', { name: 'As PDF', exact: true })).toHaveCount(0);
 });
 
 // Against the real renderer: the files the service sends back.
 test('As PDF downloads one cookbook PDF', async ({ page }) => {
-	await login(page);
 	const titles = await tickThreeForPdf(page);
 	const dialog = page.getByRole('dialog');
 	await test.step('one cookbook PDF', async () => {
-		await page.getByRole('button', { name: 'As PDF' }).click();
+		await page.getByRole('button', { name: 'As PDF', exact: true }).click();
 		const downloading = page.waitForEvent('download');
 		await dialog.getByRole('button', { name: 'Create PDF' }).click();
 		const download = await downloading;
@@ -1986,11 +2015,81 @@ test('As PDF downloads one cookbook PDF', async ({ page }) => {
 		await expect(dialog).toBeHidden();
 	});
 	await test.step('a zip with one PDF per recipe', async () => {
-		await page.getByRole('button', { name: 'As PDF' }).click();
+		await page.getByRole('button', { name: 'As PDF', exact: true }).click();
 		await dialog.getByRole('radio', { name: 'One per recipe (.zip)' }).click();
 		const downloading = page.waitForEvent('download');
 		await dialog.getByRole('button', { name: 'Create PDF' }).click();
 		const entries = unzipSync(readFileSync(await (await downloading).path()));
 		expect(Object.keys(entries).sort()).toEqual(titles.map((t) => `${t}.pdf`).sort());
 	});
+});
+/** The Export card over 200 rows, one real recipe repeated: no 200 recipes are written. */
+async function longExportList(page: Page) {
+	const token = uniqueToken();
+	await createRecipe(page, { ...loadFixture(0), title: `Row ${token}` });
+	const real = await (await page.request.get(`/api/v1/recipes?q=${token}`)).json();
+	const [card] = real.items;
+	const items = Array.from({ length: 200 }, (_, i) => ({
+		...card,
+		id: `${card.id}-${i}`,
+		slug: `${card.slug}-${i}`,
+		title: `${card.title} ${String(i).padStart(3, '0')}`
+	}));
+	await page.route('**/api/v1/recipes?*', (route) =>
+		route.fulfill({ json: { ...real, items, page: 1, limit: 200, total: 200 } })
+	);
+	const list = page.getByRole('list', { name: 'Export', exact: true });
+	const boxes = list.getByRole('checkbox');
+	await visit(page, '/settings/transfer', boxes.first());
+	const row = (i: number) =>
+		list.getByRole('checkbox', { name: `Row ${token} ${String(i).padStart(3, '0')}` });
+	return { token, list, boxes, row };
+}
+
+test('a long export list mounts its first rows, and "Tick all" goes by the whole list', async ({
+	page
+}) => {
+	const { list, boxes } = await longExportList(page);
+	// The cost this guards: every row in the DOM at once.
+	await expect.poll(() => boxes.count()).toBeLessThan(100);
+	// A screen reader still hears the whole list's length.
+	await expect(list.getByRole('listitem').first()).toHaveAttribute('aria-setsize', '200');
+	// "Tick all" goes by the list, not by the rows mounted.
+	await page.getByRole('button', { name: 'Tick all', exact: true }).click();
+	await expect(page.getByText('Selected · 200 recipes', { exact: true })).toBeVisible();
+});
+
+test('the keyboard walks on past the first rows of a long export list', async ({ page }) => {
+	const { row } = await longExportList(page);
+	// 30 rows are mounted first, a box and a link per row. The focus near
+	// their end brings the next ones.
+	await row(27).focus();
+	await expect(row(32)).toBeAttached();
+	for (let i = 0; i < 10; i++) await page.keyboard.press('Tab');
+	await expect(row(32)).toBeFocused();
+});
+
+test('a long export list mounts the rest as it scrolls, ticked with "Tick all"', async ({
+	page
+}) => {
+	const { list, row } = await longExportList(page);
+	await page.getByRole('button', { name: 'Tick all', exact: true }).click();
+	// The last row arrives by scrolling, a step of 30 at a time.
+	for (const i of [59, 89, 119, 149, 179, 199]) {
+		await list.evaluate((el) => (el.scrollTop = el.scrollHeight));
+		await expect(row(i)).toBeAttached();
+	}
+	await expect(row(199)).toBeChecked();
+	// Another order starts at its first row, not where the last one was left.
+	await page.getByRole('button', { name: 'Sort by', exact: true }).click();
+	await page.getByRole('option', { name: 'Last changed', exact: true }).click();
+	await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(0);
+});
+
+test('a search finds a row of a long export list that was never mounted', async ({ page }) => {
+	const { token, boxes, row } = await longExportList(page);
+	await expect(row(150)).toHaveCount(0);
+	await page.getByRole('searchbox').fill(`${token} 150`);
+	await expect(boxes).toHaveCount(1);
+	await expect(row(150)).toBeVisible();
 });

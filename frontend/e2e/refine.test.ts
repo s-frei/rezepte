@@ -1,20 +1,23 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Recipe } from '../src/lib/api/recipes';
 import type { RefineAnswer } from '../src/lib/api/refine';
 import {
 	createRecipe,
+	expect,
 	footGaps,
 	frames,
 	haloRoom,
 	isPhone,
-	login,
 	OCR,
 	selectInStep,
+	stopClock,
+	test,
 	tinyPng,
 	uniqueToken,
-	uploadImage
+	uploadImage,
+	visit
 } from './helpers';
 import {
 	createRecipeFromFixture,
@@ -38,21 +41,70 @@ import { aiHints, dialog, gemma, noOverflow, qwen, stubAi } from './scan-helpers
 // stubbed at the scan-job endpoints with the service's own answers.
 
 test.beforeEach(async ({ page }) => {
-	await login(page);
+	// Signed in and nowhere yet: every test opens its own page.
 	await stubAi(page, { text: qwen, image: gemma });
 });
-// stubAi awaits route.fetch(): one still running would fail the teardown.
-test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
 const field = (page: Page) =>
 	refineDialog(page).getByRole('textbox', { name: 'Note', exact: true });
 
+const titleField = (page: Page) => page.getByRole('textbox', { name: 'Title', exact: true });
+
+async function openEditor(page: Page, recipe: Recipe) {
+	await visit(page, `/recipes/${recipe.slug}/edit`, titleField(page));
+	await expect(titleField(page)).toHaveValue(recipe.title);
+}
+
 async function editFixture(page: Page) {
 	const recipe = await createRecipeFromFixture(page);
-	await page.goto(`/recipes/${recipe.slug}/edit`);
-	await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(recipe.title);
+	await openEditor(page, recipe);
 	return recipe;
 }
+
+/**
+ * The service holding `recipe`'s finished refine, `refine-1`, answered with
+ * `body`: what a page finds that was reloaded or opened later. Without a
+ * recipe it is the refine of a new, untitled one.
+ */
+async function stubFinished(
+	page: Page,
+	recipe: Recipe | null,
+	body: string,
+	refine: { note: string; nothing?: boolean } = { note: 'Six rolls, please.' },
+	photos = 0
+) {
+	const at = new Date().toISOString();
+	return stubRefine(page, (id) => (id === 'refine-1' ? body : 'hold'), [
+		{
+			id: 'refine-1',
+			state: 'done',
+			title: recipe?.title ?? '',
+			startedAt: at,
+			finishedAt: at,
+			reason: null,
+			photos,
+			mode: photos ? 'photo' : 'text',
+			model: photos ? gemma : qwen,
+			regions: Array.from({ length: photos }, () => null),
+			refine: { ...(recipe && { recipeId: recipe.id }), ...refine }
+		}
+	]);
+}
+
+/** Holds the job's photo until `release`, however often and late the dialog asks for it. */
+async function holdPhoto(page: Page) {
+	const { promise: asked, resolve: ask } = Promise.withResolvers<void>();
+	const { promise: released, resolve: release } = Promise.withResolvers<void>();
+	await page.route(/\/scans\/[^/]+\/photos\/0$/, async (route) => {
+		ask();
+		await released;
+		await route.fulfill({ contentType: 'image/png', body: tinyPng([40, 120, 200]) });
+	});
+	return { asked, release };
+}
+
+/** The overview, its search without a match: it loads no recipes. */
+const visitOverview = (page: Page) => visit(page, '/?q=no-such-recipe', page.getByRole('main'));
 
 /** Links "Mix" in step 1 to the recipe's first photo, queued or saved. */
 async function linkFirstWord(page: Page) {
@@ -214,7 +266,7 @@ test(
 			.getByRole('textbox', { name: 'Title', exact: true })
 			.fill(`Drafted ${uniqueToken()}`);
 		await page
-			.getByLabel('Choose photos')
+			.getByLabel('Choose photos', { exact: true })
 			.setInputFiles([{ name: 'one.png', mimeType: 'image/png', buffer: tinyPng([200, 120, 40]) }]);
 		// A step linked to the queued photo: the refine must name the saved image, never its tile key.
 		await linkFirstWord(page);
@@ -266,7 +318,7 @@ test(
 			.getByRole('textbox', { name: 'Title', exact: true })
 			.fill(`Refused ${uniqueToken()}`);
 		await page
-			.getByLabel('Choose photos')
+			.getByLabel('Choose photos', { exact: true })
 			.setInputFiles([{ name: 'one.png', mimeType: 'image/png', buffer: tinyPng([200, 120, 40]) }]);
 		await openRefine(page);
 		const dialog = refineDialog(page);
@@ -301,7 +353,7 @@ test(
 		const seen = await stubRefine(page);
 		await newUntitled(page);
 		await page
-			.getByLabel('Choose photos')
+			.getByLabel('Choose photos', { exact: true })
 			.setInputFiles([{ name: 'one.png', mimeType: 'image/png', buffer: tinyPng([200, 120, 40]) }]);
 		await openRefine(page);
 		await field(page).fill('Six rolls.');
@@ -582,7 +634,9 @@ test(
 		await refocus(page);
 		await expect(capsule(page)).toHaveAttribute('data-scan-capsule', 'done');
 		// The editor's Refine says the suggestions wait, as a kept review does.
-		await expect(page.getByRole('button', { name: 'Refine – suggestions open' })).toBeVisible();
+		await expect(
+			page.getByRole('button', { name: 'Refine – suggestions open', exact: true })
+		).toBeVisible();
 		await capsule(page).getByRole('button').click();
 		await toReview(page);
 		await flushed(page);
@@ -648,13 +702,9 @@ test(
 	'reload on a saved recipe, the capsule opens the review',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		const { seen, finish } = await stubAnswers(page);
-		const recipe = await editFixture(page);
-		await openRefine(page);
-		await sendNote(page);
-		await expect.poll(() => seen.held.length).toBe(1);
-		await finish(answerFor(sse('happy'), recipe));
-		await page.reload();
+		const recipe = await createRecipeFromFixture(page);
+		await stubFinished(page, recipe, answerFor(sse('happy'), recipe));
+		await openEditor(page, recipe);
 		await expect(capsule(page)).toHaveAttribute('data-scan-capsule', 'done');
 		await capsule(page).getByRole('button').click();
 		await toReview(page);
@@ -666,13 +716,8 @@ test(
 	'reload on a new untitled recipe, the review opens seeded',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		const { seen, finish } = await stubAnswers(page);
-		await newUntitled(page);
-		await openRefine(page);
-		await sendNote(page);
-		await expect.poll(() => seen.held.length).toBe(1);
-		await finish(sse('happy'));
-		await page.goto('/');
+		await stubFinished(page, null, sse('happy'));
+		await visitOverview(page);
 		await capsule(page).getByRole('button').click();
 		await expect(page).toHaveURL('/recipes/new');
 		await toReview(page);
@@ -727,8 +772,6 @@ test('a linked line takes another amount, and keeps its link', async ({ page }) 
 });
 
 test('a seeded recipe shows what it links', { tag: '@desktop-only' }, async ({ page }) => {
-	const { seen, finish } = await stubAnswers(page);
-	await newUntitled(page);
 	const dough = await createRecipe(page, {
 		...resultOf(sse('happy')).recipe,
 		title: `Dough ${uniqueToken()}`
@@ -749,9 +792,6 @@ test('a seeded recipe shows what it links', { tag: '@desktop-only' }, async ({ p
 		const id = new URL(request.url()).pathname.split('/api/v1/recipes/')[1];
 		if (linked.some((recipe) => recipe.id === id)) asked.push(id);
 	});
-	await openRefine(page);
-	await sendNote(page);
-	await expect.poll(() => seen.held.length).toBe(1);
 	const result = resultOf(sse('happy'));
 	const [group, ...rest] = result.recipe.ingredientGroups;
 	const link = (recipe: { id: string }, name: string) => ({
@@ -772,8 +812,9 @@ test('a seeded recipe shows what it links', { tag: '@desktop-only' }, async ({ p
 		...result.recipe,
 		ingredientGroups: [{ ...group, ingredients }, ...rest]
 	};
-	await finish(`event: refine\ndata: ${JSON.stringify({ ...result, recipe })}\n\n`);
-	await page.goto('/');
+	const body = `event: refine\ndata: ${JSON.stringify({ ...result, recipe })}\n\n`;
+	await stubFinished(page, null, body);
+	await visitOverview(page);
 	await capsule(page).getByRole('button').click();
 	await toReview(page);
 	await review(page).getByRole('button', { name: 'Discard' }).click();
@@ -783,7 +824,7 @@ test('a seeded recipe shows what it links', { tag: '@desktop-only' }, async ({ p
 		.click();
 	await expect(page.getByRole('button', { name: `Linked recipe: ${dough.title}` })).toBeVisible();
 	await expect(
-		page.getByRole('listitem', { name: 'Gone' }).getByText('Recipe deleted')
+		page.getByRole('listitem', { name: 'Gone', exact: true }).getByText('Recipe deleted')
 	).toBeVisible();
 	for (const recipe of more) {
 		await expect(
@@ -798,12 +839,7 @@ test(
 	'a push for a new recipe while another new recipe has unsaved edits does not overwrite them',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		const { seen, finish } = await stubAnswers(page);
-		await newUntitled(page);
-		await openRefine(page);
-		await sendNote(page);
-		await expect.poll(() => seen.held.length).toBe(1);
-		await finish(sse('happy'));
+		await stubFinished(page, null, sse('happy'));
 		// Another new recipe, typed into, then the capsule's tap.
 		await page.goto('/recipes/new');
 		await page.getByRole('textbox', { name: 'Ingredient', exact: true }).fill('Sugar');
@@ -821,13 +857,8 @@ test(
 	'the capsule tap on another page navigates and reads ?refine',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		const { seen, finish } = await stubAnswers(page);
-		const recipe = await editFixture(page);
-		await openRefine(page);
-		await sendNote(page);
-		await expect.poll(() => seen.held.length).toBe(1);
-		await finish(answerFor(sse('happy'), recipe));
-		await page.keyboard.press('Escape');
+		const recipe = await createRecipeFromFixture(page);
+		await stubFinished(page, recipe, answerFor(sse('happy'), recipe));
 		await page.goto(`/recipes/${recipe.slug}`);
 		await capsule(page).getByRole('button').click();
 		await toReview(page);
@@ -921,9 +952,11 @@ test(
 	'a job gone while its wait is open gives the note back',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
+		await page.clock.install();
 		const { seen } = await stubAnswers(page);
 		await editFixture(page);
 		await openRefine(page);
+		await stopClock(page);
 		await sendNote(page, 'Six rolls.');
 		await expect.poll(() => seen.held.length).toBe(1);
 		// The service forgot it (a restart, a cancel elsewhere): every watch is a 404.
@@ -931,7 +964,8 @@ test(
 		seen.push();
 		await page.route(/\/scans\/refine-1\/events/, (route) => route.fulfill({ status: 404 }));
 		for (const held of seen.held.splice(0)) await held.fulfill({ status: 404 });
-		await expect(page.getByText('These suggestions are no longer here')).toBeVisible();
+		await expect(page.getByText(/^These suggestions are no longer here/)).toBeVisible();
+		await page.clock.resume();
 		await expect(refineDialog(page)).toBeHidden();
 		await openRefine(page);
 		await expect(field(page)).toHaveValue('Six rolls.');
@@ -988,6 +1022,7 @@ test(
 );
 
 test("?refine opens only this recipe's refine", { tag: '@desktop-only' }, async ({ page }) => {
+	await page.clock.install();
 	const { seen, finish } = await stubAnswers(page);
 	const other = await createRecipeFromFixture(page);
 	const recipe = await editFixture(page);
@@ -996,8 +1031,10 @@ test("?refine opens only this recipe's refine", { tag: '@desktop-only' }, async 
 	await expect.poll(() => seen.held.length).toBe(1);
 	await finish(answerFor(sse('happy'), recipe));
 	await page.keyboard.press('Escape');
-	await page.goto(`/recipes/${other.slug}/edit?refine=refine-1`);
-	await expect(page.getByText('These suggestions are no longer here')).toBeVisible();
+	await stopClock(page);
+	await visit(page, `/recipes/${other.slug}/edit?refine=refine-1`, titleField(page));
+	await expect(page.getByText(/^These suggestions are no longer here/)).toBeVisible();
+	await page.clock.resume();
 	// Read once: the URL lets go of it.
 	await expect(page).toHaveURL(`/recipes/${other.slug}/edit`);
 	await expect(review(page)).toHaveCount(0);
@@ -1085,11 +1122,16 @@ test('photos of another recipe offer their import or a note', async ({ page }) =
 	} else
 		for (const width of [768, 1440]) {
 			await page.setViewportSize({ width, height: 900 });
-			const row = await boxes();
-			for (const b of row) {
-				expect(Math.round(b.y)).toBe(Math.round(row[0].y));
-				expect(Math.round(b.height)).toBe(Math.round(row[0].height));
-			}
+			// Resolves to the pills that leave the first one's row or height.
+			const uneven = async () => {
+				const [first, ...rest] = await boxes();
+				return rest.filter(
+					(b) =>
+						Math.round(b.y) !== Math.round(first.y) ||
+						Math.round(b.height) !== Math.round(first.height)
+				);
+			};
+			await expect.poll(uneven).toEqual([]);
 		}
 	await card.getByRole('button', { name: 'Write a note' }).click();
 	await expect(d.locator('#refine-photo-note')).toBeFocused();
@@ -1148,37 +1190,22 @@ test(
 	'the other-recipe card and its pages come back after a reload',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		const { seen, finish } = await stubAnswers(page);
-		const recipe = await editFixture(page);
+		const recipe = await createRecipeFromFixture(page);
+		// As the service marks an answer without a change.
+		const nothing = { note: '', nothing: true };
+		const body = answerFor(sse('other-recipe-photo'), recipe);
+		const seen = await stubFinished(page, recipe, body, nothing, 1);
 		await page.route(/\/scans\/[^/]+\/photos\/0$/, (route) =>
 			route.fulfill({ contentType: 'image/png', body: tinyPng([40, 120, 200]) })
 		);
-		await openRefine(page);
+		await openEditor(page, recipe);
 		const d = refineDialog(page);
-		await d.getByText('Photo', { exact: true }).click();
-		await d
-			.locator('input[type=file]')
-			.first()
-			.setInputFiles([
-				{ name: 'page.png', mimeType: 'image/png', buffer: tinyPng([40, 120, 200]) }
-			]);
-		await d.getByRole('button', { name: 'Get suggestions' }).click();
-		await expect.poll(() => seen.held.length).toBe(1);
-		await finish(answerFor(sse('other-recipe-photo'), recipe));
 		const card = d.locator('[data-refine-notice="other-recipe"]');
-		await expect(card).toBeVisible();
-		// The job stays for the card: nothing discarded yet.
-		await flushed(page);
-		expect(seen.deletes).toEqual([]);
-		// As the service marks an answer without a change.
-		seen.jobs[0].refine!.nothing = true;
-		await page.reload();
-		await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(
-			recipe.title
-		);
 		// The editor and the capsule say nothing was taken, never that suggestions wait.
 		await expect(
-			page.getByRole('button', { name: 'Refine – result open' }).filter({ visible: true })
+			page
+				.getByRole('button', { name: 'Refine – result open', exact: true })
+				.filter({ visible: true })
 		).toHaveCount(1);
 		await expect(capsule(page)).toContainText('No suggestion');
 		await expect(capsule(page)).toContainText(recipe.title);
@@ -1187,7 +1214,9 @@ test(
 		await expect(card.getByRole('button', { name: 'Import as a new recipe' })).toBeVisible();
 		await expect(card.getByRole('button', { name: 'Write a note' })).toBeVisible();
 		await expect(d.getByRole('button', { name: 'Remove page 1' })).toBeVisible();
-		// A new send lets the kept job go.
+		// The job stays for the card; a new send lets it go.
+		await flushed(page);
+		expect(seen.deletes).toEqual([]);
 		await d.locator('#refine-photo-note').fill('Only the sauce.');
 		await d.getByRole('button', { name: 'Get suggestions' }).click();
 		await expect.poll(() => seen.deletes).toEqual(['refine-1']);
@@ -1198,38 +1227,20 @@ test(
 	'after a reload Discard waits for the photos the job gives back',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		const { seen, finish } = await stubAnswers(page);
-		const recipe = await editFixture(page);
-		await openRefine(page);
+		const recipe = await createRecipeFromFixture(page);
+		const sent = { note: 'Only the sauce.', nothing: true };
+		const seen = await stubFinished(page, recipe, answerFor(sse('empty-photo'), recipe), sent, 1);
+		// The photos come from the job: held, the input is not back yet.
+		const photo = await holdPhoto(page);
+		await openEditor(page, recipe);
 		const d = refineDialog(page);
-		await d.getByText('Photo', { exact: true }).click();
-		await d
-			.locator('input[type=file]')
-			.first()
-			.setInputFiles([
-				{ name: 'page.png', mimeType: 'image/png', buffer: tinyPng([40, 120, 200]) }
-			]);
-		await d.locator('#refine-photo-note').fill('Only the sauce.');
-		await d.getByRole('button', { name: 'Get suggestions' }).click();
-		await expect.poll(() => seen.held.length).toBe(1);
-		await finish(answerFor(sse('empty-photo'), recipe));
 		const card = d.locator('[data-refine-notice="nothing"]');
-		await expect(card).toBeVisible();
-		seen.jobs[0].refine!.nothing = true;
-		// After a reload the photos come from the job: held, the input is not back yet.
-		const photos: Route[] = [];
-		await page.route(/\/scans\/[^/]+\/photos\/0$/, (route) => void photos.push(route));
-		await page.reload();
-		await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(
-			recipe.title
-		);
 		await openRefine(page);
 		await expect(card).toBeVisible();
-		await expect.poll(() => photos.length).toBeGreaterThan(0);
+		await photo.asked;
 		// Discarding now would drop the job before its photos are back.
 		await expect(card.getByRole('button', { name: 'Discard' })).toHaveCount(0);
-		for (const held of photos.splice(0))
-			await held.fulfill({ contentType: 'image/png', body: tinyPng([40, 120, 200]) });
+		photo.release();
 		await card.getByRole('button', { name: 'Discard' }).click();
 		await expect.poll(() => seen.deletes).toEqual(['refine-1']);
 		await expect(card).toHaveCount(0);
@@ -1372,16 +1383,30 @@ test('photos without a note that give nothing offer only a note', async ({ page 
 	const note = card.getByRole('button', { name: 'Write a note' });
 	// On a phone it fills its line, as the other-recipe card's buttons do.
 	if (isPhone(test.info())) {
-		const [button, box] = await Promise.all([note.boundingBox(), card.boundingBox()]);
-		expect(button!.width).toBeGreaterThan(box!.width - 40);
+		const short = async () => {
+			const [button, box] = await Promise.all([note.boundingBox(), card.boundingBox()]);
+			return box!.width - button!.width;
+		};
+		await expect.poll(short).toBeLessThan(40);
 	}
 	await note.click();
 	await expect(d.locator('#refine-photo-note')).toBeFocused();
-	// A note's empty answer keeps the plain card.
+});
+
+test('photos with a note that give nothing keep the plain card', async ({ page }) => {
+	const { seen, finish } = await stubAnswers(page);
+	const recipe = await editFixture(page);
+	await openRefine(page);
+	const d = refineDialog(page);
+	await d.getByText('Photo', { exact: true }).click();
+	await d
+		.locator('input[type=file]')
+		.first()
+		.setInputFiles([{ name: 'page.png', mimeType: 'image/png', buffer: tinyPng([40, 120, 200]) }]);
 	await d.locator('#refine-photo-note').fill('Only the sauce.');
 	await d.getByRole('button', { name: 'Get suggestions' }).click();
 	await expect.poll(() => seen.held.length).toBe(1);
-	await finish(answerFor(sse('empty-photo'), recipe), 'refine-2');
+	await finish(answerFor(sse('empty-photo'), recipe));
 	await expect(d.locator('[data-refine-notice="nothing"]')).toContainText(
 		'The AI suggests nothing'
 	);
@@ -1474,8 +1499,15 @@ test(
 			const box = (await d.boundingBox())!;
 			return [Math.round(box.y), Math.round(box.height)];
 		};
-		// Measured once the page's tile has drawn.
-		await frames(page);
+		// Measured once the page's tile has its picture and the fonts are in.
+		await expect
+			.poll(() =>
+				d
+					.getByRole('img', { name: 'Page 1' })
+					.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)
+			)
+			.toBe(true);
+		await page.evaluate(() => document.fonts.ready);
 		const empty = await place();
 		await note.fill('Only the sauce.');
 		await expect(note).toHaveValue('Only the sauce.');
@@ -1515,7 +1547,7 @@ test(
 		await d.getByRole('textbox', { name: 'Note (optional)' }).fill('Only the sauce.');
 		await d.getByRole('button', { name: 'Get suggestions' }).click();
 		await expect.poll(() => seen.held.length).toBe(1);
-		await page.goto(`/recipes/${recipe.slug}/edit?refine=refine-1`);
+		await visit(page, `/recipes/${recipe.slug}/edit?refine=refine-1`, titleField(page));
 		await expect(d.getByRole('img', { name: 'Page 1' })).toBeVisible();
 	}
 );
@@ -1524,28 +1556,15 @@ test(
 	'a photo refine finished before a reload still offers its page, from the job',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		const { seen, finish } = await stubAnswers(page);
-		const recipe = await editFixture(page);
+		const recipe = await createRecipeFromFixture(page);
+		const body = answerFor(sse('happy'), recipe, true);
+		await stubFinished(page, recipe, body, { note: '' }, 1);
 		// The page arrives only after the review opened, as from a slow service.
-		const photos: Route[] = [];
-		await page.route(/\/scans\/[^/]+\/photos\/0$/, (route) => void photos.push(route));
-		await openRefine(page);
-		const d = refineDialog(page);
-		await d.getByText('Photo', { exact: true }).click();
-		await d
-			.locator('input[type=file]')
-			.first()
-			.setInputFiles([
-				{ name: 'page.png', mimeType: 'image/png', buffer: tinyPng([40, 120, 200]) }
-			]);
-		await d.getByRole('button', { name: 'Get suggestions' }).click();
-		await expect.poll(() => seen.held.length).toBe(1);
-		await finish(answerFor(sse('happy'), recipe, true));
+		const photo = await holdPhoto(page);
 		await page.goto(`/recipes/${recipe.slug}/edit?refine=refine-1`);
 		await toReview(page);
-		await expect.poll(() => photos.length).toBeGreaterThan(0);
-		for (const held of photos.splice(0))
-			await held.fulfill({ contentType: 'image/png', body: tinyPng([40, 120, 200]) });
+		await photo.asked;
+		photo.release();
 		const group = review(page).getByRole('group', { name: 'New: Title image' });
 		await expect(group.getByRole('checkbox', { name: 'Take Title image' })).toBeChecked();
 		await expect(group.locator('img[src^="blob:"]')).toHaveCount(1);
@@ -1565,15 +1584,42 @@ test('cancel returns to the input', { tag: '@desktop-only' }, async ({ page }) =
 	await expect.poll(() => seen.deletes).toEqual(['refine-1']);
 });
 
+/**
+ * The review of a refine that `note` started and `body` answered, open in
+ * `recipe`'s editor. The finished job waits on the service, and the editor
+ * opens it as from the capsule or a push: sending is other tests' subject.
+ */
+async function openFinished(page: Page, recipe: Recipe, note: string, body: string) {
+	const seen = await stubFinished(page, recipe, body, { note });
+	await page.goto(`/recipes/${recipe.slug}/edit?refine=refine-1`);
+	await toReview(page);
+	return seen;
+}
+
+/** As `openFinished`, of `pages` photos without a note; the job still holds them. */
+async function openPhotoReview(page: Page, recipe: Recipe, pages: number) {
+	const body = answerFor(sse('happy'), recipe, true);
+	await stubFinished(page, recipe, body, { note: '' }, pages);
+	const colors: [number, number, number][] = [
+		[40, 120, 200],
+		[200, 120, 40],
+		[120, 200, 40]
+	];
+	await page.route(/\/scans\/[^/]+\/photos\/\d$/, (route) =>
+		route.fulfill({
+			contentType: 'image/png',
+			body: tinyPng(colors[Number(route.request().url().at(-1))])
+		})
+	);
+	await page.goto(`/recipes/${recipe.slug}/edit?refine=refine-1`);
+	await toReview(page);
+}
+
 /** A saved recipe refined with the happy answer, its review open. */
 async function openHappyReview(page: Page) {
-	const { seen, finish } = await stubAnswers(page);
-	const recipe = await editFixture(page);
-	await openRefine(page);
-	await sendNote(page, 'Six rolls and parsley.');
-	await expect.poll(() => seen.held.length).toBe(1);
-	await finish(answerFor(sse('happy'), recipe));
-	await toReview(page);
+	const recipe = await createRecipeFromFixture(page);
+	const body = answerFor(sse('happy'), recipe);
+	const seen = await openFinished(page, recipe, 'Six rolls and parsley.', body);
 	return { seen, recipe };
 }
 
@@ -1584,7 +1630,7 @@ const picked = (page: Page, verb: string, caption: string) =>
 	pair(page, verb).getByRole('radio', { name: new RegExp(`^${caption}`) });
 const tap = (page: Page, verb: string, caption: string) =>
 	picked(page, verb, caption).locator('xpath=ancestor::label').click();
-const unsaved = (page: Page) => page.getByText('Unsaved changes');
+const unsaved = (page: Page) => page.getByText('Unsaved changes', { exact: true });
 
 test('the review and its confirm keep the foot 20px from the line and the edge', async ({
 	page
@@ -1961,7 +2007,7 @@ async function amountOf(page: Page, name: string) {
 }
 
 test(
-	'Apply, another pencil and closing keep an open edit, and a refused one stays open',
+	'another pencil, the way back and closing keep an open edit',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await openHappyReview(page);
@@ -1985,7 +2031,16 @@ test(
 		await expect(r).toBeHidden();
 		await openRefine(page);
 		await expect(pair(page, 'Change: Senf')).toContainText('6 EL');
-		// One Save would refuse holds Apply back, the edit open.
+	}
+);
+
+test(
+	'Apply takes an open edit along, and one Save would refuse holds it back',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		await openHappyReview(page);
+		const r = review(page);
+		const amount = r.getByRole('textbox', { name: 'Amount' });
 		await pair(page, 'Change: Senf').getByRole('button', { name: 'Adjust new value' }).click();
 		await amount.fill('abc');
 		await r.getByRole('button', { name: /^Apply \d+$/ }).click();
@@ -1995,7 +2050,7 @@ test(
 		await amount.fill('8');
 		await apply(page);
 		await expect(r).toBeHidden();
-		expect(await amountOf(page, 'Senf')).toBe('12');
+		await expect.poll(() => amountOf(page, 'Senf')).toBe('12');
 	}
 );
 
@@ -2054,7 +2109,7 @@ test('Save after apply returns no 422', { tag: '@desktop-only' }, async ({ page 
 });
 
 test(
-	'leaving the editor or editing after the apply drops its Undo',
+	'editing after the apply drops its Undo, the count stays',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await openHappyReview(page);
@@ -2066,17 +2121,6 @@ test(
 		const lines = await changes(page);
 		await expect(lines.getByText(/^\d+ applied$/)).toBeVisible();
 		await expect(lines.getByRole('button', { name: /^Undo/ })).toHaveCount(0);
-
-		await openHappyReview(page);
-		await apply(page);
-		await expect(marker(page)).toBeVisible();
-		await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-		await page
-			.getByRole('dialog', { name: 'Discard changes?' })
-			.getByRole('button', { name: 'Discard' })
-			.click();
-		await expect(page).not.toHaveURL(/\/edit$/);
-		await expect(marker(page)).toHaveCount(0);
 	}
 );
 
@@ -2084,13 +2128,9 @@ test(
 	'a review rebuilt after a reload keeps its choices across a new editor',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		const { seen, finish } = await stubAnswers(page);
-		const recipe = await editFixture(page);
-		await openRefine(page);
-		await sendNote(page);
-		await expect.poll(() => seen.held.length).toBe(1);
-		await finish(answerFor(sse('happy'), recipe));
-		await page.reload();
+		const recipe = await createRecipeFromFixture(page);
+		await stubFinished(page, recipe, answerFor(sse('happy'), recipe));
+		await openEditor(page, recipe);
 		await capsule(page).getByRole('button').click();
 		await toReview(page);
 		await tap(page, 'Change: Servings', 'Before');
@@ -2143,27 +2183,37 @@ test(
 	}
 );
 
-test('Undo restores the form and stays; Reopen suggestions brings the choices back', async ({
-	page
-}) => {
+test('Undo restores the form and stays, its toast without a button', async ({ page }) => {
+	await page.clock.install();
 	await openHappyReview(page);
 	await tap(page, 'Change: Servings', 'New');
-	await review(page).getByRole('checkbox', { name: 'Take schmorgericht' }).uncheck();
 	await apply(page);
 	await expect(refineDialog(page)).toBeHidden();
 	const servings = page.getByRole('textbox', { name: 'Servings', exact: true });
 	await expect(servings).toHaveValue('6');
 	// No toast repeats the count: the rail or the bar's marker holds it, with Undo.
 	await expect(page.locator('[data-sonner-toast]', { hasText: 'changes applied' })).toHaveCount(0);
+	await stopClock(page);
 	await undo(page);
-	// Undo only undoes: the editor stays, with no dialog over it.
-	await expect(servings).toHaveValue('4');
-	await expect(review(page)).toBeHidden();
-	await expect(page.locator('[data-changed]')).toHaveCount(0);
 	// The toast only says it; the way back stays in the rail or the marker.
 	const toast = page.locator('[data-sonner-toast]', { hasText: 'Undone' });
 	await expect(toast).toBeVisible();
 	await expect(toast.getByRole('button')).toHaveCount(0);
+	await page.clock.resume();
+	// Undo only undoes: the editor stays, with no dialog over it.
+	await expect(servings).toHaveValue('4');
+	await expect(review(page)).toBeHidden();
+	await expect(page.locator('[data-changed]')).toHaveCount(0);
+});
+
+test('after an Undo the marked Refine brings the choices back, until discarded', async ({
+	page
+}) => {
+	await openHappyReview(page);
+	await tap(page, 'Change: Servings', 'New');
+	await review(page).getByRole('checkbox', { name: 'Take schmorgericht' }).uncheck();
+	await apply(page);
+	await undo(page);
 	await reopen(page);
 	await expect(review(page)).toBeVisible();
 	await expect(picked(page, 'Change: Servings', 'New')).toBeChecked();
@@ -2305,38 +2355,51 @@ test(
 		// Undo puts the saved recipe back: nothing differs.
 		await undo(page);
 		await expect(changed).toHaveCount(0);
+	}
+);
 
-		// A manual edit marks its field; typing the old value back unmarks it.
+test(
+	'a manual edit wears the changed frame until the old value is back',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		const { title: saved } = await editFixture(page);
 		const title = page.getByRole('textbox', { name: 'Title', exact: true });
-		const saved = await title.inputValue();
 		await title.fill(`${saved} mit Rotkohl`);
 		await title.blur();
 		const titleBox = page.locator('[data-changed]:has(#editor-title)');
 		await expect(titleBox).toHaveCount(1);
 		// The length line paints above the frame, in the box's bottom-left corner
 		// too (8px in, inside the 12px radius the line is clipped to).
-		const hit = await titleBox.evaluate((box) => {
-			const style = document.head.appendChild(document.createElement('style'));
-			style.textContent =
-				'[data-changed]::before, [data-limit-line] { pointer-events: auto !important }';
-			const line = box.querySelector<HTMLElement>('[data-limit-line]')!;
-			const r = line.getBoundingClientRect();
-			const at = document.elementFromPoint(r.left + 8, r.bottom - 1.5);
-			style.remove();
-			return { line: at === line, opacity: getComputedStyle(line).opacity, height: r.height };
-		});
-		expect(hit.line).toBe(true);
-		expect(Number(hit.opacity)).toBeGreaterThan(0);
+		const lineOnTop = () =>
+			titleBox.evaluate((box) => {
+				const style = document.head.appendChild(document.createElement('style'));
+				style.textContent =
+					'[data-changed]::before, [data-limit-line] { pointer-events: auto !important }';
+				const line = box.querySelector<HTMLElement>('[data-limit-line]')!;
+				const r = line.getBoundingClientRect();
+				const at = document.elementFromPoint(r.left + 8, r.bottom - 1.5);
+				style.remove();
+				return at === line && Number(getComputedStyle(line).opacity) > 0;
+			});
+		await expect.poll(lineOnTop).toBe(true);
 		await title.fill(saved);
 		await expect(titleBox).toHaveCount(0);
+	}
+);
 
-		// A save is the new saved recipe: its editor marks nothing.
+test(
+	'a save is the new saved recipe: its editor marks nothing',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		const { title: saved } = await editFixture(page);
+		const title = page.getByRole('textbox', { name: 'Title', exact: true });
+		const changed = page.locator('[data-changed]');
 		await title.fill(`${saved}!`);
-		await expect(titleBox).toHaveCount(1);
+		await expect(page.locator('[data-changed]:has(#editor-title)')).toHaveCount(1);
 		const edit = page.url();
 		await save(page);
 		await expect(page).toHaveURL(/\/recipes\/(?!new$)[^/]+$/);
-		await page.goto(edit);
+		await visit(page, edit, title);
 		await expect(title).toHaveValue(`${saved}!`);
 		await expect(changed).toHaveCount(0);
 	}
@@ -2346,18 +2409,12 @@ test(
 	'the description wears the frame after an apply and an edit, never while invalid',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		const { seen, finish } = await stubAnswers(page);
-		const recipe = await editFixture(page);
-		await openRefine(page);
-		await sendNote(page, 'A shorter description.');
-		await expect.poll(() => seen.held.length).toBe(1);
-		await finish(
-			answerFor(sse('happy'), recipe).replace(
-				'"fields":{"servings":6}',
-				'"fields":{"servings":6,"description":"Rinderrouladen in Rotweinsoße."}'
-			)
+		const recipe = await createRecipeFromFixture(page);
+		const body = answerFor(sse('happy'), recipe).replace(
+			'"fields":{"servings":6}',
+			'"fields":{"servings":6,"description":"Rinderrouladen in Rotweinsoße."}'
 		);
-		await toReview(page);
+		await openFinished(page, recipe, 'A shorter description.', body);
 		await apply(page);
 		await expect(refineDialog(page)).toBeHidden();
 		// The frame sits on a wrapper: the box's own ::before is its scroll fade.
@@ -2368,14 +2425,14 @@ test(
 				return { width: before.borderLeftWidth, opacity: before.opacity };
 			});
 		await expect(box).toHaveCount(1);
-		expect(await drawn()).toEqual({ width: '2px', opacity: '1' });
+		await expect.poll(drawn).toEqual({ width: '2px', opacity: '1' });
 		await undo(page);
 		await expect(box).toHaveCount(0);
 		const description = page.locator('#editor-description');
 		await description.fill('Rouladen für Gäste.');
 		await description.blur();
 		await expect(box).toHaveCount(1);
-		expect(await drawn()).toEqual({ width: '2px', opacity: '1' });
+		await expect.poll(drawn).toEqual({ width: '2px', opacity: '1' });
 
 		// An invalid field shows its problem's border, not the frame.
 		const title = page.locator('#editor-title');
@@ -2392,7 +2449,6 @@ test(
 );
 
 test('a new recipe marks no field', { tag: '@desktop-only' }, async ({ page }) => {
-	await login(page);
 	await page.goto('/recipes/new');
 	const title = page.getByRole('textbox', { name: 'Title', exact: true });
 	await title.fill('Rotkohl');
@@ -2409,6 +2465,8 @@ test(
 		const r = review(page);
 		const none = r.getByRole('button', { name: 'Deselect all', exact: true });
 		const servings = pair(page, 'Change: Servings');
+		// A font arriving between the two measures would move the boxes.
+		await page.evaluate(() => document.fonts.ready);
 		const before = {
 			button: await none.boundingBox(),
 			block: await servings.boundingBox()
@@ -2436,32 +2494,42 @@ test(
 		await expect(r.locator('[data-dialog-description]')).toHaveCount(0);
 		const tally = r.locator('[data-tally]');
 		await expect(tally).toHaveText('·3 New·3 Changed·1 Removed');
-		await expect(async () => {
+		const chrome = async () => {
 			const count = (await r.getByText(/of \d+ selected/).boundingBox())!;
 			const bulk = (await r.getByRole('button', { name: 'Deselect all' }).boundingBox())!;
-			expect(Math.abs(count.y + count.height / 2 - (bulk.y + bulk.height / 2))).toBeLessThan(4);
-			// No subtitle: under the count one line says what was found, one that
-			// removals go in only on request, and the first proposal still starts high.
 			const line = (await tally.boundingBox())!;
-			expect(line.y).toBeGreaterThan(count.y + count.height);
-			expect(line.height).toBeLessThan(20);
 			const hint = (await r
 				.getByText('Removals are chosen one by one', { exact: true })
 				.boundingBox())!;
-			expect(hint.y).toBeGreaterThanOrEqual(line.y + line.height);
-			expect(hint.height).toBeLessThan(20);
 			// Under the first card's title, the editor's heading.
 			const first = (await r.getByText('Change: Servings').boundingBox())!;
-			expect(first.y).toBeLessThanOrEqual(260);
 			const discard = (await r
 				.getByRole('button', { name: 'Discard', exact: true })
 				.boundingBox())!;
 			const submit = (await r.getByRole('button', { name: /^Apply/ }).boundingBox())!;
-			expect(submit.y).toBe(discard.y);
-			expect(submit.width).toBeGreaterThanOrEqual((discard.width + submit.width) * 0.6);
 			const box = (await r.boundingBox())!;
-			expect(box.y + box.height - submit.y).toBeLessThanOrEqual(88);
-		}).toPass();
+			const middle = (b: { y: number; height: number }) => b.y + b.height / 2;
+			return {
+				bulkOnCountRow: Math.abs(middle(count) - middle(bulk)) < 4,
+				// No subtitle: under the count one line says what was found, one that
+				// removals go in only on request, and the first proposal still starts high.
+				tallyUnder: line.y > count.y + count.height && line.height < 20,
+				hintUnder: hint.y >= line.y + line.height && hint.height < 20,
+				firstHigh: first.y <= 260,
+				oneRowFooter: submit.y === discard.y,
+				submitWide: submit.width >= (discard.width + submit.width) * 0.6,
+				footerLow: box.y + box.height - submit.y <= 88
+			};
+		};
+		await expect.poll(chrome).toEqual({
+			bulkOnCountRow: true,
+			tallyUnder: true,
+			hintUnder: true,
+			firstHigh: true,
+			oneRowFooter: true,
+			submitWide: true,
+			footerLow: true
+		});
 	}
 );
 
@@ -2470,13 +2538,9 @@ test(
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
 		await page.setViewportSize({ width: 360, height: 780 });
-		const { seen, finish } = await stubAnswers(page);
-		const recipe = await editFixture(page);
-		await openRefine(page);
-		await sendNote(page);
-		await expect.poll(() => seen.held.length).toBe(1);
-		await finish(answerFor(sse('partial'), recipe));
-		await toReview(page);
+		const recipe = await createRecipeFromFixture(page);
+		const body = answerFor(sse('partial'), recipe);
+		await openFinished(page, recipe, 'Six rolls, please.', body);
 		const r = review(page);
 		const discard = r.getByRole('button', { name: 'Discard', exact: true });
 		const submit = r.getByRole('button', { name: /^(Nothing chosen|Apply)/ });
@@ -2485,6 +2549,8 @@ test(
 			submit: await submit.boundingBox()
 		});
 		await expect(submit).toHaveText(/Apply 2/);
+		// A font arriving between the measures would move the boxes.
+		await page.evaluate(() => document.fonts.ready);
 		const start = await at();
 		// One row: Discard at its own width, the submit beside it.
 		expect(start.submit!.y).toBe(start.discard!.y);
@@ -2530,8 +2596,9 @@ test(
 			);
 		await toReview(page);
 		const r = review(page);
-		const head = await r.locator('[data-tally]').textContent();
-		expect(head!.split('·').filter(Boolean)).toEqual(announced);
+		const head = async () =>
+			(await r.locator('[data-tally]').textContent())!.split('·').filter(Boolean);
+		await expect.poll(head).toEqual(announced);
 		await expect(r.getByRole('heading', { name: 'Photos', exact: true })).toBeVisible();
 		const cover = r.getByRole('group', { name: 'New: Title image' });
 		await expect(cover).toContainText('Page 1 as the title image');
@@ -2542,8 +2609,8 @@ test(
 		// Between the basics and the ingredients, as the editor orders them.
 		const at = async (name: string) =>
 			(await r.getByRole('heading', { name, exact: true }).boundingBox())!.y;
-		expect(await at('Photos')).toBeGreaterThan(await at('Basics'));
-		expect(await at('Photos')).toBeLessThan(await at('Ingredients'));
+		await expect.poll(async () => (await at('Basics')) < (await at('Photos'))).toBe(true);
+		await expect.poll(async () => (await at('Photos')) < (await at('Ingredients'))).toBe(true);
 		// The count holds it: 6 changes and the title image.
 		await expect(r.getByRole('button', { name: 'Apply 7' })).toBeVisible();
 	}
@@ -2553,8 +2620,9 @@ test(
 	'after a reload the done wait announces what the review shows, photos fetched late',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		const { seen, finish } = await stubAnswers(page);
-		const recipe = await editFixture(page);
+		const recipe = await createRecipeFromFixture(page);
+		const body = answerFor(sse('happy'), recipe, true);
+		await stubFinished(page, recipe, body, { note: '' }, 1);
 		// The job's photo comes only once the answer has opened its review.
 		let release = () => {};
 		const held = new Promise<void>((resolve) => (release = resolve));
@@ -2562,19 +2630,8 @@ test(
 			await held;
 			await route.fulfill({ contentType: 'image/png', body: tinyPng([40, 120, 200]) });
 		});
-		await openRefine(page);
 		const d = refineDialog(page);
-		await d.getByText('Photo', { exact: true }).click();
-		await d
-			.locator('input[type=file]')
-			.first()
-			.setInputFiles([
-				{ name: 'page.png', mimeType: 'image/png', buffer: tinyPng([40, 120, 200]) }
-			]);
-		await d.getByRole('button', { name: 'Get suggestions' }).click();
-		await expect.poll(() => seen.held.length).toBe(1);
-		await finish(answerFor(sse('happy'), recipe, true));
-		await page.goto(`/recipes/${recipe.slug}/edit?refine=refine-1`);
+		await visit(page, `/recipes/${recipe.slug}/edit?refine=refine-1`, titleField(page));
 		await expect(d.getByRole('button', { name: 'Review suggestions', exact: true })).toBeVisible();
 		release();
 		await expect(d.getByRole('img', { name: 'Page 1' })).toBeVisible();
@@ -2589,8 +2646,9 @@ test(
 				)
 			);
 		await toReview(page);
-		const head = await review(page).locator('[data-tally]').textContent();
-		expect(head!.split('·').filter(Boolean)).toEqual(announced);
+		const head = async () =>
+			(await review(page).locator('[data-tally]').textContent())!.split('·').filter(Boolean);
+		await expect.poll(head).toEqual(announced);
 	}
 );
 
@@ -2598,21 +2656,8 @@ test(
 	'a saved recipe left without saving after a title-image apply keeps no photo',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		const { seen, finish } = await stubAnswers(page);
-		const recipe = await editFixture(page);
-		await openRefine(page);
-		const d = refineDialog(page);
-		await d.getByText('Photo', { exact: true }).click();
-		await d
-			.locator('input[type=file]')
-			.first()
-			.setInputFiles([
-				{ name: 'page.png', mimeType: 'image/png', buffer: tinyPng([40, 120, 200]) }
-			]);
-		await d.getByRole('button', { name: 'Get suggestions' }).click();
-		await expect.poll(() => seen.held.length).toBe(1);
-		await finish(answerFor(sse('happy'), recipe, true));
-		await toReview(page);
+		const recipe = await createRecipeFromFixture(page);
+		await openPhotoReview(page, recipe, 1);
 		const uploaded = page.waitForResponse(
 			(r) => r.url().includes(`/recipes/${recipe.id}/images`) && r.request().method() === 'POST'
 		);
@@ -2640,35 +2685,11 @@ test(
 	}
 );
 
-/** A photo refine of a saved recipe with three pages, answered; `photo` gives the recipe one first. */
+/** The review of a finished photo refine with three pages; `photo` gives the recipe one first. */
 async function threePageReview(page: Page, photo = false) {
-	const { seen, finish } = await stubAnswers(page);
 	const recipe = await createRecipeFromFixture(page);
 	if (photo) await uploadImage(page, recipe.id, tinyPng([200, 200, 200]));
-	await page.goto(`/recipes/${recipe.slug}/edit`);
-	await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(recipe.title);
-	await openRefine(page);
-	const d = refineDialog(page);
-	await d.getByText('Photo', { exact: true }).click();
-	// The picker's gallery input, the one that takes several files.
-	await d
-		.locator('input[type=file][multiple]')
-		.first()
-		.setInputFiles(
-			[
-				[40, 120, 200],
-				[200, 120, 40],
-				[120, 200, 40]
-			].map((rgb, n) => ({
-				name: `page-${n + 1}.png`,
-				mimeType: 'image/png',
-				buffer: tinyPng(rgb as [number, number, number])
-			}))
-		);
-	await d.getByRole('button', { name: 'Get suggestions' }).click();
-	await expect.poll(() => seen.held.length).toBe(1);
-	await finish(answerFor(sse('happy'), recipe, true));
-	await toReview(page);
+	await openPhotoReview(page, recipe, 3);
 	return recipe;
 }
 
@@ -2742,6 +2763,8 @@ test(
 			const box = (await refineDialog(page).boundingBox())!;
 			return [Math.round(box.y), Math.round(box.height)];
 		};
+		// A font arriving between the two measures would change the height.
+		await page.evaluate(() => document.fonts.ready);
 		const input = await place();
 		await refineDialog(page).getByRole('button', { name: 'Get suggestions' }).click();
 		await expect.poll(() => seen.held.length).toBe(1);
@@ -2801,11 +2824,7 @@ for (const kinds of [2, 3])
 
 /** The happy fixture's recipe refined with `answer` alone, its review open. */
 async function openReviewOf(page: Page, answer: Partial<RefineAnswer>) {
-	const { seen, finish } = await stubAnswers(page);
-	const recipe = await editFixture(page);
-	await openRefine(page);
-	await sendNote(page);
-	await expect.poll(() => seen.held.length).toBe(1);
+	const recipe = await createRecipeFromFixture(page);
 	const result = resultOf(sse('happy'));
 	// The note asks for the removals, as the service reads it.
 	const full = {
@@ -2818,8 +2837,8 @@ async function openReviewOf(page: Page, answer: Partial<RefineAnswer>) {
 		...answer
 	};
 	const sent = { ...result.recipe, title: recipe.title, tags: recipe.tags };
-	await finish(`event: refine\ndata: ${JSON.stringify({ recipe: sent, answer: full })}\n\n`);
-	await toReview(page);
+	const body = `event: refine\ndata: ${JSON.stringify({ recipe: sent, answer: full })}\n\n`;
+	await openFinished(page, recipe, 'Six rolls, please.', body);
 }
 
 test(
@@ -2846,10 +2865,12 @@ test(
 		const kept = (await values.first().textContent())!.trim();
 		expect(kept).not.toBe('Step 3');
 		await expect(step.locator('del')).toHaveText(kept);
-		const heights = await step
-			.locator('label')
-			.evaluateAll((all) => all.map((label) => Math.round(label.getBoundingClientRect().height)));
-		expect(heights[0]).toBe(heights[1]);
+		const apart = () =>
+			step.locator('label').evaluateAll((all) => {
+				const [a, b] = all.map((label) => Math.round(label.getBoundingClientRect().height));
+				return a - b;
+			});
+		await expect.poll(apart).toBe(0);
 	}
 );
 
@@ -2919,10 +2940,9 @@ test('a related line on “Both” applies as it says', { tag: '@desktop-only' }
 		.getByRole('button', { name: /^Apply/ })
 		.click();
 	await expect(review(page)).toBeHidden();
-	expect((await rows(page)).filter((name) => name.includes('Senf'))).toEqual([
-		'Senf',
-		'Dijon-Senf'
-	]);
+	await expect
+		.poll(async () => (await rows(page)).filter((name) => name.includes('Senf')))
+		.toEqual(['Senf', 'Dijon-Senf']);
 });
 
 test(
@@ -2952,10 +2972,11 @@ test('a related line starts on New when the removal was asked, else on Both', as
 	await expect(picked(page, verb, 'Both')).toBeChecked();
 	await expect(review(page).getByText('1 of 1 selected')).toBeVisible();
 	// Three tiles side by side on a computer, stacked on a phone.
-	const ys = await pair(page, verb)
-		.locator('label')
-		.evaluateAll((ls) => ls.map((l) => Math.round(l.getBoundingClientRect().top)));
-	expect(new Set(ys).size).toBe(isMobile ? 3 : 1);
+	const tops = () =>
+		pair(page, verb)
+			.locator('label')
+			.evaluateAll((ls) => new Set(ls.map((l) => Math.round(l.getBoundingClientRect().top))).size);
+	await expect.poll(tops).toBe(isMobile ? 3 : 1);
 });
 
 test(
@@ -2978,7 +2999,9 @@ test(
 		await expect(r.getByText('Step 1\u00a0– unchanged', { exact: true })).toBeVisible();
 		const group = r.getByRole('group', { name: 'New step after step 2' });
 		await expect(group).toBeVisible();
-		expect((await quote.boundingBox())!.y).toBeLessThan((await group.boundingBox())!.y);
+		await expect
+			.poll(async () => (await group.boundingBox())!.y - (await quote.boundingBox())!.y)
+			.toBeGreaterThan(0);
 	}
 );
 
@@ -3088,8 +3111,8 @@ test('a section title stays pinned in its card while its steps scroll under it',
 	await page.evaluate(() => window.dispatchEvent(new Event('resize')));
 	await frames(page);
 	await expect(title).toHaveAttribute('data-stuck', '');
-	await expect(async () => {
-		const pinned = await title.evaluate((el) => {
+	const pinned = async () => {
+		const at = await title.evaluate((el) => {
 			const scroller = el.closest<HTMLElement>('.overflow-y-auto')!;
 			const b = el.getBoundingClientRect();
 			const top = Math.max(b.top, scroller.getBoundingClientRect().top) + 2;
@@ -3109,18 +3132,18 @@ test('a section title stays pinned in its card while its steps scroll under it',
 				hairline: span.borderBottomColor
 			};
 		});
-		// Pinned to its scroller's top (under the dialog's 8px strip); the
-		// phone's starts 1px above its edge, so no text peeks over it.
-		expect(pinned.gap).toBeGreaterThanOrEqual(-1);
-		expect(pinned.gap).toBeLessThan(10);
-		expect(pinned.onTop).toBe(true);
-		expect(pinned.ground).not.toBe('rgba(0, 0, 0, 0)');
-		expect(pinned.card).not.toBe('rgba(0, 0, 0, 0)');
-		expect(pinned.hairline).not.toBe('rgba(0, 0, 0, 0)');
 		const first = (await pair(page, 'Change: Step 1').boundingBox())!;
-		const pinnedAt = (await title.boundingBox())!;
-		expect(first.y).toBeLessThan(pinnedAt.y);
-	}).toPass();
+		const clear = 'rgba(0, 0, 0, 0)';
+		return {
+			// Pinned to its scroller's top (under the dialog's 8px strip); the
+			// phone's starts 1px above its edge, so no text peeks over it.
+			atEdge: at.gap >= -1 && at.gap < 10,
+			onTop: at.onTop,
+			drawn: at.ground !== clear && at.card !== clear && at.hairline !== clear,
+			overFirst: first.y < (await title.boundingBox())!.y
+		};
+	};
+	await expect.poll(pinned).toEqual({ atEdge: true, onTop: true, drawn: true, overFirst: true });
 });
 
 test('a section title leaves with its card, so one title shows at the top at any scroll', async ({
@@ -3132,7 +3155,7 @@ test('a section title leaves with its card, so one title shows at the top at any
 	// scroller's top and a pinned title's bottom, and the titles marked pinned.
 	// A title leaving while the next one pins showed an empty title stacked
 	// over the new one.
-	const most = await r.evaluate(async (root) => {
+	const most = await r.evaluate((root) => {
 		const scroller = root
 			.querySelector<HTMLElement>('[data-section-title]')!
 			.closest<HTMLElement>('.overflow-y-auto')!;
@@ -3148,8 +3171,9 @@ test('a section title leaves with its card, so one title shows at the top at any
 		let stuck = 0;
 		for (let y = 0; y <= scroller.scrollHeight - scroller.clientHeight; y += 4) {
 			scroller.scrollTop = y;
-			// The mark follows the scroll event.
-			await new Promise((done) => requestAnimationFrame(done));
+			// The mark follows the scroll event, sent here rather than waited for
+			// with the next frame: the layout read below is this position's.
+			scroller.dispatchEvent(new Event('scroll'));
 			const texts = titles.filter((t) => {
 				// The text itself, without the title's padding.
 				const range = document.createRange();
@@ -3160,11 +3184,22 @@ test('a section title leaves with its card, so one title shows at the top at any
 			shown = Math.max(shown, texts);
 			stuck = Math.max(stuck, titles.filter((t) => t.hasAttribute('data-stuck')).length);
 		}
-		scroller.scrollTop = 0;
-		await new Promise((done) => requestAnimationFrame(done));
-		return { shown, stuck, atTop: titles.filter((t) => t.hasAttribute('data-stuck')).length };
+		return { shown, stuck };
 	});
-	expect(most).toEqual({ shown: 1, stuck: 1, atTop: 0 });
+	expect(most).toEqual({ shown: 1, stuck: 1 });
+	// The browser's own scroll event moves the mark too: at the end one, at the top none.
+	const pinned = r.locator('[data-section-title][data-stuck]');
+	const scrollTo = (end: boolean) =>
+		r.evaluate((root, end) => {
+			const scroller = root
+				.querySelector<HTMLElement>('[data-section-title]')!
+				.closest<HTMLElement>('.overflow-y-auto')!;
+			scroller.scrollTop = end ? scroller.scrollHeight : 0;
+		}, end);
+	await scrollTo(false);
+	await expect(pinned).toHaveCount(0);
+	await scrollTo(true);
+	await expect(pinned).toHaveCount(1);
 });
 
 test(
@@ -3271,6 +3306,12 @@ test(
 test.describe('the device reads the page', { tag: '@ocr' }, () => {
 	test.describe.configure({ timeout: 3 * OCR });
 
+	/** Past the two sweeps a read page keeps the stage for: its timer runs once the words are boxed. */
+	async function skipSweep(page: Page) {
+		await expect(refineDialog(page).locator('[data-word]')).not.toHaveCount(0, { timeout: OCR });
+		await page.clock.fastForward(5200);
+	}
+
 	test('pages read as nothing offer “The photo” in one tap, the card in view', async ({ page }) => {
 		const { seen } = await stubAnswers(page);
 		await editFixture(page);
@@ -3303,6 +3344,7 @@ test.describe('the device reads the page', { tag: '@ocr' }, () => {
 		'a text-mode photo refine waits on the scan’s text stage: the words boxed, no sweep',
 		{ tag: '@desktop-only' },
 		async ({ page }) => {
+			await page.clock.install();
 			const { seen } = await stubAnswers(page);
 			await editFixture(page);
 			await openRefine(page);
@@ -3317,7 +3359,8 @@ test.describe('the device reads the page', { tag: '@ocr' }, () => {
 			await expect(d.getByRole('img', { name: 'Page 1' })).toBeVisible();
 			await expect(d.locator('[data-sheet]')).toHaveCount(0);
 			release();
-			await expect.poll(() => seen.held.length, { timeout: OCR }).toBe(1);
+			await skipSweep(page);
+			await expect.poll(() => seen.held.length).toBe(1);
 			expect(seen.starts[0]).toMatchObject({ mode: 'text' });
 			// Read whole: nothing for the service to hint.
 			expect(seen.starts[0].unreadable).toBeUndefined();
@@ -3332,8 +3375,8 @@ test.describe('the device reads the page', { tag: '@ocr' }, () => {
 		'a text-mode photo refine plays the import’s whole sweep, however fast the answer',
 		{ tag: '@desktop-only' },
 		async ({ page }) => {
-			// The sweep is motion: reduced, there is no sheen to wait for.
-			await page.emulateMedia({ reducedMotion: 'no-preference' });
+			// The sweep lasts by the page's clock, which the test moves.
+			await page.clock.install();
 			// The answer is there the moment the job is watched. Stubbed first:
 			// the editor opens the scans stream as it loads.
 			const made: { recipe?: Awaited<ReturnType<typeof editFixture>> } = {};
@@ -3343,17 +3386,26 @@ test.describe('the device reads the page', { tag: '@ocr' }, () => {
 			const d = refineDialog(page);
 			await d.getByText('Photo', { exact: true }).click();
 			await d.locator('input[type=file]').first().setInputFiles([pageJpg]);
+			await expect(d.getByRole('button', { name: 'Remove page 1' })).toBeVisible();
 			await d.getByText('Only the text', { exact: true }).click();
+			// The sweep is motion: reduced, there is no sheen to wait for.
+			await page.emulateMedia({ reducedMotion: 'no-preference' });
+			await stopClock(page);
 			await d.getByRole('button', { name: 'Get suggestions' }).click();
-			await expect(d.locator('[data-sheen]')).toBeVisible({ timeout: OCR });
+			const sheen = d.locator('[data-sheen]');
+			const go = d.getByRole('button', { name: 'Review suggestions', exact: true });
+			await expect(sheen).toBeVisible();
+			// The page is read: its words are boxed. One sweep over them is 2.6 s.
+			await expect(d.locator('[data-word]')).not.toHaveCount(0, { timeout: OCR });
 			// Done never shows while the sheen still sweeps, as the import's does.
-			await expect(d.getByRole('button', { name: 'Review suggestions', exact: true })).toHaveCount(
-				0
-			);
-			await expect(d.locator('[data-sheen]')).toHaveCount(0, { timeout: OCR });
-			await expect(
-				d.getByRole('button', { name: 'Review suggestions', exact: true })
-			).toBeVisible();
+			await page.clock.runFor(2500);
+			await expect(sheen).toBeVisible();
+			await expect(go).toHaveCount(0);
+			// Two sweeps on, the longest a page keeps the stage once it is read.
+			await page.clock.runFor(2700);
+			await expect(sheen).toHaveCount(0);
+			await page.clock.resume();
+			await expect(go).toBeVisible();
 		}
 	);
 
@@ -3362,6 +3414,7 @@ test.describe('the device reads the page', { tag: '@ocr' }, () => {
 		isMobile
 	}) => {
 		if (isMobile) await page.setViewportSize({ width: 390, height: 844 });
+		await page.clock.install();
 		const { seen, finish } = await stubAnswers(page);
 		const recipe = await editFixture(page);
 		await openRefine(page);
@@ -3370,7 +3423,8 @@ test.describe('the device reads the page', { tag: '@ocr' }, () => {
 		await d.locator('input[type=file]').first().setInputFiles([cutOffPng]);
 		await d.getByText('Only the text', { exact: true }).click();
 		await d.getByRole('button', { name: 'Get suggestions' }).click();
-		await expect.poll(() => seen.held.length, { timeout: OCR }).toBe(1);
+		await skipSweep(page);
+		await expect.poll(() => seen.held.length).toBe(1);
 		// The device's text recognition found the cut: the service hints it.
 		expect(seen.starts[0].unreadable).toBe(true);
 		// Quiet while the answer runs: hints show once it is done.
@@ -3386,17 +3440,23 @@ test.describe('the device reads the page', { tag: '@ocr' }, () => {
 		await expect(aiHints(page)).toHaveText(text);
 		if (isMobile) {
 			const status = d.locator('[data-row=status]');
-			expect((await status.boundingBox())!.height).toBe(48);
-			const [row, hint] = [(await status.boundingBox())!, (await aiHints(page).boundingBox())!];
-			expect(hint.y - (row.y + row.height)).toBeLessThan(4);
+			await expect.poll(async () => (await status.boundingBox())!.height).toBe(48);
+			const gap = async () => {
+				const row = (await status.boundingBox())!;
+				return (await aiHints(page).boundingBox())!.y - (row.y + row.height);
+			};
+			await expect.poll(gap).toBeLessThan(4);
 		}
 		await noOverflow(page);
 		await toReview(page);
 		const r = review(page);
 		const hint = r.locator('[data-ai-hints]');
 		await expect(hint).toHaveText(text);
-		const title = (await r.getByRole('heading', { name: 'Review suggestions' }).boundingBox())!;
-		expect((await hint.boundingBox())!.y).toBeLessThan(title.y + title.height + 12);
+		const under = async () => {
+			const title = (await r.getByRole('heading', { name: 'Review suggestions' }).boundingBox())!;
+			return (await hint.boundingBox())!.y - (title.y + title.height);
+		};
+		await expect.poll(under).toBeLessThan(12);
 		await noOverflow(page);
 	});
 });

@@ -1,6 +1,16 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import type { Settings } from '../src/lib/api/settings';
-import { createUser, footGaps, frames, login, openImport, tinyPng, uniqueToken } from './helpers';
+import {
+	createUser,
+	expect,
+	footGaps,
+	openImport,
+	signInAs,
+	test,
+	tinyPng,
+	uniqueToken,
+	visit
+} from './helpers';
 import { dialog, pick, stubAi } from './scan-helpers';
 
 // The photo side of the import dialog: pages as tiles, and what goes to the
@@ -17,12 +27,13 @@ async function openPhotoSide(page: Page) {
 	await expect(dialog(page).getByText('Photograph the recipe page')).toBeVisible();
 }
 
-test.beforeEach(async ({ page }) => {
-	await login(page);
-});
+/** The overview has the dialog; a search without a match loads no recipes. */
+async function start(page: Page, username?: string) {
+	if (username) await signInAs(page, username);
+	await visit(page, '/?q=no-such-recipe', page.getByRole('main'));
+}
 
-// The AI stub awaits `route.fetch()`; it must not outlive the page.
-test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+test.beforeEach(({ page }) => start(page));
 
 // A phone shows each side at its own height.
 test(
@@ -39,7 +50,7 @@ test(
 		// Right after the opening, before the photo side's chunk may be in: its
 		// stand-in already holds the picker's room.
 		await expect(d.getByRole('radio', { name: 'Link or text' })).toBeChecked();
-		await frames(page);
+		await page.evaluate(() => document.fonts.ready);
 		const opened = await box();
 		await d.getByRole('radio', { name: 'Photo' }).click();
 		await expect(d.getByText('Photograph the recipe page')).toBeVisible();
@@ -76,45 +87,66 @@ test(
 	}
 );
 
-test('pages become numbered tiles, an unreadable one is refused', async ({ page, isMobile }) => {
-	await stubAi(page, {
-		text: { name: 'Qwen', local: true },
-		image: { name: 'GPT-4.1 mini', local: false }
-	});
+const bothModels: Settings['ai'] = {
+	text: { name: 'Qwen', local: true },
+	image: { name: 'GPT-4.1 mini', local: false }
+};
+
+/** The dialog's visible line on where the pages go, and its icon. */
+const privacy = (page: Page, text: string) => {
+	const line = dialog(page).locator('p', { hasText: text }).filter({ visible: true });
+	return { line, icon: line.locator('svg') };
+};
+
+test('pages become numbered tiles, an unreadable one is refused', async ({ page }) => {
+	await stubAi(page, bothModels);
 	await openPhotoSide(page);
 	await pick(page, [page1, broken, page2]);
-
 	const d = dialog(page);
 	await expect(d.getByRole('heading', { name: 'Scan recipe' })).toBeVisible();
 	await expect(d.getByRole('img', { name: /^Page \d$/ })).toHaveCount(2);
 	await expect(d.getByRole('alert')).toHaveText('We couldn’t read one photo. Try another one.');
 	await expect(d.getByText('Cover', { exact: true })).toBeVisible();
+});
 
-	// Photo mode is the default, naming its model and where the photos go.
-	await expect(d.getByRole('radio', { name: /The photo/ })).toBeChecked();
-	// One line, under the cards or over the phone's Scan bar: "the cloud",
-	// with the model on its card.
-	await expect(d.getByText('Your photos go to the cloud.').filter({ visible: true })).toBeVisible();
-	// A cloud line carries the cloud, never a lock: it promises no safety.
-	const privacy = (text: RegExp) =>
-		d.locator('p', { hasText: text }).filter({ visible: true }).locator('svg');
-	await expect(privacy(/^\s*Your photos go to/)).toHaveClass(/lucide-cloud/);
-	// Beside the choice the pages share its top and bottom edges: the cover
-	// with the first card, the tray's last row with the Scan button.
-	if (!isMobile) {
+test(
+	'beside the choice the pages share its top and bottom edges',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		await stubAi(page, bothModels);
+		await openPhotoSide(page);
+		await pick(page, [page1, page2]);
+		const d = dialog(page);
+		// The cover with the first card, the tray's last row with the Scan button.
 		const edges = async () => {
 			const [tray, card, scan] = await Promise.all([
 				d.locator('#scan-side ol').boundingBox(),
 				d.getByRole('radio', { name: /The photo/ }).boundingBox(),
 				d.getByRole('button', { name: 'Scan', exact: true }).boundingBox()
 			]);
+			if (!tray || !card || !scan) return null;
 			return [
-				Math.round(tray!.y - card!.y),
-				Math.round(tray!.y + tray!.height - (scan!.y + scan!.height))
+				Math.round(tray.y - card.y),
+				Math.round(tray.y + tray.height - (scan.y + scan.height))
 			];
 		};
 		await expect.poll(edges).toEqual([0, 0]);
 	}
+);
+
+test('the choice says where the pages go and changes no height', async ({ page }) => {
+	await stubAi(page, bothModels);
+	await openPhotoSide(page);
+	await pick(page, [page1, page2]);
+	const d = dialog(page);
+	await expect(d.getByRole('img', { name: /^Page \d$/ })).toHaveCount(2);
+	// Photo mode is the default. One line, under the cards or over the phone's
+	// Scan bar: "the cloud", with the model on its card. A cloud line carries
+	// the cloud, never a lock: it promises no safety.
+	await expect(d.getByRole('radio', { name: /The photo/ })).toBeChecked();
+	const cloud = privacy(page, 'Your photos go to the cloud.');
+	await expect(cloud.line).toBeVisible();
+	await expect(cloud.icon).toHaveClass(/lucide-cloud/);
 	// Switching ways changes no height: not the dialog, not the rows, and on a
 	// phone not the sheet's scroll area over the Scan bar.
 	const heights = () =>
@@ -131,26 +163,37 @@ test('pages become numbered tiles, an unreadable one is refused', async ({ page,
 				scroller?.clientHeight
 			];
 		});
-	// Under reduced motion the refusal is in place once it shows.
-	await frames(page);
+	// A font arriving between the two measures would count as a change.
+	await page.evaluate(() => document.fonts.ready);
 	const before = await heights();
 	expect(before).toHaveLength(4);
 	await d.getByRole('radio', { name: /Only the text/ }).click();
 	await expect(d.getByRole('radio', { name: /Only the text/ })).toBeChecked();
 	await expect.poll(heights).toEqual(before);
-	await expect(
-		d.getByText('Text and photos stay in your network.').filter({ visible: true })
-	).toBeVisible();
-	await expect(privacy(/^\s*Text and photos stay/)).toHaveClass(/lucide-lock/);
+	const home = privacy(page, 'Text and photos stay in your network.');
+	await expect(home.line).toBeVisible();
+	await expect(home.icon).toHaveClass(/lucide-lock/);
 	await expect(d.getByRole('button', { name: 'Scan', exact: true })).toBeEnabled();
+});
 
-	// The choice is remembered on the device.
+test('the choice is remembered on the device', async ({ page }) => {
+	await stubAi(page, bothModels);
+	await openPhotoSide(page);
+	await pick(page, [page1]);
+	const text = dialog(page).getByRole('radio', { name: /Only the text/ });
+	await text.click();
+	await expect(text).toBeChecked();
 	await page.reload();
 	await openPhotoSide(page);
 	await pick(page, [page1]);
-	await expect(d.getByRole('radio', { name: /Only the text/ })).toBeChecked();
+	await expect(text).toBeChecked();
+});
 
-	// The last page removed, the picker is back and has the focus.
+test('the last page removed, the picker is back and has the focus', async ({ page }) => {
+	await stubAi(page, bothModels);
+	await openPhotoSide(page);
+	await pick(page, [page1]);
+	const d = dialog(page);
 	await d.getByRole('button', { name: 'Remove page 1' }).click();
 	await expect(d.getByRole('img', { name: /^Page \d$/ })).toHaveCount(0);
 	await expect(d.getByRole('button', { name: /^(Upload photo|Camera)$/ })).toBeFocused();
@@ -200,51 +243,52 @@ test('each side keeps its own height; the foot sits 20px from its line and the e
 	await expect(d.getByRole('textbox')).toBeVisible();
 });
 
-test(
-	'back returns to the picker and clears the pages',
-	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		await stubAi(page, { text: null, image: null });
-		await openPhotoSide(page);
-		await pick(page, [page1, page2]);
-		const d = dialog(page);
-		await expect(d.getByRole('img', { name: /^Page \d$/ })).toHaveCount(2);
-		// Without AI there is no choice, and the button says what happens.
-		await expect(d.getByText('What the AI gets')).toHaveCount(0);
-		await expect(d.getByRole('button', { name: 'Recognize text' })).toBeVisible();
-		// The column says what the scan does instead, and the owner where to fix it.
-		await expect(d.getByText('Without an AI')).toBeVisible();
-		await expect(d.getByRole('link', { name: 'Set up an AI in Settings' })).toBeVisible();
-		await d.getByRole('button', { name: 'Back to the photo choice' }).click();
-		await expect(d.getByText('Photograph the recipe page')).toBeVisible();
-		await expect(d.getByRole('radio', { name: 'Photo' })).toBeChecked();
-	}
-);
+test.describe('the owner', () => {
+	test.use({ account: 'owner' });
 
-test(
-	'a member is pointed to the owner, never to Settings',
-	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		// Settings → AI is the owner's alone: a member who followed the link would get a 403.
-		const username = `scanmember${uniqueToken()}`;
-		await createUser(page, { username, role: 'user' });
-		await login(page, username);
-		const d = dialog(page);
-		for (const ai of [
-			{ text: null, image: null },
-			{ text: { name: 'Qwen', local: true }, image: null }
-		] satisfies Settings['ai'][]) {
+	test(
+		'back returns to the picker and clears the pages',
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			await stubAi(page, { text: null, image: null });
+			await openPhotoSide(page);
+			await pick(page, [page1, page2]);
+			const d = dialog(page);
+			await expect(d.getByRole('img', { name: /^Page \d$/ })).toHaveCount(2);
+			// Without AI there is no choice, and the button says what happens.
+			await expect(d.getByText('What the AI gets')).toHaveCount(0);
+			await expect(d.getByRole('button', { name: 'Recognize text' })).toBeVisible();
+			// The column says what the scan does instead, and the owner where to fix it.
+			await expect(d.getByText('Without an AI')).toBeVisible();
+			await expect(d.getByRole('link', { name: 'Set up an AI in Settings' })).toBeVisible();
+			await d.getByRole('button', { name: 'Back to the photo choice' }).click();
+			await expect(d.getByText('Photograph the recipe page')).toBeVisible();
+			await expect(d.getByRole('radio', { name: 'Photo' })).toBeChecked();
+		}
+	);
+});
+
+for (const [models, ai] of [
+	['no model', { text: null, image: null }],
+	['only a text model', { text: { name: 'Qwen', local: true }, image: null }]
+] satisfies [string, Settings['ai']][])
+	test(
+		`with ${models} a member is pointed to the owner, never to Settings`,
+		{ tag: '@desktop-only' },
+		async ({ page, owner }) => {
+			// Settings → AI is the owner's alone: a member who followed the link would get a 403.
+			const username = `scanmember${uniqueToken()}`;
+			await createUser(owner, { username });
+			await start(page, username);
+			const d = dialog(page);
 			await stubAi(page, ai);
 			await openPhotoSide(page);
 			await pick(page, [page1]);
 			await expect(d.getByText('Whoever runs Rezepte sets that up.')).toBeVisible();
 			await expect(d.getByRole('link', { name: 'Set up an AI in Settings' })).toHaveCount(0);
 			await expect(d.locator('a[href$="/settings/ai"]')).toHaveCount(0);
-			await page.keyboard.press('Escape');
-			await expect(d).toBeHidden();
 		}
-	}
-);
+	);
 
 test('a single model is stated, not offered', { tag: '@desktop-only' }, async ({ page }) => {
 	await stubAi(page, { text: { name: 'Qwen', local: true }, image: null });

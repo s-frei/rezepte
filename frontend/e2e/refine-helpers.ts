@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test, type Page, type Route } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import type { Recipe } from '../src/lib/api/recipes';
 import type { RefineResult, RefineStart } from '../src/lib/api/refine';
 import type { ScanJob, ScanRoom } from '../src/lib/api/scan';
-import { createRecipe, uniqueToken } from './helpers';
+import { createRecipe, expect, test, uniqueToken } from './helpers';
 import { gemma, qwen, scansFeed } from './scan-helpers';
 
 // What the refine specs share: the stubbed scan-job endpoints a refine runs
@@ -19,10 +19,14 @@ export const sse = (
 	name: 'happy' | 'changed' | 'partial' | 'other-recipe-photo' | 'empty-photo' | 'one-line-photo'
 ) => readFileSync(join(FIXTURES, `${name}.sse`), 'utf8');
 
-/** The result in a fixture's stream's final event: the recipe as sent and the answer. */
+/**
+ * The result in a fixture's stream's final event: the recipe as sent, `open`
+ * to edit as `createRecipe` makes it, and the answer.
+ */
 export function resultOf(stream: string): RefineResult {
 	const data = stream.split('event: refine\n')[1].split('\n')[0];
-	return JSON.parse(data.slice('data: '.length)) as RefineResult;
+	const result = JSON.parse(data.slice('data: '.length)) as RefineResult;
+	return { ...result, recipe: { editPolicy: 'open', ...result.recipe } };
 }
 
 /** A done refine whose answer changes nothing. */
@@ -64,7 +68,8 @@ export function answerFor(stream: string, recipe: Recipe, paged = false): string
 export function previewsFor(stream: string, recipe: Recipe): string {
 	return stream.split('event: refine\n')[0].replace(/^data: (.*)$/gm, (_, data: string) => {
 		const preview = JSON.parse(data) as RefineResult;
-		const sent = { ...preview.recipe, title: recipe.title, tags: recipe.tags };
+		const { title, tags, editPolicy } = recipe;
+		const sent = { ...preview.recipe, title, tags, editPolicy };
 		return `data: ${JSON.stringify({ ...preview, recipe: sent })}`;
 	});
 }
@@ -106,7 +111,8 @@ export async function stubRefine(
 		push: feed.push,
 		heard: feed.heard
 	};
-	let next = 0;
+	// Beside the jobs already here, a start gets an id of its own.
+	let next = jobs.length;
 	await page.route('**/api/v1/recipe-drafts/refine', async (route) => {
 		const body = route.request().postDataJSON() as RefineStart;
 		seen.starts.push(body);

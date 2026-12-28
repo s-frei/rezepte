@@ -1,16 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import type { ScanJob } from '../src/lib/api/scan';
 import {
+	type Caller,
 	createRecipe,
 	createUser,
+	expect,
 	isPhone,
 	loadFixture,
-	login,
-	OCR,
+	signInAs,
+	stopClock,
+	test,
 	tinyPng,
-	uniqueToken
+	visit
 } from './helpers';
 import {
 	capsule,
@@ -22,7 +25,8 @@ import {
 	openRecipe,
 	qwen,
 	scansFeed,
-	stubAi
+	stubAi,
+	openToCapsule
 } from './scan-helpers';
 
 // The scan capsule: a member's background scan on every page. The scan
@@ -105,6 +109,9 @@ async function stubJobs(
 	return seen;
 }
 
+/** A page's lower half, as a region. */
+const LOWER = { x: 0, y: 0.5, w: 1, h: 0.5 };
+
 /** A text and an image model, so both modes are offered. */
 const both = { text: qwen, image: gemma };
 
@@ -132,35 +139,35 @@ async function box(locator: Locator) {
 	return b!;
 }
 
-test.beforeEach(async ({ page }) => {
-	await login(page);
-});
-// stubAi awaits route.fetch(): one still running would fail the teardown.
-test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
-
 test(
-	'a running scan shows its clock on a recipe page and the overview, and leads back to it',
+	'a running scan shows its clock on a recipe page',
 	{ tag: '@webkit-phone' },
 	async ({ page }) => {
 		await phone(page);
 		await stubAi(page, both);
 		const recipe = await createRecipe(page, loadFixture(0));
-		const seen = await stubJobs(page, [job('running')], 'hold');
+		await stubJobs(page, [job('running')], 'hold');
 		await page.clock.install({ time: NOW - 5_000 });
 		await page.clock.pauseAt(NOW);
-		await page.goto(`/recipes/${recipe.slug}`);
-		const c = capsule(page);
+		const c = await openToCapsule(page, `/recipes/${recipe.slug}`);
 		await expect(c).toHaveAttribute('data-scan-capsule', 'running');
 		await expect(c.getByRole('button')).toContainText('3:41');
 		await expect(c.getByRole('button')).toContainText('Omas Apfelkuchen');
 		await expect(c.getByRole('button')).toContainText('being written');
 		await page.clock.runFor(2000);
 		await expect(c.getByRole('button')).toContainText('3:43');
+	}
+);
 
-		await page.goto('/');
-		await expect(c).toBeVisible();
-		// The fly-in runs on the page's clock.
-		await page.clock.resume();
+test(
+	"a running scan shows on the overview, above the phone's nav",
+	{ tag: '@webkit-phone' },
+	async ({ page }) => {
+		await phone(page);
+		await stubAi(page, both);
+		await stubJobs(page, [job('running')], 'hold');
+		const c = await openToCapsule(page, '/');
+		await expect(c).toHaveAttribute('data-scan-capsule', 'running');
 		if (isPhone(test.info())) {
 			// Above the phone's nav, not on it.
 			const nav = page.getByRole('navigation').last();
@@ -168,6 +175,17 @@ test(
 				.poll(async () => (await box(nav)).y - (await box(c)).y - (await box(c)).height)
 				.toBeGreaterThanOrEqual(0);
 		}
+	}
+);
+
+test(
+	'the capsule of a running scan leads back to it',
+	{ tag: '@webkit-phone' },
+	async ({ page }) => {
+		await phone(page);
+		await stubAi(page, both);
+		const seen = await stubJobs(page, [job('running')], 'hold');
+		const c = await openToCapsule(page, '/');
 		await c.getByRole('button').click();
 		const d = dialog(page);
 		await expect(d).toBeVisible();
@@ -177,10 +195,6 @@ test(
 		// The job says its mode, so the chip names the model it went to.
 		await expect(d.getByText('Gemma').first()).toBeVisible();
 		await expect(c).toBeHidden();
-		await seen.held[0].fulfill({ contentType: 'text/event-stream', body: ANSWER });
-		await openRecipe(page);
-		await expectJobEditor(page);
-		await expect.poll(() => seen.deletes).toEqual(['job-running']);
 	}
 );
 
@@ -191,7 +205,7 @@ test(
 		await stubAi(page, both);
 		const jobs: ScanJob[] = [];
 		const seen = await stubJobs(page, jobs, 'hold');
-		await page.goto('/');
+		await visit(page, '/');
 		const c = capsule(page);
 		await expect(c).toHaveCount(0);
 		// The scans stream brings the other device's start, then its end.
@@ -211,8 +225,7 @@ test('a long title stays inside the viewport, running and done', async ({ page }
 		'Omas allerbester gedeckter Apfelkuchen mit Zimtstreuseln, Mandelblättchen und Vanillesoße vom Blech';
 	const jobs = [job('running', { title })];
 	const seen = await stubJobs(page, jobs, 'hold');
-	await page.goto('/');
-	const c = capsule(page);
+	const c = await openToCapsule(page, '/');
 	// The chevron is the row's last thing: in view, nothing ran past the edge.
 	const chevron = c.getByRole('button').locator('svg').last();
 	await expect(c).toHaveAttribute('data-scan-capsule', 'running');
@@ -230,8 +243,7 @@ test(
 	async ({ page }) => {
 		await phone(page);
 		const seen = await stubJobs(page, [job('done')]);
-		await page.goto('/');
-		const c = capsule(page);
+		const c = await openToCapsule(page, '/');
 		await expect(c).toHaveAttribute('data-scan-capsule', 'done');
 		await expect(c.getByRole('button')).toContainText('Recipe written');
 		await expect(c.getByRole('button')).toContainText('View');
@@ -244,37 +256,44 @@ test(
 	}
 );
 
-test('an editor that keeps its unsaved recipe leaves the done scan in the capsule', async ({
-	page
-}) => {
+/** "Open recipe" of a done scan, pressed over an editor with an unsaved recipe: it asks first. */
+async function openOverUnsaved(page: Page) {
 	await phone(page);
 	const seen = await stubJobs(page, [job('done')]);
-	await page.goto('/recipes/new');
+	await visit(page, '/recipes/new');
 	const title = page.getByRole('textbox', { name: 'Title', exact: true });
 	await title.fill('My own recipe');
 	// A phone hides the capsule while a field has the keyboard.
 	await title.blur();
-	const c = capsule(page);
-	const guard = page.getByRole('dialog', { name: 'Discard changes?' });
-
-	// "Open recipe" asks first; kept, the editor is as it was and the scan
-	// is neither taken nor lost.
-	await c.getByRole('button').click();
+	await capsule(page).getByRole('button').click();
 	await openRecipe(page);
+	const guard = page.getByRole('dialog', { name: 'Discard changes?' });
+	return { seen, title, guard };
+}
+
+test('an editor that keeps its unsaved recipe leaves the done scan in the capsule', async ({
+	page
+}) => {
+	const { seen, title, guard } = await openOverUnsaved(page);
+	// Kept, the editor is as it was and the scan is neither taken nor lost.
 	await guard.getByRole('button', { name: 'Cancel' }).click();
 	await expect(guard).toHaveCount(0);
 	await expect(title).toHaveValue('My own recipe');
-	await expect(c).toHaveAttribute('data-scan-capsule', 'done');
+	await expect(capsule(page)).toHaveAttribute('data-scan-capsule', 'done');
 	await flushed(page);
 	expect(seen.deletes).toEqual([]);
-
-	// Opened again and the editor's recipe discarded, the scan arrives and goes.
-	await c.getByRole('button').click();
+	// It opens again.
+	await capsule(page).getByRole('button').click();
 	await openRecipe(page);
+	await expect(guard).toBeVisible();
+});
+
+test('an editor whose unsaved recipe is discarded takes the done scan', async ({ page }) => {
+	const { seen, guard } = await openOverUnsaved(page);
 	await guard.getByRole('button', { name: 'Discard' }).click();
 	await expectJobEditor(page);
 	await expect.poll(() => seen.deletes).toEqual(['job-done']);
-	await expect(c).toBeHidden();
+	await expect(capsule(page)).toBeHidden();
 });
 
 test(
@@ -283,7 +302,7 @@ test(
 	async ({ page }) => {
 		await page.route('**/api/v1/settings', (route) => route.abort());
 		await stubJobs(page, [job('done')]);
-		await page.goto('/');
+		await visit(page, '/');
 		await capsule(page).getByRole('button').click();
 		await openRecipe(page);
 		await expectJobEditor(page);
@@ -293,33 +312,36 @@ test(
 /** The failed job's pages are tiles on the photo side again, the job discarded once. */
 async function expectTiles(page: Page, seen: { deletes: string[] }) {
 	const d = dialog(page);
-	await expect(d.getByRole('img', { name: /^Page \d$/ })).toHaveCount(2);
+	const tiles = d.getByRole('img', { name: /^Page \d$/ });
+	// From a push link the page has only just started.
+	await tiles.first().waitFor();
+	await expect(tiles).toHaveCount(2);
 	await expect.poll(() => seen.deletes).toEqual(['job-failed']);
 	await expect(d.getByRole('radio', { name: /The photo/ })).toBeChecked();
 }
 
+test("a resumed scan keeps its pages' regions", { tag: '@desktop-only' }, async ({ page }) => {
+	await stubAi(page, both);
+	const running = await stubJobs(page, [job('running', { regions: [LOWER, null] })], 'hold');
+	await visit(page, '/');
+	await capsule(page).getByRole('button').click();
+	const d = dialog(page);
+	await expect.poll(() => running.held.length).toBe(1);
+	// The stage shows the whole first page with its region.
+	await expect(d.locator('[data-region-veil]').first()).toBeAttached();
+});
+
 test(
-	"a resumed scan and a failed one keep their pages' regions",
+	"a failed scan keeps its pages' regions for the next try",
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await stubAi(page, both);
-		const lower = { x: 0, y: 0.5, w: 1, h: 0.5 };
-		const running = await stubJobs(page, [job('running', { regions: [lower, null] })], 'hold');
-		await page.goto('/');
-		await capsule(page).getByRole('button').click();
 		const d = dialog(page);
-		await expect.poll(() => running.held.length).toBe(1);
-		// The stage shows the whole first page with its region.
-		await expect(d.locator('[data-region-veil]').first()).toBeAttached();
-		await page.keyboard.press('Escape');
-		await page.unrouteAll({ behavior: 'ignoreErrors' });
-
-		await stubAi(page, both);
-		const seen = await stubJobs(page, [job('failed', { regions: [lower, null] })], (id) =>
+		const seen = await stubJobs(page, [job('failed', { regions: [LOWER, null] })], (id) =>
 			id === 'job-new' ? 'hold' : FAILED
 		);
-		await page.goto('/import?scan=job-failed');
-		await expect(d.getByRole('img', { name: 'Page 1, only an area' })).toBeVisible();
+		await visit(page, '/import?scan=job-failed');
+		await d.getByRole('img', { name: 'Page 1, only an area' }).waitFor();
 		await expect(d.getByRole('img', { name: 'Page 2', exact: true })).toBeVisible();
 		await d.getByRole('button', { name: 'Scan', exact: true }).click();
 		await expect.poll(() => seen.starts.length).toBe(1);
@@ -337,44 +359,59 @@ test(
 		await stubAi(page, both);
 		const text = 'Omas Apfelkuchen\n200 g Butter';
 		const seen = await stubJobs(page, [job('failed', { photos: 0, mode: 'text', text })], FAILED);
-		await page.goto('/');
-		const c = capsule(page);
+		const c = await openToCapsule(page, '/');
 		await expect(c.getByRole('button')).toContainText('Recipe not written');
 		await expect(c.getByRole('button')).toContainText('Your text');
 		await expect(c.getByRole('button')).not.toContainText(/scan|photo/i);
 		await c.getByRole('button').click();
-		await expect(page.getByLabel('Link or recipe text')).toHaveValue(text);
+		await expect(page.getByLabel('Link or recipe text', { exact: true })).toHaveValue(text);
 		await expect(dialog(page).getByRole('alert')).toContainText('Your text is back in the field');
 		await expect.poll(() => seen.deletes).toEqual(['job-failed']);
 	}
 );
 
 test(
-	"the push's link opens the scan as the capsule does",
+	"the push's link opens a done scan as the capsule does",
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		const jobs = [job('done'), job('failed')];
-		const seen = await stubJobs(page, jobs);
-		await page.goto('/import?scan=job-done');
+		const seen = await stubJobs(page, [job('done')]);
+		await visit(page, '/import?scan=job-done');
 		await openRecipe(page);
 		await expectJobEditor(page);
 		await expect.poll(() => seen.deletes).toEqual(['job-done']);
+	}
+);
 
-		await page.unrouteAll({ behavior: 'ignoreErrors' });
+test(
+	"the push's link gives a failed scan's pages back",
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
 		await stubAi(page, both);
-		const failed = await stubJobs(page, jobs, FAILED);
-		await page.goto('/import?scan=job-failed');
-		await expect(page).toHaveURL('/');
+		const failed = await stubJobs(page, [job('failed')], FAILED);
+		await visit(page, '/import?scan=job-failed');
 		await expectTiles(page, failed);
+		await expect(page).toHaveURL('/');
+	}
+);
 
-		await page.keyboard.press('Escape');
-		await page.goto('/import?scan=job-gone');
-		await expect(page.getByText('This scan is no longer here')).toBeVisible();
+test(
+	"the push's link to a scan that is gone says so",
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		await stubJobs(page, []);
+		await visit(page, '/import?scan=job-gone');
+		await page.getByText(/^This scan is no longer here/).waitFor();
+	}
+);
 
-		// Without an answer it says so, not that the scan is gone.
+test(
+	"the push's link without an answer never says the scan is gone",
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		await stubJobs(page, [job('done')]);
 		await page.route(/\/api\/v1\/recipe-drafts\/scans$/, (route) => route.abort());
-		await page.goto('/import?scan=job-done');
-		await expect(page.getByText('The import did not work. Please try again.')).toBeVisible();
+		await visit(page, '/import?scan=job-done');
+		await page.getByText('The import did not work. Please try again.', { exact: true }).waitFor();
 	}
 );
 
@@ -411,14 +448,13 @@ test(
 		await stubJobs(page, [job('running')], 'hold');
 		// Paused, so the 4 s toast stands however long the measuring takes.
 		await page.clock.install();
-		await page.clock.pauseAt(Date.now() + 1000);
+		await stopClock(page);
 		// The toast of a scan that is gone, over both.
-		await page.goto('/import?scan=job-gone');
-		const c = capsule(page);
+		const c = await openToCapsule(page, '/import?scan=job-gone');
 		const timer = page.locator('[data-timer-indicator]');
 		await expect(c).toBeVisible();
 		await expect(timer).toBeVisible();
-		const toast = page.getByText('This scan is no longer here');
+		const toast = page.getByText(/^This scan is no longer here/);
 		await expect(toast).toBeVisible();
 		// Both fly in: measured once they stand.
 		const bottom = async (l: Locator) => (await box(l)).y + (await box(l)).height;
@@ -441,7 +477,7 @@ test(
 
 test('reduced motion keeps the glow still', { tag: '@desktop-only' }, async ({ page }) => {
 	await stubJobs(page, [job('running')], 'hold');
-	await page.goto('/');
+	await visit(page, '/');
 	const glow = capsule(page).locator('.ai-glow').first();
 	await expect(glow).toBeVisible();
 	const turning = () => glow.evaluate((el) => getComputedStyle(el, '::before').animationName);
@@ -450,17 +486,21 @@ test('reduced motion keeps the glow still', { tag: '@desktop-only' }, async ({ p
 	await expect.poll(turning).not.toBe('none');
 });
 
-test(
-	'a refine names its recipe and its suggestions, and leads to its editor',
-	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		await phone(page);
-		const username = `ergaenzt${uniqueToken()}`;
-		await createUser(page, { username, role: 'user', locale: 'de' });
-		await page.context().clearCookies();
-		await login(page, username);
-		const recipe = await createRecipe(page, loadFixture(0));
-		const refine = (state: ScanJob['state'], over: Partial<ScanJob> = {}) =>
+/** A German account with a recipe, its refine jobs in the capsule, and the
+ * editor URLs reached: the editor reads ?refine once and lets go of it, so
+ * each is caught on the way. */
+async function refining(
+	page: Page,
+	owner: Caller,
+	state: ScanJob['state'],
+	over: Partial<ScanJob> = {}
+) {
+	const { username } = await createUser(owner, { locale: 'de' });
+	await signInAs(page, username);
+	const recipe = await createRecipe(page, loadFixture(0));
+	const seen = await stubJobs(
+		page,
+		[
 			job(state, {
 				id: `refine-${state}`,
 				title: 'Rouladen',
@@ -469,58 +509,88 @@ test(
 				regions: [],
 				refine: { recipeId: recipe.id, note: 'Sechs Rouladen.' },
 				...over
-			});
-		const jobs = [refine('running')];
-		const seen = await stubJobs(page, jobs, 'hold');
-		const c = capsule(page);
-		const said = c.getByRole('button');
-		// The editor reads ?refine once and lets go of it, so each URL is caught on the way.
-		const visited: string[] = [];
-		page.on('framenavigated', (frame) => {
-			if (frame !== page.mainFrame()) return;
-			const url = new URL(frame.url());
-			visited.push(url.pathname + url.search);
-		});
-		const reached = (path: string) => expect.poll(() => visited).toContain(path);
+			})
+		],
+		'hold'
+	);
+	const visited: string[] = [];
+	page.on('framenavigated', (frame) => {
+		if (frame !== page.mainFrame()) return;
+		const url = new URL(frame.url());
+		visited.push(url.pathname + url.search);
+	});
+	/** The editor at `path` was opened, and took nothing from the service. */
+	const reached = async (path: string) => {
+		// From a push link the page has only just started.
+		await page.waitForURL((url) => path.startsWith(url.pathname));
+		await expect.poll(() => visited).toContain(path);
+		await flushed(page);
+		expect(seen.deletes).toEqual([]);
+	};
+	return { edit: `/recipes/${recipe.slug}/edit`, reached, said: capsule(page).getByRole('button') };
+}
 
-		await page.goto('/');
-		await expect(c).toHaveAttribute('data-scan-capsule', 'running');
-		await expect(said).toContainText('Rouladen');
-		await expect(said).toContainText('wird ergänzt');
-		// The same glow as a scan's.
-		await expect(c.locator('.ai-glow').first()).toBeVisible();
+test('a running refine names its recipe', { tag: '@desktop-only' }, async ({ page, owner }) => {
+	const { said } = await refining(page, owner, 'running');
+	await openToCapsule(page, '/');
+	await expect(capsule(page)).toHaveAttribute('data-scan-capsule', 'running');
+	await expect(said).toContainText('Rouladen');
+	await expect(said).toContainText('wird ergänzt');
+	// The same glow as a scan's.
+	await expect(capsule(page).locator('.ai-glow').first()).toBeVisible();
+});
 
-		jobs.splice(0, 1, refine('done'));
-		await page.reload();
-		await expect(c).toHaveAttribute('data-scan-capsule', 'done');
+test(
+	'a done refine names its suggestions and leads to its editor',
+	{ tag: '@desktop-only' },
+	async ({ page, owner }) => {
+		const { edit, reached, said } = await refining(page, owner, 'done');
+		await openToCapsule(page, '/');
+		await expect(capsule(page)).toHaveAttribute('data-scan-capsule', 'done');
 		await expect(said).toContainText('Vorschläge geschrieben');
 		await expect(said).toContainText('Rouladen');
 		await expect(said).toContainText('Ansehen');
 		await said.click();
-		await reached(`/recipes/${recipe.slug}/edit?refine=refine-done`);
+		await reached(`${edit}?refine=refine-done`);
+	}
+);
 
-		// A failed one goes there too: its editor gives the note back.
-		jobs.splice(0, 1, refine('failed', { reason: 'timeout', title: 'Rouladen' }));
-		await page.goto('/');
+test(
+	'a failed refine says why and leads to its editor, which gives the note back',
+	{ tag: '@desktop-only' },
+	async ({ page, owner }) => {
+		const { edit, reached, said } = await refining(page, owner, 'failed', { reason: 'timeout' });
+		await openToCapsule(page, '/');
 		await expect(said).toContainText('Ergänzen fehlgeschlagen');
 		await expect(said).toContainText('KI hat zu lange gebraucht · Rouladen');
-		await expect(said).toContainText('Rouladen');
 		await expect(said).not.toContainText(/Scan|Foto/);
 		await said.click();
-		await reached(`/recipes/${recipe.slug}/edit?refine=refine-failed`);
+		await reached(`${edit}?refine=refine-failed`);
+	}
+);
 
-		// A new recipe's refine, untitled, goes to a new editor.
-		jobs.splice(0, 1, refine('running', { title: '', refine: { note: '' } }));
-		await page.goto('/');
+test(
+	"a new recipe's refine leads to a new editor",
+	{ tag: '@desktop-only' },
+	async ({ page, owner }) => {
+		const { reached, said } = await refining(page, owner, 'running', {
+			title: '',
+			refine: { note: '' }
+		});
+		await openToCapsule(page, '/');
 		await expect(said).toContainText('Neues Rezept');
 		await said.click();
 		await reached('/recipes/new?refine=refine-running');
+	}
+);
 
-		// The push's link reaches it unchanged.
-		jobs.splice(0, 1, refine('done'));
-		await page.goto('/import?scan=refine-done');
-		await reached(`/recipes/${recipe.slug}/edit?refine=refine-done`);
-		expect(seen.deletes).toEqual([]);
+test(
+	"the push's link reaches a refine's editor",
+	{ tag: '@desktop-only' },
+	async ({ page, owner }) => {
+		const { edit, reached } = await refining(page, owner, 'done');
+		await visit(page, '/import?scan=refine-done');
+		await reached(`${edit}?refine=refine-done`);
 	}
 );
 
@@ -536,10 +606,10 @@ test(
 			refine: { recipeId: 'no-such-recipe', note: '' }
 		});
 		const seen = await stubJobs(page, [gone]);
-		await page.goto('/');
+		await visit(page, '/');
 		await capsule(page).getByRole('button').click();
 		await expect(
-			page.getByText('This recipe is gone, so its suggestions were discarded.')
+			page.getByText('This recipe is gone, so its suggestions were discarded.', { exact: true })
 		).toBeVisible();
 		await expect.poll(() => seen.deletes).toEqual(['refine-gone']);
 		await expect(page).toHaveURL('/');
@@ -547,45 +617,43 @@ test(
 	}
 );
 
-// Text recognition on the device, for real: the one test here that reads a
-// page with tesseract, so the one given its time.
-test.describe('the device reads the page', { tag: '@ocr' }, () => {
-	test.describe.configure({ timeout: 3 * OCR });
-
-	test(
-		"a failed scan's photos come back as pages to try again in the other mode",
-		{ tag: '@webkit-phone' },
-		async ({ page }) => {
-			await phone(page);
-			await stubAi(page, both);
-			// The new scan is held, to cancel it.
-			const seen = await stubJobs(page, [job('failed')], (id) =>
-				id === 'job-new' ? 'hold' : FAILED
-			);
-			await page.goto('/');
-			const c = capsule(page);
-			await expect(c).toHaveAttribute('data-scan-capsule', 'failed');
-			await expect(c.getByRole('button')).toContainText('Scan failed');
-			await expect(c.getByRole('button')).toContainText('2 photos');
-			await c.getByRole('button', { name: /Scan failed/ }).click();
-			await expectTiles(page, seen);
-			await expect(c).toBeHidden();
-
-			// The other mode: a new scan of the same two pages.
-			const d = dialog(page);
-			await d.getByRole('radio', { name: /Only the text/ }).click();
-			await d.getByRole('button', { name: 'Scan', exact: true }).click();
-			await expect.poll(() => seen.starts.length, { timeout: OCR }).toBe(1);
-			expect(seen.starts[0]).toMatch(/name="mode"\s+text/);
-			expect(seen.starts[0].match(/name="photo"/g)).toHaveLength(2);
-			// Canceled, it leaves the pages, not an empty picker.
-			await expect.poll(() => seen.held.length, { timeout: OCR }).toBe(1);
-			await d
-				.locator('[data-scan-actions]')
-				.getByRole('button', { name: /^Cancel$/ })
-				.click();
-			await expect(d.getByRole('img', { name: /^Page \d$/ })).toHaveCount(2);
-			await expect.poll(() => seen.deletes).toEqual(['job-failed', 'job-new']);
-		}
-	);
+test("a failed scan's capsule gives its photos back as pages", async ({ page }) => {
+	await phone(page);
+	await stubAi(page, both);
+	const seen = await stubJobs(page, [job('failed')], FAILED);
+	const c = await openToCapsule(page, '/');
+	await expect(c).toHaveAttribute('data-scan-capsule', 'failed');
+	await expect(c.getByRole('button')).toContainText('Scan failed');
+	await expect(c.getByRole('button')).toContainText('2 photos');
+	await c.getByRole('button', { name: /Scan failed/ }).click();
+	await expectTiles(page, seen);
+	await expect(c).toBeHidden();
 });
+
+test(
+	"a failed scan's pages are tried again in the other mode, and canceled they stay",
+	{ tag: '@webkit-phone' },
+	async ({ page }) => {
+		await phone(page);
+		await stubAi(page, both);
+		// The new scan is held, to cancel it. From text to photo, which reads
+		// nothing on the device: scan.test.ts reads pages for real.
+		const seen = await stubJobs(page, [job('failed', { mode: 'text' })], (id) =>
+			id === 'job-new' ? 'hold' : FAILED
+		);
+		await visit(page, '/import?scan=job-failed');
+		await expectTiles(page, seen);
+		const d = dialog(page);
+		await d.getByRole('button', { name: 'Scan', exact: true }).click();
+		await expect.poll(() => seen.held.length).toBe(1);
+		expect(seen.starts[0]).toMatch(/name="mode"\s+photo/);
+		expect(seen.starts[0].match(/name="photo"/g)).toHaveLength(2);
+		// Canceled, it leaves the pages, not an empty picker.
+		await d
+			.locator('[data-scan-actions]')
+			.getByRole('button', { name: /^Cancel$/ })
+			.click();
+		await expect(d.getByRole('img', { name: /^Page \d$/ })).toHaveCount(2);
+		await expect.poll(() => seen.deletes).toEqual(['job-failed', 'job-new']);
+	}
+);

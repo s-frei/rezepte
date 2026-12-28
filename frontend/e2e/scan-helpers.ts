@@ -1,7 +1,7 @@
-import { expect, type Page, type Route } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import type { ScanState } from '../src/lib/api/scan';
 import type { Settings } from '../src/lib/api/settings';
-import { OCR } from './helpers';
+import { expect, OCR, visit } from './helpers';
 
 // What the scan specs share: the import dialog, its photo picker, the
 // stubbed AI models and the editor a finished scan opens. Apart from
@@ -91,6 +91,14 @@ export const flushed = (page: Page) =>
 /** The scan capsule, the background job's player at the bottom. */
 export const capsule = (page: Page) => page.locator('[data-scan-capsule]');
 
+/** Opens a page that shows a scan's capsule and waits for it, however long the start takes. */
+export async function openToCapsule(page: Page, path: string) {
+	await visit(page, path);
+	const c = capsule(page);
+	await c.waitFor();
+	return c;
+}
+
 export const dialog = (page: Page) =>
 	page.getByRole('dialog', { name: /Import recipe|Scan recipe|Write recipe/ });
 
@@ -110,14 +118,17 @@ export const editorPhotos = (page: Page) => page.getByRole('listitem', { name: /
 
 /** The finished scan's one way on: "Open recipe", focused once done. */
 export async function openRecipe(page: Page) {
-	const open = dialog(page).getByRole('button', { name: 'Open recipe' });
-	await expect(open).toBeFocused({ timeout: OCR });
-	await open.click();
+	const button = dialog(page).getByRole('button', { name: 'Open recipe' });
+	await expect(button).toBeFocused({ timeout: OCR });
+	await button.click();
 }
 
 export async function expectEditor(page: Page, title: string, photos: number) {
 	await expect(page).toHaveURL(/\/recipes\/new$/, { timeout: OCR });
-	await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(title);
+	const field = page.getByRole('textbox', { name: 'Title', exact: true });
+	// The editor's own code loads only now.
+	await field.waitFor();
+	await expect(field).toHaveValue(title);
 	await expect(editorPhotos(page)).toHaveCount(photos);
 }
 

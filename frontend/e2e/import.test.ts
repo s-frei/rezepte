@@ -1,18 +1,21 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 // Type-only, like helpers.ts: the stubs below speak the app's own contract.
 import type { RecipeDraft } from '../src/lib/api/drafts';
 import {
-	createFreshUser,
 	createRecipe,
 	devPassword,
+	expect,
 	frames,
 	isPhone,
 	loadFixture,
-	login,
 	openImport,
 	openLoginSheet,
 	type Refusal,
-	uniqueToken
+	SIGNED_OUT,
+	stopClock,
+	test,
+	uniqueToken,
+	visit
 } from './helpers';
 import { stubAi } from './scan-helpers';
 
@@ -25,11 +28,9 @@ test.beforeEach(async ({ page }) => {
 	// Every test here imports without an AI model; ai-settings.test.ts sets
 	// one on the shared instance while this file runs.
 	await stubAi(page, { text: null, image: null });
-	await login(page);
+	// The overview has the dialog; a search without a match loads no recipes.
+	await visit(page, '/?q=no-such-recipe', page.getByRole('main'));
 });
-
-// The AI stub awaits `route.fetch()`; it must not outlive the page.
-test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
 function dialog(page: Page) {
 	return page.getByRole('dialog', { name: 'Import recipe' });
@@ -85,13 +86,13 @@ test(
 		await expect(page).toHaveURL('/recipes/new');
 		await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(title);
 		// "salt to taste" has no amount the parser trusts, so it asks.
-		await expect(page.getByText('1 ingredient to check')).toBeVisible();
-		await page.getByRole('button', { name: 'Looks right' }).click();
-		await expect(page.getByText('1 ingredient to check')).toHaveCount(0);
+		await expect(page.getByText('1 ingredient to check', { exact: true })).toBeVisible();
+		await page.getByRole('button', { name: 'Looks right', exact: true }).click();
+		await expect(page.getByText('1 ingredient to check', { exact: true })).toHaveCount(0);
 
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
-		await expect(page.getByText('Mix everything.')).toBeVisible();
+		await expect(page.getByText('Mix everything.', { exact: true })).toBeVisible();
 	}
 );
 
@@ -228,9 +229,9 @@ test('a link already in the collection says so and can be imported anyway', asyn
 		'Linked soup'
 	);
 	// New keywords are offered, never set: each one waits for a yes.
-	await page.getByRole('button', { name: '2 suggestions' }).click();
-	await page.getByRole('button', { name: 'Add Soup as a tag' }).click();
-	await expect(page.getByRole('button', { name: '1 suggestion' })).toBeVisible();
+	await page.getByRole('button', { name: '2 suggestions', exact: true }).click();
+	await page.getByRole('button', { name: 'Add Soup as a tag', exact: true }).click();
+	await expect(page.getByRole('button', { name: '1 suggestion', exact: true })).toBeVisible();
 	await expect(page.getByText('Soup', { exact: true })).toBeVisible();
 });
 
@@ -244,16 +245,26 @@ test(
 		const trigger = page.getByRole('banner').getByRole('button', { name: 'Import', exact: true });
 		await openImport(page);
 		await field(page).fill('kept');
-		// Close, and reopen a frame into the 200 ms fade-out, before the dialog has
-		// unmounted its form. In the page, since two Playwright calls take long
-		// enough on a loaded machine for the fade to end in between.
-		await trigger.evaluate(async (button) => {
-			document.activeElement!.dispatchEvent(
-				new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
-			);
-			await new Promise(requestAnimationFrame);
-			(button as HTMLElement).click();
+		// The fade-out waits at its start until it is let go, so the reopening
+		// falls into it however slow the machine is.
+		await page.evaluate(() => {
+			const { animate } = Element.prototype;
+			Element.prototype.animate = function (...args) {
+				const animation = animate.apply(this, args);
+				animation.pause();
+				return animation;
+			};
+			Object.assign(window, { letGo: () => (Element.prototype.animate = animate) });
 		});
+		await page.keyboard.press('Escape');
+		await expect
+			.poll(() =>
+				dialog(page).evaluate((el) => el.getAnimations().some((a) => a.playState === 'paused'))
+			)
+			.toBe(true);
+		await page.evaluate(() => (window as unknown as { letGo: () => void }).letGo());
+		// The overlay still fades over the button: the click goes to it directly.
+		await trigger.dispatchEvent('click');
 		// The same form came back, not a fresh one.
 		await expect(field(page)).toHaveValue('kept');
 		const title = `Reopened ${uniqueToken()}`;
@@ -270,22 +281,26 @@ test(
 	async ({ page }) => {
 		let release = () => {};
 		const released = new Promise<void>((resolve) => (release = resolve));
+		let asked = false;
 		let answered = false;
 		await page.route('**/api/v1/recipe-drafts', async (route) => {
+			asked = true;
 			await released;
 			await route.fulfill({ json: { ...linkedSoup, duplicate: null } }).catch(() => {});
 			answered = true;
 		});
+		const here = page.url();
 		await openImport(page);
 		await field(page).fill('https://example.com/soup');
 		await submit(page);
 		await expect(dialog(page).getByText('Reading example.com')).toBeVisible();
+		await expect.poll(() => asked).toBe(true);
 		await page.keyboard.press('Escape');
 		// The answer arrives while the dialog is still fading out.
 		release();
 		await expect.poll(() => answered).toBe(true);
 		await expect(dialog(page)).toHaveCount(0);
-		await expect(page).toHaveURL('/');
+		await expect(page).toHaveURL(here);
 
 		await page.keyboard.press('Control+k');
 		await page
@@ -458,35 +473,39 @@ test(
 	}
 );
 
-test('the example shows in the empty field, and behind the one help line', async ({ page }) => {
-	await openImport(page);
-	// A touch screen's keyboard would cover the sheet: the dialog takes the focus, a tap the field.
-	if (!isPhone(test.info())) await expect(field(page)).toBeFocused();
-	else {
-		await expect(dialog(page)).toBeFocused();
-		await expect(field(page)).not.toBeFocused();
-	}
-	await expect(field(page)).toHaveAttribute('placeholder', /Pancakes\nIngredients/);
-	// Always there, so typing moves nothing; closed until asked.
-	const toggle = dialog(page).getByRole('button', { name: 'What should the text look like?' });
-	await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+test.describe('an admin', () => {
+	test.use({ account: 'admin' });
 
-	await field(page).fill('Soup\nIngredients\n1 l water');
-	await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-	await toggle.click();
-	await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-	await expect(dialog(page).locator('#import-example')).toContainText('200 g flour');
+	test('the example shows in the empty field, and behind the one help line', async ({ page }) => {
+		await openImport(page);
+		// A touch screen's keyboard would cover the sheet: the dialog takes the focus, a tap the field.
+		if (!isPhone(test.info())) await expect(field(page)).toBeFocused();
+		else {
+			await expect(dialog(page)).toBeFocused();
+			await expect(field(page)).not.toBeFocused();
+		}
+		await expect(field(page)).toHaveAttribute('placeholder', /Pancakes\nIngredients/);
+		// Always there, so typing moves nothing; closed until asked.
+		const toggle = dialog(page).getByRole('button', { name: 'What should the text look like?' });
+		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
-	// A link needs no example: toggle and example go.
-	await field(page).fill('https://example.com/soup');
-	await expect(toggle).toHaveCount(0);
-	await expect(dialog(page).locator('#import-example')).toHaveCount(0);
+		await field(page).fill('Soup\nIngredients\n1 l water');
+		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		await toggle.click();
+		await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+		await expect(dialog(page).locator('#import-example')).toContainText('200 g flour');
 
-	await test.step('an admin is offered the zip import in the dialog', async () => {
-		await expect(dialog(page).getByRole('link', { name: 'Import a zip file' })).toHaveAttribute(
-			'href',
-			'/settings/transfer#import'
-		);
+		// A link needs no example: toggle and example go.
+		await field(page).fill('https://example.com/soup');
+		await expect(toggle).toHaveCount(0);
+		await expect(dialog(page).locator('#import-example')).toHaveCount(0);
+
+		await test.step('an admin is offered the zip import in the dialog', async () => {
+			await expect(dialog(page).getByRole('link', { name: 'Import a zip file' })).toHaveAttribute(
+				'href',
+				'/settings/transfer#import'
+			);
+		});
 	});
 });
 
@@ -498,12 +517,18 @@ test(
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		await openImport(page);
 		const copy = dialog(page).getByRole('button', { name: 'Copy AI instruction' });
+		await expect(copy).toBeEnabled();
+		// "Copied" goes after 2 s by the page's clock, stopped here: ahead by more
+		// than the call takes, as the clock never stops in its past.
+		await page.clock.install();
+		await stopClock(page);
 		await copy.click();
 		await expect(dialog(page).getByRole('button', { name: 'Copied' })).toBeVisible();
 		await expect(dialog(page).getByRole('status').filter({ hasText: 'Copied' })).toBeAttached();
 		const copied = await page.evaluate(() => navigator.clipboard.readText());
 		expect(copied.startsWith('You write recipes for my recipe app')).toBe(true);
 		expect(copied).toContain('Ingredients');
+		await page.clock.resume();
 		await field(page).fill('Soup\nIngredients\n1 l broth');
 		await expect(
 			dialog(page).getByRole('button', { name: /Copy AI instruction|Copied/ })
@@ -583,7 +608,7 @@ test(
 			drafts++;
 			return route.fulfill({ json: { ...linkedSoup, duplicate: null } });
 		});
-		await page.goto(`/import?url=${encodeURIComponent(sharedSoup)}`);
+		await visit(page, `/import?url=${encodeURIComponent(sharedSoup)}`, field(page));
 		await expect(field(page)).toHaveValue(sharedSoup);
 		await expect(page).toHaveURL('/');
 		expect(drafts).toBe(0);
@@ -622,19 +647,24 @@ test(
 test(
 	'a share while signed out waits in the dialog after sign-in',
 	{ tag: '@desktop-only' },
-	async ({ browser, page: own }) => {
-		// A person of the test's own signs in through the form, never the shared admin.
-		const username = await createFreshUser(own);
-		const context = await browser.newContext();
+	async ({ browser, me }) => {
+		// The test's own account signs in through the form, in a second context.
+		const context = await browser.newContext({ storageState: SIGNED_OUT });
 		const page = await context.newPage();
 		await stubSoup(page);
-		await page.goto(`/import?text=${encodeURIComponent(`Look ${sharedSoup}`)}`);
+		await visit(
+			page,
+			`/import?text=${encodeURIComponent(`Look ${sharedSoup}`)}`,
+			page.getByRole('main')
+		);
 		await expect(page).toHaveURL(/\/login/);
 		// Not the login helper: it opens /login itself and would drop `next`.
 		await openLoginSheet(page);
-		await page.getByLabel('Username').fill(username);
-		await page.getByLabel('Password').fill(devPassword(username));
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await page.getByLabel('Username', { exact: true }).fill(me.username);
+		await page.getByLabel('Password', { exact: true }).fill(devPassword(me.username));
+		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		// The sign-in loads the app; its arrival is not what is asked here.
+		await field(page).waitFor();
 		await expect(field(page)).toHaveValue(sharedSoup);
 		await context.close();
 	}
@@ -667,7 +697,7 @@ test(
 		const titleField = page.getByRole('textbox', { name: 'Title', exact: true });
 		await titleField.fill('Half a collection');
 		await page.keyboard.press('ControlOrMeta+k');
-		await page.getByRole('option', { name: 'Import recipe' }).click();
+		await page.getByRole('option', { name: 'Import recipe', exact: true }).click();
 		await field(page).fill(sharedSoup);
 		await submit(page);
 		const discard = page.getByRole('dialog', { name: 'Discard changes?' });
@@ -680,7 +710,9 @@ test(
 		await expect(page).toHaveURL('/?scope=collections');
 		await page.getByRole('radio', { name: 'Recipes' }).click();
 		await page.getByRole('banner').getByRole('link', { name: 'New recipe' }).click();
-		await expect(page.getByRole('heading', { level: 1, name: 'New recipe' })).toBeVisible();
+		await expect(
+			page.getByRole('heading', { level: 1, name: 'New recipe', exact: true })
+		).toBeVisible();
 		await expect(titleField).toHaveValue('');
 	}
 );
