@@ -100,10 +100,14 @@ const cfg = ts.parseJsonConfigFileContent(
 	root
 );
 const apiDir = join(root, 'src/lib/api');
+// Sorted: a union lists its members in the order the checker met them, which
+// follows the order of the files, and a directory lists them differently per
+// file system.
 const program = ts.createProgram(
 	[...new Bun.Glob('*.ts').scanSync(apiDir)]
 		.filter((f) => !f.includes('.test.') && !f.endsWith('.gen.ts'))
-		.map((f) => join(apiDir, f)),
+		.map((f) => join(apiDir, f))
+		.sort(),
 	{ ...cfg.options, noEmit: true }
 );
 const checker = program.getTypeChecker();
