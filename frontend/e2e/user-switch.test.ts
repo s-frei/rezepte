@@ -1,22 +1,25 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import type { Page, TestInfo } from '@playwright/test';
 import {
-	createFreshUser,
+	type Caller,
 	createRecipe,
 	createUser,
 	devPassword,
 	devPasswordNext,
-	loadFixture,
-	login,
-	signIn,
-	uniqueToken,
+	expect,
 	isPhone,
-	openAccountMenu
+	loadFixture,
+	openAccountMenu,
+	SIGNED_OUT,
+	signIn,
+	test,
+	uniqueToken
 } from './helpers';
 
 // Switching people on one device against the real service, no mocks: add a
 // second person, switch both ways, sign out as them, remove them, and a cook
 // timer riding through a switch. The device's accounts live in the browser
-// context's cookie jar, so each test starts with an empty device.
+// context's cookie jar: each test starts with `me` alone on it, and `signIn` adds
+// the next one, where `signInAs` would clear the device.
 
 /** The signed-in person, as the menu's header names them. */
 async function expectCooking(page: Page, info: TestInfo, name: string) {
@@ -32,20 +35,30 @@ async function openSwitch(page: Page, info: TestInfo) {
 		? menu.getByRole('link', { name: /Who’s cooking\?/ })
 		: menu.getByRole('menuitem', { name: /Who’s cooking\?/ });
 	await row.click();
-	await expect(page.getByRole('heading', { name: 'Who’s cooking?' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Who’s cooking?', exact: true })).toBeVisible();
 }
 
 const card = (page: Page, name: string) => page.getByTitle(name, { exact: true });
 
-test('people on one device: add, switch, sign out, remove', async ({ page }, info) => {
-	// People of its own: switching away from the worker's admin, or signing
-	// it out, would end its shared session.
-	const first = await createFreshUser(page);
-	const mila = await createFreshUser(page);
-	await login(page, first);
-	const me = (await (await page.request.get('/api/v1/auth/me')).json()) as { displayName: string };
+/** Signs a second person in beside `me`, who stays on the device; answers her name. */
+async function joinedByMila(page: Page, owner: Caller): Promise<string> {
+	const { username } = await createUser(owner, { username: 'mila' });
+	await signIn(page, username);
+	return username;
+}
 
-	// Add mila through the menu row (nobody else is on the device yet).
+/** Picks a card and waits for the app to open as that person. */
+async function pick(page: Page, info: TestInfo, name: string) {
+	await card(page, name).click();
+	await page.waitForURL((url) => url.pathname === '/');
+	await expectCooking(page, info, name);
+}
+
+test('a second person is added to the device through the menu', async ({ page, owner }, info) => {
+	const { username: mila } = await createUser(owner, { username: 'mila' });
+	await page.goto('/');
+
+	// The menu row while nobody else is on the device yet.
 	const menu = await openAccountMenu(page, isPhone(info));
 	await (
 		isPhone(info)
@@ -53,13 +66,12 @@ test('people on one device: add, switch, sign out, remove', async ({ page }, inf
 			: menu.getByRole('menuitem', { name: 'Sign in another person' })
 	).click();
 	// Both entry rows lead to the picker; its last card adds a person.
-	await page.getByText('Add a person').click();
+	await page.getByText('Add a person', { exact: true }).click();
 	await expect(page).toHaveURL(/\/login\?add=1$/);
-	await page.getByLabel('Username').fill(mila);
-	await page.getByLabel('Password').fill(devPassword(mila));
-	await page.getByRole('button', { name: 'Sign in' }).click();
+	await page.getByLabel('Username', { exact: true }).fill(mila);
+	await page.getByLabel('Password', { exact: true }).fill(devPassword(mila));
+	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 	await page.waitForURL((url) => url.pathname === '/');
-	await page.getByRole('main').waitFor();
 	await expectCooking(page, info, mila);
 	// The add login replaced the picker and the arrival the login: Back
 	// opens neither again.
@@ -68,77 +80,68 @@ test('people on one device: add, switch, sign out, remove', async ({ page }, inf
 			page.evaluate(() => navigation.entries().map((entry) => new URL(entry.url!).pathname))
 		)
 		.not.toContain('/switch');
+});
 
-	// Back to admin and to mila again, through the cards.
+test('the cards switch to the other person and back', async ({ page, me, owner }, info) => {
+	const mila = await joinedByMila(page, owner);
+	await page.goto('/');
 	await openSwitch(page, info);
-	await expect(page.getByText('Cooking now')).toBeVisible();
-	await card(page, me.displayName).click();
-	await page.waitForURL((url) => url.pathname === '/');
-	await page.getByRole('main').waitFor();
-	await expectCooking(page, info, me.displayName);
+	await expect(page.getByText('Cooking now', { exact: true })).toBeVisible();
+	await pick(page, info, me.username);
 	await openSwitch(page, info);
-	await card(page, mila).click();
-	await page.waitForURL((url) => url.pathname === '/');
-	await page.getByRole('main').waitFor();
-	await expectCooking(page, info, mila);
+	await pick(page, info, mila);
+});
 
-	// Signing out as mila leaves her card to sign in again; admin stays valid.
-	const out = await openAccountMenu(page, isPhone(info));
-	await (
-		isPhone(info)
-			? out.getByRole('button', { name: 'Sign out' })
-			: out.getByRole('menuitem', { name: 'Sign out' })
-	).click();
-	await page.waitForURL((url) => url.pathname === '/switch');
+test('signing out leaves the card to sign in again, the others stay valid', async ({
+	page,
+	me,
+	owner
+}, info) => {
+	const mila = await joinedByMila(page, owner);
+	await page.goto('/');
+	await signOutHere(page, info);
 	await expect(card(page, mila).locator('..')).toContainText('Sign in again');
-	await expect(card(page, me.displayName).locator('..')).not.toContainText('Sign in again');
+	await expect(card(page, me.username).locator('..')).not.toContainText('Sign in again');
+	// The other card signs in without a password.
+	await pick(page, info, me.username);
+});
 
-	// Admin's card signs in without a password; then mila is removed.
-	await card(page, me.displayName).click();
-	await page.waitForURL((url) => url.pathname === '/');
-	await expectCooking(page, info, me.displayName);
-	await openSwitch(page, info);
-	await page.getByRole('button', { name: 'Edit' }).click();
-	await page.getByRole('button', { name: `Remove ${mila}` }).click();
+test('a person removed from the device stays gone after a reload', async ({ page, me, owner }) => {
+	const mila = await joinedByMila(page, owner);
+	await page.goto('/switch');
+	await page.getByRole('button', { name: 'Edit', exact: true }).click();
+	await page.getByRole('button', { name: `Remove ${me.username}` }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
-	await expect(card(page, mila)).toBeHidden();
+	await expect(card(page, me.username)).toBeHidden();
 	await page.reload();
-	await expect(page.getByRole('heading', { name: 'Who’s cooking?' })).toBeVisible();
-	await expect(card(page, mila)).toHaveCount(0);
+	await expect(card(page, mila)).toBeVisible();
+	await expect(card(page, me.username)).toHaveCount(0);
 });
 
-test('a running cook timer survives a switch', { tag: '@desktop-only' }, async ({ page }, info) => {
-	const token = uniqueToken();
-	const first = await createFreshUser(page);
-	const mila = await createFreshUser(page);
-	await signIn(page, first);
-	const me = (await (await page.request.get('/api/v1/auth/me')).json()) as { displayName: string };
-	const fixture = loadFixture(0, 'de');
-	const recipe = await createRecipe(page, { ...fixture, title: `${fixture.title} ${token}` });
-	// Put mila on the device; she is then the one cooking.
-	await page.goto('/switch');
-	await page.getByText('Add a person').click();
-	await page.getByLabel('Username').fill(mila);
-	await page.getByLabel('Password').fill(devPassword(mila));
-	await page.getByRole('button', { name: 'Sign in' }).click();
-	await page.waitForURL((url) => url.pathname === '/');
-	await page.getByRole('main').waitFor();
+test(
+	'a running cook timer survives a switch',
+	{ tag: '@desktop-only' },
+	async ({ page, me, owner }, info) => {
+		await joinedByMila(page, owner);
+		const fixture = loadFixture(0, 'de');
+		const recipe = await createRecipe(page, {
+			...fixture,
+			title: `${fixture.title} ${uniqueToken()}`
+		});
+		await page.goto(`/recipes/${recipe.slug}/cook`);
+		for (let i = 1; i < 3; i++)
+			await page.getByRole('button', { name: 'Next', exact: true }).click();
+		await page.getByRole('button', { name: /^Start timer: 15/ }).click();
+		await expect(page.locator('[data-timer-dock]')).toBeVisible();
 
-	await page.goto(`/recipes/${recipe.slug}/cook`);
-	for (let i = 1; i < 3; i++) await page.getByRole('button', { name: 'Next' }).click();
-	await page.getByRole('button', { name: /^Start timer: 15/ }).click();
-	await expect(page.locator('[data-timer-dock]')).toBeVisible();
-
-	// Cook mode has no menu, so the picker is reached by address.
-	await page.goto('/switch');
-	await card(page, me.displayName).click();
-	await page.waitForURL((url) => url.pathname === '/');
-	await page.getByRole('main').waitFor();
-	await expectCooking(page, info, me.displayName);
-	// The dock lives in cook mode only; the timer is still running there.
-	await page.goto(`/recipes/${recipe.slug}/cook`);
-	await expect(page.locator('[data-timer-dock]')).toBeVisible();
-});
+		// Cook mode has no menu, so the picker is reached by address.
+		await page.goto('/switch');
+		await pick(page, info, me.username);
+		// The dock lives in cook mode only; the timer is still running there.
+		await page.goto(`/recipes/${recipe.slug}/cook`);
+		await expect(page.locator('[data-timer-dock]')).toBeVisible();
+	}
+);
 
 /** Signs out through the menu; with the person still known it lands on the picker. */
 async function signOutHere(page: Page, info: TestInfo) {
@@ -156,33 +159,26 @@ test(
 	{
 		tag: '@desktop-only'
 	},
-	async ({ page, browser }) => {
-		const token = uniqueToken();
-		const mila = `mila${token}`;
-		await signIn(page);
-		await createUser(page, { username: mila, role: 'user' });
-		const fixture = loadFixture(0);
-		const recipe = await createRecipe(page, { ...fixture, title: `${fixture.title} ${token}` });
-		// A device that knows mila only, whose session is gone: a password
-		// change elsewhere ends every other session of hers.
-		await page.context().clearCookies();
-		await signIn(page, mila);
-		const elsewhere = await browser.newContext();
+	async ({ page, browser, me }) => {
+		const recipe = await createRecipe(page, loadFixture(0));
+		// A device that knows this person only, whose session is gone: a password
+		// change elsewhere ends every other session of theirs.
+		const elsewhere = await browser.newContext({ storageState: SIGNED_OUT });
 		const there = await elsewhere.newPage();
-		await signIn(there, mila);
+		await signIn(there, me.username);
 		const changed = await there.request.patch('/api/v1/auth/me', {
-			data: { currentPassword: devPassword(mila), password: devPasswordNext(mila) }
+			data: { currentPassword: devPassword(me.username), password: devPasswordNext(me.username) }
 		});
 		expect(changed.ok()).toBe(true);
 		await elsewhere.close();
 
 		await page.goto(`/recipes/${recipe.slug}`);
 		await page.waitForURL((url) => url.pathname === '/switch');
-		await expect(card(page, mila).locator('..')).toContainText('Sign in again');
-		await card(page, mila).click();
+		await expect(card(page, me.username).locator('..')).toContainText('Sign in again');
+		await card(page, me.username).click();
 		await page.waitForURL((url) => url.pathname === '/login');
-		await page.getByLabel('Password').fill(devPasswordNext(mila));
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await page.getByLabel('Password', { exact: true }).fill(devPasswordNext(me.username));
+		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 		await page.waitForURL((url) => url.pathname === `/recipes/${recipe.slug}`);
 	}
 );
@@ -190,15 +186,8 @@ test(
 test(
 	'another open tab follows a switch and a sign-out',
 	{ tag: '@desktop-only' },
-	async ({ page }, info) => {
-		// People of its own: the test signs the first one out.
-		const first = await createFreshUser(page);
-		const mila = await createFreshUser(page);
-		await signIn(page, first);
-		const me = (await (await page.request.get('/api/v1/auth/me')).json()) as {
-			displayName: string;
-		};
-		await signIn(page, mila);
+	async ({ page, me, owner }, info) => {
+		const mila = await joinedByMila(page, owner);
 		const other = await page.context().newPage();
 		await other.goto('/');
 		await other.getByRole('main').waitFor();
@@ -206,9 +195,9 @@ test(
 
 		await page.goto('/switch');
 		const reloaded = other.waitForEvent('load');
-		await card(page, me.displayName).click();
+		await card(page, me.username).click();
 		await reloaded;
-		await expectCooking(other, info, me.displayName);
+		await expectCooking(other, info, me.username);
 
 		await signOutHere(page, info);
 		await other.waitForURL((url) => url.pathname === '/switch');
@@ -218,15 +207,12 @@ test(
 test.describe('with motion', () => {
 	test.use({ reducedMotion: 'no-preference' });
 
-	test('a pick carries the splash into the app and clears it', async ({ page }, info) => {
-		const mila = `mila${uniqueToken()}`;
-		await signIn(page);
-		const me = (await (await page.request.get('/api/v1/auth/me')).json()) as {
-			displayName: string;
-		};
-		await createUser(page, { username: mila, role: 'user' });
-		// Signed in on the same page, so admin stays on the device beside her.
-		await signIn(page, mila);
+	test('a pick carries the splash into the app and clears it', async ({
+		page,
+		me,
+		owner
+	}, info) => {
+		await joinedByMila(page, owner);
 
 		await page.goto('/switch');
 		await card(page, me.displayName).click();

@@ -1,10 +1,11 @@
-import { expect, test, type Locator } from '@playwright/test';
+import type { Locator } from '@playwright/test';
 import {
 	createCollection,
 	createRecipe,
+	expect,
 	loadFixture,
-	login,
 	setCollectionPicture,
+	test,
 	uniqueToken
 } from './helpers';
 
@@ -29,9 +30,11 @@ async function reach(control: Locator) {
 	});
 }
 
+// The export list on Settings → Import & export is an admin's.
+test.use({ account: 'admin' });
+
 test('small controls take a finger within 44px', { tag: '@mobile-only' }, async ({ page }) => {
 	const token = uniqueToken();
-	await login(page);
 	const recipe = await createRecipe(page, { ...loadFixture(0), title: `Tap ${token}` });
 	const own = await createCollection(page, { title: `Tap ${token}`, recipeIds: [recipe.id] });
 	await setCollectionPicture(page, own.id);

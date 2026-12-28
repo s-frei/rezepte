@@ -1,6 +1,15 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import type { DeviceAccount } from '../src/lib/api/auth';
-import { daysAgo, frames, login, stubOidc, type Refusal } from './helpers';
+import {
+	createRecipe,
+	daysAgo,
+	expect,
+	frames,
+	loadFixture,
+	type Refusal,
+	stubOidc,
+	test
+} from './helpers';
 
 // "Who's cooking?" against mocked device accounts, and the ways there: the
 // entry row in the account menu and the phone's You sheet, the add mode of
@@ -56,7 +65,7 @@ async function mockDevice(
 	await page.route('**/api/v1/auth/switch', async (route) => {
 		calls.push(`POST /switch ${route.request().postDataJSON().userId}`);
 		await answer.hold;
-		// The real session stays admin's; the screen only has to reload onto `next`.
+		// The real session stays the test's own; the screen only has to reload onto `next`.
 		if (answer.status)
 			await route.fulfill({
 				status: answer.status,
@@ -82,14 +91,13 @@ async function openEntry(page: Page, isMobile: boolean) {
 			.getByRole('dialog')
 			.getByRole('link', { name: /Who’s cooking\?|Sign in another person/ });
 	}
-	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'Account menu', exact: true }).click();
 	return page.getByRole('menuitem', { name: /Who’s cooking\?|Sign in another person/ });
 }
 
 test.beforeEach(async ({ page }) => {
 	// CI's Dex adds a button to /login; the screens here are read without it.
 	await stubOidc(page);
-	await login(page);
 });
 
 test(
@@ -98,7 +106,7 @@ test(
 	async ({ page }) => {
 		await mockDevice(page);
 		await page.goto('/switch');
-		await expect(page.getByRole('heading', { name: 'Who’s cooking?' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Who’s cooking?', exact: true })).toBeVisible();
 		await expect(cards(page)).toHaveCount(4);
 		await expect(cards(page).nth(0)).toContainText('Cooking now');
 		await expect(cards(page).nth(1)).toContainText('Jo');
@@ -114,7 +122,7 @@ test(
 	async ({ page }) => {
 		await mockDevice(page);
 		await page.goto('/switch?next=%2Flists');
-		await expect(page.getByRole('link', { name: /Add a person/ })).toHaveAttribute(
+		await expect(page.getByRole('link', { name: /^Add a person/ })).toHaveAttribute(
 			'href',
 			'/login?add=1&next=%2Flists'
 		);
@@ -129,16 +137,16 @@ test(
 	async ({ page }) => {
 		const calls = await mockDevice(page);
 		await page.goto('/switch');
-		const toggle = page.getByRole('button', { name: 'Edit' });
+		const toggle = page.getByRole('button', { name: 'Edit', exact: true });
 		await toggle.click();
-		await expect(page.getByRole('button', { name: 'Done' })).toHaveAttribute(
+		await expect(page.getByRole('button', { name: 'Done', exact: true })).toHaveAttribute(
 			'aria-pressed',
 			'true'
 		);
 		await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(2);
-		await expect(page.getByText('Add a person')).toBeHidden();
+		await expect(page.getByText('Add a person', { exact: true })).toBeHidden();
 
-		await page.getByRole('button', { name: 'Remove Jo' }).click();
+		await page.getByRole('button', { name: 'Remove Jo', exact: true }).click();
 		const dialog = page.getByRole('dialog');
 		await expect(dialog).toContainText('Remove from this device?');
 		await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
@@ -151,8 +159,8 @@ test('a double tap on Remove removes once', { tag: '@desktop-only' }, async ({ p
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
 	const calls = await mockDevice(page);
 	await page.goto('/switch');
-	await page.getByRole('button', { name: 'Edit' }).click();
-	await page.getByRole('button', { name: 'Remove Jo' }).click();
+	await page.getByRole('button', { name: 'Edit', exact: true }).click();
+	await page.getByRole('button', { name: 'Remove Jo', exact: true }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).dblclick();
 	await expect(page.getByTitle('Jo', { exact: true })).toBeHidden();
 	await expect(page.getByRole('dialog')).toBeHidden();
@@ -167,7 +175,7 @@ test('picking a card switches and opens the app', { tag: '@desktop-only' }, asyn
 	const calls = await mockDevice(page, { hold: new Promise((done) => (release = done)) });
 	await page.goto('/switch');
 	await page.getByTitle('Jo', { exact: true }).click();
-	await expect(page.getByText('Hello, Jo!')).toBeVisible();
+	await expect(page.getByText('Hello, Jo!', { exact: true })).toBeVisible();
 	release();
 	await page.waitForURL((url) => url.pathname === '/');
 	expect(calls.filter((c) => c.startsWith('POST'))).toEqual(['POST /switch u-jo']);
@@ -195,13 +203,13 @@ test(
 	async ({ page }) => {
 		await mockDevice(page);
 		await page.goto('/switch');
-		await page.getByRole('button', { name: 'Edit' }).click();
-		await page.getByRole('button', { name: 'Remove Jo' }).click();
+		await page.getByRole('button', { name: 'Edit', exact: true }).click();
+		await page.getByRole('button', { name: 'Remove Jo', exact: true }).click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
 		await expect(page.getByRole('button', { name: `Remove ${LONG}` })).toBeFocused();
 		await page.keyboard.press('Enter');
 		await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
-		await expect(page.getByRole('heading', { name: 'Who’s cooking?' })).toBeFocused();
+		await expect(page.getByRole('heading', { name: 'Who’s cooking?', exact: true })).toBeFocused();
 	}
 );
 
@@ -224,7 +232,7 @@ test(
 		await page.goto('/switch');
 		await page.getByTitle('Jo', { exact: true }).click();
 		await expect.poll(() => calls.filter((c) => c === 'GET /accounts').length).toBe(2);
-		await expect(page.getByText('Hello, Jo!')).toBeHidden();
+		await expect(page.getByText('Hello, Jo!', { exact: true })).toBeHidden();
 		await page.getByTitle('Jo', { exact: true }).click();
 		await expect.poll(() => calls.filter((c) => c === 'GET /accounts').length).toBe(3);
 	}
@@ -239,7 +247,7 @@ test(
 		await mockDevice(page, { hold: new Promise((done) => (release = done)) });
 		await page.goto('/switch');
 		await page.getByTitle('Jo', { exact: true }).click();
-		await expect(page.getByText('Hello, Jo!')).toBeVisible();
+		await expect(page.getByText('Hello, Jo!', { exact: true })).toBeVisible();
 		// The page behind the splash takes no keys while the switch is out.
 		await expect(page.locator('main')).toHaveAttribute('inert');
 		// The grow settles while the switch is still held: the reload that
@@ -254,7 +262,7 @@ test(
 				}))
 			)
 			.toEqual({ switching: undefined, named: 0 });
-		await expect(page.getByText('Hello, Jo!')).toBeVisible();
+		await expect(page.getByText('Hello, Jo!', { exact: true })).toBeVisible();
 		release();
 	}
 );
@@ -283,11 +291,11 @@ test('the way back from adding a person keeps the × going to the app', async ({
 	await mockDevice(page);
 	await page.goto('/lists');
 	await (await openEntry(page, isMobile)).click();
-	await page.getByText('Add a person').click();
+	await page.getByText('Add a person', { exact: true }).click();
 	await expect(page).toHaveURL(/\/login\?add=1/);
-	await page.getByRole('link', { name: /Back to .Who’s cooking\?./ }).click();
-	await expect(page.getByRole('heading', { name: 'Who’s cooking?' })).toBeVisible();
-	await page.getByRole('button', { name: 'Close' }).click();
+	await page.getByRole('link', { name: 'Back to “Who’s cooking?”', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Who’s cooking?', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Close', exact: true }).click();
 	await expect(page).toHaveURL(/\/lists$/);
 });
 
@@ -304,9 +312,9 @@ test('the close × folds the cards away and goes back once', async ({ page, isMo
 		addEventListener('popstate', () => w.backs++);
 	});
 	// A double tap during the exit must not go back twice.
-	await page.getByRole('button', { name: 'Close' }).dblclick();
+	await page.getByRole('button', { name: 'Close', exact: true }).dblclick();
 	await expect(page).toHaveURL(/\/lists$/);
-	await expect(page.getByRole('heading', { name: 'Who’s cooking?' })).toBeHidden();
+	await expect(page.getByRole('heading', { name: 'Who’s cooking?', exact: true })).toBeHidden();
 	await frames(page);
 	const backs = await page.evaluate(() => (window as unknown as { backs: number }).backs);
 	expect(backs).toBe(1);
@@ -319,9 +327,9 @@ test(
 		await mockDevice(page);
 		await page.goto('/lists');
 		await page.goto('/switch');
-		await page.getByText('Add a person').click();
-		await page.getByRole('link', { name: /Back to .Who’s cooking\?./ }).click();
-		await page.getByRole('button', { name: 'Close' }).click();
+		await page.getByText('Add a person', { exact: true }).click();
+		await page.getByRole('link', { name: 'Back to “Who’s cooking?”', exact: true }).click();
+		await page.getByRole('button', { name: 'Close', exact: true }).click();
 		await page.waitForURL((url) => url.pathname === '/lists');
 	}
 );
@@ -331,6 +339,7 @@ test('the entry row names the other people, and offers adding when there are non
 	isMobile
 }) => {
 	await mockDevice(page);
+	await page.goto('/');
 	let row = await openEntry(page, isMobile);
 	await expect(row).toContainText('Who’s cooking?');
 	await expect(row.getByText('J', { exact: true })).toBeVisible();
@@ -351,14 +360,15 @@ test('the add mode of the login page prefills the name and goes back to the pick
 	isMobile
 }) => {
 	await page.goto('/login?add=1&username=mila');
-	await expect(page.getByRole('heading', { name: 'Sign in another person' })).toBeAttached();
-	await expect(page.getByLabel('Username')).toHaveValue('mila');
+	await expect(
+		page.getByRole('heading', { name: 'Sign in another person', exact: true })
+	).toBeAttached();
+	await expect(page.getByLabel('Username', { exact: true })).toHaveValue('mila');
 	// A phone focuses nothing here: auth.test.ts's phone login owns that.
-	if (!isMobile) await expect(page.getByLabel('Password')).toBeFocused();
-	await expect(page.getByRole('link', { name: /Back to .Who’s cooking\?./ })).toHaveAttribute(
-		'href',
-		'/switch'
-	);
+	if (!isMobile) await expect(page.getByLabel('Password', { exact: true })).toBeFocused();
+	await expect(
+		page.getByRole('link', { name: 'Back to “Who’s cooking?”', exact: true })
+	).toHaveAttribute('href', '/switch');
 });
 
 test(
@@ -384,28 +394,45 @@ test(
 	async ({ page }) => {
 		// Desktop only: the lists link it follows sits in the desktop top bar.
 		await mockDevice(page);
-		await page.route(
-			(url) => url.pathname.startsWith('/api/v1/') && url.pathname !== '/api/v1/auth/accounts',
-			(route) => route.fulfill({ status: 401, json: {} })
+		// The overview and the shell have all they ask for, or one of their
+		// answers would be the 401 and send the reader from here.
+		await createRecipe(page, loadFixture(0));
+		const read = (path: string) =>
+			page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/${path}`);
+		const loaded = Promise.all(
+			[
+				'recipes',
+				'tags',
+				'authors',
+				'ingredients',
+				'recipe-drafts/scans',
+				'shopping-lists',
+				'meal-plans'
+			].map(read)
+		);
+		await page.goto('/');
+		await loaded;
+		await page.route(/\/api\/v1\/(?!auth\/accounts(\?|$))/, (route) =>
+			route.fulfill({ status: 401, json: {} })
 		);
 		// A human tap: the press preloads the page, and its 401 is back before the
 		// finger lifts. The load leaves the redirect to the page, whose address is
 		// then the place, not the page left.
 		const link = page.getByRole('banner').getByRole('link', { name: /^Lists/ });
-		const denied = page.waitForResponse((r) => r.url().includes('/api/v1/') && r.status() === 401);
+		const denied = read('shopping-lists');
 		await link.dispatchEvent('mousedown');
 		await denied;
 		await frames(page);
 		await expect(page).not.toHaveURL(/\/switch/);
 		await link.click();
 		await expect(page).toHaveURL(/\/switch\?next=%2Flists$/);
-		await expect(page.getByRole('heading', { name: 'Who’s cooking?' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Who’s cooking?', exact: true })).toBeVisible();
 		// Nobody is active here, so there is no × that would bounce straight back.
-		await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0);
 
 		await page.unrouteAll();
 		await mockDevice(page);
-		await page.getByRole('button', { name: /Jo/ }).click();
+		await page.getByTitle('Jo', { exact: true }).click();
 		await page.waitForURL((url) => url.pathname === '/lists');
 	}
 );
