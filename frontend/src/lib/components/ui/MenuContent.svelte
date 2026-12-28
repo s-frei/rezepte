@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { DropdownMenu } from 'bits-ui';
 	import { countMenu } from '#lib/ui/open-dialogs.svelte.js';
+	import { ignoreOpeningPress } from '#lib/ui/opening-press.js';
 
 	let {
 		class: className = '',
@@ -23,6 +24,7 @@
 	<DropdownMenu.Content
 		preventScroll={false}
 		{@attach countMenu}
+		{@attach ignoreOpeningPress}
 		{...rest}
 		class="z-50 rounded-2xl border border-popover-border bg-popover p-2 shadow-dialog {className}"
 	>
