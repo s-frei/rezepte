@@ -34,6 +34,9 @@ run = "bun test scripts/brand.test.ts"
 [tasks."flaky-summary:test"]
 description = "Test the script that lists CI's flaky e2e tests in the job summary"
 run = "bun test scripts/flaky-summary.test.ts"
+[tasks."e2e-jobs:test"]
+description = "Fail if GitHub's e2e jobs leave out a Playwright project or a shard, or run one twice"
+run = "bun test scripts/e2e-jobs.test.ts"
 
 [tasks.limits]
 description = "Generate src/lib/api/limits.gen.ts from docs/user/public/openapi.json"
@@ -51,7 +54,7 @@ run = "bun run scripts/api-contract.ts"
 
 [tasks.check]
 description = "svelte-check, lint and unit tests"
-depends = ["lint", "test", "messages:parity", "brand:check", "flaky-summary:test", "limits:check", "api:contract"]
+depends = ["lint", "test", "messages:parity", "brand:check", "e2e-gate:test", "slow-tests:test", "e2e-jobs:test", "limits:check", "api:contract"]
 run = "bun run check"
 
 [tasks.lint]

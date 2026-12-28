@@ -60,6 +60,8 @@ Rezepte is one repository with a Go service in `service/`, a SvelteKit SPA in `f
 
 **`.github/workflows/ci.yml` calls `.github/workflows/check.yml` and runs a `docker` job beside it**, which builds the multi-arch image without pushing. In `check.yml`, `plan` turns `check`'s depends into a matrix, `generated` regenerates the API reference and fails on a diff, and `e2e` runs in four shards with Mailpit and Dex as service containers ([Test OIDC sign-in](/howtos/test-oidc#on-ci)).
 
+**The e2e jobs are cut by project: `desktop` and `mobile` together in six shards, WebKit and `motion` in one job.** Playwright's `--shard` cuts by the number of tests in the order of the projects, and a WebKit or motion test takes about twice as long, so shards of the whole suite left one job with all of them. A new project goes into a job's `args` in `check.yml`: `//frontend:e2e-jobs:test`, part of `check`, fails when a project or a shard is missing or runs twice. A full local `mise run e2e-ci` is one run and needs no cut.
+
 **`.github/actions/setup` restores the Go, golangci-lint and Bun caches**, keyed on its `cache-key` input and the lockfiles, and runs `setup:deps`. That installs no Playwright browsers: the e2e container carries them.
 
 **A green local `bun run lint` can be stale.** Prettier and ESLint keep caches in the frontend's `node_modules` (`eslint --cache` in `frontend/package.json`), and a cached pass can miss a type change in another file; CI lints without a cache and catches it. Those caches, like the docs sites' `.next/cache`, key their entries by absolute path. So never copy them from the main checkout into a new worktree: a copy never hits, and a seeded `.next/cache` builds slower than none.

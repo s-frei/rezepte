@@ -79,7 +79,7 @@ jobs:
         run: git diff --exit-code
 
   e2e:
-    name: e2e (${{ matrix.shard }}/${{ strategy.job-total }})
+    name: e2e (${{ matrix.job }})
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     # Playwright's image carries the browsers and every system library they
@@ -125,7 +125,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        # --shard cuts by the number of tests, in the order of the projects, and
+        # a WebKit or motion test takes about twice as long as another: cut as
+        # one suite, the last shard got all of them. e2e-jobs.test.ts fails
+        # when a project or a shard is missing here.
+        include:
+          - { job: desktop-mobile-1, args: "--project=desktop --project=mobile --shard=1/6" }
+          - { job: desktop-mobile-2, args: "--project=desktop --project=mobile --shard=2/6" }
+          - { job: desktop-mobile-3, args: "--project=desktop --project=mobile --shard=3/6" }
+          - { job: desktop-mobile-4, args: "--project=desktop --project=mobile --shard=4/6" }
+          - { job: desktop-mobile-5, args: "--project=desktop --project=mobile --shard=5/6" }
+          - { job: desktop-mobile-6, args: "--project=desktop --project=mobile --shard=6/6" }
+          - { job: webkit-motion, args: "--project=webkit --project=webkit-masonry --project=webkit-desktop-masonry --project=motion" }
     steps:
       - name: "Check out the repository"
         uses: actions/checkout@v7
@@ -139,7 +150,7 @@ jobs:
           cache-key: e2e-container
 
       - name: "Build and run the Playwright end-to-end tests"
-        run: mise run e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: mise run e2e ${{ matrix.args }}
 
       - name: "List the flaky tests in the job summary"
         if: always()
@@ -152,7 +163,7 @@ jobs:
         uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: playwright-results-${{ matrix.shard }}
+          name: playwright-results-${{ matrix.job }}
           path: |
             frontend/test-results
             frontend/playwright-results.json
