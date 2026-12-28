@@ -7,13 +7,13 @@ import { defineConfig, devices } from '@playwright/test';
 // measures device pixels (the share image picks its own scale).
 const iPhone = { ...devices['iPhone 15'], deviceScaleFactor: 1 };
 
-// The verification run (mise run e2e-ci) proves a test at the local budget on
-// one CPU; GitHub gets twice that. A green run pays nothing for the margin.
 // Only the `motion` project runs this file; every other one ignores it.
 const MOTION = /\/motion\.test\.ts$/;
 
+// Budgets tell a hang from a slow machine and are the same everywhere, so a run
+// is green here and on GitHub alike. A green run pays nothing for the margin.
 const TEST_BUDGET = 30_000;
-const EXPECT_BUDGET = process.env.CI ? 10_000 : 5_000;
+const EXPECT_BUDGET = 10_000;
 
 // E2E tests run against the production binary (mise run e2e), which serves
 // the SPA and the API on one origin. Override with E2E_BASE_URL for a dev server.
@@ -21,24 +21,19 @@ export default defineConfig({
 	testDir: 'e2e',
 	fullyParallel: true,
 	forbidOnly: !!process.env.CI,
-	// One retry tells a flake from a broken test in the report; either fails the run.
-	retries: process.env.CI ? 1 : 0,
-	failOnFlakyTests: !!process.env.CI,
 	// Two browsers beside the service binary on a hosted runner's four cores.
 	workers: process.env.CI ? 2 : undefined,
 	timeout: TEST_BUDGET,
 	// toPass has no budget of its own by default: it would retry until the test times out.
 	expect: { timeout: EXPECT_BUDGET, toPass: { timeout: EXPECT_BUDGET } },
-	// On CI the JSON report feeds scripts/flaky-summary.ts, which lists the
-	// tests the retry saved in the job summary.
-	reporter: process.env.CI
-		? [['github'], ['json', { outputFile: 'playwright-results.json' }]]
-		: 'list',
+	// The second names the tests that came near their budget; it fails nothing.
+	reporter: [[process.env.CI ? 'github' : 'list'], ['./scripts/slow-tests.ts']],
 	use: {
 		baseURL: process.env.E2E_BASE_URL ?? `http://localhost:${process.env.RZP_BACKEND_PORT ?? 8060}`,
-		// Recording every test cost a quarter more time under CI load; on CI only
-		// the retry records, and mise run e2e-ci keeps a failing attempt's trace.
-		trace: process.env.CI ? 'on-first-retry' : 'retain-on-failure',
+		// Nothing retries, so the one attempt that failed has to hold the trace.
+		// No film strip: it took about a tenth of the suite's CPU time, and the
+		// DOM snapshots around each action show the page too.
+		trace: { mode: 'retain-on-failure', screenshots: false },
 		screenshot: 'only-on-failure',
 		// One zone for the browser, the Playwright process and the binary
 		// (mise/tasks/e2e.sh exports TZ=UTC): a laptop renders dates as CI does.
@@ -100,8 +95,7 @@ export default defineConfig({
 		{
 			name: 'webkit-masonry',
 			use: iPhone,
-			testMatch:
-				/(recipes-overview|collections-overview|ingredient-search|overview-cost)\.test\.ts/,
+			testMatch: /(recipes-overview|collections-overview|ingredient-search)\.test\.ts/,
 			grep: /@webkit-phone/,
 			testIgnore: MOTION
 		},

@@ -177,21 +177,12 @@ jobs:
       - name: "Build and run the Playwright end-to-end tests"
         run: mise run e2e ${{ matrix.args }}
 
-      - name: "List the flaky tests in the job summary"
-        if: always()
-        working-directory: frontend
-        run: mise exec -- bun scripts/flaky-summary.ts
-
-      # Also on a green run: a test the retry saved keeps the trace of the
-      # attempt that failed. After a clean run test-results holds only .last-run.json.
       - name: "Upload the Playwright results"
         uses: actions/upload-artifact@v7
-        if: always()
+        if: failure()
         with:
           name: playwright-results-${{ matrix.job }}
-          path: |
-            frontend/test-results
-            frontend/playwright-results.json
+          path: frontend/test-results
           if-no-files-found: ignore
 
   # One answer for the whole gate. A skipped job counts as a success to GitHub,

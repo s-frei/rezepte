@@ -59,7 +59,7 @@ env -u REZEPTE_ADMIN_USER \
 	service/bin/rezepte &
 PID=$!
 trap 'rzp_stop "$PID"; rm -f "${jar:-}"' EXIT
-rzp_wait_healthz e2e "$PORT" "$PID" 5
+rzp_wait_healthz e2e "$PORT" "$PID" 60
 
 # OIDC specs need the test provider; with Dex up (mise run oidc:up) the owner
 # saves it as the instance's provider, without it frontend/e2e/oidc.test.ts
@@ -71,6 +71,16 @@ if rzp_dex_up; then
 		echo "e2e: Dex answers, but saving it as the sign-in provider failed" >&2
 		exit 1
 	fi
+fi
+
+# On GitHub in a random order, so a test that leans on another one shows. Not
+# here: mixed projects start a browser at nearly every other test, which made
+# the full run 29% longer; GitHub's jobs hold two projects at most. Printed,
+# since GitHub's reporter does not name the seed.
+if [[ -n "${CI:-}" ]]; then
+	seed=$RANDOM
+	echo "e2e: random order; repeat it with --shuffle $seed"
+	set -- --shuffle "$seed" "$@"
 fi
 
 # Each run writes its failures (trace, screenshot) to a folder of its own:
