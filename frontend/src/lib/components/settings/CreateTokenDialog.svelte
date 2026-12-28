@@ -125,7 +125,8 @@
 			const expiresInDays: TokenExpiry =
 				expiry === 'never' ? null : (Number(expiry) as 30 | 90 | 365);
 			const created = await createToken({ name: name.trim(), scopes, expiresInDays });
-			toast.success(m.tokens_created({ name: created.name }));
+			// No toast: the dialog that shows the token says it, and on a phone a
+			// toast would lie on its title.
 			open = false;
 			oncreated(created);
 		} catch (error) {

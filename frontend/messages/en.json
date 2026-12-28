@@ -1215,7 +1215,6 @@
 	"tokens_last_used": "Last used: {date}",
 	"tokens_never_used": "Last used: never",
 	"tokens_expired_on": "Expired on {date}",
-	"tokens_created": "Token “{name}” created",
 	"tokens_create_error": "Token could not be created.",
 	"tokens_load_error": "Tokens could not be loaded.",
 	"tokens_revoke": "Revoke",
