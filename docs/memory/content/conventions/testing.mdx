@@ -33,6 +33,10 @@ Playwright tests have a page of their own: [End-to-end tests](/conventions/e2e-t
 
 **The gate cannot see roles, footers, wrapping, 44px targets or a class string built in `<script>`;** review owns them.
 
+## Work that grows
+
+**A review asks of every loop, `$derived`, effect, query and request what it costs with 500 recipes, or 300 lines on a list.** A second pass over the whole list per row, a statement or request per row, a formatter (`new Intl.*`) built per call and a whole object read again for one field are bugs, fixed before landing. The test counts calls, statements or requests, never time. `frontend/src/root-selectors.test.ts` fails on a `:has()` or a `*` under a root selector, which restyles the page for every change.
+
 ## Frontend unit tests
 
 - **Vitest for pure logic** (`src/**/*.test.ts`); no component tests. `svelte-check` also type-checks the Playwright specs; the service worker is its own project (`tsc -p src/service-worker`).
