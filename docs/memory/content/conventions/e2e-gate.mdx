@@ -1,0 +1,40 @@
+---
+title: E2E gate
+---
+
+<Callout type="warn" title="Traps">
+
+- A green gate does not prove a test independent of load; it only refuses the known shapes ([What it cannot see](#what-it-cannot-see)).
+
+</Callout>
+
+
+## What it refuses
+
+`frontend/eslint/e2e-gate.js` runs inside `lint` over everything in `frontend/e2e/`:
+
+| Rule | Refuses | Lets through |
+| --- | --- | --- |
+| `e2e/no-sleep` | `waitForTimeout`, `setInterval`, `setTimeout` with a delay or inside a promise, `node:timers` | `setTimeout` without a delay, which queues a task |
+| `e2e/no-frames` | `requestAnimationFrame` and `requestIdleCallback`, called, passed on or renamed | a stub that replaces the browser's own; `frames()` and `installUntil()` in `helpers.ts` |
+| `e2e/no-stopwatch` | `performance.now()`, a deadline compared with now, the span between two reads of now | a date for a fixture, a token or `page.clock` |
+| `e2e/budgets` | a `timeout:` that is not `OCR`, `MAIL`, `TOAST`, `DRAW` or a multiple of one, `test.slow`, `test.setTimeout`, default timeouts | - |
+| `e2e/no-skip` | `fixme`, `fail`, `only`, `skip` without a condition, `retries` (in `playwright.config.ts` too) | `test.skip(condition, why)` |
+| `e2e/to-pass` | every `toPass` | one whose comment says why it only goes from false to true |
+
+The `no-restricted-syntax` block of `frontend/eslint.config.js` adds `networkidle`, `is*()` branches, one-shot reads and `force` clicks.
+
+## Exemptions
+
+**Only `e2e/to-pass` and `no-restricted-syntax` take a disable comment, on one line, naming the rule and its reason.** `frontend/scripts/e2e-gate.test.ts` fails on any other one in `frontend/e2e/`: a blanket disable, one without a reason, or one that names a time rule.
+
+```ts
+// eslint-disable-next-line e2e/to-pass -- one-way: the list only grows until every row is in
+await expect(everyRowShows).toPass();
+```
+
+**A new budget name or a helper that may wait for frames is a change to the gate**, made in `e2e-gate.js` where a review sees it.
+
+
+## What it cannot see
+

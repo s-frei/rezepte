@@ -9,34 +9,44 @@ description: What a Playwright test checks, how it waits, signs in and picks its
 - `contextOptions: { reducedMotion }` loses to the config's default ([Motion](#motion)).
 - A test that writes `admin`'s own state changes what every other worker sees ([Signing in](#signing-in)).
 - An instance-wide setting flipped outside its owning file leaks into parallel tests ([Instance-wide settings](#instance-wide-settings)).
-- `e2e-ci` refuses a run that names no spec file ([Which run when](#which-run-when)).
+- A longer timeout, a retry or a skip hides a broken test; none is ever the fix ([The rule](#the-rule)).
 
 </Callout>
 
 **Playwright specs in `frontend/e2e/` run against the built binary, one test per user-facing flow**, on the projects in `frontend/playwright.config.ts`. [Run the end-to-end tests](/howtos/run-e2e) owns running them; [E2E techniques](/conventions/e2e-techniques) holds how to drive menus, touch, stubs, a paused clock, layout, people and toasts. Helpers more than one spec needs live in `frontend/e2e/helpers.ts`.
+## The rule
+
+**A test that can fail without a fault in the app is not a valid test, however slow, busy or fast the machine is.** This holds for every test, old or new, and whoever meets one that breaks it rebuilds it.
+
+- **Time is driven, never waited for.** What the app does by time (a toast, a debounce, a poll, an animation) moves through `page.clock` or `getAnimations()`. No assertion depends on elapsed time, painted frames or how many layout passes ran.
+- **A test waits for states only**, through web-first assertions. `toPass` and `expect.poll` ask only for what goes from false to true and stays.
+- **Setup goes through the API** or a helper in `helpers.ts`, never through clicks, unless that path is what the test checks. The test answers any network the app does not control.
+- **One behavior per test**, one test per case instead of a loop, inside 40 % of its budget at full speed; the [duration report](/howtos/run-e2e#find-what-is-slow) names those over it.
+- **Never a fix:** a longer timeout, a retry, `test.slow`, a skip, a looser assertion, a slowed machine, or deleting a test to avoid rebuilding it ([when one may go](#what-a-test-checks)).
+- **When the app races, the app is fixed.**
+
+**`check` refuses what a machine can recognize** ([E2E gate](/conventions/e2e-gate)); the rest is the review's.
 
 ## What a test checks
 
-**A test checks what the user sees once the page has settled, never the motion on the way, and a test that can fail without a change in the app is a bug.** Tests that sampled positions frame by frame, waited on a scroll end or raced a toast passed on a fast Mac and failed on a loaded CI runner.
+**A test checks what the user sees once the page has settled**: text, state, place.
 
-- **Assert the end state** (text, state, the place where things rest) with web-first assertions that wait on their own.
 - **Find elements as the user does**: `getByRole`, `getByLabel`, `getByText` before CSS or structure.
-- **Each test stands alone**: its own data, no order between tests, no state of the shared `admin` ([Signing in](#signing-in)). The instance only grows during a run, so nothing a test asserts depends on how many people, tags or recipes other tests made: it asserts through the rows it owns (`[data-person="<own>"]`, a `uniqueToken()` search or tag).
-- **A test guards an outcome a user would miss.** One that only pins how something is built, or repeats another test, is deleted.
+- **Nothing a test asserts depends on how many people, tags or recipes other tests made**, since the instance only grows during a run: it asserts through the rows it owns (`[data-person="<own>"]`, a `uniqueToken()` search or tag).
+- **A test guards an outcome a user would miss.** It is deleted only when it guards nothing a user or an API client can notice, or when the commit names the test, at this level or a lower one, that still guards it.
 
 ## How a test waits
 
-**A test waits on a signal from the page, never on the clock.** The e2e block of `frontend/eslint.config.js` fails `check` on the fixed waits, longer timeouts, sleeping stubs, `networkidle`, `is*()` branches, one-shot reads, literal timeouts and `force` clicks the table replaces. A hit that is right as it is carries a disable comment with its reason.
+**A test waits on a signal from the page.**
 
 | To wait for | Do | Why |
 | --- | --- | --- |
-| a value after an action | `await expect(locator)…`, or `expect.poll` / `toPass` toward the value | a value read once and compared is read before the action landed |
+| a value after an action | `await expect(locator)…`, or `expect.poll` toward the value | a value read once and compared is read before the action landed |
 | nothing to happen, or a place to hold | the signal that the action was handled (a `page.waitForResponse` started before the action, the control's new state), then `await frames(page)` and one plain assertion | checked at once it passes too early, and a poll passes on its first sample |
 | a stubbed answer in a set order | hold it on a promise the test releases once it has seen the state it wants | a duration between two events is a race |
 | something to branch on | assert web-first what must be there, then branch | `isVisible()` and `count()` never wait |
 | time | `page.clock.setFixedTime` when only "now" matters; `install` and a paused clock for timers ([A paused page clock](/conventions/e2e-techniques#a-paused-page-clock)) | real seconds pass at the runner's speed |
-| a step that runs long | split the test at a scenario boundary, one test per case instead of a loop | a longer timeout hides the cost |
-| a slow thing the app does | the config's budgets, or a constant from `helpers.ts` that names it (`OCR`, `MAIL`, `TOAST`, `DRAW`) | a number at the call site hides why, and a budget below the default fails a loaded runner |
+| a slow thing the app does | the config's budgets, or a constant from `helpers.ts` that names it (`OCR`, `MAIL`, `TOAST`, `DRAW`) | a number at the call site hides why |
 
 **`frames(page, n = 2)` resolves after `n` animation frames inside the page**, so it is bound to frames, not time, and legal only after a handled signal. A state of a few frames is waited for inside the page with `window.until(look, what)` (`installUntil`), which also looks at every change of the document and names what never came; `stretch` in `motion.test.ts` makes a motion last a minute.
 
@@ -67,7 +77,7 @@ Each instance-wide setting is flipped by one owning spec file only, listed with 
 
 ## Which run when
 
-**Before every commit `check` runs in full, with only the e2e specs that cover the change, through `mise run e2e-ci`. The full suite runs on GitHub, and locally only when the owner asks for it before a branch lands**. Then one `e2e-ci` call runs per slot in parallel, each with its own `--shard=i/n`, since a Mac running every spec outside the slots overloads itself and fails falsely. The mail and OIDC specs run apart, with Mailpit and Dex. `e2e-ci` refuses a run without a spec file ([Run it under CI load](/howtos/run-e2e#run-it-under-ci-load)). `check` does not regenerate `openapi.json` ([Regenerate the API reference](/howtos/regenerate-api-reference)).
+**Before every commit `check` runs in full, with the e2e specs that cover the change through `mise run e2e-ci`; before a branch lands, the full suite runs the same way, without a spec file.** It is GitHub's image and GitHub's configuration at the machine's full speed ([Run it as GitHub does](/howtos/run-e2e#run-it-as-github-does)), so green here means green there. The mail and OIDC specs run apart, with Mailpit and Dex. `check` does not regenerate `openapi.json` ([Regenerate the API reference](/howtos/regenerate-api-reference)).
 
 **A changed spec file is verified in one `e2e-ci` call, every set a fresh instance**: the whole file twice, the changed tests ten times, and tests that have failed on CI before twenty times.
 

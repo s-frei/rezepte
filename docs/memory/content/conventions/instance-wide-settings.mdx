@@ -31,9 +31,8 @@ The e2e suite runs every spec file in parallel against one instance, so a settin
 
 ## Running an owning file
 
-- The owning file runs `test.describe.configure({ mode: 'serial' })`, unless one test alone writes the setting and puts back the value it found (`notifications.test.ts`). Serial orders tests within one project only, so an owning file runs on desktop alone: it sits on the mobile `testIgnore`, and its stateless phone tests live in a file beside it (`public-shares-stateless.test.ts`).
+- The owning file runs `test.describe.configure({ mode: 'serial' })`, unless each page is answered with the value it wrote itself, whatever the instance holds (`notifications.test.ts`). Serial orders tests within one project only, so an owning file runs on desktop alone: it sits on the mobile `testIgnore`, and its stateless phone tests live in a file beside it (`public-shares-stateless.test.ts`).
 - `editing-rights.test.ts` and `collection-editing-rights.test.ts` each hold one test, so each carries the `@desktop-only` tag instead. Each opens its lock as its first step and again in its own `finally`.
 - A spec that only needs to see a setting's state answers its `GET` with `page.route` (`sign-in-settings.test.ts`), the default state too, since the owning file turns it on mid-run. The import dialogs follow the AI models, so `import.test.ts`, `shopping-lists.test.ts` and `field-limits.test.ts` pin no model through `stubAi` (`frontend/e2e/scan-helpers.ts`).
 - Never `--repeat-each` an owning file: its copies flip the setting on each other.
 - A test that changes the setting first sets the value it needs, never assuming the default, and puts it back in `finally` or the file's `afterEach`.
-- On CI a retry of a serial file reruns its whole group against the setting as the failed run left it, so the report's flaky-or-failed verdict is unreliable here.

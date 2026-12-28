@@ -11,7 +11,7 @@ description: How an e2e test drives menus, touch, stubs, a paused clock, layout 
 - A Bits menu focuses its first item twice ([Bits menus](#bits-menus)).
 - A mouse ignores `touch-action`, and a long press fires only on macOS ([Touch](#touch)).
 - WebKit's service worker answers before `page.route`, so the config blocks workers ([Stubbing a request](#stubbing-a-request)).
-- A stub inside `route.fetch()` at the end fails the teardown ([Stubbing a request](#stubbing-a-request)).
+- A stub inside `route.fetch()` on a second person's page at the end fails the teardown ([Stubbing a request](#stubbing-a-request)).
 - A box check passes text that spills out of its element ([Measuring layout](#measuring-layout)).
 - Display names repeat between test accounts ([Picking a person](#picking-a-person)).
 - A Sonner toast stack can stay expanded for good under Playwright ([Toasts](#toasts)).
@@ -23,14 +23,14 @@ How a test checks, waits, signs in and runs is on [End-to-end tests](/convention
 ## Dialogs, language and navigation
 
 - **A test that fills a dialog field other than the first opens the dialog with `openDialog`**: Bits UI focuses the first field a frame late.
-- **`pinLocale` sets the language before the first navigation.** The account's stored language wins after sign-in, so a German page for the shared `admin` answers `GET /auth/me` through `page.route` with `locale: 'de'` (`update.test.ts`).
+- **`pinLocale` sets the language before the first navigation.** The account's stored language wins after sign-in, so a German page for the shared owner answers `GET /auth/me` through `page.route` with `locale: 'de'` (`update.test.ts`).
 - **A `leaveTo` from a page opened with `page.goto` starts the app over**: wait for `getByRole('main')` before the next key.
 - **A timing window under a second (a debounce) is driven inside the page on its own timers**, never with Playwright key presses, which arrive late on a loaded runner.
 - **Wait on the Owner group in the people list**, the one group every instance shows.
 
 ## Bits menus
 
-**A Bits menu focuses its first item twice, the second time a frame after opening**, undoing a pick made before that frame. Wait for a focused `menuitem` and one frame first (`pickByKey` in `frontend/e2e/meal-plan.test.ts`).
+**A Bits menu focuses its first item twice, the second time a frame after opening**, undoing a pick made before that frame. `focusInside` waits for both. A menu that closes stays a few frames more: before the next opens, expect no `menu` (`openMenu` in `linked-lists.test.ts`). A popover does the same, and on a busy machine many key presses fit between the two. A test that scrolls or tabs in one opens it on a stopped clock and lets the frames pass with `runFor` ("a long overview" in `meal-plan.test.ts`).
 
 ## Touch
 
@@ -50,21 +50,35 @@ How a test checks, waits, signs in and runs is on [End-to-end tests](/convention
 
 **The config blocks service workers for every test**: in WebKit the app's worker answers a request first, and a `page.route` stub never sees it. A test that needs the worker registered sets `serviceWorkers: 'allow'` in a describe of its own (`cook-timers.test.ts`, `notifications.test.ts`, `install.test.ts`).
 
-**A stub that awaits `route.fetch()` is dropped in `afterEach` with `unrouteAll({ behavior: 'ignoreErrors' })`**, or a fetch still running at the end fails the teardown (`shopping-lists.test.ts`).
+**The suite's `page` fixture drops every stub as a test ends**, or one still awaiting `route.fetch()` would fail the teardown. A test that stubs a page of its own, such as a second person's, calls `unrouteAll({ behavior: 'ignoreErrors' })` on it.
 
 **A route pattern names the full API path**, as `**/api/v1/settings/update` does. A shorter pattern such as `**/update` also matches other requests that end the same way.
 
 ## A paused page clock
 
-**A test that drives time installs `page.clock` before the first navigation and pauses it.** `runFor` moves it for spans up to about a quarter of an hour and renders every timer callback on the way. `fastForward` jumps beyond that and fires each due timer once. `frontend/e2e/cook-timers.test.ts` shows all of the rules below.
+**A test that drives time installs `page.clock` before the first navigation and pauses it with `stopClock`.** `runFor` moves it for spans up to about a quarter of an hour and renders every timer callback on the way. `fastForward` jumps beyond that and fires each due timer once. `frontend/e2e/cook-timers.test.ts` shows all of the rules below.
 
 - **Svelte transitions wait on a paused clock**, so such a file depends on the default reduced motion, where every duration is 0, and never runs in the `motion` project.
 - **A client-side link navigation stalls while the clock is paused.** Call `page.clock.resume()` before the click.
 - **`frames()` never returns on a paused clock**, since `requestAnimationFrame` waits for it. Such a test lets the page render with `page.clock.runFor(100)` (`avatars.test.ts`).
+- **A test that only needs its toasts to stay calls `holdToasts`** and leaves the clock running.
 - **A toast's timer runs on the paused clock too**: it stays up until the test moves the clock, and a dismissed one unmounts only after `runFor` (`images.test.ts`).
 - **A live update reaches the page up to 150 ms after its event** (`src/lib/live.ts`), so the test moves the clock inside its poll: `expect.poll(async () => { await page.clock.runFor(150); … })` (`shopping-lists.test.ts`).
 - **`isVisible()` answers at once and never waits.** A test that branches on it first waits with `expect(…).toBeVisible()` for what must be there.
 - **The server keeps the real date.** A test pinned to a fixed day reads by an explicit range, never what the server answers for "this week", or it fails once the real date leaves that week (`plan()` in `meal-plan.test.ts`).
+
+## The app's own deadlines
+
+**A deadline or a motion in the app runs on real time, so a test steers it.** A slow machine finds a 240 ms glide already over: `stretch` in `motion.test.ts` draws it out to a minute before the step that starts it.
+
+- **The first assertion after a load has five seconds, and starting the app on a busy machine takes longer**: open a page with `visit`, which waits for the app, or a part it is given, on the test's budget.
+- **A page change waits 400 ms for the recipe's card**, then glides without it: `stopNow` stops the time it measures.
+- **The skeleton takes the cards away after 300 ms, and Undo goes after 8 s**: `holdTimer` keeps such a timer from coming due, `comeDue` lets it.
+- **A stubbed job stream that ends is a lost connection to the page**, which watches again after 2 s, or at once on a `visibilitychange` (`scan.test.ts`).
+
+## The overview in WebKit
+
+**A WebKit test draws only the cards it is about.** Linux WebKit paints on the CPU, up to a second a frame for a full overview, and every click waits two frames. So a test names its few samples (`kitchen(page, [12, 8])`) or mocks a short list, and opens it with `openList`, which returns on the list's answer: the app's start then takes nothing from the first card's budget.
 
 ## Measuring layout
 

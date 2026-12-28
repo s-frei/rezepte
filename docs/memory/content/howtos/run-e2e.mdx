@@ -45,41 +45,17 @@ Faster iteration without a production build; `mise run dev` must be up.
 
 **`mise run setup` installs Chromium and WebKit; CI runs in the `mcr.microsoft.com/playwright` image instead.** `mise run playwright:image:check`, part of `check`, fails when the image's tag is not the installed `@playwright/test`. On a Linux machine, `bunx playwright install --with-deps chromium webkit` adds the system libraries once.
 
-## Races
-
-**Wait for the state; never read the page once right after an action.** CI runs two workers per shard, where the browser is slower than on any laptop: `expect(await count()).toBe(1)` reads before the click landed, `await expect.poll(count).toBe(1)` waits. Every race found so far sat in the test or the page, never in the runner. The common shapes:
-
-- **A helper that branches on what the page looks like right after a click** takes the wrong branch when the click has already navigated. Wait for the state the branch depends on first.
-- **A helper that returns before what it started has finished** lets the next step race it: `signOut` returns only once the app has reached `/login`.
-- **Content that arrives late moves what is under the pointer**: the page reserves the space from the first frame, and the test waits for what it acts on.
-- **After a click that navigates, wait for the new page's heading, not its URL**. A back changes the URL first; a check then reads the old page, or fails at once on two matches.
-- **The SPA is not up when `page.goto` returns** at the load event; its route, data and listeners come after. A message dispatched then is lost, a stub routed then answers the first read (`meal-plan.test.ts`): wait for something on the page first.
-- **A shortcut pressed while a just-closed dialog still fades out is swallowed.** Wait for the dialog to be gone first (`import.test.ts`).
-- **A layout poll right after something slides in can pass on a frame of the slide**, then fail under load once the slide ended first: wait for its `getAnimations()` to finish (`import-photo.test.ts`).
-- **A tap before the page holds the content it acts on does nothing.** The search field scrolls to the top once on focus, and a page without its cards is too short to scroll.
-- **An `autofocus` field takes the focus again a frame after it appears**, undoing a `blur()` before that: `await frames(page)` first.
-- **A web font landing after a scroll moves `scrollY`** by scroll anchoring: await `document.fonts.ready` first (`field-limits.test.ts`).
-
-Three rules follow from those shapes:
-
-- **A test that runs out of time is split, not given a longer timeout.** A step that needs more than the config's `expect` budget, or a test more than its own, is cut in two at a scenario boundary.
-- **A wall-clock budget on the app's answer measures the machine, not the app.** To prove that a click lands during an animation, stretch the animation in the test with `page.addStyleTag` and wait as long as usual.
-- **Two Playwright calls that must fall inside one short window run inside the page, a frame apart**, as closing and reopening a dialog during its fade does in `import.test.ts`.
-
-## Run it under CI load
+## Run it as GitHub does
 
 ```bash
-mise run e2e-ci e2e/<file>.test.ts --repeat-each 2 --next e2e/<file>.test.ts -g '<name>' --repeat-each 10
+mise run e2e-ci                                                # the full suite
+mise run e2e-ci e2e/<a>.test.ts --next e2e/<b>.test.ts         # one fresh instance per set
 ```
 
-**`mise run e2e-ci` runs specs in CI's Playwright image on one CPU, with two workers and no retries** (`mise/tasks/e2e-ci.sh`). It copies the files git does not ignore into the container, since the host's `node_modules` and binary belong to another platform. Each set between `--next` runs `mise run e2e` on a fresh instance, all in one container with one tool install. How many runs a change needs is on [End-to-end tests](/conventions/e2e-tests#which-run-when).
+**`mise run e2e-ci` runs in GitHub's Playwright image with every CPU and as many workers as Playwright picks for them** (`mise/tasks/e2e-ci.sh`). It copies the files git does not ignore into the container, since the host's `node_modules` and binary belong to another platform. A set between `--next` runs `mise run e2e` on a fresh instance. A failed run's trace and `error-context.md` land in the host's `frontend/test-results/`. `CI` stays unset inside, so the mail and OIDC specs skip.
 
-**Containers wait for a slot**: one per two Docker CPUs, on a Mac only per two performance cores, and no more than the Docker VM's memory holds at 2 GiB each, so parallel calls never share a core. A failed run's trace and `error-context.md`, which shows the page the test saw, land in the host's `frontend/test-results/`. `CI` stays unset inside, so the mail and OIDC specs skip and only GitHub runs them.
+**One run at full speed has the machine; the next call waits for it.** `--stress` as the first argument runs on one CPU with two workers instead, several at a time. It is a magnifier for one test under study, never a step a change has to pass.
 
 ## Find what is slow
 
-```bash
-PLAYWRIGHT_JSON_OUTPUT_NAME=<out> mise run e2e e2e/<file>.test.ts --reporter=json
-```
-
-**Sum `.results[].duration` per test and project**, then look at the outliers. A test far above the median of about 2s is usually a fake clock ticking through minutes ([A paused page clock](/conventions/e2e-techniques#a-paused-page-clock)) or an `expect` inside a loop.
+**Every run ends with the tests that used more than 40 % of their budget**, on GitHub in the job summary too (`frontend/scripts/slow-tests.ts`). It is a report and never fails a run, since load can make any test slow. A test it names at full speed is made smaller, usually by moving its setup to the API. One far above the others is often a fake clock ticking through minutes ([A paused page clock](/conventions/e2e-techniques#a-paused-page-clock)) or an `expect` inside a loop.
