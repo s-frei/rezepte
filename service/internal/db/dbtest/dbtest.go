@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"modernc.org/sqlite"
 
@@ -42,6 +44,43 @@ func HoldWrites(t testing.TB, conn *sql.DB) (release func()) {
 		if err := tx.Rollback(); err != nil {
 			t.Errorf("dbtest: release the writes: %v", err)
 		}
+	}
+}
+
+// StallAfterWrite runs do with a writer that stalls for two minutes, longer
+// than two waits for a turn, right behind do's first write or transaction: a
+// second one gets no turn. It runs in a testing/synctest bubble.
+func StallAfterWrite(t testing.TB, conn *sql.DB, do func()) {
+	t.Helper()
+	release := HoldWrites(t, conn)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		do()
+	}()
+	synctest.Wait() // do waits for its first turn
+	next := make(chan func())
+	go func() { next <- HoldWrites(t, conn) }()
+	synctest.Wait() // and the stalled writer behind it
+	release()
+	release = <-next
+	time.Sleep(2 * time.Minute)
+	release()
+	<-done
+}
+
+// Repeats runs do as StallAfterWrite does and once more when it found the
+// database busy, as a client does with the 503. It fails t unless that ends
+// well: what do wrote before the stall must not refuse the repeat.
+func Repeats(t testing.TB, conn *sql.DB, do func() error) {
+	t.Helper()
+	var err error
+	StallAfterWrite(t, conn, func() { err = do() })
+	if db.IsBusy(err) {
+		err = do()
+	}
+	if err != nil {
+		t.Errorf("dbtest: repeated after a stall: %v", err)
 	}
 }
 

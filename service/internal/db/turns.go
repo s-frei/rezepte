@@ -24,6 +24,9 @@ var ErrNoTurn = errors.New("the writers before this one took too long")
 // moment wins. In a burst the unlucky ones lose until busy_timeout runs out
 // and fail with "database is locked".
 //
+// It sits under database/sql because the app's writes pass there: a
+// transaction, a statement on its own and a migration alike (a statement
+// prepared by hand would not; there is none). Reads never
 // wait. busy_timeout stays for what is outside the line, another process.
 type turns struct {
 	driver.Connector

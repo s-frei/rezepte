@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/s-frei/rezepte/service/internal/db"
@@ -1132,4 +1133,23 @@ func TestPartlyClearedBlockStays(t *testing.T) {
 	if len(l.Entries) != 1 || len(l.Items) != 1 {
 		t.Fatalf("entries/items = %d/%d", len(l.Entries), len(l.Items))
 	}
+}
+
+// A change of who takes part and the revision it bumps are one transaction:
+// a writer that stalls in between must not leave an invitation accepted that
+// the repeat then no longer finds.
+func TestMembershipChangesCanBeRepeated(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		e := setup(t)
+		rec := &recorder{}
+		e.svc.SetInviteNotifier(rec)
+		id := e.list(t).ID
+		dbtest.Repeats(t, e.conn, func() error { _, err := e.svc.Invite(ctx, e.a.ID, id, e.b.ID); return err })
+		if len(rec.got) != 1 {
+			t.Errorf("notified %v, want ben once", rec.got)
+		}
+		dbtest.Repeats(t, e.conn, func() error { _, err := e.svc.Accept(ctx, e.b.ID, id); return err })
+		dbtest.Repeats(t, e.conn, func() error { return e.svc.Leave(ctx, e.b.ID, id) })
+	})
 }

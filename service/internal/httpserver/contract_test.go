@@ -275,3 +275,24 @@ func TestNullableEnumsListNull(t *testing.T) {
 	}
 	walk(doc, "#")
 }
+
+// Every operation that writes or checks a sign-in can meet a busy database,
+// so each documents the 503 and when to try again, once with the shape of
+// the service's other errors.
+func TestABusyDatabaseIsDocumented(t *testing.T) {
+	for path, item := range newFullApp(t).srv.API().OpenAPI().Paths {
+		for _, op := range []*huma.Operation{item.Get, item.Put, item.Post, item.Delete, item.Patch} {
+			if op == nil {
+				continue
+			}
+			r := op.Responses["503"]
+			if op.Method == http.MethodGet && len(op.Security) == 0 {
+				if r != nil {
+					t.Errorf("%s %s: documents a 503, but neither writes nor checks a sign-in", op.Method, path)
+				}
+			} else if r == nil || r.Headers["Retry-After"] == nil || r.Content["application/problem+json"] == nil {
+				t.Errorf("%s %s: 503 is %+v, want a problem with Retry-After", op.Method, path, r)
+			}
+		}
+	}
+}

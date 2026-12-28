@@ -56,3 +56,24 @@ func TestCreateUsersBehindAStalledWriter(t *testing.T) {
 		})
 	}
 }
+
+// An account and its setup link are one write: a writer that stalls right
+// behind the account cannot leave it without a link, taking its own name.
+func TestCreateUserLeavesNoAccountWithoutLink(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		conn := dbtest.Open(t)
+		h, _ := newStackOn(t, conn, map[string]string{}, &fakeMailer{}, nil, nil)
+		c := loginAs(t, h, "sam", "pw")
+		create := func() *httptest.ResponseRecorder {
+			return doReq(h, http.MethodPost, "/api/v1/users", `{"username":"guest","role":"user"}`, c)
+		}
+		var w *httptest.ResponseRecorder
+		dbtest.StallAfterWrite(t, conn, func() { w = create() })
+		if w.Code == http.StatusServiceUnavailable {
+			w = create() // the same request, repeated
+		}
+		if w.Code != http.StatusCreated || !strings.Contains(w.Body.String(), `"setupLink"`) {
+			t.Fatalf("status %d: %s, want the account with its link", w.Code, w.Body)
+		}
+	})
+}

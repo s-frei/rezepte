@@ -219,4 +219,12 @@ func TestToolErrorHidesInternals(t *testing.T) {
 		t.Fatalf("busy database = %q, want the advice to try again", got)
 	}
 }
+
+// Every tool writes in one transaction, so an agent told that the database
+// is busy may simply call it again.
+func TestABusyDatabaseAsksForARepeat(t *testing.T) {
+	err := toolError(t.Context(), fmt.Errorf("create list: %w", db.ErrNoTurn))
+	if want := "the database is busy and nothing was changed; try again"; err.Error() != want {
+		t.Errorf("tool error %q, want %q", err, want)
+	}
 }

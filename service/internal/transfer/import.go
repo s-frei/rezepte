@@ -12,6 +12,7 @@ import (
 	"slices"
 
 	"github.com/s-frei/rezepte/service/internal/collection"
+	"github.com/s-frei/rezepte/service/internal/db"
 	"github.com/s-frei/rezepte/service/internal/image"
 	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/recipe"
@@ -108,7 +109,14 @@ func (s *Service) Import(ctx context.Context, actor user.User, r io.ReaderAt, si
 		// recipe also removes its image directory.
 		cleanup := context.WithoutCancel(ctx)
 		for _, c := range created {
-			if derr := s.recipes.Delete(cleanup, c.ID, actor); derr != nil {
+			derr := s.recipes.Delete(cleanup, c.ID, actor)
+			// The writer the import gave up on may still be at it. A recipe
+			// left here would be there twice after a repeat, so its delete
+			// waits as long as that takes.
+			for db.IsBusy(derr) {
+				derr = s.recipes.Delete(cleanup, c.ID, actor)
+			}
+			if derr != nil {
 				err = errors.Join(err, fmt.Errorf("roll back %s: %w", c.Slug, derr))
 			}
 		}

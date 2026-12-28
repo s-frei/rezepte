@@ -72,8 +72,9 @@ func (s *Service) IdentityLinkedAt(ctx context.Context, userID, issuer string) (
 }
 
 // UnlinkIdentity removes userID's identity at issuer, unless it is the
-// account's only way in.
-func (s *Service) UnlinkIdentity(ctx context.Context, userID, issuer string) error {
+// account's only way in, and ends every session but keepSession, the
+// caller's own.
+func (s *Service) UnlinkIdentity(ctx context.Context, userID, issuer, keepSession string) error {
 	u, err := s.ByID(ctx, userID)
 	if err != nil {
 		return err
@@ -81,12 +82,13 @@ func (s *Service) UnlinkIdentity(ctx context.Context, userID, issuer string) err
 	if !u.HasPassword {
 		return ErrLastCredential
 	}
-	return s.deleteIdentity(ctx, userID, issuer)
+	return s.deleteIdentity(ctx, userID, issuer, keepSession)
 }
 
 // RemoveIdentity is an admin disconnecting userID's identity at issuer, under
 // the rank rule of a password reset (GuardTarget). Unlike UnlinkIdentity it
 // does not need a password to remain: the admin follows up with a setup link.
+// It ends every session of userID.
 func (s *Service) RemoveIdentity(ctx context.Context, actor User, userID, issuer string) error {
 	target, err := s.ByID(ctx, userID)
 	if err != nil {
@@ -95,18 +97,20 @@ func (s *Service) RemoveIdentity(ctx context.Context, actor User, userID, issuer
 	if err := GuardTarget(actor.Role, target.Role); err != nil {
 		return err
 	}
-	return s.deleteIdentity(ctx, userID, issuer)
+	return s.deleteIdentity(ctx, userID, issuer, "")
 }
 
-func (s *Service) deleteIdentity(ctx context.Context, userID, issuer string) error {
-	n, err := s.q.DeleteIdentityOfUser(ctx, sqlc.DeleteIdentityOfUserParams{UserID: userID, Issuer: issuer})
-	if err != nil {
-		return fmt.Errorf("unlink identity of %s: %w", userID, err)
-	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
+func (s *Service) deleteIdentity(ctx context.Context, userID, issuer, keepSession string) error {
+	return db.Tx(ctx, s.conn, func(q *sqlc.Queries) error {
+		n, err := q.DeleteIdentityOfUser(ctx, sqlc.DeleteIdentityOfUserParams{UserID: userID, Issuer: issuer})
+		if err != nil {
+			return fmt.Errorf("unlink identity of %s: %w", userID, err)
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		return endSessions(ctx, q, userID, keepSession)
+	})
 }
 
 // LinkedUserIDs is the set of accounts with an identity at issuer, for the
@@ -153,7 +157,7 @@ func (s *Service) CreateFromIdentity(ctx context.Context, a IdentityAccount) (u 
 			return fmt.Errorf("get user by identity: %w", err)
 		}
 		for _, cand := range cands {
-			u, err = s.create(ctx, q, CreateParams{Username: cand, DisplayName: dn, Role: RoleUser})
+			u, err = s.CreateWith(ctx, q, CreateParams{Username: cand, DisplayName: dn, Role: RoleUser})
 			if !errors.Is(err, ErrUsernameTaken) {
 				break
 			}

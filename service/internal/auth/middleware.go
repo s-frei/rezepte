@@ -268,7 +268,7 @@ func Middleware(sessions *Service, tokens *TokenService, secureCookies bool) fun
 // CredentialRefused reports whether err says the credential itself is no
 // good: no such session, no such token, or not a token at all. Only those
 // answer 401. Anything else, such as a database busy past its timeout, is
-// the server's fault and answers 500: a 401 sends every open tab to the
+// the server's fault and answers 500 or 503: a 401 sends every open tab to the
 // login page, where an open editor loses its unsaved changes, and tells an
 // integration to throw away a token that is fine.
 func CredentialRefused(err error) bool {

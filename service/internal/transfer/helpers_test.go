@@ -3,6 +3,7 @@ package transfer_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	stdimage "image"
 	"image/color"
 	"image/jpeg"
@@ -20,6 +21,7 @@ import (
 )
 
 type env struct {
+	conn    *sql.DB
 	recipes *recipe.Service
 	images  *image.Service
 	colls   *collection.Service
@@ -50,6 +52,7 @@ func newEnv(t *testing.T) *env {
 	// Unit tests do not go through huma; the handler tests cover the real validator.
 	noValidate := func(map[string]any) []*huma.ErrorDetail { return nil }
 	return &env{
+		conn:    conn,
 		recipes: recipes, images: images, colls: colls, admin: admin, member: member, dataDir: dataDir,
 		svc: transfer.NewService(recipes, images, colls, dataDir, noValidate, noValidate),
 	}

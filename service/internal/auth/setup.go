@@ -80,7 +80,24 @@ func (s *Service) IssueSetupLink(ctx context.Context, actor user.User, userID st
 	if err := user.GuardTarget(actor.Role, target.Role); err != nil {
 		return SetupLink{}, err
 	}
-	return s.issueLink(ctx, target, actor.ID, PurposeSetup, SetupLinkTTL)
+	return s.issueLink(ctx, s.q, target, actor.ID, PurposeSetup, SetupLinkTTL)
+}
+
+// Invite creates the account p describes together with its setup link, in one
+// transaction: an account nobody can sign in to is never left behind. p has
+// no password. The caller has checked that actor may hand out p.Role, as for
+// user.Service.Create.
+func (s *Service) Invite(ctx context.Context, actor user.User, p user.CreateParams) (SetupLink, error) {
+	var link SetupLink
+	err := db.Tx(ctx, s.conn, func(q *sqlc.Queries) error {
+		u, err := s.users.CreateWith(ctx, q, p)
+		if err != nil {
+			return err
+		}
+		link, err = s.issueLink(ctx, q, u, actor.ID, PurposeSetup, SetupLinkTTL)
+		return err
+	})
+	return link, err
 }
 
 // IssueResetLink replaces an older reset link of userID, or an expired one,
@@ -96,10 +113,10 @@ func (s *Service) IssueResetLink(ctx context.Context, userID string) (SetupLink,
 	if target.Role.IsSuperadmin() {
 		return SetupLink{}, user.ErrSuperadminProtected
 	}
-	return s.issueLink(ctx, target, target.ID, PurposeReset, ResetLinkTTL)
+	return s.issueLink(ctx, s.q, target, target.ID, PurposeReset, ResetLinkTTL)
 }
 
-func (s *Service) issueLink(ctx context.Context, target user.User, createdBy string, purpose Purpose, ttl time.Duration) (SetupLink, error) {
+func (s *Service) issueLink(ctx context.Context, q *sqlc.Queries, target user.User, createdBy string, purpose Purpose, ttl time.Duration) (SetupLink, error) {
 	token := newToken()
 	now := s.now()
 	expires := now.Add(ttl)
@@ -108,7 +125,7 @@ func (s *Service) issueLink(ctx context.Context, target user.User, createdBy str
 		ExpiresAt: db.FormatTime(expires), CreatedAt: db.FormatTime(now), SentTo: "",
 		Purpose: string(purpose),
 	}
-	n, err := s.q.ReplaceSetupLink(ctx, params)
+	n, err := q.ReplaceSetupLink(ctx, params)
 	if err != nil {
 		return SetupLink{}, fmt.Errorf("store setup link for %s: %w", target.ID, err)
 	}
@@ -316,7 +333,8 @@ func (s *Service) MarkSetupLinkSent(ctx context.Context, token, to string) error
 }
 
 // RedeemWithPassword sets the account's password through its setup link,
-// ends every session it had and opens a new one. The hash is computed before
+// ends every session it had and opens a new one, in one transaction: a used
+// link without its session could not be repeated. The hash is computed before
 // the link is used, so a full argon2 queue (user.ErrBusy) leaves the link
 // open for a retry. A reset link redeems the same way.
 func (s *Service) RedeemWithPassword(ctx context.Context, token, password string) (Session, error) {
@@ -328,6 +346,7 @@ func (s *Service) RedeemWithPassword(ctx context.Context, token, password string
 		return Session{}, err
 	}
 	var c consumed
+	var sess Session
 	err = db.Tx(ctx, s.conn, func(q *sqlc.Queries) error {
 		var err error
 		if c, err = s.consumeWith(ctx, q, hashToken(token)); err != nil {
@@ -342,17 +361,17 @@ func (s *Service) RedeemWithPassword(ctx context.Context, token, password string
 		if err := q.DeleteUserSessionsExcept(ctx, sqlc.DeleteUserSessionsExceptParams{UserID: id, ID: ""}); err != nil {
 			return fmt.Errorf("end sessions of %s: %w", id, err)
 		}
-		return nil
+		sess, err = s.startSession(ctx, q, user.User{ID: id})
+		return err
 	})
 	if err != nil {
 		return Session{}, err
 	}
 	s.afterConsume(ctx, c, true)
-	u, err := s.users.ByID(ctx, c.UserID)
-	if err != nil {
+	if sess.User, err = s.users.ByID(ctx, c.UserID); err != nil {
 		return Session{}, err
 	}
-	return s.StartSession(ctx, u)
+	return sess, nil
 }
 
 // RevokeSetupLink closes userID's open link, if there is one. It follows the

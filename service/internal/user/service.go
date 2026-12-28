@@ -109,9 +109,9 @@ func NewService(conn *sql.DB, defaultLocale Locale) *Service {
 // Locale are optional: an empty DisplayName becomes the trimmed username, an
 // empty Color becomes the least-used color of the palette, and an empty
 // Locale becomes the service's default locale, set from REZEPTE_LOCALE.
-// create is the single writer of a user row - Create, the bootstrap, the demo
-// seed and CreateFromIdentity all reach the table through it - so those
-// defaults belong here and nowhere else.
+// CreateWith is the single writer of a user row - Create, an invitation, the
+// bootstrap, the demo seed and CreateFromIdentity all reach the table through
+// it - so those defaults belong here and nowhere else.
 type CreateParams struct {
 	Username    string
 	Password    string
@@ -127,11 +127,12 @@ type CreateParams struct {
 // surrounding whitespace first; a username that is empty after trimming is
 // rejected with ErrInvalidUsername.
 func (s *Service) Create(ctx context.Context, p CreateParams) (User, error) {
-	return s.create(ctx, s.q, p)
+	return s.CreateWith(ctx, s.q, p)
 }
 
-// create is Create on q, so a caller can run it inside its own transaction.
-func (s *Service) create(ctx context.Context, q *sqlc.Queries, p CreateParams) (User, error) {
+// CreateWith is Create on q, so a caller can run it inside its own
+// transaction. A password is hashed on the way, which holds that up.
+func (s *Service) CreateWith(ctx context.Context, q *sqlc.Queries, p CreateParams) (User, error) {
 	username := strings.TrimSpace(p.Username)
 	if username == "" {
 		return User{}, ErrInvalidUsername
@@ -605,7 +606,7 @@ func handOver(ctx context.Context, q *sqlc.Queries, id string) error {
 // alone, and self-service goes through ChangePassword. The read, the guard and
 // the write share one transaction, so a concurrent promotion cannot slip the
 // target out from under a check that already passed. It closes any open
-// setup link in the same transaction.
+// setup link and ends every session in the same transaction.
 func (s *Service) SetPassword(ctx context.Context, actor User, id, password string) error {
 	// Hashing is the expensive half and needs no row, so it happens before
 	// the transaction: db.Tx takes a write lock at BEGIN, and holding that
@@ -638,35 +639,49 @@ func (s *Service) SetPassword(ctx context.Context, actor User, id, password stri
 		if err := q.DeleteSetupLinkOfUser(ctx, id); err != nil {
 			return fmt.Errorf("close setup link of %s: %w", id, err)
 		}
-		return nil
+		return endSessions(ctx, q, id, "")
 	})
 }
 
-// setPassword writes a new hash with no authorization check. ChangePassword
-// and the operator reset are its other callers; both have already established
-// that the write is allowed.
-func (s *Service) setPassword(ctx context.Context, id, password string) error {
-	hash, err := HashPassword(ctx, password)
-	if err != nil {
-		return err
-	}
-	n, err := s.q.UpdateUserPasswordHash(ctx, sqlc.UpdateUserPasswordHashParams{
-		PasswordHash: hash,
-		UpdatedAt:    db.FormatTime(s.now()),
-		ID:           id,
-	})
-	if err != nil {
-		return fmt.Errorf("update password of %s: %w", id, err)
-	}
-	if n == 0 {
-		return ErrNotFound
+// endSessions ends every session of id but the one whose id is keep; an empty
+// keep spares none. It runs in the transaction that changes how id signs in:
+// that write alone would leave the devices signed in with the old way.
+func endSessions(ctx context.Context, q *sqlc.Queries, id, keep string) error {
+	if err := q.DeleteUserSessionsExcept(ctx, sqlc.DeleteUserSessionsExceptParams{UserID: id, ID: keep}); err != nil {
+		return fmt.Errorf("end sessions of %s: %w", id, err)
 	}
 	return nil
 }
 
-// ChangePassword verifies current before storing next. A wrong current
-// password yields ErrWrongPassword.
-func (s *Service) ChangePassword(ctx context.Context, id, current, next string) error {
+// setPassword writes a new hash with no authorization check and ends every
+// session but keepSession in the same transaction. ChangePassword
+// and the operator reset are its other callers; both have already established
+// that the write is allowed.
+func (s *Service) setPassword(ctx context.Context, id, password, keepSession string) error {
+	hash, err := HashPassword(ctx, password)
+	if err != nil {
+		return err
+	}
+	return db.Tx(ctx, s.conn, func(q *sqlc.Queries) error {
+		n, err := q.UpdateUserPasswordHash(ctx, sqlc.UpdateUserPasswordHashParams{
+			PasswordHash: hash,
+			UpdatedAt:    db.FormatTime(s.now()),
+			ID:           id,
+		})
+		if err != nil {
+			return fmt.Errorf("update password of %s: %w", id, err)
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		return endSessions(ctx, q, id, keepSession)
+	})
+}
+
+// ChangePassword verifies current before storing next and ends every session
+// but keepSession, the caller's own. A wrong current password yields
+// ErrWrongPassword.
+func (s *Service) ChangePassword(ctx context.Context, id, current, next, keepSession string) error {
 	row, err := s.q.GetUserByID(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
@@ -677,7 +692,7 @@ func (s *Service) ChangePassword(ctx context.Context, id, current, next string) 
 	// Without a password there is nothing to confirm; the caller's session
 	// is the proof, as it is for the profile.
 	if row.PasswordHash == "" {
-		return s.setPassword(ctx, id, next)
+		return s.setPassword(ctx, id, next, keepSession)
 	}
 	ok, err := VerifyPassword(ctx, row.PasswordHash, current)
 	if err != nil {
@@ -686,7 +701,7 @@ func (s *Service) ChangePassword(ctx context.Context, id, current, next string) 
 	if !ok {
 		return ErrWrongPassword
 	}
-	return s.setPassword(ctx, id, next)
+	return s.setPassword(ctx, id, next, keepSession)
 }
 
 // getForUpdate loads a user, mapping a missing row to ErrNotFound. It must
@@ -785,7 +800,9 @@ func (s *Service) EnsureSuperadmin(ctx context.Context, username, password strin
 	return nil
 }
 
-// ResetSuperadminPassword sets the owner's password with no acting user. It is
+// ResetSuperadminPassword sets the owner's password with no acting user and
+// ends every session, since a reset means the old one is forgotten or
+// compromised. It is
 // the operator's way back in after a forgotten password: nobody inside the
 // application can reset that account, and the hash is argon2id, so no amount
 // of sqlite3 produces a replacement by hand. Reaching this requires shell
@@ -801,7 +818,7 @@ func (s *Service) ResetSuperadminPassword(ctx context.Context, password string) 
 	if password == "" {
 		return User{}, ErrAdminPasswordRequired
 	}
-	if err := s.setPassword(ctx, row.ID, password); err != nil {
+	if err := s.setPassword(ctx, row.ID, password, ""); err != nil {
 		return User{}, err
 	}
 	return fromRow(row)

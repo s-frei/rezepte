@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -18,11 +19,13 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
 	"github.com/s-frei/rezepte/service/internal/avatar"
 	"github.com/s-frei/rezepte/service/internal/config"
+	"github.com/s-frei/rezepte/service/internal/db"
 	"github.com/s-frei/rezepte/service/internal/db/dbtest"
 	"github.com/s-frei/rezepte/service/internal/httpserver"
 	"github.com/s-frei/rezepte/service/internal/image"
@@ -771,6 +774,29 @@ func TestUnlinkWithPassword(t *testing.T) {
 	if _, err := e.sessions.Authenticate(context.Background(), other.Token); !errors.Is(err, auth.ErrNoSession) {
 		t.Fatalf("sam's other session survived the unlink: %v", err)
 	}
+}
+
+// The identity and the sessions signed in with it go in one transaction: a
+// writer that stalls in between must not leave the sessions to a repeat that
+// then finds no identity.
+func TestUnlinkCanBeRepeated(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := newServer(t, &oidc.Config{PublicURL: publicURL, Issuer: "http://127.0.0.1:1", ClientID: "rezepte"})
+		if _, err := e.users.LinkIdentity(t.Context(), e.sam.ID, "http://127.0.0.1:1", "sub-sam"); err != nil {
+			t.Fatal(err)
+		}
+		session := e.passwordLogin(t)
+		dbtest.Repeats(t, e.conn, func() error {
+			rec := api(e.h, http.MethodDelete, "/api/v1/auth/me/identity", "", session)
+			switch rec.Code {
+			case http.StatusNoContent:
+				return nil
+			case http.StatusServiceUnavailable:
+				return db.ErrNoTurn
+			}
+			return fmt.Errorf("status %d: %s", rec.Code, rec.Body)
+		})
+	})
 }
 
 // adminUnlink sends unlink-user-identity for target as session.

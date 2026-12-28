@@ -53,14 +53,27 @@ func (s *Service) CanAccess(ctx context.Context, userID, listID string) (bool, e
 	return ok, nil
 }
 
-// changed bumps the revision of a list whose change did not touch its row
-// (members), then tells its open streams.
-func (s *Service) changed(ctx context.Context, listID string) error {
-	if err := s.q.BumpShoppingListRevision(ctx, listID); err != nil {
-		return fmt.Errorf("bump shopping list revision: %w", err)
+// changing runs write, which answers how many rows it changed, and bumps the
+// revision of a list whose own row it did not touch (members), in one
+// transaction: a repeat of an unfinished change must not find it half made.
+// Then it tells the list's open streams. Without a changed row it does
+// neither.
+func (s *Service) changing(ctx context.Context, listID string, write func(q *sqlc.Queries) (int64, error)) (int64, error) {
+	var n int64
+	err := db.Tx(ctx, s.conn, func(q *sqlc.Queries) error {
+		var err error
+		if n, err = write(q); err != nil || n == 0 {
+			return err
+		}
+		if err := q.BumpShoppingListRevision(ctx, listID); err != nil {
+			return fmt.Errorf("bump shopping list revision: %w", err)
+		}
+		return nil
+	})
+	if err == nil && n > 0 {
+		s.hub.Publish(listID)
 	}
-	s.hub.Publish(listID)
-	return nil
+	return n, err
 }
 
 // NewService returns a Service backed by conn.
@@ -371,14 +384,16 @@ func (s *Service) Leave(ctx context.Context, userID, listID string) error {
 	if err == nil && creator == userID {
 		return invalid(problem.NotAllowed, "the creator cannot leave")
 	}
-	n, err := s.q.DeleteShoppingMembership(ctx, sqlc.DeleteShoppingMembershipParams{ListID: listID, UserID: userID})
+	n, err := s.changing(ctx, listID, func(q *sqlc.Queries) (int64, error) {
+		return q.DeleteShoppingMembership(ctx, sqlc.DeleteShoppingMembershipParams{ListID: listID, UserID: userID})
+	})
 	if err != nil {
 		return fmt.Errorf("delete shopping membership: %w", err)
 	}
 	if n == 0 {
 		return ErrNotFound
 	}
-	return s.changed(ctx, listID)
+	return nil
 }
 
 // ownList reports ErrNotFound unless the caller created the list.
@@ -407,32 +422,28 @@ func (s *Service) Invite(ctx context.Context, userID, listID, inviteeID string) 
 	} else if err != nil {
 		return List{}, fmt.Errorf("get invitee: %w", err)
 	}
-	n, err := s.q.InsertShoppingMember(ctx, sqlc.InsertShoppingMemberParams{ListID: listID, UserID: inviteeID, InvitedAt: s.stamp()})
+	n, err := s.changing(ctx, listID, func(q *sqlc.Queries) (int64, error) {
+		return q.InsertShoppingMember(ctx, sqlc.InsertShoppingMemberParams{ListID: listID, UserID: inviteeID, InvitedAt: s.stamp()})
+	})
 	if err != nil {
 		return List{}, fmt.Errorf("insert shopping member: %w", err)
 	}
-	if n > 0 {
-		if err := s.changed(ctx, listID); err != nil {
-			return List{}, err
-		}
-		if s.inv != nil {
-			s.inv.ListInvited(ctx, listID, userID, inviteeID)
-		}
+	if n > 0 && s.inv != nil {
+		s.inv.ListInvited(ctx, listID, userID, inviteeID)
 	}
 	return s.Get(ctx, userID, listID)
 }
 
 // RemoveMember lets the creator withdraw an invitation or remove a member.
 func (s *Service) RemoveMember(ctx context.Context, userID, listID, memberID string) (List, error) {
-	n, err := s.q.DeleteShoppingMember(ctx, sqlc.DeleteShoppingMemberParams{ListID: listID, MemberID: memberID, UserID: userID})
+	n, err := s.changing(ctx, listID, func(q *sqlc.Queries) (int64, error) {
+		return q.DeleteShoppingMember(ctx, sqlc.DeleteShoppingMemberParams{ListID: listID, MemberID: memberID, UserID: userID})
+	})
 	if err != nil {
 		return List{}, fmt.Errorf("delete shopping member: %w", err)
 	}
 	if n == 0 {
 		return List{}, ErrNotFound
-	}
-	if err := s.changed(ctx, listID); err != nil {
-		return List{}, err
 	}
 	return s.Get(ctx, userID, listID)
 }
@@ -440,15 +451,14 @@ func (s *Service) RemoveMember(ctx context.Context, userID, listID, memberID str
 // Accept turns the caller's pending invitation into a membership.
 func (s *Service) Accept(ctx context.Context, userID, listID string) (List, error) {
 	now := s.stamp()
-	n, err := s.q.AcceptShoppingMembership(ctx, sqlc.AcceptShoppingMembershipParams{AcceptedAt: &now, ListID: listID, UserID: userID})
+	n, err := s.changing(ctx, listID, func(q *sqlc.Queries) (int64, error) {
+		return q.AcceptShoppingMembership(ctx, sqlc.AcceptShoppingMembershipParams{AcceptedAt: &now, ListID: listID, UserID: userID})
+	})
 	if err != nil {
 		return List{}, fmt.Errorf("accept shopping invitation: %w", err)
 	}
 	if n == 0 {
 		return List{}, ErrNotFound
-	}
-	if err := s.changed(ctx, listID); err != nil {
-		return List{}, err
 	}
 	return s.Get(ctx, userID, listID)
 }
@@ -929,12 +939,17 @@ func (s *Service) SetDepartment(ctx context.Context, userID, name string, d Depa
 	if !d.Valid() {
 		return InvalidAt("department", problem.NotOneOf, "unknown department")
 	}
-	err := s.q.UpsertDepartmentOverride(ctx, sqlc.UpsertDepartmentOverrideParams{NameKey: key, Department: string(d), UpdatedBy: &userID, UpdatedAt: s.stamp()})
+	err := db.Tx(ctx, s.conn, func(q *sqlc.Queries) error {
+		if err := q.UpsertDepartmentOverride(ctx, sqlc.UpsertDepartmentOverrideParams{NameKey: key, Department: string(d), UpdatedBy: &userID, UpdatedAt: s.stamp()}); err != nil {
+			return fmt.Errorf("set department override: %w", err)
+		}
+		if err := q.BumpAllShoppingListRevisions(ctx); err != nil {
+			return fmt.Errorf("bump shopping list revisions: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
-		return fmt.Errorf("set department override: %w", err)
-	}
-	if err := s.q.BumpAllShoppingListRevisions(ctx); err != nil {
-		return fmt.Errorf("bump shopping list revisions: %w", err)
+		return err
 	}
 	s.hub.PublishAll()
 	return nil

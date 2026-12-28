@@ -11,7 +11,9 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"testing/synctest"
 
+	"github.com/s-frei/rezepte/service/internal/db/dbtest"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/transfer"
 )
@@ -105,6 +107,34 @@ func TestImportOfAnExistingTitleGetsANewSlug(t *testing.T) {
 	if created[0].Slug != "focaccia-2" {
 		t.Fatalf("slug = %s", created[0].Slug)
 	}
+}
+
+// An import a stalled writer cuts short takes back what it wrote, however
+// long the writer stalls, so the repeat brings each recipe once.
+func TestImportBehindAStalledWriterCanBeRepeated(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		src := newEnv(t)
+		var ids []string
+		for _, title := range []string{"First", "Second"} {
+			r, err := src.recipes.Create(ctx, src.admin.ID, sampleInput(title))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, r.ID)
+		}
+		archive := exportOf(t, src, ids...)
+
+		dst := newEnv(t)
+		dbtest.Repeats(t, dst.conn, func() error {
+			_, err := dst.svc.Import(ctx, dst.admin, bytes.NewReader(archive), int64(len(archive)), nil)
+			return err
+		})
+		page, err := dst.recipes.List(ctx, recipe.ListParams{Page: 1, Limit: 10})
+		if err != nil || page.Total != 2 {
+			t.Fatalf("%d recipes, %v; want each of the two once", page.Total, err)
+		}
+	})
 }
 
 func TestImportRefusesAFileThatIsNotAZip(t *testing.T) {

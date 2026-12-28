@@ -2,12 +2,16 @@ package httpserver
 
 import (
 	_ "embed"
+	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
+
+	"github.com/s-frei/rezepte/service/internal/problem"
 )
 
 const apiPrefix = "/api/v1"
@@ -100,7 +104,40 @@ func newAPI(mux *http.ServeMux) huma.API {
 			nullInEnum(s)
 		}
 	})
+	oapi.OnAddOperation = append(oapi.OnAddOperation, declareBusy)
 	return api
+}
+
+// declareBusy documents the 503 of a busy database (db.IsBusy) on every
+// operation that can meet it: one that writes, and one behind the sign-in
+// check, which records activity.
+func declareBusy(oapi *huma.OpenAPI, op *huma.Operation) {
+	if op.Method == http.MethodGet && len(op.Security) == 0 {
+		return
+	}
+	const busy = "503"
+	if op.Responses[busy] == nil {
+		// Operations may share one map, public reads among them.
+		op.Responses = maps.Clone(op.Responses)
+		schema := oapi.Components.Schemas.Schema(reflect.TypeFor[problem.ErrorModel](), true, "ErrorModel")
+		op.Responses[busy] = &huma.Response{
+			Description: http.StatusText(http.StatusServiceUnavailable),
+			Content:     map[string]*huma.MediaType{"application/problem+json": {Schema: schema}},
+		}
+	}
+	DeclareRetryAfter(op.Responses[busy])
+}
+
+// DeclareRetryAfter documents the Retry-After header, in whole seconds, on
+// resp: huma declares no headers on the error responses it writes.
+func DeclareRetryAfter(resp *huma.Response) {
+	if resp.Headers == nil {
+		resp.Headers = map[string]*huma.Header{}
+	}
+	resp.Headers["Retry-After"] = &huma.Header{
+		Description: "Seconds to wait before trying again",
+		Schema:      &huma.Schema{Type: huma.TypeInteger},
+	}
 }
 
 // nullInEnum lists null in the enum of every schema under s that admits

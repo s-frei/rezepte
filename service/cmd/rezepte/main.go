@@ -203,16 +203,10 @@ func run() error {
 		if err != nil {
 			return resetError(err, cfg.DataDir)
 		}
-		// Every device signed in with the old credential goes: a reset means
-		// it is forgotten or compromised.
 		sessions := auth.NewService(conn, users)
-		// Before exit, and before ending sessions can fail: the password is
-		// written, and the notice is the owner's only sign that it happened.
+		// Before exit: the notice is the owner's only sign that it happened.
 		sessions.SetMail(mail.NewService(conn, cfg.SMTP, cfg.PublicURL, logger), nil)
 		sessions.PasswordChanged(ctx, owner, mail.OriginCommandLine, "")
-		if err := sessions.DeleteUserSessionsExcept(ctx, owner.ID, ""); err != nil {
-			return err
-		}
 		logger.Info("auth: owner password reset", "username", owner.Username)
 		return nil
 	}

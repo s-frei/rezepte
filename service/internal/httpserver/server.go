@@ -100,6 +100,7 @@ func installErrorHook() {
 					"err", errors.Join(errs...))
 			}
 			// A database too busy to write is no fault of the request or the
+			// service, and the client may just repeat it (db.IsBusy).
 			if db.IsBusy(errors.Join(errs...)) {
 				ctx.SetHeader("Retry-After", "1")
 				return problem.Model(http.StatusServiceUnavailable, busyDetail)

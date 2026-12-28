@@ -62,13 +62,13 @@ func TestUnlinkIdentity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := svc.UnlinkIdentity(ctx, anna.ID, issuer); !errors.Is(err, user.ErrLastCredential) {
+	if err := svc.UnlinkIdentity(ctx, anna.ID, issuer, ""); !errors.Is(err, user.ErrLastCredential) {
 		t.Fatalf("unlink without password: %v, want ErrLastCredential", err)
 	}
-	if err := svc.UnlinkIdentity(ctx, sam.ID, issuer); err != nil {
+	if err := svc.UnlinkIdentity(ctx, sam.ID, issuer, ""); err != nil {
 		t.Fatalf("unlink: %v", err)
 	}
-	if err := svc.UnlinkIdentity(ctx, sam.ID, issuer); !errors.Is(err, user.ErrNotFound) {
+	if err := svc.UnlinkIdentity(ctx, sam.ID, issuer, ""); !errors.Is(err, user.ErrNotFound) {
 		t.Fatalf("unlink twice: %v, want ErrNotFound", err)
 	}
 	if _, err := svc.ByIdentity(ctx, issuer, "sub-sam"); !errors.Is(err, user.ErrNotFound) {

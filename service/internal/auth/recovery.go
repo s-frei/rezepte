@@ -182,6 +182,8 @@ func (s *Service) sendConfirmation(ctx context.Context, u user.User, by string) 
 	}
 	token, err := s.IssueConfirmation(ctx, u.ID, u.Email)
 	if err != nil {
+		// Nothing was mailed: a repeat must not wait out the minute.
+		s.confirmCooldown.forget(u.ID)
 		return err
 	}
 	// A link nobody received is not an open confirmation: dropped once the

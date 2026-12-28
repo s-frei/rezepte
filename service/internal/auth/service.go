@@ -106,12 +106,13 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 // ChangePassword checks current against u's password and stores next,
 // through the login throttle: someone holding another person's open session
 // must not guess that person's password at argon2 speed, and a lock on either
-// path holds on both because they share one counter per username.
-func (s *Service) ChangePassword(ctx context.Context, u user.User, current, next string) error {
+// path holds on both because they share one counter per username. Every
+// session but keepSession, the caller's own, ends with the old password.
+func (s *Service) ChangePassword(ctx context.Context, u user.User, current, next, keepSession string) error {
 	if wait, ok := s.throttle.begin(u.Username, s.now()); !ok {
 		return &ThrottledError{RetryAfter: wait}
 	}
-	if err := s.users.ChangePassword(ctx, u.ID, current, next); err != nil {
+	if err := s.users.ChangePassword(ctx, u.ID, current, next, keepSession); err != nil {
 		return err
 	}
 	s.throttle.succeed(u.Username)
@@ -121,16 +122,21 @@ func (s *Service) ChangePassword(ctx context.Context, u user.User, current, next
 // StartSession opens a session for u. Login calls it after the password
 // check; a setup link and an identity provider call it after theirs.
 func (s *Service) StartSession(ctx context.Context, u user.User) (Session, error) {
+	return s.startSession(ctx, s.q, u)
+}
+
+// startSession is StartSession on q, for a caller's own transaction.
+func (s *Service) startSession(ctx context.Context, q *sqlc.Queries, u user.User) (Session, error) {
 	token := newToken()
 	now := s.now()
 	expires := now.Add(SessionTTL)
-	if err := s.q.CreateSession(ctx, sqlc.CreateSessionParams{
+	if err := q.CreateSession(ctx, sqlc.CreateSessionParams{
 		ID: hashToken(token), UserID: u.ID,
 		ExpiresAt: db.FormatTime(expires), CreatedAt: db.FormatTime(now),
 	}); err != nil {
 		return Session{}, fmt.Errorf("insert session: %w", err)
 	}
-	if err := touchActive(ctx, s.q, u.ID, now); err != nil {
+	if err := touchActive(ctx, q, u.ID, now); err != nil {
 		return Session{}, err
 	}
 	return Session{Token: token, ExpiresAt: expires, User: u}, nil

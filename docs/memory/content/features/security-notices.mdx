@@ -18,7 +18,7 @@ A changed password, address or sign-in method mails the account a notice it cann
 
 **A security notice goes only to a confirmed address, and only while mail is on, after the change committed.** A failed send is logged and changes nothing about the change itself. Times in the text are in `time.Local`, which works in the distroless image because `main.go` imports `time/tzdata`.
 
-- **`PasswordChanged(u, origin, admin)`** names how it happened: `profile`, `admin`, `reset_link`, `setup_link` (on an account that could already sign in) or `command_line`. It is sent before the sessions end. It takes the account as it was before, so an account that had no password reads "password set" (`mail.FirstOrigins`). The owner's notice points at `--reset-superadmin-password` instead of `/forgot-password`.
+- **`PasswordChanged(u, origin, admin)`** names how it happened: `profile`, `admin`, `reset_link`, `setup_link` (on an account that could already sign in) or `command_line`. It is sent once the change and the end of the sessions are in. It takes the account as it was before, so an account that had no password reads "password set" (`mail.FirstOrigins`). The owner's notice points at `--reset-superadmin-password` instead of `/forgot-password`.
 - **`EmailChanged(before, after, by)`** mails the old confirmed address, with the new one masked (`mail.MaskAddress`), or says "removed".
 - **`IdentityLinked(u, origin, admin)`** mails when an identity is linked to an account that could already sign in, from the profile's link or from a setup link. Signing in with the identity an account had all along mails nothing, and unlinking mails nothing.
 

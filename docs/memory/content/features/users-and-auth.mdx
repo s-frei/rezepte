@@ -38,7 +38,7 @@ Signing in, staying signed in and signing out, in `service/internal/auth` and `s
 
 ### Signed-out requests
 
-**Only a bad credential answers `401`.** `auth.Middleware` and `RequireAuthOrLogin` answer `401` only for `ErrNoSession`, `ErrNoToken` and `ErrNotAPIToken` (`CredentialRefused`). Any other `Authenticate` failure, such as a database busy past its timeout (renewal writes), is a logged `500` (`TestAuthFailureOtherThanABadCredentialIs500`). A `401` sends every open tab to the login, where an editor's unsaved changes are lost, and tells an integration to discard a working token.
+**Only a bad credential answers `401`.** `auth.Middleware` and `RequireAuthOrLogin` answer `401` only for `ErrNoSession`, `ErrNoToken` and `ErrNotAPIToken` (`CredentialRefused`). Any other `Authenticate` failure, such as a database busy past its timeout (renewal writes), is a logged `500`, or a `503` when busy (`TestAuthFailureOtherThanABadCredentialIs500`). A `401` sends every open tab to the login, where an editor's unsaved changes are lost, and tells an integration to discard a working token.
 
 **Any `401` sends the SPA where a signed-out moment goes.** `api` in `frontend/src/lib/api/client.ts` calls `redirectSignedOut`, which clears the session and navigates once to `signedOutTarget(next)` in `frontend/src/lib/device-accounts.ts` ([Who's cooking?](/features/user-switch#ways-in-and-out)). A form that catches the same error asks `isSignedOut` and stays quiet ([API errors](/architecture/api-errors#the-spa)).
 

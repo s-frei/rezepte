@@ -295,6 +295,12 @@ func TestResendConfirmation(t *testing.T) {
 	ctx := context.Background()
 	f := newRecoveryFixture(t)
 	lea := f.byName["lea"]
+	// One whose link could not be stored mailed nothing and holds up no other.
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := f.sessions.ResendConfirmation(gone, lea, ""); !errors.Is(err, context.Canceled) {
+		t.Fatalf("link not stored: %v", err)
+	}
 	if err := f.sessions.ResendConfirmation(ctx, lea, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -509,7 +515,7 @@ func TestAddressOrPasswordChangeClosesTheResetLink(t *testing.T) {
 
 	jonas := f.byName["jonas"]
 	token = f.resetToken(t, "jonas")
-	if err := f.users.ChangePassword(ctx, jonas.ID, "pw", "a-new-password"); err != nil {
+	if err := f.users.ChangePassword(ctx, jonas.ID, "pw", "a-new-password", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.sessions.PeekSetupLink(ctx, token); !errors.Is(err, auth.ErrNoSetupLink) {

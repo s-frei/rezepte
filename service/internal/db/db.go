@@ -186,6 +186,10 @@ func IsForeignKeyViolation(err error) bool {
 }
 
 // IsBusy reports whether err is a write that waited in vain for the
+// database, behind this process's writers or another process. That write
+// left nothing; one made before it in a transaction of its own stays. An
+// operation of several writes therefore makes them in one transaction, or
+// so that a repeat completes them: its client is told to try again.
 func IsBusy(err error) bool {
 	var serr *sqlite.Error
 	return errors.Is(err, ErrNoTurn) || errors.As(err, &serr) && serr.Code()&0xff == sqlite3.SQLITE_BUSY

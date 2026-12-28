@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/s-frei/rezepte/service/internal/db"
@@ -896,4 +897,21 @@ func TestEntriesCarryThePhotoShapeAndFocus(t *testing.T) {
 	if n != 2 {
 		t.Fatalf("week entries = %d, want 2", n)
 	}
+}
+
+// As TestMembershipChangesCanBeRepeated in package shopping.
+func TestMembershipChangesCanBeRepeated(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		e := setup(t)
+		rec := &recorder{}
+		e.svc.SetInviteNotifier(rec)
+		id := e.plan(t).ID
+		dbtest.Repeats(t, e.conn, func() error { _, err := e.svc.Invite(ctx, e.a.ID, id, e.b.ID); return err })
+		if len(rec.got) != 1 {
+			t.Errorf("notified %v, want ben once", rec.got)
+		}
+		dbtest.Repeats(t, e.conn, func() error { _, err := e.svc.Accept(ctx, e.b.ID, id); return err })
+		dbtest.Repeats(t, e.conn, func() error { return e.svc.Leave(ctx, e.b.ID, id) })
+	})
 }

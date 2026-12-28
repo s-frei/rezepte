@@ -10,6 +10,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/s-frei/rezepte/service/internal/httpserver"
 	"github.com/s-frei/rezepte/service/internal/mail"
 	"github.com/s-frei/rezepte/service/internal/problem"
 	"github.com/s-frei/rezepte/service/internal/user"
@@ -68,8 +69,7 @@ type meOutput struct {
 }
 
 type changePasswordInput struct {
-	Cookie string `cookie:"rezepte_session"`
-	Body   struct {
+	Body struct {
 		CurrentPassword string `json:"currentPassword,omitempty" maxLength:"1024" doc:"The password in use now; omitted when the account has none"`
 		Password        string `json:"password" minLength:"8" maxLength:"128" doc:"The new password"`
 	}
@@ -205,7 +205,7 @@ func Register(api huma.API, svc *Service, device *Device, secureCookies bool) {
 		}
 		return &loginOutput{SetCookie: cookies, Body: respond(ctx, svc, sess.User)}, nil
 	})
-	DeclareRetryAfter(api, http.MethodPost, "/api/v1/auth/login", http.StatusTooManyRequests, http.StatusServiceUnavailable)
+	DeclareThrottled(api, http.MethodPost, "/api/v1/auth/login")
 
 	huma.Register(api, huma.Operation{
 		OperationID:   "logout",
@@ -275,7 +275,8 @@ func Register(api huma.API, svc *Service, device *Device, secureCookies bool) {
 		if err != nil {
 			return nil, err
 		}
-		err = svc.ChangePassword(ctx, u, in.Body.CurrentPassword, in.Body.Password)
+		session, _ := SessionIDFrom(ctx)
+		err = svc.ChangePassword(ctx, u, in.Body.CurrentPassword, in.Body.Password, session)
 		if errors.Is(err, user.ErrWrongPassword) {
 			return nil, huma.Error422UnprocessableEntity("validation failed", problem.At("body.currentPassword", problem.WrongPassword, "current password is wrong"))
 		}
@@ -288,14 +289,10 @@ func Register(api huma.API, svc *Service, device *Device, secureCookies bool) {
 		if err != nil {
 			return nil, err
 		}
-		// The password is written: the notice goes even if ending sessions fails.
 		svc.PasswordChanged(ctx, u, mail.OriginProfile, "")
-		if err := svc.DeleteUserSessionsExcept(ctx, u.ID, in.Cookie); err != nil {
-			return nil, err
-		}
 		return &changePasswordOutput{}, nil
 	})
-	DeclareRetryAfter(api, http.MethodPatch, "/api/v1/auth/me", http.StatusTooManyRequests, http.StatusServiceUnavailable)
+	DeclareThrottled(api, http.MethodPatch, "/api/v1/auth/me")
 
 	huma.Register(api, huma.Operation{
 		OperationID: "update-own-profile",
@@ -389,7 +386,6 @@ func Register(api huma.API, svc *Service, device *Device, secureCookies bool) {
 		}
 		return &loginOutput{SetCookie: cookies, Body: respond(ctx, svc, sess.User)}, nil
 	})
-	DeclareRetryAfter(api, http.MethodPost, "/api/v1/auth/setup/password", http.StatusServiceUnavailable)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "password-reset-config",
@@ -463,7 +459,7 @@ func Register(api huma.API, svc *Service, device *Device, secureCookies bool) {
 		}
 		return nil, ResendError(svc.ResendConfirmation(ctx, u, ""))
 	})
-	DeclareRetryAfter(api, http.MethodPost, "/api/v1/auth/me/email/confirmation", http.StatusTooManyRequests)
+	DeclareThrottled(api, http.MethodPost, "/api/v1/auth/me/email/confirmation")
 }
 
 // ResendError maps what a resend of a confirmation returns to its answer:
@@ -484,27 +480,13 @@ func ResendError(err error) error {
 	return err
 }
 
-// DeclareRetryAfter adds the Retry-After header, in whole seconds, to the
-// listed error responses of the operation registered at method and path.
-// huma writes an operation's error responses from its Errors list and
-// declares no headers on them, so this runs after huma.Register.
-func DeclareRetryAfter(api huma.API, method, path string, statuses ...int) {
+// DeclareThrottled documents the Retry-After header on the 429 of the
+// operation registered as POST or PATCH at path. It runs after huma.Register,
+// which writes the response from the operation's Errors.
+func DeclareThrottled(api huma.API, method, path string) {
 	item := api.OpenAPI().Paths[path]
-	op := map[string]*huma.Operation{
-		http.MethodPost:  item.Post,
-		http.MethodPatch: item.Patch,
-		http.MethodPut:   item.Put,
-	}[method]
-	for _, status := range statuses {
-		resp := op.Responses[strconv.Itoa(status)]
-		if resp.Headers == nil {
-			resp.Headers = map[string]*huma.Header{}
-		}
-		resp.Headers["Retry-After"] = &huma.Header{
-			Description: "Seconds to wait before trying again",
-			Schema:      &huma.Schema{Type: huma.TypeInteger},
-		}
-	}
+	op := map[string]*huma.Operation{http.MethodPost: item.Post, http.MethodPatch: item.Patch}[method]
+	httpserver.DeclareRetryAfter(op.Responses[strconv.Itoa(http.StatusTooManyRequests)])
 }
 
 // BusyError maps a full argon2 queue (user.ErrBusy) to a 503 that asks the

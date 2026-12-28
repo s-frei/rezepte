@@ -9,7 +9,7 @@ A username that keeps failing is locked for a growing time, and argon2 runs only
 
 - **An attempt counts when it begins, never after the password check**, or a parallel burst passes ([Why](#why-it-is-this-way)).
 - **Unknown names are throttled and queued exactly like real ones**, or the answer tells which accounts exist ([Why](#why-it-is-this-way)).
-- **huma writes error responses without headers**, so `Retry-After` is declared through `auth.DeclareRetryAfter` ([The argon2 cap](#the-argon2-cap)).
+- **huma writes error responses without headers**, so `Retry-After` on a `429` is declared through `auth.DeclareThrottled` ([The argon2 cap](#the-argon2-cap)).
 
 </Callout>
 
@@ -28,7 +28,7 @@ A username that keeps failing is locked for a growing time, and argon2 runs only
 
 **Argon2 runs a few at a time.** `deriveKey` runs at most `maxConcurrentArgon` derivations at once, for logins, password changes and new hashes alike, and lets at most `maxQueuedArgon` more wait for a slot. A waiter whose request context ends gives up its place.
 
-**A caller that finds the queue full gets `user.ErrBusy`.** `auth.BusyError` turns it into `503` with `Retry-After: 1` on every operation that hashes or checks a password. `auth.DeclareRetryAfter` puts that header into the OpenAPI document too, because huma writes error responses from an operation's `Errors` list without headers.
+**A caller that finds the queue full gets `user.ErrBusy`.** `auth.BusyError` turns it into `503` with `Retry-After: 1` on every operation that hashes or checks a password. The OpenAPI document has it from `declareBusy` ([API errors](/architecture/api-errors#where-a-code-comes-from)).
 
 ## Why it is this way
 

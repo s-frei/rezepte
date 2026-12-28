@@ -98,7 +98,7 @@ func Register(api huma.API, l *Login) {
 		Security:      auth.SessionSecurity,
 		DefaultStatus: http.StatusNoContent,
 		Errors:        []int{401, 404, 409},
-	}, func(ctx context.Context, in *sessionInput) (*struct{}, error) {
+	}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
 		u, err := auth.CurrentUser(ctx)
 		if err != nil {
 			return nil, err
@@ -107,17 +107,15 @@ func Register(api huma.API, l *Login) {
 		if !ok {
 			return nil, huma.Error404NotFound("no identity connected")
 		}
-		err = l.users.UnlinkIdentity(ctx, u.ID, cfg.Issuer)
+		// A credential change: other devices signed in with it go.
+		session, _ := auth.SessionIDFrom(ctx)
+		err = l.users.UnlinkIdentity(ctx, u.ID, cfg.Issuer, session)
 		switch {
 		case errors.Is(err, user.ErrLastCredential):
 			return nil, problem.Coded(http.StatusConflict, problem.NeedsPassword, "set a password before disconnecting")
 		case errors.Is(err, user.ErrNotFound):
 			return nil, huma.Error404NotFound("no identity connected")
 		case err != nil:
-			return nil, err
-		}
-		// A credential change: other devices signed in with it go.
-		if err := l.sessions.DeleteUserSessionsExcept(ctx, u.ID, in.Cookie); err != nil {
 			return nil, err
 		}
 		return nil, nil
@@ -151,9 +149,6 @@ func Register(api huma.API, l *Login) {
 		case errors.Is(err, user.ErrNotFound):
 			return nil, huma.Error404NotFound("no identity connected")
 		case err != nil:
-			return nil, err
-		}
-		if err := l.sessions.DeleteUserSessionsExcept(ctx, in.ID, ""); err != nil {
 			return nil, err
 		}
 		return nil, nil
@@ -193,10 +188,6 @@ func Register(api huma.API, l *Login) {
 		DefaultStatus: http.StatusSeeOther,
 		Errors:        []int{404},
 	}, step((*Login).callback))
-}
-
-type sessionInput struct {
-	Cookie string `cookie:"rezepte_session"`
 }
 
 type userInput struct {

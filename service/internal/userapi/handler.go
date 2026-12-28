@@ -483,7 +483,15 @@ func Register(api huma.API, users *user.Service, sessions *auth.Service, avatars
 		if in.Body.Email != nil {
 			params.Email = *in.Body.Email
 		}
-		u, err := users.Create(ctx, params)
+		// Without a password the account comes with its setup link.
+		var u user.User
+		var link auth.SetupLink
+		if params.Password == "" {
+			link, err = sessions.Invite(ctx, actor, params)
+			u = link.Target
+		} else {
+			u, err = users.Create(ctx, params)
+		}
 		if errors.Is(err, user.ErrUsernameTaken) {
 			return nil, huma.Error409Conflict("username already taken", problem.At("body.username", problem.Taken, "username already taken"))
 		}
@@ -507,10 +515,6 @@ func Register(api huma.API, users *user.Service, sessions *auth.Service, avatars
 			sessions.ConfirmChangedAddress(ctx, user.User{}, u, actor.DisplayName)
 		}
 		if in.Body.Password == "" {
-			link, err := sessions.IssueSetupLink(ctx, actor, u.ID)
-			if err != nil {
-				return nil, err
-			}
 			body := setupLinkBody{Path: auth.SetupPath(link.Token), ExpiresAt: link.ExpiresAt}
 			mailLink(ctx, mailer, sessions, actor, u, link, &body, false)
 			out.Body.SetupLink = &body
@@ -519,7 +523,6 @@ func Register(api huma.API, users *user.Service, sessions *auth.Service, avatars
 		withMailStatus(ctx, sessions, &out.Body.UserAccount, u)
 		return out, nil
 	})
-	auth.DeclareRetryAfter(api, http.MethodPost, "/api/v1/users", http.StatusServiceUnavailable)
 
 	huma.Register(api, huma.Operation{
 		OperationID:   "issue-setup-link",
@@ -591,7 +594,7 @@ func Register(api huma.API, users *user.Service, sessions *auth.Service, avatars
 		}
 		return nil, auth.ResendError(sessions.ResendConfirmation(ctx, target, adminName(actor, target)))
 	})
-	auth.DeclareRetryAfter(api, http.MethodPost, "/api/v1/users/{id}/email/confirmation", http.StatusTooManyRequests)
+	auth.DeclareThrottled(api, http.MethodPost, "/api/v1/users/{id}/email/confirmation")
 
 	huma.Register(api, huma.Operation{
 		OperationID:   "revoke-setup-link",
@@ -693,22 +696,15 @@ func Register(api huma.API, users *user.Service, sessions *auth.Service, avatars
 			if err := users.SetPassword(ctx, actor, in.ID, *in.Body.Password); err != nil {
 				return nil, userError(err)
 			}
-			// The password is written: the notice goes even if ending
-			// sessions fails. It goes to the address confirmed before this
-			// request, since a new one set above is not confirmed yet. GuardTarget
+			// The notice goes to the address confirmed before this request,
+			// since a new one set above is not confirmed yet. GuardTarget
 			// refuses every self-target, so the actor is always someone else.
 			sessions.PasswordChanged(ctx, before, mail.OriginAdmin, actor.DisplayName)
-			// A reset means the old credential is compromised or forgotten:
-			// every device logged in with it goes.
-			if err := sessions.DeleteUserSessionsExcept(ctx, in.ID, ""); err != nil {
-				return nil, err
-			}
 		}
 		out := &userOutput{Body: toResponse(u)}
 		withMailStatus(ctx, sessions, &out.Body, u)
 		return out, nil
 	})
-	auth.DeclareRetryAfter(api, http.MethodPatch, "/api/v1/users/{id}", http.StatusServiceUnavailable)
 
 	huma.Register(api, huma.Operation{
 		OperationID:   "delete-user",

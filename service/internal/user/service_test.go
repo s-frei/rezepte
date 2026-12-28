@@ -322,10 +322,10 @@ func TestSetAndChangePassword(t *testing.T) {
 		t.Fatalf("SetPassword unknown: err = %v, want ErrNotFound", err)
 	}
 
-	if err := svc.ChangePassword(ctx, kim.ID, "wrong", "chosen-by-kim"); !errors.Is(err, user.ErrWrongPassword) {
+	if err := svc.ChangePassword(ctx, kim.ID, "wrong", "chosen-by-kim", ""); !errors.Is(err, user.ErrWrongPassword) {
 		t.Fatalf("wrong current: err = %v, want ErrWrongPassword", err)
 	}
-	if err := svc.ChangePassword(ctx, kim.ID, "reset-by-admin", "chosen-by-kim"); err != nil {
+	if err := svc.ChangePassword(ctx, kim.ID, "reset-by-admin", "chosen-by-kim", ""); err != nil {
 		t.Fatalf("ChangePassword: %v", err)
 	}
 	if _, err := svc.Authenticate(ctx, "kim", "chosen-by-kim"); err != nil {
@@ -334,7 +334,7 @@ func TestSetAndChangePassword(t *testing.T) {
 	if _, err := svc.Authenticate(ctx, "kim", "reset-by-admin"); !errors.Is(err, user.ErrInvalidCredentials) {
 		t.Fatalf("old password still works: err = %v", err)
 	}
-	if err := svc.ChangePassword(ctx, "missing", "x", "chosen-by-kim"); !errors.Is(err, user.ErrNotFound) {
+	if err := svc.ChangePassword(ctx, "missing", "x", "chosen-by-kim", ""); !errors.Is(err, user.ErrNotFound) {
 		t.Fatalf("ChangePassword unknown: err = %v, want ErrNotFound", err)
 	}
 }
@@ -424,7 +424,7 @@ func TestAdminManagesMembersAndSuperadminManagesAdmins(t *testing.T) {
 func TestSuperadminChangesTheirOwnPassword(t *testing.T) {
 	ctx := context.Background()
 	svc, u := seedRanks(t)
-	if err := svc.ChangePassword(ctx, u["owner"].ID, "secret123", "newsecret1"); err != nil {
+	if err := svc.ChangePassword(ctx, u["owner"].ID, "secret123", "newsecret1", ""); err != nil {
 		t.Fatalf("ChangePassword: %v", err)
 	}
 	if _, err := svc.Authenticate(ctx, "owner", "newsecret1"); err != nil {
@@ -844,14 +844,14 @@ func TestPasswordlessAccountSetsAPasswordWithoutCurrent(t *testing.T) {
 	ctx := context.Background()
 	svc := user.NewService(dbtest.Open(t), "")
 	u, _ := svc.Create(ctx, user.CreateParams{Username: "anna", Role: user.RoleUser})
-	if err := svc.ChangePassword(ctx, u.ID, "", "anna1234"); err != nil {
+	if err := svc.ChangePassword(ctx, u.ID, "", "anna1234", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Authenticate(ctx, "anna", "anna1234"); err != nil {
 		t.Fatal(err)
 	}
 	// Once set, the current password is required again.
-	if err := svc.ChangePassword(ctx, u.ID, "", "anna5678"); !errors.Is(err, user.ErrWrongPassword) {
+	if err := svc.ChangePassword(ctx, u.ID, "", "anna5678", ""); !errors.Is(err, user.ErrWrongPassword) {
 		t.Fatalf("got %v, want ErrWrongPassword", err)
 	}
 }
