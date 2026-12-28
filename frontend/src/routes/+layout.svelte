@@ -1,17 +1,11 @@
 <script lang="ts">
 	import '../app.css';
-	import { onMount, type Snippet } from 'svelte';
+	import { onMount } from 'svelte';
 	import { toast, Toaster } from 'svelte-sonner';
-	import { afterNavigate, goto, onNavigate } from '$app/navigation';
+	import { afterNavigate, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
-	import AppShell from '#lib/components/shell/AppShell.svelte';
-	import CommandPalette from '#lib/components/ui/CommandPalette.svelte';
-	import ImportDialog from '#lib/components/import/ImportDialog.svelte';
-	import ListImportDialog from '#lib/components/shopping/ListImportDialog.svelte';
-	import { listHref } from '#lib/shopping/href.js';
 	import { listImport } from '#lib/shopping/new-list.svelte.js';
 	import { headedTop } from '#lib/components/ui/BottomSheet.svelte';
-	import IosInstallSheet from '#lib/components/install/IosInstallSheet.svelte';
 	import { authPages, session } from '#lib/auth.svelte.js';
 	// Imported here, before any page mounts, so the install state takes over
 	// the `beforeinstallprompt` app.html kept and listens for the next one.
@@ -32,7 +26,11 @@
 	import { timers } from '#lib/recipe/timers.svelte.js';
 	import { openDialogs } from '#lib/ui/open-dialogs.svelte.js';
 
-	let { children }: { children: Snippet } = $props();
+	import type { LayoutProps } from './$types';
+
+	let { data, children }: LayoutProps = $props();
+	// The member's shell, loaded with the session (routes/+layout.ts).
+	const Shell = $derived(data.Shell);
 
 	// At the bottom of cook mode is its big button, of a dialog its actions, of
 	// a phone's menu its entries.
@@ -216,20 +214,12 @@
      page's end lowers the scroll for good. `clip`, not `hidden`: no scroll
      container, so every sticky header and bar keeps sticking. -->
 <div data-app class="min-h-dvh overflow-x-clip bg-background font-sans text-text">
-	{#if bare}
+	{#if bare || !Shell}
 		{@render children()}
 	{:else}
-		<AppShell>
+		<Shell>
 			{@render children()}
-		</AppShell>
-		<CommandPalette />
-		<ImportDialog />
-		<ListImportDialog
-			bind:open={listImport.open}
-			mode={{ kind: 'new' }}
-			ondone={(list) => void goto(listHref(list.id))}
-		/>
-		<IosInstallSheet />
+		</Shell>
 	{/if}
 </div>
 

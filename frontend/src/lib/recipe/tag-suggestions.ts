@@ -1,4 +1,4 @@
-import { normalizeTag } from './form';
+import { normalizeTag } from './tag';
 
 /**
  * What the editor's tag field offers for the text currently typed:

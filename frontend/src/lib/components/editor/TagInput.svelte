@@ -12,7 +12,8 @@
 	import TagChip from '#lib/components/ui/TagChip.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { keepFocus } from '#lib/ui/keep-focus.js';
-	import { MAX_TAGS, normalizeTag } from '#lib/recipe/form.js';
+	import { MAX_TAGS } from '#lib/recipe/form.js';
+	import { normalizeTag } from '#lib/recipe/tag.js';
 	import { matchedPart } from '#lib/recipe/step-references.js';
 	import { tagSuggestions, tagToCommit } from '#lib/recipe/tag-suggestions.js';
 	import { check, checkCount } from '#lib/validation/check.js';

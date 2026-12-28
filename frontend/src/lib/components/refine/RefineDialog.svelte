@@ -23,12 +23,8 @@
 	import { refineDialog } from '#lib/recipe/refine-dialog.svelte.js';
 	import { closeOnBack } from '#lib/ui/close-on-back.svelte.js';
 	import { RefineReview } from '#lib/recipe/refine-review.svelte.js';
-	import {
-		dropSession,
-		refineSessions,
-		releaseSent,
-		sentFromJob
-	} from '#lib/recipe/refine-review.js';
+	import { sentFromJob } from '#lib/recipe/refine-review.js';
+	import { dropSession, refineSessions, releaseSent } from '#lib/recipe/refine-sessions.js';
 	import type { RefineRun, RefineSent } from '#lib/recipe/refine.svelte.js';
 	import { ownRunning, scanJobs } from '#lib/scan/jobs.svelte.js';
 	import { AiModels } from '#lib/scan/models.svelte.js';

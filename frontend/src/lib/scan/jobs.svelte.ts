@@ -11,7 +11,7 @@ import {
 import { onSignIn, session } from '#lib/auth.svelte.js';
 import { importDialog } from '#lib/import.svelte.js';
 import { refineDialog } from '#lib/recipe/refine-dialog.svelte.js';
-import { dropSession, refineSessions } from '#lib/recipe/refine-review.js';
+import { dropSession, refineSessions } from '#lib/recipe/refine-sessions.js';
 
 /** Whole seconds from `start` to `end`, else to `now` (ISO times or epoch ms), never below 0. */
 export function secondsBetween(

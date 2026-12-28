@@ -6,14 +6,21 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { untrack } from 'svelte';
-	import { afterNavigate } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { toast } from 'svelte-sonner';
 	import { session } from '#lib/auth.svelte.js';
 	import { importDialog } from '#lib/import.svelte.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { refineDialog } from '#lib/recipe/refine-dialog.svelte.js';
 	import { invitations } from '#lib/shopping/invitations.svelte.js';
 	import { bottomNav, navPlace, playerCount } from '#lib/shell.svelte.js';
 	import TimerIndicator from '#lib/components/timer/TimerIndicator.svelte';
+	import CommandPalette from '#lib/components/ui/CommandPalette.svelte';
+	import ImportDialog from '#lib/components/import/ImportDialog.svelte';
+	import IosInstallSheet from '#lib/components/install/IosInstallSheet.svelte';
+	import { listHref } from '#lib/shopping/href.js';
+	import { listImport } from '#lib/shopping/new-list.svelte.js';
 	import { scanJobs } from '#lib/scan/jobs.svelte.js';
 	import BottomNav from './BottomNav.svelte';
 	import TopBar from './TopBar.svelte';
@@ -56,6 +63,24 @@
 	// The capsule is a chunk of its own, loaded beside that first read
 	// rather than in every page's first load.
 	const capsule = import('#lib/components/scan/ScanCapsule.svelte');
+
+	// A chunk of its own - its preview brings the row editor and its drag and
+	// drop - loaded on the lists, the only place that opens it. A failed load
+	// says so once the dialog is asked for, and the next opening tries again.
+	let ListImportDialog =
+		$state.raw<typeof import('#lib/components/shopping/ListImportDialog.svelte').default>();
+	$effect(() => {
+		if (place !== 'lists') return;
+		const asked = listImport.open;
+		import('#lib/components/shopping/ListImportDialog.svelte').then(
+			(loaded) => (ListImportDialog = loaded.default),
+			() => {
+				if (!asked) return;
+				listImport.open = false;
+				toast.error(m.list_action_error());
+			}
+		);
+	});
 
 	// The nav dot: on mount, on sign-in and whenever the tab comes back.
 	$effect(() => {
@@ -100,3 +125,13 @@
 {#if place}
 	<BottomNav {place} />
 {/if}
+<CommandPalette />
+<ImportDialog />
+{#if place === 'lists' && ListImportDialog}
+	<ListImportDialog
+		bind:open={listImport.open}
+		mode={{ kind: 'new' }}
+		ondone={(list) => void goto(listHref(list.id))}
+	/>
+{/if}
+<IosInstallSheet />

@@ -1,4 +1,4 @@
-import { normalizeTag } from './form';
+import { normalizeTag } from './tag';
 
 /**
  * Turns an imported keyword into a tag. A keyword already set (in any

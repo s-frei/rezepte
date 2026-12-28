@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { fade } from 'svelte/transition';
+	import { toast } from 'svelte-sonner';
 	import CalendarPlus from '@lucide/svelte/icons/calendar-plus';
 	import ShoppingBasket from '@lucide/svelte/icons/shopping-basket';
 	import { resolve } from '$app/paths';
@@ -25,8 +26,6 @@
 		preselectedOf
 	} from '#lib/shopping/add.js';
 	import { copyText } from '#lib/clipboard.js';
-	import AddToListDialog from '#lib/components/shopping/AddToListDialog.svelte';
-	import AddToPlanDialog from '#lib/components/mealplan/AddToPlanDialog.svelte';
 	import CopyIcon from '#lib/components/icons/CopyIcon.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import IngredientLine from './IngredientLine.svelte';
@@ -99,6 +98,36 @@
 		'min-h-11 flex-1 gap-1.5 bg-surface px-2 py-1.5 text-body-sm text-accent-foreground shadow-card hover-tint dark:text-primary';
 	let adding = $state(false);
 	let planning = $state(false);
+	// Chunks of their own, loaded beside the member's own recipe: a public
+	// share, which adds nothing, never downloads the lists' and the plans'
+	// code. A failed load says so on the tap that needs it, and the next tap
+	// tries again.
+	let AddToListDialog =
+		$state.raw<typeof import('#lib/components/shopping/AddToListDialog.svelte').default>();
+	let AddToPlanDialog =
+		$state.raw<typeof import('#lib/components/mealplan/AddToPlanDialog.svelte').default>();
+	const loadList = async () =>
+		(AddToListDialog = (await import('#lib/components/shopping/AddToListDialog.svelte')).default);
+	const loadPlan = async () =>
+		(AddToPlanDialog = (await import('#lib/components/mealplan/AddToPlanDialog.svelte')).default);
+	$effect(() => {
+		if (addable) loadList().catch(() => {});
+		if (addable && title) loadPlan().catch(() => {});
+	});
+	function addToList() {
+		adding = true;
+		loadList().catch(() => {
+			adding = false;
+			toast.error(m.list_action_error());
+		});
+	}
+	function addToPlan() {
+		planning = true;
+		loadPlan().catch(() => {
+			planning = false;
+			toast.error(m.list_action_error());
+		});
+	}
 	const scaled = $derived(servings !== baseServings);
 	const grow = $derived(prefersReducedMotion.current ? 0 : 150);
 	// A line that unfolds needs the width, and one column that grew past the
@@ -352,7 +381,7 @@
 							{#if addable}
 								<button
 									type="button"
-									onclick={() => (adding = true)}
+									onclick={addToList}
 									class="relative {key} min-h-12 gap-2 px-3 py-1.5 text-body-sm md:min-h-11 {open ===
 									0
 										? 'text-accent-foreground dark:text-primary'
@@ -397,7 +426,7 @@
 									<button
 										type="button"
 										aria-haspopup="dialog"
-										onclick={() => (planning = true)}
+										onclick={addToPlan}
 										class="{key} {quiet} {focus}"
 									>
 										<CalendarPlus class="size-[18px] shrink-0" aria-hidden="true" />
@@ -412,7 +441,7 @@
 		</div>
 	{/if}
 </div>
-{#if addable}
+{#if addable && AddToListDialog}
 	<AddToListDialog
 		bind:open={adding}
 		{recipeId}
@@ -422,9 +451,9 @@
 		{servings}
 		{title}
 	/>
-	{#if title}
-		<AddToPlanDialog bind:open={planning} {recipeId} {title} {servings} {cover} {onplanned} />
-	{/if}
+{/if}
+{#if addable && title && AddToPlanDialog}
+	<AddToPlanDialog bind:open={planning} {recipeId} {title} {servings} {cover} {onplanned} />
 {/if}
 
 <style>

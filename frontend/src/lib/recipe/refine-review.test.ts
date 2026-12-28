@@ -17,8 +17,8 @@ vi.mock('#lib/scan/photo.js', () => ({
 	galleryFile: (file: File) => file
 }));
 const { RefineReview } = await import('./refine-review.svelte');
-const { buildReview, dropSession, refineSessions, sameInput, sentFromJob } =
-	await import('./refine-review');
+const { dropSession, refineSessions } = await import('./refine-sessions');
+const { buildReview, sameInput, sentFromJob } = await import('./refine-review');
 const { counts, tally } = await import('#lib/refine/bulk.js');
 const { appliedCounts } = await import('#lib/refine/applied.js');
 

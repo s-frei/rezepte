@@ -16,7 +16,6 @@ import {
 	newIngredient,
 	passLinksOn,
 	newStep,
-	normalizeTag,
 	parseNumber,
 	photoErrors,
 	presentReferences,
@@ -29,6 +28,7 @@ import {
 	validate,
 	type RecipeForm
 } from './form';
+import { normalizeTag } from './tag';
 import { describe as describeProblem } from '#lib/validation/messages.js';
 import { rules } from '#lib/validation/fields.js';
 

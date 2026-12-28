@@ -15,7 +15,7 @@ vi.mock('#lib/import.svelte.js', () => ({ importDialog: dialog }));
 const { scanJobs, secondsBetween, runSeconds } = await import('./jobs.svelte');
 const { refineDialog } = await import('#lib/recipe/refine-dialog.svelte.js');
 const { listScans } = await import('#lib/api/scan.js');
-const { refineSessions } = await import('#lib/recipe/refine-review.js');
+const { refineSessions } = await import('#lib/recipe/refine-sessions.js');
 
 /** The one EventSource `follow` opened, which a test fires events on. */
 class FakeSource extends EventTarget {

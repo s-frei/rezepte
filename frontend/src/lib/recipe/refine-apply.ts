@@ -14,7 +14,6 @@ import {
 	presentReferences,
 	quantityToText,
 	rowFields,
-	sameTag,
 	type FormGroup,
 	type FormIngredient,
 	type FormStep,
@@ -24,6 +23,7 @@ import { dimensionOf } from './measures';
 import { roundScaled, scaleQuantity, toTheGram } from './scale';
 import { presentPhotos } from './step-photos';
 import { presentTimes } from './step-times';
+import { sameTag } from './tag';
 
 /** The fields an answer may change, in the editor's order. */
 export const FIELDS = Object.keys(fieldLabel) as (keyof RefineFields)[];

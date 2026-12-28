@@ -1063,15 +1063,6 @@ export function anchorId(field: string): string {
 	return `editor-${field}`;
 }
 
-/** Normalizes a typed tag: trimmed and lower-cased, so `Dessert` and
- * ` dessert ` are the same tag. */
-export function normalizeTag(tag: string): string {
-	return tag.trim().toLowerCase();
-}
-
-/** Whether two tags are one, as the tag filter matches them. */
-export const sameTag = (a: string, b: string) => normalizeTag(a) === normalizeTag(b);
-
 /** Marks the rows an import was unsure about, so the editor can ask. */
 export function applyReview(form: RecipeForm, review: DraftReview[]): RecipeForm {
 	for (const { group, ingredient, line, invented } of review) {

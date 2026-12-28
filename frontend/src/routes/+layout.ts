@@ -18,6 +18,11 @@ export const prerender = false;
 // is already the error page's, so it passes at once.
 let failed = false;
 
+// The member's shell - nav, command palette, import dialogs - is a chunk of
+// its own: the login and a public share never render it, so they never
+// download it. Returned from the load, so the first render already has it.
+const shell = () => import('#lib/components/shell/AppShell.svelte').then((m) => m.default);
+
 export const load: LayoutLoad = async ({ url, route }) => {
 	if (failed) {
 		failed = false;
@@ -30,14 +35,19 @@ export const load: LayoutLoad = async ({ url, route }) => {
 	if (url.pathname.startsWith('/s/')) {
 		return { user: session.user ?? null };
 	}
-	if (session.user) return { user: session.user };
+	// Fetched beside the session, not after it; signed out, the login needs
+	// none. A 401 leaves it unawaited.
+	const Shell = session.user || !authPages.includes(url.pathname) ? shell() : null;
+	Shell?.catch(() => {});
 	try {
-		session.user = await me();
-		// The one place the browser's language and the account's stored one
-		// meet: `me()` runs once per session load, so this is where a language
-		// changed on another device gets picked up.
-		adoptAccountLocale(session.user);
-		return { user: session.user };
+		if (!session.user) {
+			session.user = await me();
+			// The one place the browser's language and the account's stored one
+			// meet: `me()` runs once per session load, so this is where a language
+			// changed on another device gets picked up.
+			adoptAccountLocale(session.user);
+		}
+		return { user: session.user, Shell: await (Shell ?? shell()) };
 	} catch (e) {
 		if (e instanceof ApiError && e.status === 401) {
 			if (authPages.includes(url.pathname)) return { user: null };

@@ -1,7 +1,7 @@
 import type { RecipeInput } from '#lib/api/recipes.js';
 import type { RefineAnswer } from '#lib/api/refine.js';
 import { m } from '#lib/paraglide/messages.js';
-import { sameTag } from '#lib/recipe/form.js';
+import { sameTag } from '#lib/recipe/tag.js';
 import { formatMinutes } from '#lib/recipe/format.js';
 import { ingredientText } from '#lib/recipe/ingredient-text.js';
 import { placement } from '#lib/recipe/refine-apply.js';

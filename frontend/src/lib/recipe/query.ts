@@ -1,5 +1,5 @@
 import type { ReadonlyURL } from '$app/state';
-import { normalizeTag } from './form';
+import { normalizeTag } from './tag';
 import { ingredientKey } from './key';
 import { rules } from '#lib/validation/fields.js';
 import { snapMaxMinutes } from './time-filter';
