@@ -502,6 +502,7 @@ for (const { length, start, cut } of [
 		await expect(player).toHaveCount(0);
 	});
 }
+
 test('sign-out clears timers', async ({ page }, testInfo) => {
 	await startKlopse(page);
 	await page.goto('/');

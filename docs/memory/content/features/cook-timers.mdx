@@ -7,6 +7,7 @@ A cook taps a stored time in cook mode and a timer runs. Several can run at once
 
 <Callout type="warn" title="Traps">
 
+- A `TimerRing` under `display: none` animates on the main thread, so a folded list does not render its rows (`TimerIndicator`).
 - `signOut` must cancel the alarms before `timers.clear()` and before the logout request ([Sign-out](#sign-out)).
 
 </Callout>
@@ -23,7 +24,7 @@ A cook taps a stored time in cook mode and a timer runs. Several can run at once
 
 ### Starting one in cook mode
 
-**Only cook mode makes a stored time a button.** `StepText` takes `onstarttime` and `activeTimer` from the cook route alone; with them a time renders as `<button data-time>` (`timer_start`), whose glyph turns into a `TimerRing` once its timer exists. The detail page passes neither and keeps the dotted underline. `segmentStep` hands each segment its `StepTime`, so the button starts the stored `seconds`: a range runs on its lower bound, never `maxSeconds`. The tap calls `unlockAudio()` first, the gesture browsers want before they play the alarm.
+**Only cook mode makes a stored time a button.** `StepText` takes `onstarttime` and `activeTimer` from the cook route alone; with them a time renders as `<button data-time>` (`timer_start`), whose glyph turns into a `TimerRing` once its timer exists. The detail page passes neither. `segmentStep` hands each segment its `StepTime`, so the button starts the stored `seconds`: a range runs on its lower bound, never `maxSeconds`. The audio output is built before that tap (`prepareAudio`) and woken by it, the gesture browsers want: the root layout calls `unlockAudio()` on the store's `start` and `resume`, and suspends the output while no timer runs or rings (`needAudio`). It also wakes it for a timer another tab resumed.
 
 ### The dock and the banner
 
@@ -36,6 +37,8 @@ A cook taps a stored time in cook mode and a timer runs. Several can run at once
 **While focus is inside the dock, the cook page's key handler stands down**, so the arrows do not page a step ([Keyboard, pointer and motion](/features/cooking#keyboard-pointer-and-motion)).
 
 **An ended timer leaves the dock and becomes a `TimerBanner` under the progress bar**, one per ringing timer, with `role="alert"` so a screen reader hears the end once. Start, pause and resume reach screen readers through the dock's polite live region, fed by `timers.listen`; the countdown is never announced. The root layout rings the chime and vibration while `timers.ringing` is not empty, up to `CHIME_LIMIT_MS`; the banner stays until it is turned off.
+
+**`TimerRing` sweeps in the compositor.** Two half rings and a dot turn by one animation as long as the timer; a tick only compares it with the clock. Timers over `SWEEP_MAX_SECONDS`, and reduced motion, step once a second.
 
 ### The player outside cook mode
 
@@ -77,5 +80,5 @@ A cook taps a stored time in cook mode and a timer runs. Several can run at once
 
 - Timers live per device and browser; another device, even the same person's, never sees them.
 - A range runs on its lower bound, with no choice offered.
-- A timer that ended while the page was closed comes back ringing, but no sound plays before the first tap after the reload.
+- A timer that came back with the page plays no sound before the first click after the reload.
 - The chime gives up after `CHIME_LIMIT_MS`; the banner or the player keeps showing the end.

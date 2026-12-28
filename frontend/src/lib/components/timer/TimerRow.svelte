@@ -5,7 +5,7 @@
 	import TimerRing from './TimerRing.svelte';
 	import { timerStatus } from './status';
 	import { m } from '#lib/paraglide/messages.js';
-	import { cookPath, formatClock, fraction, remainingMs, type Timer } from '#lib/recipe/timers.js';
+	import { cookPath, formatClock, remainingMs, type Timer } from '#lib/recipe/timers.js';
 	import { timers } from '#lib/recipe/timers.svelte.js';
 
 	let {
@@ -62,7 +62,7 @@
 		aria-label={paused ? m.timer_resume({ name }) : m.timer_pause({ name })}
 		class="{roundButton} text-time-foreground"
 	>
-		<TimerRing fraction={fraction(timer, now)} glyph={paused ? 'play' : 'pause'} class="size-10" />
+		<TimerRing {timer} {now} glyph={paused ? 'play' : 'pause'} class="size-10" />
 	</button>
 	{#if link}
 		<a href={resolve(cookPath(timer))} class="flex flex-col justify-center {openClass}"

@@ -9,7 +9,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Batch } from '#lib/recipe/links.js';
 	import { segmentStep, type Segment } from '#lib/recipe/references.js';
-	import { fraction, type Timer as CookTimer } from '#lib/recipe/timers.js';
+	import type { Timer as CookTimer } from '#lib/recipe/timers.js';
 	import { timers } from '#lib/recipe/timers.svelte.js';
 
 	let {
@@ -134,7 +134,8 @@
 
 {#snippet clock(time: StepTime, iconClass: string)}{@const active =
 		activeTimer?.(time)}{#if active}<TimerRing
-			fraction={fraction(active, timers.now)}
+			timer={active}
+			now={timers.now}
 			class="mr-[0.24em] size-[0.82em] {iconClass}"
 		/>{:else}<Timer
 			class="mr-[0.15em] size-[0.82em] -translate-y-[0.035em] {iconClass}"
@@ -170,7 +171,7 @@
 		>{:else if segment.time}<span
 			data-time
 			class="{timeClass} inline-block underline decoration-dotted decoration-[0.08em] underline-offset-[0.22em]"
-			>{@render clock(segment.time, 'inline align-[-0.08em]')}{tieNumbers(segment.text)}</span
+			>{@render clock(segment.time, 'inline-block align-[-0.08em]')}{tieNumbers(segment.text)}</span
 		>{:else if segment.link && nested && !onlink}<span
 			data-recipe-chip={segment.link.id}
 			class={recipeChip}>{@render name(segment.text)}</span

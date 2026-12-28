@@ -31,7 +31,7 @@
 	import Check from '@lucide/svelte/icons/check';
 	import TimerRing from '#lib/components/timer/TimerRing.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { formatClock, fraction, remainingMs } from '#lib/recipe/timers.js';
+	import { formatClock, remainingMs } from '#lib/recipe/timers.js';
 	import { timers } from '#lib/recipe/timers.svelte.js';
 
 	// What goes on in a recipe, one mark at a time: a ringing bell before a
@@ -55,7 +55,7 @@
 {:else if item.timer}
 	{@const paused = item.timer.state === 'paused'}
 	<span class="inline-flex shrink-0 items-center gap-1.5 text-time-foreground">
-		<TimerRing fraction={fraction(item.timer, timers.now)} class="size-4" />
+		<TimerRing timer={item.timer} now={timers.now} class="size-4" />
 		{#if wide}
 			<span class="text-caption font-semibold tabular-nums"
 				>{formatClock(remainingMs(item.timer, timers.now))}{#if paused}<span aria-hidden="true"

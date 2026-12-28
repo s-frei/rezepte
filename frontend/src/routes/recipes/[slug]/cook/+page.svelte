@@ -54,7 +54,7 @@
 	import { swipeDirection } from '#lib/recipe/swipe.js';
 	import { DEFAULT_TYPE_SIZE, TYPE_SIZE_CLASSES, type TypeSize } from '#lib/recipe/type-size.js';
 	import { ScreenWakeLock } from '#lib/recipe/wake-lock.svelte.js';
-	import { unlockAudio } from '#lib/recipe/chime.js';
+	import { prepareAudio } from '#lib/recipe/chime.js';
 	import {
 		amountParam,
 		byEnding,
@@ -623,10 +623,14 @@
 		});
 	}
 
-	// The tap that starts a timer is the gesture browsers want before they
-	// play the alarm. A range runs on its lower bound, never `maxSeconds`.
+	// The alarm's audio output is built before the first tap on a time, which
+	// then only wakes it (the root layout, on the timer's start).
+	onMount(() => {
+		if (recipe.steps.some((step) => step.times.length > 0)) prepareAudio();
+	});
+
+	// A range runs on its lower bound, never `maxSeconds`.
 	function startTime(time: StepTime) {
-		unlockAudio();
 		timers.start({
 			recipeId: recipe.id,
 			slug: recipe.slug,

@@ -98,7 +98,7 @@
 				onclick={() => (open = !open)}
 				aria-expanded={open}
 				aria-controls="timer-panel"
-				class="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-pill md:flex-none {ringing
+				class="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-pill md:flex-initial {ringing
 					? 'pr-2'
 					: 'pr-3'} hover-tint pl-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
 			>
@@ -153,14 +153,18 @@
 				? 'flex origin-bottom motion-safe:animate-unfold'
 				: 'hidden'} max-h-[min(70dvh,560px)] flex-col overflow-hidden rounded-3xl bg-time p-2 shadow-lift md:w-[400px]"
 		>
+			<!-- Only while open: a ring that is not shown sweeps on the main
+			     thread, a style pass per frame (`TimerRing`). -->
 			<div class="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain">
-				{#each list as t (t.id)}
-					{#if t.state === 'ringing'}
-						<TimerBanner timer={t} showRecipe />
-					{:else}
-						<TimerRow timer={t} now={timers.now} showRecipe link />
-					{/if}
-				{/each}
+				{#if open}
+					{#each list as t (t.id)}
+						{#if t.state === 'ringing'}
+							<TimerBanner timer={t} showRecipe />
+						{:else}
+							<TimerRow timer={t} now={timers.now} showRecipe link />
+						{/if}
+					{/each}
+				{/if}
 			</div>
 		</div>
 	</div>

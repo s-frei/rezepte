@@ -17,11 +17,54 @@ function context(): AudioContext | null {
 	return ctx;
 }
 
-/** Creates or resumes the shared context; browsers only allow that inside a gesture. */
+/** Whether a timer runs or rings: only then is the audio output kept open. */
+let needed = false;
+let preparing = false;
+
+/**
+ * Builds the shared context in a quiet moment, ahead of the tap that needs
+ * it: building opens the audio output, which held the first timer's tap for
+ * 160 to 730 ms. Any browser allows that outside a gesture, where the context
+ * comes up suspended; only waking it takes the gesture (`unlockAudio`).
+ */
+export function prepareAudio(): void {
+	if (ctx || preparing) {
+		return;
+	}
+	preparing = true;
+	const build = () => {
+		// A page that was tapped before gets one that starts by itself.
+		if (context() && !needed) {
+			needAudio(false);
+		}
+	};
+	if (typeof requestIdleCallback === 'function') {
+		requestIdleCallback(build, { timeout: 2000 });
+	} else {
+		setTimeout(build, 300);
+	}
+}
+
+/** Wakes the shared context, or builds it; browsers only allow that inside a gesture. */
 export function unlockAudio(): void {
 	const c = context();
-	if (c && c.state === 'suspended') {
+	// Suspended, or interrupted by iOS while the page was away.
+	if (c && c.state !== 'running' && c.state !== 'closed') {
 		void c.resume().catch(() => {});
+	}
+}
+
+/**
+ * With no timer running or ringing the output is closed, and the next one
+ * opens it again: also one resumed in another tab, whose tap this tab never
+ * sees. Where the browser wants a gesture first, `unlockAudio` brings it.
+ */
+export function needAudio(on: boolean): void {
+	needed = on;
+	// Whatever its state says: a new context may be about to start, and one
+	// just suspended may still say it runs.
+	if (ctx && ctx.state !== 'closed') {
+		void (on ? ctx.resume() : ctx.suspend()).catch(() => {});
 	}
 }
 

@@ -22,7 +22,13 @@
 	import { listenForPushToasts } from '#lib/push-toast.js';
 	import { followSession } from '#lib/session-broadcast.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { startChime, stopChime, unlockAudio } from '#lib/recipe/chime.js';
+	import {
+		needAudio,
+		prepareAudio,
+		startChime,
+		stopChime,
+		unlockAudio
+	} from '#lib/recipe/chime.js';
 	import { timers } from '#lib/recipe/timers.svelte.js';
 	import { openDialogs } from '#lib/ui/open-dialogs.svelte.js';
 
@@ -133,11 +139,24 @@
 		}
 	});
 
-	// Browsers play sound only after a gesture: while something rings, the
-	// next tap anywhere unlocks the audio (a timer that rang while the page
-	// was closed has had no gesture yet).
-	function handlePointerdown() {
-		if (timers.ringing.length) {
+	// The audio output is open while a timer runs or rings, and closed again
+	// with the last one. Browsers open it only in a gesture: the tap that
+	// starts or resumes a timer, and for a timer that has had none (it came
+	// back with the page, or iOS took the output while the page was away) the
+	// next click anywhere. A click, since a finger's `pointerdown` is no
+	// gesture to a browser.
+	const sounding = $derived(timers.list.some((t) => t.state !== 'paused'));
+	$effect(() => {
+		needAudio(sounding);
+		if (sounding) prepareAudio();
+	});
+	onMount(() =>
+		timers.listen((event) => {
+			if (event === 'start' || event === 'resume') unlockAudio();
+		})
+	);
+	function handleClick() {
+		if (sounding) {
 			unlockAudio();
 		}
 	}
@@ -202,7 +221,7 @@
 	 it was left, maybe the person before a switch: it loads again instead. -->
 <svelte:window
 	onkeydown={handleKeydown}
-	onpointerdown={handlePointerdown}
+	onclickcapture={handleClick}
 	onpageshow={(e) => e.persisted && location.reload()}
 />
 
