@@ -65,6 +65,23 @@ func pageParts(in Input) []Part {
 	return parts
 }
 
+// previewEvery is the least time between two previews of one answer. Each
+// preview reads the answer so far whole, so one per piece costs the square
+// of the answer; a variable so tests can preview every piece.
+var previewEvery = 250 * time.Millisecond
+
+// paced is show, run at most once per previewEvery. A piece between shows
+// with the next preview, or with the result when no more pieces come.
+func paced(show func()) func() {
+	var last time.Time
+	return func() {
+		if now := time.Now(); now.Sub(last) >= previewEvery {
+			last = now
+			show()
+		}
+	}
+}
+
 // NewRun reads a scan with c and turns the answer into a draft with
 // imports, or runs a refine (in.Refine set).
 func NewRun(c *Client, imports *recipeimport.Service) RunFunc {
@@ -79,14 +96,17 @@ func NewRun(c *Client, imports *recipeimport.Service) RunFunc {
 		}
 		// Each piece that completes a line reads the answer up to its last
 		// line again: one parser, the final draft's, and never half a line.
-		// ponytail: reads the whole answer per line, O(lines²); a recipe is
-		// at most a few hundred lines.
+		// ponytail: reads the whole answer per preview; paced bounds the
+		// previews by the answer's duration.
 		var text strings.Builder
+		show := paced(func() {
+			s := text.String()
+			preview(recipeimport.Preview(s[:strings.LastIndex(s, "\n")+1], known))
+		})
 		answer, err := c.Stream(ctx, in.Model, req, func(d string) {
 			text.WriteString(d)
 			if strings.Contains(d, "\n") {
-				s := text.String()
-				preview(recipeimport.Preview(s[:strings.LastIndex(s, "\n")+1], known))
+				show()
 			}
 		})
 		if ctx.Err() != nil {

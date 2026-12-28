@@ -433,6 +433,25 @@ func TestRefinePreviewsGrow(t *testing.T) {
 	}
 }
 
+// Each preview reads the whole answer so far, so a run previews by the
+// clock, not per piece: within one interval it is the first piece alone,
+// and the result is whole all the same.
+func TestRefinePreviewsArePaced(t *testing.T) {
+	defer ai.SetPreviewEvery(time.Hour)()
+	e := newScanEnv(t)
+	f := happy(t)
+	e.answer = streamAnswer(f.Answer)
+	previews := 0
+	out := e.run(context.Background(), ai.Input{
+		Mode: ai.ModeText, Model: ai.Model{BaseURL: e.model.URL, ModelID: "m"}, Locale: "de",
+		Refine: &ai.RefineInput{Recipe: f.sent(), Note: "mehr Senf", Lang: "de"},
+	}, func(any) { previews++ })
+	var res ai.RefineResult
+	if out.Reason != "" || json.Unmarshal(out.Result, &res) != nil || len(res.Answer.Ingredients) != 3 || previews != 1 {
+		t.Fatalf("outcome %+v with %d ingredient changes after %d previews; want 3 after 1", out, len(res.Answer.Ingredients), previews)
+	}
+}
+
 func TestRefineFailureReasons(t *testing.T) {
 	for name, tc := range map[string]struct {
 		answer func(http.ResponseWriter, *http.Request)

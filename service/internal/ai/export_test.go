@@ -9,8 +9,10 @@ import (
 
 // No test asks real DNS: every name fails to resolve, and isLocal reads its
 // shape, unless a test resolves names with SetLookup. A provider that says
-// "not now" is asked again at once.
+// "not now" is asked again at once, and every piece of an answer is
+// previewed unless a test paces them with SetPreviewEvery.
 func init() {
+	previewEvery = 0
 	lookupIP = func(context.Context, string) ([]netip.Addr, error) { return nil, errors.New("no DNS in tests") }
 	retryWaits = []time.Duration{time.Millisecond, time.Millisecond}
 }
@@ -76,4 +78,11 @@ func SetListTimeout(d time.Duration) (restore func()) {
 	old := listTimeout
 	listTimeout = d
 	return func() { listTimeout = old }
+}
+
+// SetPreviewEvery paces a run's previews for a test.
+func SetPreviewEvery(d time.Duration) (restore func()) {
+	old := previewEvery
+	previewEvery = d
+	return func() { previewEvery = old }
 }

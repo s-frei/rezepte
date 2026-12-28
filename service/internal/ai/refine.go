@@ -347,16 +347,17 @@ func refinePreviewer(in Input) func(answer string) RefinePreview {
 
 // refine asks the model for in's changes and reads them against the sent
 // recipe, previewing what the answer reads as so far whenever it grows.
-// ponytail: scans the whole answer per piece for its complete ops,
-// O(pieces²) bytes, and reads them only when they changed; an answer is at
-// most maxAnswerTokens.
+// ponytail: scans the whole answer per preview for its complete ops and
+// reads them only when they changed; paced bounds the previews by the
+// answer's duration, and an answer is at most maxAnswerTokens.
 func refine(ctx context.Context, c *Client, in Input, preview func(any)) Outcome {
 	r := in.Refine
 	var text strings.Builder
 	read := refinePreviewer(in)
+	show := paced(func() { preview(read(text.String())) })
 	answer, err := c.Stream(ctx, in.Model, RefineRequest(in), func(d string) {
 		text.WriteString(d)
-		preview(read(text.String()))
+		show()
 	})
 	if ctx.Err() != nil {
 		return Outcome{} // deleted or shut down: nobody hears of it
