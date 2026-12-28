@@ -243,6 +243,36 @@ test('the fold settles once after the fonts load', async ({ page }) => {
 	expect(changes.length).toBeLessThanOrEqual(2);
 });
 
+test(
+	'the tag row makes room for its toggle again as its chips widen',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		const names = ['meat', 'classic', 'vegetarian', 'breakfast', 'for-a-crowd'];
+		const more = Array.from({ length: 8 }, (_, i) => `weeknight-${i}`);
+		await page.route(/\/api\/v1\/tags(\?|$)/, (route) =>
+			route.fulfill({ json: { items: [...names, ...more].map((name) => ({ name, count: 1 })) } })
+		);
+		await page.setViewportSize({ width: 856, height: 900 });
+		await page.goto('/');
+		const toggle = plate(page).getByRole('button', { name: /^\+\d+ more Tags/ });
+		await expect(toggle).toBeVisible();
+		// As a font that arrives late does, or a reader's own letter spacing.
+		await plate(page)
+			.locator('[data-deck]')
+			.evaluate((deck: HTMLElement) => (deck.style.letterSpacing = '0.25em'));
+		// The row clips what does not fit, so a toggle past its end is cut off.
+		await expect
+			.poll(() =>
+				toggle.evaluate((el) =>
+					Math.round(
+						el.getBoundingClientRect().right - el.parentElement!.getBoundingClientRect().right
+					)
+				)
+			)
+			.toBeLessThanOrEqual(0);
+	}
+);
+
 /** The tray's chips (filters, the order, tags) and what each shows. */
 function deckChips(page: Page) {
 	return plate(page).locator('[data-deck] [data-key]');

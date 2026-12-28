@@ -359,7 +359,7 @@
 	     in the e2e suite once a chip in this twin shared its name with a
 	     visible one) -- `aria-hidden` is a rule it does honor. -->
 	<div class="absolute h-0 w-0 overflow-hidden" inert aria-hidden="true">
-		<div {@attach registerMeasureRow} class="flex items-center gap-2">
+		<div {@attach registerMeasureRow} class="flex w-max items-center gap-2">
 			{#each tags as tag (tag.name)}
 				<span class="shrink-0">
 					<TagChip
