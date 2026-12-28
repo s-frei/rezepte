@@ -18,7 +18,7 @@ Rezepte ships two artifacts from one commit: a multi-architecture image at `ghcr
 - **A manual `workflow_dispatch`** publishes only the image, under the `image_tag` choice `dev` or `edge`, and creates no release. It tests the pipeline, or a change to `release.yml` on the branch that carries it, without spending a version.
 - **A dispatch must start from a branch.** `image-build` fails a run started from a tag, because rebuilding a released tag would republish that version at a new digest.
 
-**Both entry points pass the gate before anything is pushed.** `release.yml` calls `check.yml`, and `image` needs `check` and `image-build`. A failed gate leaves a tag to delete and re-push; an ungated tag would put a broken build on GHCR under `latest`. The building runs beside the gate into the Actions cache and a workflow artifact, so a green gate leaves only the pushes. A dispatch is gated too: skipping `check` would need an `always()` expression on `image`.
+**Both entry points pass the gate before anything is pushed.** `release.yml` calls `check.yml`, and `image` runs only when that says `passed`. A tag reuses the full check its commit passed on `develop` ([GitHub Actions](/conventions/github-actions#a-commit-is-checked-once)); a dispatch always runs it. A failed gate leaves a tag to delete and re-push; an ungated tag would put a broken build on GHCR under `latest`. The building runs beside the gate into the Actions cache and a workflow artifact, so a green gate leaves only the pushes.
 
 ## From tag to artifacts
 
@@ -63,11 +63,11 @@ Rezepte ships two artifacts from one commit: a multi-architecture image at `ghcr
 
 **The GitHub release body is built, never written**: `release:notes` assembles the upgrade notice, description, two links and the optional thanks list from the page. `release:publish` first waits for the page (`release:wait-page`), because the `main` push and the tag run at once, and every instance links its owner to that page as soon as the release exists. When the page is still missing three minutes after the commit's last `CI` or `Pages` run ended, the job fails and creates nothing; the image is public by then, as `latest` too for a full release.
 
-**`release:start` and `release:finish` follow git flow without its tool.** `release/vX.Y.Z` lives in its own worktree; finishing fast-forwards `develop`, then `main` (`git fetch . develop:main`), keeping `main` linear. Neither task pushes.
+**`release:start` and `release:finish` follow git flow without its tool.** `release/vX.Y.Z` lives in its own worktree; finishing fast-forwards `develop`, then `main`, keeping `main` linear. Neither task pushes.
 
-- **`release:finish` refuses before and after the gate** when `develop` moved, the tag exists, a local `main` diverged or is checked out (`mainBlocker`), `origin` holds commits the release lacks (`remoteBlocker`), or `develop`'s commit has no green `CI` run (`ciBlocker`). A failure mid-way would leave `develop` ahead of `main` and the tag.
-- **`ciBlocker` stands in for e2e on Linux**, which no Mac run proves; an unpushed `develop` has no run and is refused.
-- **The printed push is `git push --atomic`**, because a partly rejected push would publish a tag without its branches.
+- **`release:finish` runs twice**; `stage` in `mise/lib/release/steps.ts` decides which run it is. The first passes `mise run check` and lands the release commit on `develop`. The second tags that commit only once `mise/lib/ci/proof.ts` finds it fully checked on GitHub, which stands in for e2e on Linux. Every git step names that commit, never `develop`, so a later landing is not released by accident.
+- **It refuses** when `develop` moved, the tag exists, a local `main` diverged or is checked out (`mainBlocker`), or `origin` holds commits the release lacks (`remoteBlocker`).
+- **The tag's push is `git push --atomic origin main <tag>`**, because a partly rejected push would publish a tag without its branch.
 - **The git steps are one list (`mise/lib/release/steps.ts`)** that a real run executes and `--dry-run` prints, so the preview cannot drift.
 
 ## The build context is an allowlist

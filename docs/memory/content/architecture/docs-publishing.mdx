@@ -12,7 +12,7 @@ description: How docs/user reaches GitHub Pages at getrezepte.app, the two entry
 
 ## Entry points
 
-- **`ci.yml` calls it on `main` only** (`workflow_call`, `if: github.ref == 'refs/heads/main'`, `needs: check`), so every green push to `main` republishes and `develop` never does.
+- **`ci.yml` calls it on `main` only** (`workflow_call`, after a [passed check](/conventions/github-actions#a-commit-is-checked-once)), so every green push to `main` republishes and `develop` never does.
 - **A `workflow_dispatch` publishes its own ref at once**, for an urgent wording fix or a change to `pages.yml` itself. Its first step fails for any ref but `main` and `develop`, so an unreviewed branch never reaches the public address.
 
 ## The domain

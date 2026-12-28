@@ -4,10 +4,19 @@ on:
   push:
     branches: [main, develop]
   pull_request:
+  # By hand: always the full check, on any ref.
+  workflow_dispatch:
 
 jobs:
+  # A release's commit was checked on develop before main moves to it. The
+  # repository variable FULL_CHECK=true checks it again anyway.
   check:
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/check.yml
+    with:
+      reuse: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.FULL_CHECK != 'true' }}
 
   # Publishes nothing, so it need not wait for the gate: it proves the image
   # still builds, side by side with the gate instead of after it.
@@ -32,7 +41,9 @@ jobs:
           cache-to: type=gha,mode=max
 
   pages:
-    if: github.ref == 'refs/heads/main'
+    # Spelled out, because a reused check has skipped jobs, and GitHub skips
+    # whatever comes after a skipped job unless its condition says otherwise.
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.check.outputs.passed == 'true' }} # spelling:allow: GitHub's own word
     needs: check
     permissions:
       contents: read

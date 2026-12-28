@@ -1,6 +1,6 @@
 ---
 title: Release
-description: "Maintainer-only: release:start, write the notes, release:finish, push"
+description: "Maintainer-only: release:start, write the notes, then release:finish and push, twice"
 ---
 
 <Callout type="warn" title="Maintainer only">
@@ -51,26 +51,32 @@ What each task checks and why is in [Releases](/architecture/releases#versions-a
   </Step>
   <Step>
 
-    ### Finish the release
+    ### Land the release on develop
     ```bash
     mise run release:finish --dry-run   # every check but `check`, then the exact commands
-    mise run release:finish
+    mise run release:finish             # first run: lands on develop, tags nothing
+    git push origin develop
     ```
-    In the release worktree, with `gh` logged in: it asks for `develop`'s green `CI` run, the only full e2e run a release gets. When the release touches sign-in, a real Google account signs in once by hand first ([Test OIDC sign-in](/howtos/test-oidc#when-a-release-touches-sign-in)). It checks the page and `openapi.json`, runs `mise run check`, fast-forwards `develop` and `main`, signs the tag `vX.Y.Z` with your commit key and removes the worktree, all locally. If `develop` moved on, `git rebase develop` in the release worktree and run it again. A failure mid-way prints what already happened and the remaining commands, ready to paste.
+    In the release worktree, with `gh` logged in. When the release touches sign-in, a real Google account signs in once by hand first ([Test OIDC sign-in](/howtos/test-oidc#when-a-release-touches-sign-in)). It checks the page and `openapi.json`, runs `mise run check` and fast-forwards `develop`. If `develop` moved on, `git rebase develop` in the release worktree and run it again; land nothing else on `develop` until the tag is out.
+
+    **The `CI` run of this push is the release's only full check**, so wait for it. When it is red, commit the fix in the release worktree and start this step over. Only for a failure [outside the test and the app](/conventions/e2e-tests#a-test-that-fails-once), `gh workflow run ci.yml --ref develop` checks the commit afresh. Never `gh run rerun` this run: any re-run of it no longer counts.
 
   </Step>
   <Step>
 
-    ### Push
+    ### Tag and publish
     ```bash
-    git push --atomic origin develop main vX.Y.Z
+    mise run release:finish             # second run: main, the signed tag, cleanup
+    git push --atomic origin main vX.Y.Z
     ```
-    The `main` push publishes the docs (CI, then `.github/workflows/pages.yml`); the tag starts `.github/workflows/release.yml`, whose `release` job publishes the GitHub release once the changelog page is live.
+    It refuses until `CI` is green on `develop` for this very commit. Then it fast-forwards `main`, signs the tag with your commit key and removes the worktree, all locally. A failure mid-way prints what already happened and the remaining commands, ready to paste.
 
-    - **The `release` job failed after `release:publish` started**: re-running fails with "release already exists"; `gh release delete vX.Y.Z`, then re-run.
-    - **It timed out waiting for the docs**: re-run it once the Pages run is green.
-    - **`pages / deploy` failed in CI on `main`**: never re-run it there, since its first attempt's `github-pages` artifact stays in the run and the re-run fails on two of them; `gh workflow run pages.yml --ref main` instead.
-    - **CI on `main` failed, so Pages was skipped** and the job waits up to 20 minutes for a page that never comes: `gh workflow run pages.yml --ref main` while it waits, then fix the test on `develop`.
+    Both runs this push starts say `ci:proof: SKIP` in their summary and check nothing again ([A commit is checked once](/conventions/github-actions#a-commit-is-checked-once)). `main` publishes the docs; the tag publishes the image, then the GitHub release once the changelog page is live.
+
+    - **A summary says `ci:proof: RUN`**: the full check runs there and gates the release as well; only the time is lost.
+    - **To check in full again on purpose**, set [`FULL_CHECK`](/conventions/github-actions#a-commit-is-checked-once) before this push: `gh variable set FULL_CHECK --body true`, and `gh variable delete FULL_CHECK` afterwards.
+    - **The `release` job says the changelog page is not live**: `pages / deploy` failed or never ran. The image is public by then, as `latest` too unless it is a prerelease; only the GitHub release with the binaries is missing. `gh workflow run pages.yml --ref main`, then `gh run rerun <release run> --failed` once it is green. Never re-run `pages / deploy` inside the `CI` run: its first attempt's `github-pages` artifact stays there, and the re-run fails on two of them.
+    - **The `release` job failed after the GitHub release was created**: re-running fails with "release already exists"; `gh release delete vX.Y.Z`, then re-run.
 
   </Step>
   <Step>

@@ -23,9 +23,15 @@ jobs:
   # published is built while it runs: `image-build` fills the build cache and
   # `binaries` leaves the archives as a workflow artifact, neither of which
   # leaves the run. Once the gate passes, `image` pushes from the warm cache
-  # and `release` uploads the archives.
+  # and `release` uploads the archives. A tag accepts the check its commit
+  # passed on develop; a manual run, or FULL_CHECK=true, checks in full.
   check:
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/check.yml
+    with:
+      reuse: ${{ github.event_name == 'push' && vars.FULL_CHECK != 'true' }}
 
   image-build:
     runs-on: ubuntu-26.04
@@ -97,6 +103,9 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     needs: [check, image-build]
+    # Spelled out here and in `release`, because a reused check has skipped
+    # jobs, and GitHub skips every job behind one unless its condition says so.
+    if: ${{ !cancelled() && needs.check.outputs.passed == 'true' && needs.image-build.result == 'success' }} # spelling:allow: GitHub's own word
     permissions:
       contents: read
       packages: write
@@ -165,7 +174,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     needs: [image, binaries]
-    if: github.event_name == 'push'
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.image.result == 'success' && needs.binaries.result == 'success' }} # spelling:allow: GitHub's own word
     permissions:
       contents: write
       # release:publish looks whether a run is still publishing the docs.

@@ -4,6 +4,15 @@ on:
   # Called by `.github/workflows/ci.yml` on every push and pull request, and by
   # `.github/workflows/release.yml` before it publishes anything.
   workflow_call:
+    inputs:
+      reuse:
+        description: "Accept the full check CI already passed on develop for this very commit. Without one, everything runs."
+        type: boolean
+        default: false
+    outputs:
+      passed:
+        description: "'true' once this commit is checked, here or before. What publishes asks for this, not for the job results: a reused check leaves skipped jobs."
+        value: ${{ jobs.verdict.outputs.passed }}
 
 jobs:
   # `mise run check` is a list of independent gates. On one runner they share
@@ -13,8 +22,12 @@ jobs:
   plan:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       gates: ${{ steps.gates.outputs.gates }}
+      reuse: ${{ steps.proof.outputs.reuse }}
     steps:
       - name: "Check out the repository"
         uses: actions/checkout@v7
@@ -36,9 +49,17 @@ jobs:
           fi
           echo "gates=$(jq -c .depends <<<"$info")" >> "$GITHUB_OUTPUT"
 
+      - name: "Look for this commit's full check on develop"
+        id: proof
+        if: inputs.reuse
+        run: mise run ci:proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   gate:
     name: ${{ matrix.task }}
     needs: plan
+    if: needs.plan.outputs.reuse != 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     strategy:
@@ -61,6 +82,8 @@ jobs:
         run: mise run "${{ matrix.task }}"
 
   generated:
+    needs: plan
+    if: needs.plan.outputs.reuse != 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -80,6 +103,8 @@ jobs:
 
   e2e:
     name: e2e (${{ matrix.job }})
+    needs: plan
+    if: needs.plan.outputs.reuse != 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     # Playwright's image carries the browsers and every system library they
@@ -168,3 +193,22 @@ jobs:
             frontend/test-results
             frontend/playwright-results.json
           if-no-files-found: ignore
+
+  # One answer for the whole gate. A skipped job counts as a success to GitHub,
+  # so only this one can tell a reused check from a check that never ran. For
+  # the same reason it always runs, also when the run is stopped by hand.
+  verdict:
+    needs: [plan, gate, generated, e2e]
+    if: ${{ always() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      passed: ${{ steps.verdict.outputs.passed }}
+    steps:
+      - name: "Fail unless every job passed or an earlier full check is reused"
+        id: verdict
+        env:
+          PASSED: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.plan.outputs.reuse == 'true' || !contains(needs.*.result, 'skipped')) }} # spelling:allow: GitHub's own word
+        run: |
+          echo "passed=$PASSED" >> "$GITHUB_OUTPUT"
+          test "$PASSED" = true

@@ -38,7 +38,7 @@ The `name` is the first key of the step, and it is quoted:
 
 ## Timeouts
 
-**GitHub's default job timeout is six hours**, and a hung download holds a release for all of it. A limit of three times the slowest normal run passes a slow day and fails a hang within half an hour, ready for `gh run rerun --failed`. A job that calls a reusable workflow (`uses:`) cannot take `timeout-minutes`; the called jobs carry theirs. The `release` job's limit includes the wait in `release:publish` for the changelog page to go live. When a job's normal run grows, its limit grows with it.
+**GitHub's default job timeout is six hours**, and a hung download holds a release for all of it. A limit of three times the slowest normal run passes a slow day and fails a hang within half an hour, ready for `gh run rerun --failed`; a release's `develop` run needs [a fresh check](#a-commit-is-checked-once) instead. A job that calls a reusable workflow (`uses:`) cannot take `timeout-minutes`; the called jobs carry theirs. The `release` job's limit includes the wait in `release:publish` for the changelog page to go live. When a job's normal run grows, its limit grows with it.
 
 ## Tools
 
@@ -56,7 +56,7 @@ The `name` is the first key of the step, and it is quoted:
 
 ```yaml
 pages:
-  if: github.ref == 'refs/heads/main'
+  if: ... # on a push to main, once the check has passed
   needs: check
   permissions:
     contents: read
@@ -65,12 +65,33 @@ pages:
   uses: ./.github/workflows/pages.yml
 ```
 
-**A caller job's `permissions` are a ceiling, not a grant**: the called job may ask for less, never more, so the caller names everything the callee needs. A caller has no steps, so the step rules do not apply. A caller's `needs: check` waits for every job of the called workflow, matrix included.
+**A caller job's `permissions` are a ceiling, not a grant**: the called job may ask for less, never more, so the caller names everything the callee needs (`check.yml` needs `actions: read`). A caller has no steps, so the step rules do not apply. A caller's `needs: check` waits for every job of the called workflow, matrix included.
 
 **`check` in `mise.toml` must stay a list of `depends`.** The `plan` job of `check.yml` reads them from `mise tasks info check --json` into a matrix, so a new gate needs no workflow edit. `plan` fails when the task grows a `run` of its own, which nothing would execute.
 
-**Every job of `check.yml` but `plan` sets up through `.github/actions/setup`** right after `actions/checkout`, since a local action exists only after the checkout.
+**Every gate of `check.yml` sets up through `.github/actions/setup`** right after `actions/checkout`, since a local action exists only after the checkout.
+
+## A commit is checked once
+
+**`develop` checks a release's commit in full; `main` and the version tag reuse that check.** For their pushes the callers pass `reuse: true` to `check.yml`. Its `plan` job then runs `mise run ci:proof`, and only a yes skips `gate`, `generated` and `e2e`. The key is the commit's SHA, which fixes the tree and the workflow files alike. `develop`, pull requests and manual runs never reuse.
+
+**Anything unclear runs the full check.** `mise/lib/ci/proof.ts` takes the newest `CI` run of that SHA on this repository's `develop` and accepts only a green first attempt whose `check / ` jobs all passed. A re-run, a canceled or unfinished run, a fork's run or an API error is no proof. The run's summary shows `ci:proof: SKIP` or `ci:proof: RUN` with the reason.
+
+**What publishes asks for `needs.check.outputs.passed`, never for job results.** GitHub reports a skipped job as a success and skips every job behind one, so `pages`, `image` and `release` spell out conditions that hold behind skipped jobs too. `passed` comes from `verdict`, the last job of `check.yml` and the only one a branch rule may require. It runs under `always()`, as GitHub [advises for required checks](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks#handling-skipped-but-required-checks), and fails on a stopped run. `mise/lib/ci/workflows.test.ts` holds these lines word for word.
+
+**The run before the tag is the stricter one**: `published-urls-audit.ts` compares with the newest tag, which on the tag's own run is the release itself.
+
+**`gh workflow run ci.yml --ref develop` forces a full check**, and as the newest run it decides for every run that asks after it: a red one takes an older green back.
+
+**`gh variable set FULL_CHECK --body true` turns reuse off** for every push to `main` and every tag, until `gh variable delete FULL_CHECK`. Only `true` counts; `1` or `yes` leaves reuse on, silently. `release:finish` asks for a green `develop` run either way.
+
+**A re-run changes what a proof is worth, in two ways:**
+
+- On `develop`'s run, any re-run spends the proof, even one that ends green: it is a second attempt.
+- On a run of `main` or the tag, `gh run rerun --failed` keeps the answer `plan` got the first time. After a forced check ended red, publish nothing from that run; `gh run rerun` without `--failed` asks again.
 
 ## Why it is this way
 
 A workflow is read when it fails, by someone who did not write it, looking at collapsed steps. Named steps say what was attempted. A mise task reproduces the failing command locally in one line. Major-tag pins keep the reason for a change in this repository.
+
+A reused check stays inside the workflow that publishes. A `workflow_run` trigger runs on the default branch's last commit instead of the tag. A required status check would also accept a re-run or a skipped job, from a setting no commit shows.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { finishSteps, formatStep, parseArgs } from './steps';
+import { finishSteps, formatStep, parseArgs, stage } from './steps';
 
 describe('parseArgs', () => {
 	test('reads the flag and the version in any order', () => {
@@ -21,15 +21,18 @@ describe('finishSteps', () => {
 		root: '/repo',
 		here: '/repo/.worktrees/release-v2.0.0',
 		branch: 'release/v2.0.0',
+		release: 'abc123',
 		version: 'v2.0.0',
 		description: 'The old API is gone.'
 	});
 
-	test('fast-forwards develop, then main, tags, then cleans up - all in the main checkout', () => {
+	// Never develop or main by name: develop may have moved on since GitHub
+	// checked the release commit, also between a failed step and its paste.
+	test('moves develop, main and the tag to the checked commit, then cleans up - all in the main checkout', () => {
 		expect(steps.map((s) => s.args)).toEqual([
-			['merge', '--ff-only', '--quiet', 'release/v2.0.0'],
-			['fetch', '.', 'develop:main'],
-			['tag', '-s', 'v2.0.0', '-m', 'The old API is gone.', 'main'],
+			['merge', '--ff-only', '--quiet', 'abc123'],
+			['fetch', '.', 'abc123:refs/heads/main'],
+			['tag', '-s', 'v2.0.0', '-m', 'The old API is gone.', 'abc123'],
 			['worktree', 'remove', '/repo/.worktrees/release-v2.0.0'],
 			['branch', '-d', 'release/v2.0.0']
 		]);
@@ -37,12 +40,37 @@ describe('finishSteps', () => {
 	});
 
 	test('prints as a git command a person could run', () => {
-		expect(formatStep(steps[2])).toBe("git tag -s v2.0.0 -m 'The old API is gone.' main");
-		expect(formatStep(steps[0])).toBe('git merge --ff-only --quiet release/v2.0.0');
+		expect(formatStep(steps[2])).toBe("git tag -s v2.0.0 -m 'The old API is gone.' abc123");
+		expect(formatStep(steps[0])).toBe('git merge --ff-only --quiet abc123');
 	});
 
 	test('quotes what a shell would otherwise expand', () => {
-		const [, , tag] = finishSteps({ root: '/r', here: '/r/w', branch: 'release/v1.0.0', version: 'v1.0.0', description: "It's $HOME `x`" });
-		expect(formatStep(tag)).toBe(`git tag -s v1.0.0 -m 'It'\\''s $HOME \`x\`' main`);
+		const [, , tag] = finishSteps({ root: '/r', here: '/r/w', branch: 'release/v1.0.0', release: 'abc123', version: 'v1.0.0', description: "It's $HOME `x`" });
+		expect(formatStep(tag)).toBe(`git tag -s v1.0.0 -m 'It'\\''s $HOME \`x\`' abc123`);
+	});
+});
+
+describe('stage', () => {
+	const at = (develop: string, originDevelop: string, green = false) => stage({ release: 'new', develop, originDevelop, green: () => green });
+
+	test('lands the release commit on develop first', () => {
+		expect(at('old', 'old')).toBe('land');
+	});
+
+	test('a green older commit on develop does not stand in for the release commit', () => {
+		expect(at('old', 'old', true)).toBe('land');
+		expect(at('new', 'old', true)).toBe('push develop');
+	});
+
+	test('waits until GitHub has checked the pushed release commit', () => {
+		expect(at('new', 'new')).toBe('wait');
+	});
+
+	test('tags only a release commit that is on origin and green', () => {
+		expect(at('new', 'new', true)).toBe('tag');
+	});
+
+	test('a fix committed after a red run lands again', () => {
+		expect(at('red', 'red')).toBe('land');
 	});
 });
