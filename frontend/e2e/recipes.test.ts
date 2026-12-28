@@ -1,32 +1,30 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { Editor } from '@tiptap/core';
 import {
 	cards,
 	createRecipe,
 	createUser,
+	expect,
+	frames,
 	expectNoToast,
+	holdToasts,
 	liveToasts,
 	loadFixture,
-	login,
-	loginFresh,
-	frames,
 	openNewRecipe,
 	openRecipeMenu,
-	search,
-	searchField,
 	openWordCard,
 	phoneLayout,
 	plate,
+	type Refusal,
+	search,
+	searchField,
 	selectInStep,
+	signInAs,
 	starRecipe,
-	switchTo,
-	uniqueToken,
-	type Refusal
+	stopClock,
+	test,
+	uniqueToken
 } from './helpers';
-
-test.beforeEach(async ({ page }) => {
-	await login(page);
-});
 
 test(
 	'shows the empty state while nothing is stored',
@@ -36,18 +34,14 @@ test(
 		// mobile projects run at the same time, so "no recipes at all" is a state
 		// only the API can be pinned to - every other test here works against the
 		// real one.
-		await page.route(
-			(url) => url.pathname === '/api/v1/recipes',
-			(route) => route.fulfill({ json: { items: [], page: 1, limit: 24, total: 0 } })
+		await page.route(/\/api\/v1\/recipes(\?|$)/, (route) =>
+			route.fulfill({ json: { items: [], page: 1, limit: 24, total: 0 } })
 		);
-		await page.route(
-			(url) => url.pathname === '/api/v1/tags',
-			(route) => route.fulfill({ json: { items: [] } })
-		);
+		await page.route(/\/api\/v1\/tags(\?|$)/, (route) => route.fulfill({ json: { items: [] } }));
 
 		await page.goto('/');
 
-		await expect(page.getByRole('heading', { name: 'No recipes yet' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'No recipes yet', exact: true })).toBeVisible();
 		const steps = page.getByRole('list').filter({ hasText: 'Or bring one in' });
 		await expect(steps.getByRole('listitem')).toHaveText([
 			/Write a recipe/,
@@ -56,8 +50,10 @@ test(
 		]);
 		// Scoped to the content area: on desktop the top bar carries the same call
 		// to action.
-		await expect(page.getByRole('main').getByRole('link', { name: 'New recipe' })).toBeVisible();
-		await page.getByRole('main').getByRole('button', { name: 'Import' }).click();
+		await expect(
+			page.getByRole('main').getByRole('link', { name: 'New recipe', exact: true })
+		).toBeVisible();
+		await page.getByRole('main').getByRole('button', { name: 'Import', exact: true }).click();
 		await expect(page.getByRole('dialog').getByLabel('Link or recipe text')).toBeVisible();
 	}
 );
@@ -66,6 +62,7 @@ test('creates a recipe through the editor', async ({ page }) => {
 	const token = uniqueToken();
 	const title = `Lemon cake ${token}`;
 
+	await page.goto('/');
 	await openNewRecipe(page);
 
 	// Role locators throughout: every list item in the editor repeats the
@@ -93,7 +90,9 @@ test('creates a recipe through the editor', async ({ page }) => {
 	await expect(page).toHaveURL(/\/recipes\/lemon-cake-/);
 	await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 	await expect(page.getByRole('checkbox', { name: 'Lemon', exact: true })).toBeVisible();
-	await expect(page.getByText('Squeeze the lemons and stir in the juice.')).toBeVisible();
+	await expect(
+		page.getByText('Squeeze the lemons and stir in the juice.', { exact: true })
+	).toBeVisible();
 
 	// ... and the overview lists it, tag and all.
 	await page.goto('/');
@@ -126,8 +125,8 @@ test(
 		// Not a run of one letter: the suite's random tokens are base36 and,
 		// across a full run's recipes, now and then hold "zzz" themselves.
 		await search(page, 'qxjvw');
-		await expect(page.getByRole('heading', { name: 'Nothing found' })).toBeVisible();
-		await expect(page.getByText('No recipes found for “qxjvw”.')).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Nothing found', exact: true })).toBeVisible();
+		await expect(page.getByText('No recipes found for “qxjvw”.', { exact: true })).toBeVisible();
 	}
 );
 
@@ -136,9 +135,9 @@ test('carries the search term into a new recipe', { tag: '@desktop-only' }, asyn
 
 	await page.goto('/');
 	await search(page, token);
-	await expect(page.getByRole('heading', { name: 'Nothing found' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Nothing found', exact: true })).toBeVisible();
 
-	await page.getByRole('link', { name: 'Add as new recipe' }).click();
+	await page.getByRole('link', { name: 'Add as new recipe', exact: true }).click();
 
 	// The hand-over is a route param the editor reads into its starting
 	// values, so the term is in the field before anything is saved - and it
@@ -153,24 +152,25 @@ test(
 		// A bound no recipe can meet is easier to pin than to cook up: every
 		// recipe in the shared database has some total time, and this asks for
 		// one under a quarter of an hour that also carries a tag nothing has.
-		await page.route(
-			(url) => url.pathname === '/api/v1/recipes',
-			(route) => route.fulfill({ json: { items: [], page: 1, limit: 24, total: 0 } })
+		await page.route(/\/api\/v1\/recipes(\?|$)/, (route) =>
+			route.fulfill({ json: { items: [], page: 1, limit: 24, total: 0 } })
 		);
 
 		await page.goto('/?maxMinutes=15');
 
-		await expect(page.getByRole('heading', { name: 'Nothing found' })).toBeVisible();
-		await expect(page.getByText('No recipes match the filters you have set.')).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Nothing found', exact: true })).toBeVisible();
+		await expect(
+			page.getByText('No recipes match the filters you have set.', { exact: true })
+		).toBeVisible();
 		// The bug this replaces: with nothing typed, the quoted sentence closed
 		// around an empty pair of quotation marks. The catalog quotes with
 		// curly marks (“{query}”), so that is the pair to look for.
-		await expect(page.getByText('“”')).toHaveCount(0);
+		await expect(page.locator('body')).not.toContainText('“”');
 
 		// Nothing to carry over, so the same button is the plain way on - it does
 		// not vanish, because an empty result is still a reason to write one.
-		await expect(page.getByRole('link', { name: 'Add as new recipe' })).toHaveCount(0);
-		await page.getByRole('main').getByRole('link', { name: 'New recipe' }).click();
+		await expect(page.getByRole('link', { name: 'Add as new recipe', exact: true })).toHaveCount(0);
+		await page.getByRole('main').getByRole('link', { name: 'New recipe', exact: true }).click();
 		await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('');
 	}
 );
@@ -196,17 +196,15 @@ test('narrows the grid with a tag chip', { tag: '@desktop-only' }, async ({ page
 	// already outrank this fresh, single-use one. Pinning `/api/v1/tags` to
 	// just the two this test cares about keeps its chip off that overflow
 	// regardless of what else the shared database holds.
-	await page.route(
-		(url) => url.pathname === '/api/v1/tags',
-		(route) =>
-			route.fulfill({
-				json: {
-					items: [
-						{ name: tag, count: 1 },
-						{ name: `${token}b`, count: 1 }
-					]
-				}
-			})
+	await page.route(/\/api\/v1\/tags(\?|$)/, (route) =>
+		route.fulfill({
+			json: {
+				items: [
+					{ name: tag, count: 1 },
+					{ name: `${token}b`, count: 1 }
+				]
+			}
+		})
 	);
 
 	await page.goto('/');
@@ -231,17 +229,15 @@ test('narrows the grid with two tag chips at once', { tag: '@desktop-only' }, as
 	// Same reasoning as the test above: pin the chip row to this test's own
 	// two tags so the second click doesn't depend on winning the shared
 	// database's count-ordered chip row against every other test's tags.
-	await page.route(
-		(url) => url.pathname === '/api/v1/tags',
-		(route) =>
-			route.fulfill({
-				json: {
-					items: [
-						{ name: a, count: 2 },
-						{ name: b, count: 1 }
-					]
-				}
-			})
+	await page.route(/\/api\/v1\/tags(\?|$)/, (route) =>
+		route.fulfill({
+			json: {
+				items: [
+					{ name: a, count: 2 },
+					{ name: b, count: 1 }
+				]
+			}
+		})
 	);
 
 	// Newest first: "Only A" was created after "Both", so it sorts first
@@ -268,20 +264,18 @@ test(
 		// viewport the suite runs, so the chip is only reachable by unfolding -
 		// which is the whole point of this test. Pinning `/api/v1/tags` also
 		// keeps it independent of what the shared database holds by now.
-		await page.route(
-			(url) => url.pathname === '/api/v1/tags',
-			(route) =>
-				route.fulfill({
-					json: {
-						items: [
-							...Array.from({ length: 12 }, (_, i) => ({
-								name: `placeholder-tag-${i}`,
-								count: 9
-							})),
-							{ name: tag, count: 1 }
-						]
-					}
-				})
+		await page.route(/\/api\/v1\/tags(\?|$)/, (route) =>
+			route.fulfill({
+				json: {
+					items: [
+						...Array.from({ length: 12 }, (_, i) => ({
+							name: `placeholder-tag-${i}`,
+							count: 9
+						})),
+						{ name: tag, count: 1 }
+					]
+				}
+			})
 		);
 
 		await page.goto('/');
@@ -289,7 +283,6 @@ test(
 		const toggle = page.getByRole('button', { name: /^\+\d+ more/ });
 		// The folded row has rendered once its overflow toggle shows.
 		await expect(toggle).toBeVisible();
-		await frames(page);
 		// Not merely hidden: a folded row leaves the chips it has no room for
 		// out of the DOM entirely (TagFilter.svelte). The off-screen measuring
 		// twin does hold one, but it is `aria-hidden`, so no role locator sees it.
@@ -297,6 +290,8 @@ test(
 
 		await toggle.click();
 		await expect(toggle).toHaveCount(0);
+		const decoy = page.getByRole('button', { name: /^placeholder-tag-11\b/ });
+		await expect(decoy).toBeVisible();
 
 		await chip.click();
 		await expect(page).toHaveURL(new RegExp(`tags=${tag}`));
@@ -311,7 +306,7 @@ test(
 		await expect(chip).toHaveAttribute('aria-pressed', 'true');
 		// The decoys it was hiding behind are gone again, so this is the folded
 		// row keeping one chip, not the unfolded row under another name.
-		await expect(page.getByRole('button', { name: 'placeholder-tag-11' })).toHaveCount(0);
+		await expect(decoy).toHaveCount(0);
 	}
 );
 
@@ -333,10 +328,7 @@ test('filters by maximum time from the panel', { tag: '@desktop-only' }, async (
 	await page.goto(`/?q=${token}`);
 	await expect(cards(page)).toHaveCount(2);
 
-	await page.getByRole('button', { name: 'Filters' }).click();
 
-	// The scale is a list of stops, and the slider commits on every key
-	// press, so Home is one step to the tightest of them: 15 minutes, which
 	// is exactly the quick recipe's total and well under the slow one's.
 	// Driving it by keyboard rather than by a synthesized drag is also the
 	// path a reader without a pointer takes, so the test covers that too.
@@ -368,7 +360,7 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.goto('/');
-		await page.getByRole('button', { name: 'Filters' }).click();
+		await page.getByRole('button', { name: 'Filters', exact: true }).click();
 
 		await expect(page.getByRole('slider', { name: 'Maximum time' })).toBeVisible();
 
@@ -411,21 +403,19 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.setViewportSize({ width: 856, height: 900 });
-		await page.route(
-			(url) => url.pathname === '/api/v1/tags',
-			(route) =>
-				route.fulfill({
-					json: {
-						items: [
-							{ name: 'meat', count: 5 },
-							{ name: 'classic', count: 4 },
-							{ name: 'vegetarian', count: 3 },
-							{ name: 'breakfast', count: 2 },
-							{ name: 'for-a-crowd', count: 1 },
-							...Array.from({ length: 8 }, (_, i) => ({ name: `weeknight-${i}`, count: 1 }))
-						]
-					}
-				})
+		await page.route(/\/api\/v1\/tags(\?|$)/, (route) =>
+			route.fulfill({
+				json: {
+					items: [
+						{ name: 'meat', count: 5 },
+						{ name: 'classic', count: 4 },
+						{ name: 'vegetarian', count: 3 },
+						{ name: 'breakfast', count: 2 },
+						{ name: 'for-a-crowd', count: 1 },
+						...Array.from({ length: 8 }, (_, i) => ({ name: `weeknight-${i}`, count: 1 }))
+					]
+				}
+			})
 		);
 
 		await page.goto('/');
@@ -452,9 +442,6 @@ test(
 );
 
 test('filters the overview down to favorites', { tag: '@desktop-only' }, async ({ page }) => {
-	// Favorites are the account's own: a person of the test's own leaves
-	// admin's untouched.
-	await loginFresh(page);
 	const token = uniqueToken();
 	const starred = await createRecipe(page, { ...loadFixture(1), title: `Starred ${token}` });
 	await createRecipe(page, { ...loadFixture(2), title: `Unstarred ${token}` });
@@ -462,7 +449,7 @@ test('filters the overview down to favorites', { tag: '@desktop-only' }, async (
 
 	await page.goto(`/?q=${token}&sort=title`);
 	await expect(cards(page)).toHaveCount(2);
-	await page.getByRole('button', { name: 'Filters' }).click();
+	await page.getByRole('button', { name: 'Filters', exact: true }).click();
 	// `role="switch"`, not checkbox: the control is a Switch, and Playwright's
 	// `check()` only drives a real checkbox or radio - clicking it and reading
 	// `aria-checked` back is what tells a switch was actually flipped.
@@ -476,12 +463,13 @@ test('filters the overview down to favorites', { tag: '@desktop-only' }, async (
 // The star is set on the recipe page; a card shows it only on a favorite,
 // as a picture, not a button: a mis-tap on a card never writes.
 test('a favorite shows its star on the card, read-only', async ({ page }) => {
-	await loginFresh(page);
 	const token = uniqueToken();
 	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Star ${token}` });
 	await createRecipe(page, { ...loadFixture(2), title: `Plain ${token}` });
 
 	await page.goto(`/recipes/${recipe.slug}`);
+	// The star shows pressed before the save lands, and leaving would cancel it.
+	const saved = page.waitForResponse((r) => r.url().endsWith(`/recipes/${recipe.id}/favorite`));
 	await page
 		.getByRole('button', { name: 'Favorite', exact: true, pressed: false })
 		.filter({ visible: true })
@@ -491,6 +479,7 @@ test('a favorite shows its star on the card, read-only', async ({ page }) => {
 			.getByRole('button', { name: 'Favorite', exact: true, pressed: true })
 			.filter({ visible: true })
 	).toBeVisible();
+	await saved;
 
 	await page.goto(`/?q=${token}`);
 	await expect(cards(page)).toHaveCount(2);
@@ -508,7 +497,6 @@ test('a favorite shows its star on the card, read-only', async ({ page }) => {
 // The star on a card is a picture that lets a tap through: it opens the
 // recipe and never takes the favorite back.
 test('a tap on a favorite’s star opens the recipe', async ({ page, isMobile }) => {
-	await loginFresh(page);
 	const token = uniqueToken();
 	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Tap star ${token}` });
 	await starRecipe(page, recipe.id);
@@ -543,29 +531,41 @@ test('groups search hits by where they were found', { tag: '@desktop-only' }, as
 	const word = `${uniqueToken()}crumb`;
 	const base = loadFixture(1);
 	await createRecipe(page, { ...base, title: `Pie ${word}`, description: '' });
-	await createRecipe(page, {
-		...base,
-		title: 'Tagged pie',
-		tags: [`${word}night`],
-		description: ''
-	});
-	await createRecipe(page, {
-		...base,
-		title: 'Ingredient pie',
-		description: '',
-		steps: [],
-		ingredientGroups: [
-			{
-				name: null,
-				ingredients: [{ quantity: null, unit: null, name: `Fresh ${word}s`, note: null }]
-			}
-		]
-	});
-	await createRecipe(page, {
-		...base,
-		title: 'Plain pie',
-		description: `Serve with ${word} on top.`
-	});
+	await createRecipe(
+		page,
+		{
+			...base,
+			title: 'Tagged pie',
+			tags: [`${word}night`],
+			description: ''
+		},
+		{ verbatim: true }
+	);
+	await createRecipe(
+		page,
+		{
+			...base,
+			title: 'Ingredient pie',
+			description: '',
+			steps: [],
+			ingredientGroups: [
+				{
+					name: null,
+					ingredients: [{ quantity: null, unit: null, name: `Fresh ${word}s`, note: null }]
+				}
+			]
+		},
+		{ verbatim: true }
+	);
+	await createRecipe(
+		page,
+		{
+			...base,
+			title: 'Plain pie',
+			description: `Serve with ${word} on top.`
+		},
+		{ verbatim: true }
+	);
 
 	await page.goto('/');
 	await search(page, word);
@@ -606,8 +606,8 @@ test('groups search hits by where they were found', { tag: '@desktop-only' }, as
 	// Back to the best match: the grouped list arrives without a page error.
 	const errors: Error[] = [];
 	page.on('pageerror', (error) => errors.push(error));
-	await page.getByRole('button', { name: 'Sort by' }).click();
-	await page.getByRole('option', { name: 'Best match' }).click();
+	await page.getByRole('button', { name: /^Sort by/ }).click();
+	await page.getByRole('option', { name: 'Best match', exact: true }).click();
 	await expect(main.getByRole('heading', { level: 2 })).toHaveCount(4);
 	expect(errors).toEqual([]);
 });
@@ -627,10 +627,10 @@ test('sorts the grid alphabetically', async ({ page, isMobile }) => {
 	// it the same accessible name, so getByLabel('Sort by') matches both
 	// it and the trigger button inside it.
 	if (isMobile) {
-		await page.getByRole('button', { name: 'Filters' }).click();
+		await page.getByRole('button', { name: 'Filters', exact: true }).click();
 	}
-	await page.getByRole('button', { name: 'Sort by' }).click();
-	await page.getByRole('option', { name: 'A–Z' }).click();
+	await page.getByRole('button', { name: /^Sort by/ }).click();
+	await page.getByRole('option', { name: 'A–Z', exact: true }).click();
 
 	await expect(cards(page)).toHaveText([`First ${token}`, `Last ${token}`]);
 
@@ -643,7 +643,9 @@ test('sorts the grid alphabetically', async ({ page, isMobile }) => {
 			await page.getByRole('button', { name: 'Filters', exact: true }).click();
 		}
 		await expect(page.getByRole('switch', { name: 'Favorites only' })).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Reset all filters' })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Reset all filters', exact: true })).toHaveCount(
+			0
+		);
 	});
 });
 
@@ -697,15 +699,16 @@ test('deletes a recipe through the menu and the confirmation', async ({ page, is
 
 	await expect(page).toHaveURL('/');
 	await search(page, token);
-	await expect(page.getByRole('heading', { name: 'Nothing found' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Nothing found', exact: true })).toBeVisible();
 });
 
 test('guards a dirty editor against navigating away', async ({ page }) => {
+	await page.goto('/');
 	await openNewRecipe(page);
 	const title = page.getByRole('textbox', { name: 'Title', exact: true });
 	await title.fill(`Half done ${uniqueToken()}`);
 
-	await page.getByRole('button', { name: 'Cancel' }).click();
+	await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 
 	const dialog = page.getByRole('dialog');
 	await expect(dialog.getByText('Discard changes?')).toBeVisible();
@@ -716,7 +719,7 @@ test('guards a dirty editor against navigating away', async ({ page }) => {
 	await expect(page).toHaveURL(/\/recipes\/new$/);
 	await expect(title).not.toHaveValue('');
 
-	await page.getByRole('button', { name: 'Cancel' }).click();
+	await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 	await dialog.getByRole('button', { name: 'Discard' }).click();
 	await expect(page).toHaveURL('/');
 });
@@ -769,7 +772,7 @@ test(
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
 		await page.setViewportSize({ width: 820, height: 1100 });
-		await openNewRecipe(page);
+		await page.goto('/recipes/new');
 		const field = page.getByRole('combobox', { name: 'Tags', exact: true });
 		for (let i = 0; i < 12; i++) {
 			await field.fill(`${i} ${'long tag '.repeat(3)}`.trim());
@@ -806,7 +809,7 @@ test(
 		const tag = `${token}cinnamon`;
 		await createRecipe(page, { ...loadFixture(6), title: `Toggle ${token}`, tags: [tag] });
 
-		await openNewRecipe(page);
+		await page.goto('/recipes/new');
 		const tags = page.getByRole('combobox', { name: 'Tags', exact: true });
 		const list = page.getByRole('listbox', { name: 'Tag suggestions' });
 		await tags.fill(token);
@@ -830,7 +833,7 @@ test(
 	'the note toggle opens the note and folds an emptied one',
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
-		await openNewRecipe(page);
+		await page.goto('/recipes/new');
 		// The toggle is named by what it does: "Add note", then "Note" once one is written.
 		const toggle = page.getByRole('button', { name: /^(Add note|Note)$/ }).first();
 		const note = page.getByRole('textbox', { name: 'Note', exact: true }).first();
@@ -860,7 +863,7 @@ test('adds a suggested tag by tapping it on touch', { tag: '@mobile-only' }, asy
 	// the editor's tag field only offers what `listTags()` already knows.
 	await createRecipe(page, { ...loadFixture(6), title: `Suggested ${token}`, tags: [tag] });
 
-	await openNewRecipe(page);
+	await page.goto('/recipes/new');
 	await page.getByRole('combobox', { name: 'Tags', exact: true }).fill(token);
 	// Playwright's click() also dispatches pointer events, so only tap()
 	// actually exercises the touch path, where the list keeps the focus in
@@ -879,7 +882,7 @@ test(
 		const tag = `${token}cinnamon`;
 		await createRecipe(page, { ...loadFixture(6), title: `Suggested ${token}`, tags: [tag] });
 
-		await openNewRecipe(page);
+		await page.goto('/recipes/new');
 		const tags = page.getByRole('combobox', { name: 'Tags', exact: true });
 		await tags.fill(token);
 		const option = page.getByRole('option', { name: `${tag} 1`, exact: true });
@@ -889,9 +892,7 @@ test(
 		const touch = { pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true };
 		await option.dispatchEvent('pointerdown', touch);
 		await option.dispatchEvent('pointercancel', touch);
-		// No click follows, so no state change to wait for: a frame for the
-		// handlers, then one look.
-		await frames(page);
+		// Had either taken it, the tag would stand twice after the click below.
 		const remove = page.getByRole('button', { name: `Remove ${tag}`, exact: true });
 		await expect(remove).toHaveCount(0);
 		await expect(option).toBeVisible();
@@ -1001,32 +1002,35 @@ test(
 // page as another member, since only they see the tasty heart beside the
 // star, and the pair is what a phone has to fit beside that word.
 // The sweep covers the phone widths itself.
-test('the recipe page never scrolls sideways', { tag: '@desktop-only' }, async ({ page }) => {
-	const reader = `ida${uniqueToken()}`.slice(0, 20);
-	await createUser(page, { username: reader, role: 'user' });
-	const recipe = await createRecipe(page, {
-		...loadFixture(0, 'de'),
-		title: 'Königsberger Klopse'
-	});
-	// The cookie goes, admin's session stays: every worker shares it.
-	await switchTo(page, reader);
-	await page.goto(`/recipes/${recipe.slug}`);
-	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-	await expect(
-		page.getByRole('button', { name: 'Tasty', exact: true, pressed: false })
-	).toBeVisible();
+test(
+	'the recipe page never scrolls sideways',
+	{ tag: '@desktop-only' },
+	async ({ page, owner }) => {
+		const reader = `ida${uniqueToken()}`.slice(0, 20);
+		await createUser(owner, { username: reader });
+		const recipe = await createRecipe(page, {
+			...loadFixture(0, 'de'),
+			title: 'Königsberger Klopse'
+		});
+		await signInAs(page, reader);
+		await page.goto(`/recipes/${recipe.slug}`);
+		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+		await expect(
+			page.getByRole('button', { name: 'Tasty', exact: true, pressed: false })
+		).toBeVisible();
 
-	// 768 is where the two columns appear, 858 where the cover stops giving
-	// way; 320 is the narrowest phone the design system admits.
-	for (const width of [320, 360, 412, 768, 790, 830, 858, 900, 1280]) {
-		await page.setViewportSize({ width, height: 900 });
-		await expect
-			.poll(async () => page.evaluate(() => document.documentElement.scrollWidth), {
-				message: `horizontal overflow at ${width}px`
-			})
-			.toBeLessThanOrEqual(width);
+		// 768 is where the two columns appear, 858 where the cover stops giving
+		// way; 320 is the narrowest phone the design system admits.
+		for (const width of [320, 360, 412, 768, 790, 830, 858, 900, 1280]) {
+			await page.setViewportSize({ width, height: 900 });
+			await expect
+				.poll(async () => page.evaluate(() => document.documentElement.scrollWidth), {
+					message: `horizontal overflow at ${width}px`
+				})
+				.toBeLessThanOrEqual(width);
+		}
 	}
-});
+);
 
 // On a phone the star sits in the bar over the cover and the heart in the
 // byline under the title, so the title keeps the whole width: beside it they
@@ -1035,15 +1039,18 @@ test('the recipe page never scrolls sideways', { tag: '@desktop-only' }, async (
 test(
 	'the recipe title keeps the whole width on a phone',
 	{ tag: '@desktop-only' },
-	async ({ page }) => {
+	async ({ page, owner }) => {
 		const reader = `ida${uniqueToken()}`.slice(0, 20);
-		await createUser(page, { username: reader, role: 'user' });
-		const recipe = await createRecipe(page, {
-			...loadFixture(0, 'de'),
-			title: 'Königsberger Klopse'
-		});
-		// The cookie goes, admin's session stays: every worker shares it.
-		await switchTo(page, reader);
+		await createUser(owner, { username: reader });
+		const recipe = await createRecipe(
+			page,
+			{
+				...loadFixture(0, 'de'),
+				title: 'Königsberger Klopse'
+			},
+			{ verbatim: true }
+		);
+		await signInAs(page, reader);
 		await page.setViewportSize({ width: 360, height: 800 });
 		await page.goto(`/recipes/${recipe.slug}`);
 
@@ -1079,7 +1086,7 @@ test(
 test(
 	'the colophon names the author, and the editor once somebody else edits',
 	{ tag: '@desktop-only' },
-	async ({ page }) => {
+	async ({ page, me, owner }) => {
 		const token = uniqueToken();
 		// Open on purpose: editing-rights.test.ts locks the instance for a
 		// while, and a recipe on Default would then turn the editor away.
@@ -1091,13 +1098,13 @@ test(
 		// One editor per project: desktop and mobile run against the same
 		// database at the same time, and a shared username would collide.
 		const editor = `kim${token}`.slice(0, 20);
-		await createUser(page, { username: editor, role: 'user' });
+		await createUser(owner, { username: editor });
 
 		await page.goto(`/recipes/${recipe.slug}`);
 		// Each person is their mark and name in one control (the mark is
 		// decoration), which opens their card - a popover, on a phone a sheet.
 		const colophon = page.locator('footer').filter({ hasText: 'Added by' });
-		const author = colophon.getByRole('button', { name: 'admin', exact: true });
+		const author = colophon.getByRole('button', { name: me.username, exact: true });
 		await expect(author).toBeVisible();
 		await expect(author.locator('.rounded-full[aria-hidden="true"]')).toHaveCount(1);
 		// The caption line is 20px tall; the control answers on 44px around it.
@@ -1110,14 +1117,15 @@ test(
 		});
 		expect(reach).toEqual([true, true]);
 		// Nobody has edited it, so the second line would only repeat the first.
-		await expect(page.getByText('Last edited by')).toBeHidden();
+		await expect(page.getByText(/^Last edited by/)).toBeHidden();
 		await author.click();
-		await expect(page.getByText('@admin', { exact: false })).toBeVisible();
-		await expect(page.getByRole('link', { name: /Recipes by admin$/ })).toBeVisible();
+		await expect(page.getByText(`@${me.username}`, { exact: false })).toBeVisible();
+		await expect(
+			page.getByRole('link', { name: new RegExp(`Recipes by ${me.username}$`) })
+		).toBeVisible();
 		await page.keyboard.press('Escape');
 
-		// The cookie goes, admin's session stays: every worker shares it.
-		await switchTo(page, editor);
+		await signInAs(page, editor);
 		await page.goto(`/recipes/${recipe.slug}/edit`);
 		await page.getByRole('textbox', { name: 'Title', exact: true }).fill(`Colophon ${token} new`);
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -1126,11 +1134,14 @@ test(
 		await expect(colophon.getByText('Last edited by')).toBeVisible();
 		await expect(colophon.getByRole('button', { name: editor, exact: true })).toBeVisible();
 		// The author line survives the edit - it is not "last touched by".
-		await expect(colophon.getByRole('button', { name: 'admin', exact: true })).toBeVisible();
+		await expect(colophon.getByRole('button', { name: me.username, exact: true })).toBeVisible();
 	}
 );
 
-test('the initials on a card name their people without opening the recipe', async ({ page }) => {
+test('the initials on a card name their people without opening the recipe', async ({
+	page,
+	me
+}) => {
 	const token = uniqueToken();
 	const recipe = await createRecipe(page, { ...loadFixture(9), title: `Who was it ${token}` });
 
@@ -1142,9 +1153,11 @@ test('the initials on a card name their people without opening the recipe', asyn
 	// and it must resolve the letters rather than follow the card's link.
 	// The letters open the author's card, which names them and links to
 	// their recipes.
-	await page.getByRole('button', { name: /^Added by admin/ }).click();
-	await expect(page.getByText('@admin', { exact: false })).toBeVisible();
-	await expect(page.getByRole('link', { name: /Recipes by admin$/ })).toBeVisible();
+	await page.getByRole('button', { name: new RegExp(`^Added by ${me.username}`) }).click();
+	await expect(page.getByText(`@${me.username}`, { exact: false })).toBeVisible();
+	await expect(
+		page.getByRole('link', { name: new RegExp(`Recipes by ${me.username}$`) })
+	).toBeVisible();
 	await expect(page).toHaveURL(new RegExp(`\\?q=${token}$`));
 
 	// The card itself still navigates, so the popover has not swallowed it.
@@ -1156,22 +1169,21 @@ test('the initials on a card name their people without opening the recipe', asyn
 test(
 	'narrows the grid to one author and shows whose recipes they are',
 	{ tag: '@desktop-only' },
-	async ({ page }) => {
+	async ({ page, owner }) => {
 		const token = uniqueToken();
 		const writer = `kim${token}`.slice(0, 20);
-		await createUser(page, { username: writer, role: 'user' });
+		await createUser(owner, { username: writer });
 		await createRecipe(page, { ...loadFixture(7), title: `By admin ${token}` });
 
 		// The second recipe has to be written by the other person, so it is
 		// created in their own session rather than handed a different author.
-		// The cookie goes, admin's session stays: every worker shares it.
-		await switchTo(page, writer);
+		await signInAs(page, writer);
 		await createRecipe(page, { ...loadFixture(8), title: `By kim ${token}` });
 
 		await page.goto(`/?q=${token}`);
 		await expect(cards(page)).toHaveCount(2);
 
-		await page.getByRole('button', { name: 'Filters' }).click();
+		await page.getByRole('button', { name: 'Filters', exact: true }).click();
 		// Inside the panel: once set, the same name also stands on the page as
 		// an active-filter chip.
 		const panel = page.getByRole('dialog');
@@ -1196,19 +1208,20 @@ test(
 test(
 	"heads one author's recipes with a band of their own",
 	{ tag: '@desktop-only' },
-	async ({ page }) => {
+	async ({ page, me, owner }) => {
 		const token = uniqueToken();
 		const writer = `mia${token}`.slice(0, 20);
 		const name = `Mia ${token}`;
-		await createUser(page, { username: writer, role: 'user', displayName: name });
-		// The cookie goes, admin's session stays: every worker shares it.
-		await switchTo(page, writer);
+		await createUser(owner, { username: writer, displayName: name });
+		await signInAs(page, writer);
 		await createRecipe(page, { ...loadFixture(8), title: `Band ${token}` });
 
 		await page.goto(`/?author=${writer}`);
-		await expect(page.getByRole('heading', { level: 2, name: 'Your recipes' })).toBeVisible();
+		await expect(
+			page.getByRole('heading', { level: 2, name: 'Your recipes', exact: true })
+		).toBeVisible();
 
-		await switchTo(page);
+		await signInAs(page, me.username);
 		await page.setViewportSize({ width: 1280, height: 800 });
 		await page.goto(`/?author=${writer}`);
 		const band = page.getByRole('heading', { level: 2, name: `Recipes by ${name}` });
@@ -1247,7 +1260,7 @@ test(
 		await expect(page).not.toHaveURL(/author=/);
 		await expect(band).toHaveCount(0);
 		// The focus does not fall to <body> with the band, for a tap neither.
-		await expect(page.getByRole('button', { name: 'Filters' })).toBeFocused();
+		await expect(page.getByRole('button', { name: 'Filters', exact: true })).toBeFocused();
 	}
 );
 
@@ -1257,11 +1270,11 @@ test(
 test(
 	'heads an author without recipes with their band',
 	{ tag: '@desktop-only' },
-	async ({ page }) => {
+	async ({ page, owner }) => {
 		const token = uniqueToken();
 		const writer = `new${token}`.slice(0, 20);
 		const name = `Neu ${token}`;
-		await createUser(page, { username: writer, role: 'user', displayName: name });
+		await createUser(owner, { username: writer, displayName: name });
 
 		await page.setViewportSize({ width: 360, height: 780 });
 		await page.goto(`/?author=${writer}`);
@@ -1345,7 +1358,7 @@ test(
 		// two groups and only the author can say which one is meant. The row above
 		// the steps counts what is open; a save takes none of it, and the save
 		// button stays a plain "Save".
-		const banner = page.getByText('1 link suggested');
+		const banner = page.getByText('1 link suggested', { exact: true });
 		await expect(banner).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveText('Save');
 
@@ -1357,7 +1370,7 @@ test(
 		// Only the row's circle takes them all; its label is no button.
 		await banner.click();
 		await expect(marked).toHaveClass('ref-suggestion');
-		await page.getByRole('button', { name: 'Link all' }).click();
+		await page.getByRole('button', { name: 'Link all', exact: true }).click();
 		// Accepting runs no keystroke through the editor, so the underline only
 		// turns solid if the state change is pushed into ProseMirror. This is the
 		// assertion that holds that bridge in place.
@@ -1366,7 +1379,7 @@ test(
 		await expect(banner).toHaveCount(0);
 		await showLinks(page);
 		await expect(
-			page.getByRole('button', { name: 'Remove link “Saft · 400 ml · Grütze”' })
+			page.getByRole('button', { name: 'Remove link “Saft · 400 ml · Grütze”', exact: true })
 		).toBeVisible();
 
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -1422,7 +1435,7 @@ test(
 		});
 		await showLinks(page);
 		await expect(
-			page.getByRole('button', { name: 'Remove link “Zucker · 50 g · Vanillesoße”' })
+			page.getByRole('button', { name: 'Remove link “Zucker · 50 g · Vanillesoße”', exact: true })
 		).toBeVisible();
 
 		// The pick is one undo step: the word and its link go together, and come back together.
@@ -1434,7 +1447,7 @@ test(
 			useInnerText: true
 		});
 		await expect(
-			page.getByRole('button', { name: 'Remove link “Zucker · 50 g · Vanillesoße”' })
+			page.getByRole('button', { name: 'Remove link “Zucker · 50 g · Vanillesoße”', exact: true })
 		).toBeVisible();
 
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -1562,7 +1575,7 @@ test(
 		await expect(groupError).toHaveCount(0);
 
 		// The same name twice in one group is pointed out at both rows, and saves.
-		const hint = page.getByText('Duplicate – can’t be linked');
+		const hint = page.getByText('Duplicate – can’t be linked in a step', { exact: true });
 		await page.locator('input[id^="ingredient-name-"]').nth(1).fill('Zucker');
 		await expect(hint).toHaveCount(0);
 		await page.getByRole('textbox', { name: 'Title' }).click();
@@ -1624,10 +1637,11 @@ test('shows a link in a card at its word, and folds the list away', async ({ pag
 	await page.goto(`/recipes/${recipe.slug}/edit`);
 	// The underline is what shows the link; under the step there is only the
 	// count, folded.
-	const summary = page.getByRole('button', { name: '1 linked' });
+	const summary = page.getByRole('button', { name: '1 linked', exact: true });
 	await expect(summary).toHaveAttribute('aria-expanded', 'false');
 	const remove = page.getByRole('button', {
-		name: 'Remove link “Saft · 400 ml · Grütze”'
+		name: 'Remove link “Saft · 400 ml · Grütze”',
+		exact: true
 	});
 	await expect(remove).toHaveCount(0);
 
@@ -1654,7 +1668,7 @@ test('shows a link in a card at its word, and folds the list away', async ({ pag
 	}
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(page).toHaveURL(`/recipes/${recipe.slug}`);
-	await expect(page.getByText('Den Saft aufkochen.')).toBeVisible();
+	await expect(page.getByText('Den Saft aufkochen.', { exact: true })).toBeVisible();
 	await expect(page.getByText('(400 ml)', { exact: true })).toHaveCount(0);
 });
 
@@ -1695,13 +1709,15 @@ test('takes a proposal from the card at its word', async ({ page }) => {
 		await expect(again).toHaveCount(0);
 		await expect(step).toBeFocused();
 		await expect.poll(caretAt).toBe(9);
+		// Tiptap focuses the step again a frame later, with the caret it has by
+		// then: after a tap that would undo where the tap put it.
+		await frames(page);
 		// A caret in the word opens nothing on a phone: only a tap does. The
 		// caret has landed inside "Saft" (after "Den S") before the look.
 		await selectInStep(step, 'aft', 'caret');
 		await expect.poll(caretAt).toBe(6);
-		await frames(page);
 		await expect(page.getByRole('dialog')).toHaveCount(0);
-		await expect(page.getByRole('group', { name: 'Link for “Saft”' })).toHaveCount(0);
+		await expect(page.getByRole('group', { name: 'Link for “Saft”', exact: true })).toHaveCount(0);
 		// The step stays bright under the dim and takes a tap, which closes the
 		// sheet and writes where it landed.
 		const third = await openWordCard(page, step, 'Saft', 'aft', 'Link for “Saft”');
@@ -1723,7 +1739,7 @@ test('takes a proposal from the card at its word', async ({ page }) => {
 		await selectInStep(step, 'aft', 'caret');
 		await expect(again).toBeVisible();
 	}
-	await expect(page.getByRole('button', { name: '1 linked' })).toBeVisible();
+	await expect(page.getByRole('button', { name: '1 linked', exact: true })).toBeVisible();
 });
 
 test('offers every group of a name that occurs in two, guessing from the sentence', async ({
@@ -1763,8 +1779,10 @@ test('offers every group of a name that occurs in two, guessing from the sentenc
 
 	// Step 1's other ingredient comes from the sauce, so that is the guess and
 	// "Link all" would take it; step 2 gives nothing away and waits.
-	await expect(page.getByText('2 links suggested')).toBeVisible();
-	await expect(page.getByText('“Salz” in step 2 is waiting for your choice')).toBeVisible();
+	await expect(page.getByText('2 links suggested', { exact: true })).toBeVisible();
+	await expect(
+		page.getByText('“Salz” in step 2 is waiting for your choice', { exact: true })
+	).toBeVisible();
 
 	const card = await openWordCard(page, first, 'Salz', 'al', 'Link for “Salz”');
 	const options = card.getByRole('radio');
@@ -1787,7 +1805,7 @@ test('offers every group of a name that occurs in two, guessing from the sentenc
 	await expect(page).toHaveURL(`/recipes/${recipe.slug}`);
 	// Linked as chosen; the waiting word in step 2 stayed a plain word.
 	await expect(page.getByText('(1 TL)', { exact: true })).toHaveCount(1);
-	await expect(page.getByText('(1 Prise)', { exact: true })).toHaveCount(0);
+	await expect(page.getByText(/^\(1 Prise\)$/)).toHaveCount(0);
 });
 
 test('names ingredient and group in the choice, and explains a repeated word', async ({ page }) => {
@@ -1852,11 +1870,12 @@ test('names ingredient and group in the choice, and explains a repeated word', a
 			.setTextSelection(at + 1)
 			.run();
 	});
-	await expect(page.getByRole('group', { name: 'Link for “Quark”' })).toContainText(repeat);
+	await expect(page.getByRole('group', { name: 'Link for “Quark”', exact: true })).toContainText(
+		repeat
+	);
 	// "Link word" there would quietly re-link the first one, so it says so instead.
-	await page.getByRole('button', { name: 'Link word' }).click();
+	await page.getByRole('button', { name: 'Link word', exact: true }).click();
 	await expect(page.getByRole('status').filter({ hasText: repeat })).toHaveCount(1);
-	await frames(page);
 	await expect(page.getByRole('listbox', { name: 'Link ingredient' })).toHaveCount(0);
 });
 
@@ -1877,12 +1896,12 @@ test(
 
 		await page.goto(`/recipes/${recipe.slug}/edit`);
 		// Nothing in the sentence points at a group: the line counts it as waiting.
-		const summary = page.getByRole('button', { name: '1 waiting' });
+		const summary = page.getByRole('button', { name: '1 waiting', exact: true });
 		await expect(summary).toBeVisible();
 		await summary.click();
 
 		// The word once, then each group with its own "Accept"; nothing to dismiss.
-		const list = page.getByRole('list', { name: 'Linked ingredients' });
+		const list = page.getByRole('list', { name: 'Linked ingredients', exact: true });
 		await expect(list.getByRole('button', { name: /^Dismiss/ })).toHaveCount(0);
 		await expect(list.getByRole('button', { name: /^Accept/ })).toHaveCount(2);
 
@@ -1917,7 +1936,10 @@ test(
 
 		await page.goto(`/recipes/${recipe.slug}/edit`);
 		const step = page.getByRole('textbox', { name: 'Step 1', exact: true });
-		const chip = page.getByRole('button', { name: 'Remove link “Saft · 400 ml · Grütze”' });
+		const chip = page.getByRole('button', {
+			name: 'Remove link “Saft · 400 ml · Grütze”',
+			exact: true
+		});
 		await showLinks(page);
 		await expect(chip).toBeVisible();
 
@@ -2012,7 +2034,7 @@ test(
 		// Replacing the word ends its link; the save sends none.
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(page).toHaveURL(`/recipes/${recipe.slug}`);
-		await expect(page.getByText('Den Sud aufkochen.')).toBeVisible();
+		await expect(page.getByText('Den Sud aufkochen.', { exact: true })).toBeVisible();
 		await expect(page.getByText('(400 ml)', { exact: true })).toHaveCount(0);
 	}
 );
@@ -2045,16 +2067,16 @@ test(
 		await expect(marked).toHaveClass('ref-confirmed');
 		await showLinks(page);
 		await expect(
-			page.getByRole('button', { name: 'Remove link “Traubensaft · 400 ml · Grütze”' })
+			page.getByRole('button', { name: 'Remove link “Traubensaft · 400 ml · Grütze”', exact: true })
 		).toBeVisible();
 
 		// Deleting it is: there is no row left to read a name off, and the API
 		// would answer the next save with a 422. The editor has to say so before
 		// the save, and must not quietly drop the link instead.
-		await page.getByRole('button', { name: 'Remove ingredient' }).first().click();
+		await page.getByRole('button', { name: 'Remove ingredient', exact: true }).first().click();
 
 		await expect(marked).toHaveClass('ref-broken');
-		await expect(page.getByText('Ingredient missing')).toBeVisible();
+		await expect(page.getByText('Saft: Ingredient missing', { exact: true })).toBeVisible();
 
 		// And the save is refused rather than guessing. The names the link
 		// remembers describe a row that is gone; sending them could resolve it onto
@@ -2062,7 +2084,9 @@ test(
 		// work away without a word. So the step says what is wrong and the author
 		// decides.
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
-		await expect(page.getByText('This link points at a deleted ingredient')).toBeVisible();
+		await expect(
+			page.getByText('This link points at a deleted ingredient', { exact: true })
+		).toBeVisible();
 		await expect(page).toHaveURL(`/recipes/${recipe.slug}/edit`);
 	}
 );
@@ -2108,7 +2132,7 @@ test(
 		await expect(marked).toHaveClass('ref-confirmed');
 		await showLinks(page);
 		await expect(
-			page.getByRole('button', { name: 'Remove link “Saft · 400 ml · Grütze”' })
+			page.getByRole('button', { name: 'Remove link “Saft · 400 ml · Grütze”', exact: true })
 		).toBeVisible();
 
 		// The save has to go through - it used to come back a 422 saying the
@@ -2124,7 +2148,7 @@ test(
 		await expect(page.locator('[data-ref-word="Saft"]')).toHaveClass('ref-confirmed');
 		await showLinks(page);
 		await expect(
-			page.getByRole('button', { name: 'Remove link “Saft · 400 ml · Grütze”' })
+			page.getByRole('button', { name: 'Remove link “Saft · 400 ml · Grütze”', exact: true })
 		).toBeVisible();
 	}
 );
@@ -2152,10 +2176,12 @@ test(
 		// where a click lands in the field differs between the two projects.
 		await selectWord(step, 'eit');
 
-		await page.getByRole('button', { name: 'Link word' }).click();
+		await page.getByRole('button', { name: 'Link word', exact: true }).click();
 		// The popup names the word it will link, so a selection that grew further
 		// than the author meant is visible before anything happens.
-		await expect(page.getByText('Ingredient for “Flüssigkeit”').first()).toBeVisible();
+		await expect(
+			page.getByText('Ingredient for “Flüssigkeit”', { exact: true }).first()
+		).toBeVisible();
 
 		// The query field has the focus, so the whole link is one typed word and
 		// Enter - no pointer needed past opening it.
@@ -2166,7 +2192,7 @@ test(
 
 		await showLinks(page);
 		await expect(
-			page.getByRole('button', { name: 'Remove link “Saft · 400 ml · Grütze”' })
+			page.getByRole('button', { name: 'Remove link “Saft · 400 ml · Grütze”', exact: true })
 		).toBeVisible();
 		// The word is underlined as a confirmed link although the text says
 		// something else entirely, and the step's text is untouched.
@@ -2204,8 +2230,8 @@ test('keeps both step editors and their links after a drag', async ({ page }) =>
 	});
 
 	await page.goto(`/recipes/${recipe.slug}/edit`);
-	const first = page.getByRole('listitem', { name: 'Step 1' });
-	const second = page.getByRole('listitem', { name: 'Step 2' });
+	const first = page.getByRole('listitem', { name: 'Step 1', exact: true });
+	const second = page.getByRole('listitem', { name: 'Step 2', exact: true });
 	await expect(first.getByRole('textbox')).toHaveText('Saft aufkochen.');
 	await expect(second.getByRole('textbox')).toHaveText('Zucker einrühren.');
 
@@ -2267,10 +2293,10 @@ test(
 		const errors: string[] = [];
 		page.on('pageerror', (error) => errors.push(error.message));
 
-		await openNewRecipe(page);
+		await page.goto('/recipes/new');
 		await page.getByRole('textbox', { name: 'Ingredient', exact: true }).fill('Lemon');
 
-		const ingredients = page.getByRole('list', { name: 'Ingredients' });
+		const ingredients = page.getByRole('list', { name: 'Ingredients', exact: true });
 		const steps = page.getByRole('list', { name: 'Steps', exact: true });
 		const alert = page.locator('#dnd-action-aria-alert');
 
@@ -2285,7 +2311,7 @@ test(
 		await expect(steps).toHaveAttribute('tabindex', '-1');
 		await page.keyboard.press('Escape');
 
-		await page.getByRole('button', { name: 'Add group' }).click();
+		await page.getByRole('button', { name: 'Add group', exact: true }).click();
 		await ingredients.getByRole('button', { name: 'Move ingredient' }).first().focus();
 		await page.keyboard.press('Enter');
 		await expect(alert).toContainText('or Tab to switch to another list');
@@ -2320,7 +2346,7 @@ test(
 		});
 		await page.goto(`/recipes/${recipe.slug}/edit`);
 
-		const head = page.getByRole('button', { name: 'Basics, open contents' });
+		const head = page.getByRole('button', { name: 'Basics, open contents', exact: true });
 		await expect(head).toBeVisible();
 		await head.click();
 
@@ -2337,7 +2363,7 @@ test(
 
 		await sheet.getByRole('button', { name: /^Steps/ }).click();
 		await expect(sheet).toBeHidden();
-		const steps = page.getByRole('button', { name: 'Steps, open contents' });
+		const steps = page.getByRole('button', { name: 'Steps, open contents', exact: true });
 		await expect(steps).toBeVisible();
 		// The heading the jump went to is not under the running head.
 		const heading = page.getByRole('heading', { name: 'Steps', exact: true });
@@ -2347,17 +2373,16 @@ test(
 				return (await heading.boundingBox())!.y - (head.y + head.height);
 			})
 			.toBeGreaterThanOrEqual(0);
-		// The head still names the picked section a frame after the jump has
-		// ended at the foot of the page. A late observer report after the end
-		// is section-spy.test.ts's.
-		await frames(page);
+		// The head still names the picked section once the jump has ended at the
+		// foot of the page. A late observer report after the end is
+		// section-spy.test.ts's.
 		await expect(steps).toBeVisible();
 		// The reader scrolling again hands the head back to the scroll position:
 		// it lets go of the jump's section. Which one it then names depends on
 		// how tall the sections above are, so the test does not pin it.
 		await page.mouse.wheel(0, -400);
 		await expect(steps).toBeHidden();
-		await expect(page.getByRole('button', { name: /, open contents$/ })).toBeVisible();
+		await expect(page.getByRole('button', { name: /^.+, open contents$/ })).toBeVisible();
 	}
 );
 
@@ -2366,7 +2391,7 @@ test(
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
 		await page.setViewportSize({ width: 360, height: 780 });
-		await openNewRecipe(page);
+		await page.goto('/recipes/new');
 
 		const unit = page.getByRole('combobox', { name: 'Unit', exact: true });
 		const list = page.getByRole('listbox', { name: 'Unit suggestions' });
@@ -2411,7 +2436,7 @@ test(
 		await expect(unit).toHaveValue('g');
 
 		// The chevron opens it too, and the keys walk it from the field.
-		await page.getByRole('button', { name: 'Show units' }).click();
+		await page.getByRole('button', { name: 'Show units', exact: true }).click();
 		await expect(list.getByRole('option')).toHaveText(everyUnit);
 		await unit.press('ArrowDown');
 		await unit.press('Enter');
@@ -2432,8 +2457,8 @@ test(
 	'Enter walks an ingredient row before it adds the next',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		await openNewRecipe(page);
-		const ingredients = page.getByRole('list', { name: 'Ingredients' });
+		await page.goto('/recipes/new');
+		const ingredients = page.getByRole('list', { name: 'Ingredients', exact: true });
 		const names = ingredients.getByRole('textbox', { name: 'Ingredient', exact: true });
 		await expect(names).toHaveCount(1);
 
@@ -2461,20 +2486,18 @@ test(
 	'leaves the unit list shut when a scroll starts on the chevron',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		await openNewRecipe(page);
+		await page.goto('/recipes/new');
 
 		const unit = page.getByRole('combobox', { name: 'Unit', exact: true });
 		const list = page.getByRole('listbox', { name: 'Unit suggestions' });
-		const chevron = page.getByRole('button', { name: 'Show units' });
+		const chevron = page.getByRole('button', { name: 'Show units', exact: true });
 
 		// A finger that lands on the chevron and drags is a scroll: the browser
 		// takes it over and cancels the pointer, and no click follows.
 		const touch = { pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true };
 		await chevron.dispatchEvent('pointerdown', touch);
 		await chevron.dispatchEvent('pointercancel', touch);
-		// No click follows, so no state change to wait for: a frame for the
-		// handlers, then one look.
-		await frames(page);
+		// Had either opened it, the tap below would close it.
 		await expect(list).toBeHidden();
 		await expect(unit).not.toBeFocused();
 
@@ -2495,7 +2518,7 @@ test(
 		// surfaces, so the popover tokens have to carry it: a list in the fields'
 		// own color and border melts into the rows below it.
 		await page.emulateMedia({ colorScheme: 'dark' });
-		await openNewRecipe(page);
+		await page.goto('/recipes/new');
 
 		const unit = page.getByRole('combobox', { name: 'Unit', exact: true });
 		await unit.click();
@@ -2610,10 +2633,12 @@ test("shows the panel's filters as chips", { tag: '@desktop-only' }, async ({ pa
 	await page.setViewportSize({ width: 1024, height: 800 });
 	await page.goto('/?maxMinutes=30&favorites=true');
 
-	await page.getByRole('button', { name: 'Remove filter Favorites' }).click();
+	await page.getByRole('button', { name: 'Remove filter Favorites', exact: true }).click();
 	await expect(page).not.toHaveURL(/favorites=/);
 	await expect(page).toHaveURL(/maxMinutes=30/);
-	await expect(page.getByRole('button', { name: 'Remove filter Favorites' })).toHaveCount(0);
+	await expect(
+		page.getByRole('button', { name: 'Remove filter Favorites', exact: true })
+	).toHaveCount(0);
 
 	await page.getByRole('button', { name: /^up to 30/ }).click();
 	await expect(page.getByRole('dialog')).toBeVisible();
@@ -2649,25 +2674,22 @@ test(
 		const more = page.getByRole('button', { name: /^\+\d+ more/ });
 
 		await page.goto('/?maxMinutes=180');
-		await expect(page.getByRole('button', { name: 'Remove filter up to 3 hr' })).toBeVisible();
-		await frames(page, 2);
+		await expect(
+			page.getByRole('button', { name: 'Remove filter up to 3 hr', exact: true })
+		).toBeVisible();
+		await expect.poll(async () => (await shownChips(page)).hidden).toBe(0);
 		await expect(more).toHaveCount(0);
 
 		// No author: on a phone their band, not a chip, says who (see the band's test).
 		const tags = [0, 1, 2, 3].map(longTag);
 		await page.goto(`/?maxMinutes=90&favorites=true&tags=${tags.join(',')}`);
 		await expect(more).toHaveAttribute('aria-expanded', 'false');
-		const folded = await shownChips(page);
-		expect(folded.tops).toBeLessThanOrEqual(2);
-		const label = await more.textContent();
-
+		await expect.poll(async () => (await shownChips(page)).tops).toBeLessThanOrEqual(2);
+		// Opening and folding them is search-plate.test.ts's.
 		await more.click();
-		await expect.poll(async () => (await shownChips(page)).hidden).toBe(0);
 		for (const tag of tags) {
 			await expect(page.getByRole('button', { name: `Remove filter ${tag}` })).toBeVisible();
 		}
-		await page.getByRole('button', { name: /^Less/ }).click();
-		await expect(more).toHaveText(label!.trim());
 	}
 );
 
@@ -2679,7 +2701,7 @@ test('clears every filter from the unfolded row', { tag: '@desktop-only' }, asyn
 	const tags = [0, 1, 2, 3].map(longTag).join(',');
 	await page.goto(`/?q=zz&maxMinutes=90&favorites=true&tags=${tags}&sort=title`);
 	await page.getByRole('button', { name: /^\+\d+ more/ }).click();
-	await page.getByRole('button', { name: 'Clear filters and tags' }).click();
+	await page.getByRole('button', { name: 'Clear filters and tags', exact: true }).click();
 	await expect(page).not.toHaveURL(/maxMinutes=|favorites=|tags=/);
 	await expect(page).toHaveURL(/sort=title/);
 	await expect(page).toHaveURL(/q=zz/);
@@ -2692,26 +2714,28 @@ test('tags alone rest on two lines too', { tag: '@desktop-only' }, async ({ page
 	const tags = [0, 1, 2, 3, 4, 5].map(longTag);
 	await page.goto(`/?tags=${tags.join(',')}`);
 	const more = page.getByRole('button', { name: /^\+\d+ more/ });
-	await expect(more).toBeVisible();
-	const { hidden, right } = await shownChips(page);
-	expect(hidden).toBeGreaterThan(0);
-	await expect(more).toHaveText(`+${hidden} more`);
-	const edge = (await plate(page).boundingBox())!;
-	expect(right).toBeLessThanOrEqual(edge.x + edge.width);
+	await expect
+		.poll(async () => (await more.innerText()) === `+${(await shownChips(page)).hidden} more`)
+		.toBe(true);
+	await expect
+		.poll(async () => {
+			const { hidden, right } = await shownChips(page);
+			const edge = (await plate(page).boundingBox())!;
+			return hidden > 0 && right <= edge.x + edge.width;
+		})
+		.toBe(true);
 });
 
 // On desktop the panel's filters open the tag row in a tray of their own;
 // unfolded, the tags wrap under it rather than standing in a column beside it.
 test('wraps the unfolded tag row under the filters', { tag: '@desktop-only' }, async ({ page }) => {
 	await page.setViewportSize({ width: 1024, height: 800 });
-	await page.route(
-		(url) => url.pathname === '/api/v1/tags',
-		(route) =>
-			route.fulfill({
-				json: {
-					items: Array.from({ length: 16 }, (_, i) => ({ name: `wrap-tag-${i}`, count: 9 }))
-				}
-			})
+	await page.route(/\/api\/v1\/tags(\?|$)/, (route) =>
+		route.fulfill({
+			json: {
+				items: Array.from({ length: 16 }, (_, i) => ({ name: `wrap-tag-${i}`, count: 9 }))
+			}
+		})
 	);
 	await page.goto('/?maxMinutes=180');
 	await page.getByRole('button', { name: /^\+\d+ more/ }).click();
@@ -2744,7 +2768,7 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.goto('/?maxMinutes=30&favorites=true');
-		const remove = page.getByRole('button', { name: 'Remove filter Favorites' });
+		const remove = page.getByRole('button', { name: 'Remove filter Favorites', exact: true });
 		await remove.focus();
 		await page.keyboard.press('Enter');
 		await expect(page).not.toHaveURL(/favorites=/);
@@ -2769,7 +2793,7 @@ test(
 			`/?maxMinutes=90&favorites=true&tags=${[0, 1, 2, 3].map(longTag).join(',')}&sort=title`
 		);
 		await toggle.click();
-		await page.getByRole('button', { name: 'Clear filters and tags' }).focus();
+		await page.getByRole('button', { name: 'Clear filters and tags', exact: true }).focus();
 		await page.keyboard.press('Enter');
 		await expect(page.getByRole('button', { name: 'A–Z', exact: true })).toBeFocused();
 	}
@@ -2821,14 +2845,13 @@ test(
 		await expect.poll(() => plain.length).toBe(1);
 		await search(page, 'some');
 		// The desktop row's own list follows the text: once it has answered the
-		// last term, the typing is handled, and a frame later nothing else asked.
+		// last term, the typing is handled, and nothing else asked.
 		const handled = page.waitForResponse((response) => {
 			const url = new URL(response.url());
 			return url.pathname === '/api/v1/tags' && url.searchParams.get('q') === 'something else';
 		});
 		await search(page, 'something else');
 		await handled;
-		await frames(page);
 		expect(plain).toHaveLength(1);
 		await page.goto('/?maxMinutes=30');
 		await expect.poll(() => plain.length).toBe(2);
@@ -2866,27 +2889,27 @@ test('counts the desktop row under the search text', { tag: '@desktop-only' }, a
 test('remembers the chosen order', async ({ page, isMobile }) => {
 	await page.goto('/');
 	if (isMobile) {
-		await page.getByRole('button', { name: 'Filters' }).click();
+		await page.getByRole('button', { name: 'Filters', exact: true }).click();
 	}
-	await page.getByRole('button', { name: 'Sort by' }).click();
-	await page.getByRole('option', { name: 'A–Z' }).click();
+	await page.getByRole('button', { name: /^Sort by/ }).click();
+	await page.getByRole('option', { name: 'A–Z', exact: true }).click();
 	await expect(page).toHaveURL(/sort=title/);
 
 	await page.goto('/');
 	await expect(page).toHaveURL(/sort=title/);
 
 	if (isMobile) {
-		await page.getByRole('button', { name: 'Back to “Newest first”' }).click();
+		await page.getByRole('button', { name: 'Back to “Newest first”', exact: true }).click();
 	} else {
-		await page.getByRole('button', { name: 'Sort by' }).click();
-		await page.getByRole('option', { name: 'Newest first' }).click();
+		await page.getByRole('button', { name: /^Sort by/ }).click();
+		await page.getByRole('option', { name: 'Newest first', exact: true }).click();
 	}
 	await expect(page).not.toHaveURL(/sort=/);
 	await page.goto('/');
 	// The order the page opened with, before the address is read: a still
 	// remembered order would show here and reach the address.
 	if (isMobile) {
-		await page.getByRole('button', { name: 'Filters' }).click();
+		await page.getByRole('button', { name: 'Filters', exact: true }).click();
 	}
 	await expect(page.getByRole('button', { name: /^Sort by/ })).toHaveAccessibleName(
 		'Sort by: Newest first'
@@ -2918,7 +2941,7 @@ test(
 		await page.goto('/');
 		await page.evaluate(() => localStorage.setItem('rezepte-sort', 'title'));
 		await page.goto('/?sort=tasty');
-		await page.getByRole('button', { name: 'Back to “Newest first”' }).click();
+		await page.getByRole('button', { name: 'Back to “Newest first”', exact: true }).click();
 		await expect(page).not.toHaveURL(/sort=/);
 		await page.goto('/');
 		await expect(page).toHaveURL(/sort=title/);
@@ -2936,7 +2959,6 @@ test('shows a changed order as a chip wherever the sort label is folded away', a
 		await expect(page.getByRole('button', { name: /^Sort by/ })).toHaveAccessibleName(
 			'Sort by: Tastiest'
 		);
-		await frames(page);
 		await expect(chip).toHaveCount(0);
 		return;
 	}
@@ -2944,7 +2966,7 @@ test('shows a changed order as a chip wherever the sort label is folded away', a
 	await chip.click();
 	await expect(page.getByRole('dialog')).toBeVisible();
 	await page.keyboard.press('Escape');
-	await page.getByRole('button', { name: 'Back to “Newest first”' }).click();
+	await page.getByRole('button', { name: 'Back to “Newest first”', exact: true }).click();
 	await expect(page).not.toHaveURL(/sort=/);
 	await expect(chip).toHaveCount(0);
 });
@@ -2957,19 +2979,25 @@ test(
 	async ({ page }) => {
 		// No author section: the shared database collects people, and the panel's
 		// height must not depend on how many other tests made.
-		await page.route(
-			(url) => url.pathname === '/api/v1/authors',
-			(route) => route.fulfill({ json: { items: [] } })
-		);
+		await page.route(/\/api\/v1\/authors(\?|$)/, (route) => route.fulfill({ json: { items: [] } }));
 		await page.setViewportSize({ width: 360, height: 900 });
 		await page.goto('/');
 		await page.getByRole('button', { name: 'Filters', exact: true }).click();
 		const bar = page.getByRole('dialog').locator('[data-scrollbar]');
-		// Everything fits: nothing to scroll, no bar. The bar follows the
-		// sheet's measure, so it is looked for a frame after the sheet shows.
+		// Everything fits: nothing to scroll, no bar. Read together, as the bar
+		// follows the sheet's measure.
 		await expect(page.getByRole('dialog')).toBeVisible();
-		await frames(page);
-		await expect(bar).toHaveCount(0);
+		await expect
+			.poll(() =>
+				page.getByRole('dialog').evaluate((sheet) => {
+					const list = sheet.querySelector('.overflow-y-auto')!;
+					return {
+						hidden: Math.max(0, list.scrollHeight - list.clientHeight - 1),
+						bars: sheet.querySelectorAll('[data-scrollbar]').length
+					};
+				})
+			)
+			.toEqual({ hidden: 0, bars: 0 });
 
 		// The sheet grows to most of the screen, so at 360x480 it still holds
 		// everything; 400 tall leaves the list some 80 px short.
@@ -3025,14 +3053,17 @@ test(
 		await page.goto(`/recipes/${recipe.slug}/edit`);
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(
-			page.getByText('A link, time or photo in this step no longer matches its text')
+			page.getByText('A link, time or photo in this step no longer matches its text', {
+				exact: true
+			})
 		).toBeVisible();
-		await expect(page.getByText('does not occur')).toHaveCount(0);
-		await expect(page.getByText('validation failed')).toHaveCount(0);
+		await expect(page.locator('body')).not.toContainText('does not occur');
+		await expect(page.locator('body')).not.toContainText('validation failed');
 	}
 );
 
 test('a new save takes the error of the one before', { tag: '@desktop-only' }, async ({ page }) => {
+	await holdToasts(page);
 	const recipe = await createRecipe(page, {
 		...loadFixture(0),
 		title: `Zweimal ${uniqueToken()}`
@@ -3053,7 +3084,7 @@ test('a new save takes the error of the one before', { tag: '@desktop-only' }, a
 		'Your changes are still here. Check your connection, then try again.'
 	);
 	await save.click();
-	await expect(page.getByRole('button', { name: 'Saving' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Saving…', exact: true })).toBeVisible();
 	await expectNoToast(page, 'The recipe could not be saved.');
 	release();
 	await expect(page).toHaveURL(`/recipes/${recipe.slug}`);
@@ -3089,15 +3120,20 @@ test('removing a link clears the refusal it drew', { tag: '@desktop-only' }, asy
 
 	await page.goto(`/recipes/${recipe.slug}/edit`);
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
-	const refusal = page.getByText('A link, time or photo in this step no longer matches its text');
+	const refusal = page.getByText('A link, time or photo in this step no longer matches its text', {
+		exact: true
+	});
 	await expect(refusal).toBeVisible();
-	await page.getByRole('button', { name: '1 linked' }).click();
-	await page.getByRole('button', { name: 'Remove link “Saft · 400 ml · Grütze”' }).click();
+	await page.getByRole('button', { name: '1 linked', exact: true }).click();
+	await page
+		.getByRole('button', { name: 'Remove link “Saft · 400 ml · Grütze”', exact: true })
+		.click();
 	await expect(refusal).toHaveCount(0);
 });
 
 test('the recipe page names its author under the title and opens their card', async ({
 	page,
+	me,
 	isMobile
 }) => {
 	const recipe = await createRecipe(page, {
@@ -3107,14 +3143,18 @@ test('the recipe page names its author under the title and opens their card', as
 	});
 	await page.goto(`/recipes/${recipe.slug}`);
 	// The byline opens the title block's text: under the title, above the description.
-	const byline = page.getByRole('main').getByRole('button', { name: 'by admin', exact: true });
+	const byline = page
+		.getByRole('main')
+		.getByRole('button', { name: `by ${me.username}`, exact: true });
 	await expect(byline).toBeVisible();
 	// Polled: a late font moves all three.
 	await expect
 		.poll(
 			async () => {
 				const title = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
-				const note = (await page.getByText('A note under the title.').boundingBox())!;
+				const note = (await page
+					.getByText('A note under the title.', { exact: true })
+					.boundingBox())!;
 				const name = (await byline.boundingBox())!;
 				return name.y > title.y + title.height - 1 && name.y + name.height <= note.y;
 			},
@@ -3122,7 +3162,9 @@ test('the recipe page names its author under the title and opens their card', as
 		)
 		.toBe(true);
 	await byline.click();
-	await expect(page.getByRole('link', { name: /Recipes by admin/ })).toBeVisible();
+	await expect(
+		page.getByRole('link', { name: new RegExp(`Recipes by ${me.username}`) })
+	).toBeVisible();
 	// Over the page the desktop card is cut out of the ground (a 4px rim) and
 	// lifted, so a card beneath never runs into it, in either theme. A phone
 	// opens a sheet instead.
@@ -3133,11 +3175,11 @@ test('the recipe page names its author under the title and opens their card', as
 test(
 	'a one-word name of full length stays on a 360px phone in the byline',
 	{ tag: '@desktop-only' },
-	async ({ page }) => {
+	async ({ page, owner }) => {
 		const username = `lw${uniqueToken()}`.slice(0, 20);
 		const displayName = 'Donaudampfschifffahrtsgesellschaftskapitänswitwenrentenkasse';
-		await createUser(page, { username, role: 'user', displayName });
-		await login(page, username);
+		await createUser(owner, { username, displayName });
+		await signInAs(page, username);
 		const recipe = await createRecipe(page, { ...loadFixture(0), title: `Long ${uniqueToken()}` });
 		await page.setViewportSize({ width: 360, height: 780 });
 		await page.goto(`/recipes/${recipe.slug}`);
@@ -3159,12 +3201,11 @@ test(
 test(
 	'at 320 every section name fits the phone bar, in German too',
 	{ tag: '@mobile-only' },
-	async ({ page }) => {
+	async ({ page, owner }) => {
 		// The sheet says "Bearbeitungsrechte", the bar its short name.
 		const username = `bar${uniqueToken()}`.slice(0, 20);
-		await createUser(page, { username, role: 'user', locale: 'de' });
-		await page.context().clearCookies();
-		await login(page, username);
+		await createUser(owner, { username, locale: 'de' });
+		await signInAs(page, username);
 		await page.setViewportSize({ width: 320, height: 780 });
 		await page.goto('/recipes/new');
 		const bar = page.locator('[data-editor-bar]');
