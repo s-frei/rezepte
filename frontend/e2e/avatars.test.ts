@@ -257,6 +257,30 @@ test('opens the author card from a recipe card and filters by author', async ({ 
 	await expect(link).toBeHidden();
 });
 
+test('a long name ends inside the author card', async ({ page }) => {
+	const token = uniqueToken();
+	const displayName = `Maximiliane von Hohenlohe-Langenburg ${token}`;
+	const saved = await page.request.patch('/api/v1/auth/me/profile', { data: { displayName } });
+	expect(saved.ok(), `PATCH /api/v1/auth/me/profile: ${saved.status()}`).toBe(true);
+	const recipe = await createRecipe(page, { ...loadFixture(0), title: `Card ${token}` });
+	await page.goto('/');
+	await search(page, token);
+	await page
+		.getByRole('article', { name: recipe.title })
+		.getByRole('button', { name: /Added by/ })
+		.click();
+	const link = page.getByRole('link', { name: `Recipes by ${displayName}` });
+	await expect(link).toBeVisible();
+	// How far the link reaches past the text column that holds it.
+	await expect
+		.poll(() =>
+			link.evaluate(
+				(a) => a.getBoundingClientRect().right - a.parentElement!.getBoundingClientRect().right
+			)
+		)
+		.toBeLessThanOrEqual(0.5);
+});
+
 test('a picture fills its whole circle', async ({ page }) => {
 	const avatarId = await setOwnAvatarViaApi(page, tinyPng([30, 140, 90]));
 

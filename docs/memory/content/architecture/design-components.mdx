@@ -32,7 +32,7 @@ This page owns the shared components that are not controls, dialogs or fields: s
 
 **`PersonRibbon` is a slim pill in a person's pair** with their mark on its left edge and a sentence with their name in bold (`text` gets the name and returns the translated sentence). Inside a control it needs `min-w-0 max-w-full`, or a long one-word name runs past a 360px screen; the hover tint goes on the pill's own `class`.
 
-**`PersonCard` is one person opened through `PersonPeek`**: a `Popover` on a wide screen (on hover too, unless `hover={false}`), a `BottomSheet` below `md`. It inherits its surface's text color, so it reads on `inverse`, `surface` and a sheet; `colored` makes it its own block in the person's pair, and its popover then has no panel color of its own and is `lifted`.
+**`PersonCard` is one person opened through `PersonPeek`**: a `Popover` on a wide screen (on hover too, unless `hover={false}`), a `BottomSheet` below `md`. It inherits its surface's text color, so it reads on `inverse`, `surface` and a sheet; `colored` makes it its own block in the person's pair, and its popover then has no panel color of its own and is `lifted`. Its recipes link ends in "…" for a long name, which the heading above has whole.
 
 **`AuthorInitials`, a card's author circles, opens the person anchored to the card**: the author's colored card, or with an editor both on `inverse`, since on `surface` the pair dissolved into the card. Roles and counts come from one cache, `frontend/src/lib/user/people.svelte.ts`, refreshed only by a reload. `RecipeColophon` and `SourceCredit` write "Added by …" and "Adapted from" as sentences translated whole and split at placeholders, so each language keeps its order.
 
@@ -61,6 +61,8 @@ This page owns the shared components that are not controls, dialogs or fields: s
 ## Toast and small parts
 
 **The toast is svelte-sonner in `frontend/src/routes/+layout.svelte`**, `bg-inverse` with `rounded-toast`. Sonner's styles are unlayered and beat the utilities, so its classes carry Tailwind's `!`. Below `md` they stack above the phone's nav (`offset`, and `mobileOffset` below Sonner's own breakpoint) by an offset in rem and the safe area, so a larger root font keeps them clear. The action, an outlined pill in `text-inverse-foreground`, has a hit area of 44px and goes under a text too long for one line beside it. `undoable` (`#lib/ui/undo.ts`) gives every toast with Undo its 8 seconds. While a dialog or sheet is open they go to the top ([Toasts over a dialog](/architecture/design-dialogs-and-sheets#toasts-over-a-dialog)).
+
+**A dialog that makes way for another says its news in that one, never in a toast**, which would lie on the title of a phone's tall sheet (`CreateTokenDialog`).
 
 **`ServingsStepper`'s bound buttons stay enabled and announce `aria-disabled`**, since a truly disabled button drops keyboard focus the moment it is pressed at the bound. **`SaveBar` is a `SaveButton` over Cancel**; the dirty dot's wrapper is always rendered, so nothing moves Save. The drag handle is Lucide `grip-vertical` in `text-handle`.
 

@@ -92,11 +92,15 @@
 				<Button
 					variant="text"
 					size="sm"
+					class="max-w-full"
 					href="{resolve('/')}?author={encodeURIComponent(person.username)}"
 					onclick={onnavigate}
 				>
 					{count === 1 ? m.person_card_recipes_one() : m.person_card_recipes({ count })}
-					&ensp;→&ensp;{m.person_card_recipes_by({ name: person.displayName })}
+					<!-- A long name ends in "…" here; the card's heading has it whole. -->
+					<span class="min-w-0 truncate"
+						>→&ensp;{m.person_card_recipes_by({ name: person.displayName })}</span
+					>
 				</Button>
 			{/if}
 		</div>
