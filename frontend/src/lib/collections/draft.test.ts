@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Collection, CollectionRecipe } from '#lib/api/collections.js';
 import {
 	draftOf,
@@ -78,6 +78,20 @@ describe('withTakenOut', () => {
 	});
 	it('follows the row before it when that was moved', () => {
 		expect(withTakenOut(['a', 'b', 'c'], ['c', 'a'])).toEqual(['c', 'a', 'b']);
+	});
+	it('searches the list only for the rows it puts back', () => {
+		const order = Array.from({ length: 200 }, (_, i) => `r${i}`);
+		const includes = vi.spyOn(Array.prototype, 'includes');
+		const indexOf = vi.spyOn(Array.prototype, 'indexOf');
+		const back = withTakenOut(
+			order,
+			order.filter((id) => id !== 'r7' && id !== 'r150')
+		);
+		const searches = includes.mock.calls.length + indexOf.mock.calls.length;
+		includes.mockRestore();
+		indexOf.mockRestore();
+		expect(back).toEqual(order);
+		expect(searches).toBe(2);
 	});
 	it('starts the list when nothing stood before it', () => {
 		expect(withTakenOut(['a', 'b'], ['b'])).toEqual(['a', 'b']);

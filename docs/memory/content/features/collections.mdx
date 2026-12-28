@@ -23,11 +23,11 @@ A collection is a hand-kept, ordered list of recipes with a title, a description
 
 ### Members and order
 
-**A save rewrites the members as `0..n-1`; anything else may leave gaps.** `Update` deletes every row and inserts the kept ids, after dropping repeats (the first stays) and ids no recipe has, so a recipe deleted while the editor is open never blocks a save; the [MCP tools](/features/mcp) refuse such ids first. A deleted recipe leaves a gap by cascade, and the one-recipe add writes `MAX(position) + 1` unless it names a place ([One recipe at a time](#one-recipe-at-a-time)). Every read orders by `position, recipe_id`. A save keeping more than `MaxRecipes` (500) is `ErrFull` in the service, since not every caller passes huma's `maxItems`.
+**A save rewrites the members as `0..n-1`; anything else may leave gaps.** `Update` deletes every row, and `InsertCollectionRecipes` inserts the kept ids in one statement. It drops repeats (the first stays) and ids no recipe has, so a recipe deleted while the editor is open never blocks a save; the [MCP tools](/features/mcp) refuse such ids first. A deleted recipe leaves a gap by cascade, and the one-recipe add writes `MAX(position) + 1` unless it names a place ([One recipe at a time](#one-recipe-at-a-time)). Every read orders by `position, recipe_id`. A save keeping more than `MaxRecipes` (500) is `ErrFull` in the service, since not every caller passes huma's `maxItems`.
 
 #### One recipe at a time
 
-**The one-recipe `PUT` takes an optional `?position=`**, the 0-based index in the collection's `recipes`, so an Undo can put a recipe back where it stood. Absent or past the last, the recipe goes to the end; in the middle, `moveLast` rewrites the members as a save does. The default is `500`, an index no member can have. The MCP tool always appends.
+**The one-recipe `PUT` takes an optional `?position=`**, the 0-based index in the collection's `recipes`, so an Undo can put a recipe back where it stood. Absent or past the last, the recipe goes to the end; in the middle, `moveLast` moves the recipes from that place on one position back. The default is `500`, an index no member can have. The MCP tool always appends.
 
 The add counts after inserting and rolls back past the cap, so a member added again into a full collection still answers `204`, at its old place. Add and remove move `updated_at` only when a row changed.
 

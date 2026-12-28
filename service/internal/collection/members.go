@@ -2,8 +2,9 @@ package collection
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/s-frei/rezepte/service/internal/db"
 	"github.com/s-frei/rezepte/service/internal/db/sqlc"
@@ -37,34 +38,31 @@ func (s *Service) AddRecipeAt(ctx context.Context, id, recipeID string, at int, 
 		if err != nil || added == 0 {
 			return err
 		}
-		if err := moveLast(ctx, q, id, at); err != nil {
+		if err := moveLast(ctx, q, id, recipeID, at); err != nil {
 			return err
 		}
 		return s.touch(ctx, q, id, actor)
 	})
 }
 
-// moveLast moves the last recipe of the collection id to the 0-based place
-// at by writing the members anew, as a save does; a place past the last
-// leaves them alone.
-func moveLast(ctx context.Context, q *sqlc.Queries, id string, at int) error {
-	rows, err := q.ListCollectionRecipeIDs(ctx, []string{id})
-	if err != nil {
-		return fmt.Errorf("list collection recipe ids: %w", err)
-	}
-	last := len(rows) - 1
-	if at >= last {
+// moveLast moves recipeID, the last recipe of the collection id, to the
+// 0-based place at by moving the recipes from there on one position back; a
+// place past the last leaves them alone.
+func moveLast(ctx context.Context, q *sqlc.Queries, id, recipeID string, at int) error {
+	pos, err := q.CollectionPositionAt(ctx, sqlc.CollectionPositionAtParams{CollectionID: id, Place: int64(at)})
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
-	ids := make([]string, last)
-	for i := range ids {
-		ids[i] = rows[i].RecipeID
+	if err != nil {
+		return fmt.Errorf("collection position at %d: %w", at, err)
 	}
-	if err := q.DeleteCollectionRecipes(ctx, id); err != nil {
-		return fmt.Errorf("delete collection recipes: %w", err)
+	if err := q.ShiftCollectionRecipes(ctx, sqlc.ShiftCollectionRecipesParams{CollectionID: id, Position: pos}); err != nil {
+		return fmt.Errorf("shift collection recipes: %w", err)
 	}
-	_, err = appendMembers(ctx, q, id, slices.Insert(ids, at, rows[last].RecipeID))
-	return err
+	if err := q.SetCollectionRecipePosition(ctx, sqlc.SetCollectionRecipePositionParams{CollectionID: id, RecipeID: recipeID, Position: pos}); err != nil {
+		return fmt.Errorf("set collection recipe position: %w", err)
+	}
+	return nil
 }
 
 // RemoveRecipe takes recipeID out of the collection id; one that is not in

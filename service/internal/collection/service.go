@@ -3,6 +3,7 @@ package collection
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -280,28 +281,19 @@ func trim(in CollectionInput) (CollectionInput, error) {
 // transaction to roll back: MCP and the import reach here without huma's
 // maxItems, and counting last lets a full collection take a member again.
 func appendMembers(ctx context.Context, q *sqlc.Queries, id string, ids []string) (added int, err error) {
-	existing, err := q.ExistingRecipeIDs(ctx, ids)
-	if err != nil {
-		return 0, fmt.Errorf("check recipe ids: %w", err)
-	}
 	last, err := q.MaxCollectionPosition(ctx, id)
 	if err != nil {
 		return 0, fmt.Errorf("max position: %w", err)
 	}
-	for _, r := range ids {
-		if !slices.Contains(existing, r) {
-			continue
-		}
-		n, err := q.InsertCollectionRecipe(ctx, sqlc.InsertCollectionRecipeParams{CollectionID: id, RecipeID: r, Position: last + 1})
-		if err != nil {
-			return 0, fmt.Errorf("insert collection recipe: %w", err)
-		}
-		if n > 0 {
-			last++
-			added++
-		}
+	idsJSON, err := json.Marshal(ids)
+	if err != nil {
+		return 0, fmt.Errorf("marshal recipe ids: %w", err)
 	}
-	if added == 0 {
+	n, err := q.InsertCollectionRecipes(ctx, sqlc.InsertCollectionRecipesParams{CollectionID: id, Last: last, RecipeIds: string(idsJSON)})
+	if err != nil {
+		return 0, fmt.Errorf("insert collection recipes: %w", err)
+	}
+	if n == 0 {
 		return 0, nil
 	}
 	count, err := q.CountCollectionRecipes(ctx, id)
@@ -311,7 +303,7 @@ func appendMembers(ctx context.Context, q *sqlc.Queries, id string, ids []string
 	if count > MaxRecipes {
 		return 0, ErrFull
 	}
-	return added, nil
+	return int(n), nil
 }
 
 // UnknownRecipes returns the ids no recipe has, in their order. Create and
@@ -322,7 +314,11 @@ func (s *Service) UnknownRecipes(ctx context.Context, ids []string) ([]string, e
 	if err != nil {
 		return nil, fmt.Errorf("check recipe ids: %w", err)
 	}
-	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return slices.Contains(existing, id) }), nil
+	known := make(map[string]bool, len(existing))
+	for _, id := range existing {
+		known[id] = true
+	}
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return known[id] }), nil
 }
 
 func toRecipe(id, slug, title string, cover *string, w, h *int64, fx, fy *float64) CollectionRecipe {

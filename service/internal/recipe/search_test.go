@@ -891,10 +891,12 @@ func addCollection(t *testing.T, title string, policy *string, ids ...string) st
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for i, r := range ids {
-		if _, err := q.InsertCollectionRecipe(ctx, sqlc.InsertCollectionRecipeParams{CollectionID: id, RecipeID: r, Position: int64(i)}); err != nil {
-			t.Fatal(err)
-		}
+	idsJSON, err := json.Marshal(ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.InsertCollectionRecipes(ctx, sqlc.InsertCollectionRecipesParams{CollectionID: id, Last: -1, RecipeIds: string(idsJSON)}); err != nil {
+		t.Fatal(err)
 	}
 	return id
 }

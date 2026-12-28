@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { flip } from 'svelte/animate';
+	import { flip, type FlipParams } from 'svelte/animate';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
@@ -42,6 +42,16 @@
 	} = $props();
 
 	const FLIP_DURATION = $derived(prefersReducedMotion.current ? 0 : 150);
+	/**
+	 * `flip` for the rows the screen shows before or after a move. A row that
+	 * moves unseen takes its place at once: one row taken out of 500 started
+	 * 1,000 animations, each restyling its row twice, and the next frame took
+	 * a second on a phone.
+	 */
+	function flipSeen(node: Element, rects: { from: DOMRect; to: DOMRect }, params: FlipParams) {
+		const seen = (rect: DOMRect) => rect.bottom > 0 && rect.top < window.innerHeight;
+		return flip(node, rects, seen(rects.from) || seen(rects.to) ? params : { duration: 0 });
+	}
 	let slot = $state(0);
 	const said = new Announcement();
 	let list = $state<HTMLUListElement>();
@@ -91,7 +101,7 @@
 >
 	{#each recipes as recipe, index (recipe.id)}
 		<li
-			animate:flip={{ duration: FLIP_DURATION }}
+			animate:flipSeen={{ duration: FLIP_DURATION }}
 			aria-label={recipe.title}
 			class="list-none outline-none [--flash-offset:1px] data-lift:relative data-lift:z-10"
 			data-slot={isShadow(recipe) ? '' : undefined}

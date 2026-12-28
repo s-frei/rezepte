@@ -79,10 +79,31 @@ ORDER BY collection_id, position, recipe_id;
 -- name: DeleteCollectionRecipes :exec
 DELETE FROM collection_recipes WHERE collection_id = ?;
 
--- Adding a recipe that is in the collection already changes nothing.
--- name: InsertCollectionRecipe :execrows
-INSERT INTO collection_recipes (collection_id, recipe_id, position) VALUES (?, ?, ?)
-ON CONFLICT DO NOTHING;
+-- Adds the recipes of a JSON array of ids behind position last, in the
+-- array's order, in one statement however many they are. An id no recipe
+-- has, one the collection holds already and a repeated one add nothing and
+-- take no position.
+-- name: InsertCollectionRecipes :execrows
+INSERT INTO collection_recipes (collection_id, recipe_id, position)
+SELECT sqlc.arg(collection_id), j.value, CAST(sqlc.arg(last) AS INTEGER) + ROW_NUMBER() OVER (ORDER BY MIN(j.key))
+FROM json_each(sqlc.arg(recipe_ids)) j
+WHERE j.value IN (SELECT id FROM recipes)
+  AND j.value NOT IN (SELECT cr.recipe_id FROM collection_recipes cr WHERE cr.collection_id = sqlc.arg(collection_id))
+GROUP BY j.value;
+
+-- The position of the recipe at the 0-based place of a collection.
+-- name: CollectionPositionAt :one
+SELECT position FROM collection_recipes
+WHERE collection_id = sqlc.arg(collection_id)
+ORDER BY position, recipe_id
+LIMIT 1 OFFSET sqlc.arg(place);
+
+-- Makes room at a position by moving it and everything behind it one on.
+-- name: ShiftCollectionRecipes :exec
+UPDATE collection_recipes SET position = position + 1 WHERE collection_id = ? AND position >= ?;
+
+-- name: SetCollectionRecipePosition :exec
+UPDATE collection_recipes SET position = ? WHERE collection_id = ? AND recipe_id = ?;
 
 -- name: DeleteCollectionRecipe :execrows
 DELETE FROM collection_recipes WHERE collection_id = ? AND recipe_id = ?;

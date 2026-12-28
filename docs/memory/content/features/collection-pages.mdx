@@ -29,7 +29,7 @@ What the browser shows of one [collection](/features/collections): its page at `
 
 **"Add recipes" stands at both ends of the list**, since the one under it is far away once the list is long; an empty list has the one.
 
-**`CollectionRows.svelte` arranges the recipes on the editor's drag and drop** ([Drag and drop](/conventions/drag-and-drop)), with `RecipeOption` as the row. A recipe taken out leaves the draft at once; its Undo is a plain toast that puts it back into the draft, as nothing was sent, unless the collection is full by then. `withTakenOut` finds its place behind the row it followed, whichever Undo comes first.
+**`CollectionRows.svelte` arranges the recipes on the editor's drag and drop** ([Drag and drop](/conventions/drag-and-drop)), with `RecipeOption` as the row. Only rows the screen shows before or after a move glide (`flipSeen`): 500 animated at once held a phone's next frame a second. A recipe taken out leaves the draft at once; its Undo is a plain toast that puts it back into the draft, as nothing was sent, unless the collection is full by then. `withTakenOut` finds its place behind the row it followed, whichever Undo comes first.
 
 **`AddRecipesDialog.svelte` picks several** over `RecipeSearch` and only hands them to `onadd`, so any page may use it; it hands over only new ones that fit, also after an Undo while it is open. Its plain list leaves out what is in (`leftOut`, by `notInCollection` and `exclude` of `GET /recipes`) and starts with the picks (`tickedFirst`, as in the collection picker); a typed text finds everything. The picks outlive Escape, not "Cancel"; the editor says at the button that they are not added yet and scrolls that line into view.
 

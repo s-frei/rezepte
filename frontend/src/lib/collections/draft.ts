@@ -99,8 +99,11 @@ export function pictureSteps(before: Draft, after: Draft): ('upload' | 'focus' |
  */
 export function withTakenOut(order: string[], current: string[]): string[] {
 	const all = [...current];
+	const there = new Set(current);
 	order.forEach((id, i) => {
-		if (!all.includes(id)) all.splice(all.indexOf(order[i - 1]) + 1, 0, id);
+		if (there.has(id)) return;
+		all.splice(all.indexOf(order[i - 1]) + 1, 0, id);
+		there.add(id);
 	});
 	return all;
 }

@@ -36,5 +36,6 @@ Each of these fails silently, at neither generation nor run time.
 - **One statement uses `sqlc.arg()` or plain `?`, never both.** `sqlc.arg()` compiles to a numbered `?N`, SQLite numbers plain placeholders after the highest explicit index, and the driver never binds them.
 - **No new parameter follows `sqlc.slice()` in a statement** (`ListUnmetShoppingNeeds`); one named before may. Its `?N` would name an item of the list, right for one id only (`TestLinkedRecipesNameWhatEachOfSeveralMisses`). Otherwise read `json_each(sqlc.arg(ids))` (`ListFavoriteRecipeIDs`).
 - **sqlc refuses `AS MATERIALIZED` and a column list on a recursive CTE.** A part that must run once is a `GROUP BY` subquery; a recursive part names its column in its first `SELECT`.
+- **A list of rows goes in as one JSON array** read with `json_each` in an `INSERT … SELECT` (`InsertCollectionRecipes`), never as an insert per row in a Go loop.
 - **Rows of many parents are read with `IN (sqlc.slice(...))`**, ordered by the parent first and grouped in Go (`contents`), never one statement per parent in a loop.
 - **sqlc drops the parameters of `BETWEEN sqlc.arg(a) AND sqlc.arg(b)`** from the generated function. Write a range as `>=` and `<=` (`ListMealPlanEntries`).

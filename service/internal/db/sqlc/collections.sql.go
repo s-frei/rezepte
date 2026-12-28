@@ -21,6 +21,26 @@ func (q *Queries) ClearCollectionPicture(ctx context.Context, id string) error {
 	return err
 }
 
+const collectionPositionAt = `-- name: CollectionPositionAt :one
+SELECT position FROM collection_recipes
+WHERE collection_id = ?1
+ORDER BY position, recipe_id
+LIMIT 1 OFFSET ?2
+`
+
+type CollectionPositionAtParams struct {
+	CollectionID string
+	Place        int64
+}
+
+// The position of the recipe at the 0-based place of a collection.
+func (q *Queries) CollectionPositionAt(ctx context.Context, arg CollectionPositionAtParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, collectionPositionAt, arg.CollectionID, arg.Place)
+	var position int64
+	err := row.Scan(&position)
+	return position, err
+}
+
 const collectionSlugTaken = `-- name: CollectionSlugTaken :one
 SELECT EXISTS (SELECT 1 FROM collections WHERE slug = ?)
 `
@@ -200,20 +220,27 @@ func (q *Queries) InsertCollection(ctx context.Context, arg InsertCollectionPara
 	return err
 }
 
-const insertCollectionRecipe = `-- name: InsertCollectionRecipe :execrows
-INSERT INTO collection_recipes (collection_id, recipe_id, position) VALUES (?, ?, ?)
-ON CONFLICT DO NOTHING
+const insertCollectionRecipes = `-- name: InsertCollectionRecipes :execrows
+INSERT INTO collection_recipes (collection_id, recipe_id, position)
+SELECT ?1, j.value, CAST(?2 AS INTEGER) + ROW_NUMBER() OVER (ORDER BY MIN(j.key))
+FROM json_each(?3) j
+WHERE j.value IN (SELECT id FROM recipes)
+  AND j.value NOT IN (SELECT cr.recipe_id FROM collection_recipes cr WHERE cr.collection_id = ?1)
+GROUP BY j.value
 `
 
-type InsertCollectionRecipeParams struct {
+type InsertCollectionRecipesParams struct {
 	CollectionID string
-	RecipeID     string
-	Position     int64
+	Last         int64
+	RecipeIds    interface{}
 }
 
-// Adding a recipe that is in the collection already changes nothing.
-func (q *Queries) InsertCollectionRecipe(ctx context.Context, arg InsertCollectionRecipeParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, insertCollectionRecipe, arg.CollectionID, arg.RecipeID, arg.Position)
+// Adds the recipes of a JSON array of ids behind position last, in the
+// array's order, in one statement however many they are. An id no recipe
+// has, one the collection holds already and a repeated one add nothing and
+// take no position.
+func (q *Queries) InsertCollectionRecipes(ctx context.Context, arg InsertCollectionRecipesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertCollectionRecipes, arg.CollectionID, arg.Last, arg.RecipeIds)
 	if err != nil {
 		return 0, err
 	}
@@ -661,6 +688,36 @@ type SetCollectionPictureFocusParams struct {
 
 func (q *Queries) SetCollectionPictureFocus(ctx context.Context, arg SetCollectionPictureFocusParams) error {
 	_, err := q.db.ExecContext(ctx, setCollectionPictureFocus, arg.PictureFocusX, arg.PictureFocusY, arg.ID)
+	return err
+}
+
+const setCollectionRecipePosition = `-- name: SetCollectionRecipePosition :exec
+UPDATE collection_recipes SET position = ? WHERE collection_id = ? AND recipe_id = ?
+`
+
+type SetCollectionRecipePositionParams struct {
+	Position     int64
+	CollectionID string
+	RecipeID     string
+}
+
+func (q *Queries) SetCollectionRecipePosition(ctx context.Context, arg SetCollectionRecipePositionParams) error {
+	_, err := q.db.ExecContext(ctx, setCollectionRecipePosition, arg.Position, arg.CollectionID, arg.RecipeID)
+	return err
+}
+
+const shiftCollectionRecipes = `-- name: ShiftCollectionRecipes :exec
+UPDATE collection_recipes SET position = position + 1 WHERE collection_id = ? AND position >= ?
+`
+
+type ShiftCollectionRecipesParams struct {
+	CollectionID string
+	Position     int64
+}
+
+// Makes room at a position by moving it and everything behind it one on.
+func (q *Queries) ShiftCollectionRecipes(ctx context.Context, arg ShiftCollectionRecipesParams) error {
+	_, err := q.db.ExecContext(ctx, shiftCollectionRecipes, arg.CollectionID, arg.Position)
 	return err
 }
 
