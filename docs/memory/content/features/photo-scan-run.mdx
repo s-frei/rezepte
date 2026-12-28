@@ -56,7 +56,7 @@ One scan on the member's screen is a `ScanRun` (`frontend/src/lib/scan/run.svelt
 
 **`scanJobs.follow` takes `jobs` and `room` from every event of the scans stream while the tab shows** ([The push](/features/scan-limits#the-push)).
 
-**`scanJobs.refresh` reads `list-recipe-scans` once**: on mount, on focus or a shown tab (the fallback for a lost stream), when a dialog opens or closes, after a start or a discard. `onSignIn` and `sign-out.ts` clear it. It reads only with a session and never on `/s/…`, since `api()` sends any `401` to the login page.
+**`scanJobs.look` keeps the list current** on mount and when a dialog opens or closes. It takes the stream's list while `follow` delivers. Until its first event, after an error or without one it reads `list-recipe-scans` through `scanJobs.refresh`: waiting for the stream kept the capsule away for seconds. A start, a discard and the window's focus always read: a stream can die silently. `onSignIn` and `sign-out.ts` clear the list.
 
 **`discard(id)` keeps the id out of every later list, and only the newest read's answer is applied.** A list read before the `DELETE` landed would otherwise bring a taken job back. `shown` is the running scan, else the latest to end; nothing while the import or refine dialog is open, or when the latest is the refine the editor holds.
 

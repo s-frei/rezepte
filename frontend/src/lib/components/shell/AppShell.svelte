@@ -44,21 +44,25 @@
 				: `md:pb-8 ${withNav ? 'pb-20' : 'pb-10'}`
 	);
 
-	// The member's AI jobs: read on start, for another account, and whenever
-	// the import or the refine dialog closes, so a job left running there
-	// shows at once.
-	$effect(() => {
-		void session.user?.id;
-		if (!importDialog.open && !refineDialog.open) untrack(() => void scanJobs.refresh());
-	});
+	// Whose session it is: derived, so a saved profile, which replaces
+	// `session.user` with the same account, reopens no stream and reads
+	// neither the jobs nor the lists and plans again.
+	const userId = $derived(session.user?.id);
 	// The scans stream keeps the list and the room live while the tab shows:
-	// a hidden tab holds none of the browser's few connections per host,
-	// and reads the list again when it comes back.
+	// a hidden tab holds none of the browser's few connections per host, and
+	// gets the list anew with the stream it opens when it comes back.
 	let visible = $state(!document.hidden);
 	// Derived, so a navigation that stays off /s/ keeps the stream open.
 	const shared = $derived(page.url.pathname.startsWith('/s/'));
 	$effect(() => {
-		if (session.user?.id && visible && !shared) return untrack(() => scanJobs.follow());
+		if (userId && visible && !shared) return untrack(() => scanJobs.follow());
+	});
+	// The member's AI jobs: looked at on start, for another account, and
+	// whenever the import or the refine dialog closes, so a job left running
+	// there shows at once.
+	$effect(() => {
+		void userId;
+		if (!importDialog.open && !refineDialog.open) untrack(() => void scanJobs.look());
 	});
 	// The capsule is a chunk of its own, loaded beside that first read
 	// rather than in every page's first load.
@@ -84,7 +88,7 @@
 
 	// The nav dot: on mount, on sign-in and whenever the tab comes back.
 	$effect(() => {
-		if (session.user) void invitations.refresh();
+		if (userId) void invitations.look(userId);
 	});
 
 	// A navigation can take the focused field away without a `focusout`, so
@@ -95,7 +99,7 @@
 </script>
 
 <!-- A window that never hid (a laptop beside the phone) learns of a scan
-     started elsewhere when it gets the focus back. -->
+     started elsewhere when it gets the focus back, its stream dead or not. -->
 <svelte:window
 	onfocus={() => {
 		if (session.user) void scanJobs.refresh();
@@ -107,10 +111,8 @@
 <svelte:document
 	onvisibilitychange={() => {
 		visible = !document.hidden;
-		if (!document.hidden && session.user) {
-			void invitations.refresh();
-			void scanJobs.refresh();
-		}
+		if (document.hidden) invitations.hid();
+		else if (session.user) void invitations.look(session.user.id);
 	}}
 />
 

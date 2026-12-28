@@ -186,8 +186,8 @@ export const getRecipePlanDates = async (recipeId: string) =>
 		)
 	).dates;
 
-export const listPlans = () =>
-	api<{ plans: PlanSummary[]; invitations: PlanInvitation[] }>('/meal-plans');
+export const listPlans = (signal: AbortSignal | null = null) =>
+	api<{ plans: PlanSummary[]; invitations: PlanInvitation[] }>('/meal-plans', { signal });
 
 /**
  * Every plan of the reader's with `range` of it, and the invitations. Pass the

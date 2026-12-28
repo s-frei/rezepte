@@ -41,6 +41,8 @@ A list's creator invites other people on the instance. An invitee accepts or dec
 
 **An invitation dots the navigation.** `frontend/src/lib/shopping/invitations.svelte.ts` holds the count of list and plan invitations together, and the overview and the shell keep it in step ([App shell](/architecture/design-app-shell#one-place-two-sides)).
 
+**No stream carries an invitation, so the shell asks.** `invitations.look` reads both counts whenever the shell mounts or the tab comes back, so the dot is never late, but none still on its way (for `READ_LIMIT_MS` at most) and none the overview loads in the same moment. Once the tab hides, `hid` aborts a read on its way, since its answer may be from before an invitation, and the return asks anew. An older answer never replaces a newer count. The plans overview reads again on every return and keeps its own count.
+
 ### The components know no list
 
 **`ShareDialog`, `PeopleSheet` and `InvitationCard` take the people, the requests and the copy from the page.** They import nothing of a shopping list, so the [meal plan](/features/meal-plan#sharing) uses them unchanged. On a shared list the faces in the header open `PeopleSheet`, which is how a phone, without the side column, shows who is on the list.

@@ -69,10 +69,9 @@ export function elapsedSince(
 
 /**
  * The signed-in member's scans, for the capsule on every page: pushed by the
- * scans stream while `follow` holds it open, and read on app start, when the
- * tab comes back or the window gets the focus, and after the member's own
- * start or discard. Never without a session or on a public share (`api()`
- * sends a 401 to the login page, the cook-timer trap).
+ * scans stream once it delivers, and read until then (`look`) and after
+ * the member's own start or discard. Never without a session or on a public share (`api()` sends a
+ * 401 to the login page, the cook-timer trap).
  */
 class ScanJobs {
 	jobs = $state<ScanJob[]>([]);
@@ -82,6 +81,8 @@ class ScanJobs {
 	#gone: string[] = [];
 	/** The latest read: an older answer arriving after it is not the truth. */
 	#asked = 0;
+	/** The open stream has brought a list and has not failed since. */
+	#live = false;
 
 	/**
 	 * The one the capsule shows: the running scan, else the latest to end.
@@ -98,6 +99,20 @@ class ScanJobs {
 		return latest?.id === refineDialog.held ? null : latest;
 	}
 
+	/**
+	 * The list as it is now, for whoever only wants it current (app start,
+	 * a dialog that opens or closes): the stream's while it delivers, else a
+	 * read.
+	 */
+	async look(): Promise<void> {
+		if (!this.#live) await this.refresh();
+	}
+
+	/**
+	 * Reads the list: after the member's own change, which a caller may wait to
+	 * see in it, and when the window gets the focus, since a stream whose
+	 * connection died silently still seems to deliver.
+	 */
 	async refresh(): Promise<void> {
 		const who = session.user?.id;
 		if (!who || location.pathname.startsWith('/s/')) return;
@@ -117,9 +132,11 @@ class ScanJobs {
 	 * Follows the scans stream: the room and the list on every (re)connection
 	 * and after every change, a job of anyone's that starts or ends included.
 	 * The browser reconnects on its own. Returns a function that stops it.
+	 * A stream that fails hands the list back to reads until its next event.
 	 */
 	follow(): () => void {
 		const source = new EventSource(scansEventsUrl, { withCredentials: true });
+		source.addEventListener('error', () => (this.#live = false));
 		source.addEventListener('scans', (event) => {
 			let state: ScanState;
 			try {
@@ -131,9 +148,11 @@ class ScanJobs {
 			this.#asked++;
 			this.jobs = state.jobs.filter((j) => !this.#gone.includes(j.id));
 			this.room = state.room;
+			this.#live = true;
 		});
 		return () => {
 			source.close();
+			this.#live = false;
 			this.room = null;
 		};
 	}

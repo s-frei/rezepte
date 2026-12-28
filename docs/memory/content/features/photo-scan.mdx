@@ -29,7 +29,7 @@ A member photographs up to four pages of a printed recipe, and Rezepte turns the
 
 **`ScanPages` (`pages.svelte.ts`) holds at most `MAX_PAGES`, prepared one after another by [`prepare`](/features/photo-scan-ocr#the-reader); the first is the recipe's cover.** `clear` bumps a generation, so a photo still being prepared is dropped. The order is the AI's reading order, and `ScanPages.move` carries a region with its page ([Reorderable lists](/conventions/svelte#reorderable-lists)). On a phone a vanished control hands focus to the back arrow, never the add tile's file input, which the phone would scroll into view.
 
-**Whether a scan would start is known before any page goes up.** The scans stream keeps `scanJobs.room` live for both modes ([Scan limits](/features/scan-limits#the-push)), and opening reads the job list again. Both `own` and `full` disable Scan.
+**Whether a scan would start is known before any page goes up.** The scans stream keeps `scanJobs.room` live for both modes ([Scan limits](/features/scan-limits#the-push)), and opening looks at the job list again (`scanJobs.look`). Both `own` and `full` disable Scan.
 
 - **`own`: the member's own scan fills the model**; the status line's "Show scan" resumes it (`ownRunning`).
 - **`full`: others' scans fill it**, and the line says the model is busy.

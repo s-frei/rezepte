@@ -38,10 +38,12 @@
 	// Only "My plan": a light nudge to plan together.
 	const alone = $derived(data.plans.length === 1 && data.invitations.length === 0);
 
+	// The overview reads again on every return (`reread`), invitations included.
 	const tracked = trackInvitations(
 		() => data,
 		'plans',
-		(i) => i.planId
+		(i) => i.planId,
+		true
 	);
 	const invited = $derived(tracked.invited);
 

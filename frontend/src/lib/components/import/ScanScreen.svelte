@@ -301,7 +301,9 @@
 	let now = $state(performance.now());
 	const arrived: number[] = [];
 	$effect(() => {
-		if (photoMode || writes || done || failed) return;
+		if (photoMode || writes || done || failed || swept) return;
+		// The clock stood still while nothing moved.
+		now = performance.now();
 		const tick = setInterval(() => (now = performance.now()), 120);
 		return () => clearInterval(tick);
 	});
@@ -323,6 +325,11 @@
 		}
 		return out;
 	});
+	// Every page is read and its lines are all in: nothing moves until the
+	// AI writes, so the clock rests.
+	const swept = $derived(
+		run.read && lines.length === run.texts.reduce((n, all) => n + (all?.length ?? 0), 0)
+	);
 
 	// The tallest page: the phone keeps the recipe under it or over all
 	// of the pages, for the whole scan.

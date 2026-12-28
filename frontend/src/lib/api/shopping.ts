@@ -170,10 +170,13 @@ export type ShoppingInvitation = {
 const base = (id: string) => `/shopping-lists/${encodeURIComponent(id)}`;
 
 /** `redirect: false` for the overview's load, whose page redirects on a 401 itself (`api`). */
-export const listShoppingLists = (options?: { redirect?: boolean }) =>
+export const listShoppingLists = (
+	options?: { redirect?: boolean },
+	signal: AbortSignal | null = null
+) =>
 	api<{ items: ShoppingSummary[]; invitations: ShoppingInvitation[] }>(
 		'/shopping-lists',
-		{},
+		{ signal },
 		options
 	);
 

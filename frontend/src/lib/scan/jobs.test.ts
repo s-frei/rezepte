@@ -131,6 +131,47 @@ describe('ScanJobs', () => {
 		scanJobs.jobs = scanJobs.jobs.filter((j) => j.state !== 'running');
 		expect(scanJobs.shown?.id).toBe('held');
 	});
+
+	describe('look', () => {
+		const state: ScanState = {
+			room: { photo: 'free', text: 'free' },
+			jobs: [{ id: 'j1', state: 'running' } as ScanJob]
+		};
+		const reads = () => vi.mocked(listScans).mock.calls.length;
+		beforeEach(() => vi.mocked(listScans).mockClear());
+
+		it('reads until the stream brings the list, then never beside it', async () => {
+			const stop = scanJobs.follow();
+			await scanJobs.look();
+			expect(reads()).toBe(1);
+			FakeSource.last.send(state);
+			expect(scanJobs.jobs.map((j) => j.id)).toEqual(['j1']);
+			for (let n = 0; n < 20; n++) await scanJobs.look();
+			expect(reads()).toBe(1);
+
+			// It breaks: looks read until its next event.
+			FakeSource.last.dispatchEvent(new Event('error'));
+			expect(reads()).toBe(1);
+			await scanJobs.look();
+			expect(reads()).toBe(2);
+			FakeSource.last.send(state);
+			await scanJobs.look();
+			expect(reads()).toBe(2);
+
+			stop();
+			await scanJobs.look();
+			expect(reads()).toBe(3);
+		});
+
+		it("reads for the window's focus and the member's own change, stream or not", async () => {
+			const stop = scanJobs.follow();
+			FakeSource.last.send(state);
+			await scanJobs.refresh();
+			await scanJobs.discard('j1');
+			expect(reads()).toBe(2);
+			stop();
+		});
+	});
 });
 
 describe('secondsBetween', () => {

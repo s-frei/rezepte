@@ -166,7 +166,7 @@
 		if (open)
 			untrack(() => {
 				models.want(true);
-				void scanJobs.refresh();
+				void scanJobs.look();
 			});
 	});
 	$effect(() => () => {

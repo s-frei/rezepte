@@ -135,10 +135,10 @@
 		if (!refine && importDialog.open) untrack(() => models.want());
 	});
 	// Whether a scan would start is known before any page goes up: the scans
-	// stream pushes the room (AppShell); opening reads the list again. The
+	// stream pushes the room (AppShell); opening looks at the list again. The
 	// service's 429 stays for a race.
 	$effect(() => {
-		if (!refine && importDialog.open) untrack(() => void scanJobs.refresh());
+		if (!refine && importDialog.open) untrack(() => void scanJobs.look());
 	});
 	// The refine's pages outlive its dialog.
 	onDestroy(() => refine || scan.clear());

@@ -29,7 +29,7 @@ Each of the owner's models runs a bounded number of AI tasks at once, and a memb
 
 **A dialog whose Scan button is disabled sends no start request, so only the push lets the member through without a reload.** The import and refine dialogs read `scanJobs.room`, which the stream keeps live ([The job list](/features/photo-scan-run#the-job-list)). The stream sends a `: ping` every `pingEvery`, as a job's watch does.
 
-**`AppShell` opens the stream with `scanJobs.follow` while signed in, off `/s/…`, and closes it while the tab is hidden**, so a hidden tab holds none of the browser's six connections per host. The browser reconnects on its own, as for [Live updates](/features/live-updates#the-client). The e2e stubs answer it with `scansFeed` (`e2e/scan-helpers.ts`): a new connection gets the state at once. Its reconnect waits until the test calls `push()`, as the service's next event would, so the page never reconnects in a loop.
+**`AppShell` opens the stream with `scanJobs.follow` while signed in, off `/s/…`, and closes it the moment the tab hides.** The browser's tabs share six connections per host over HTTP/1.1, so a few hidden tabs that kept theirs would stall the next one. A saved profile reopens nothing: the effect hangs on the user's id. The browser reconnects on its own, as for [Live updates](/features/live-updates#the-client). The e2e stubs answer it with `scansFeed` (`e2e/scan-helpers.ts`): a new connection gets the state at once. Its reconnect waits until the test calls `push()`, as the service's next event would, so the page never reconnects in a loop.
 
 ## Why it is this way
 
@@ -43,7 +43,7 @@ Nothing was weighed and refused for the limits alone; [Scan jobs](/features/scan
 
 ## Limits
 
-- A hidden tab follows no room: it reads the list again when it shows, and the stream's first event brings the room.
+- A hidden tab follows no room: when it shows, the stream reopens and its first event brings the list and the room.
 - Every stream rereads the limits from the database on each change, two reads per open tab; a busy instance with many open tabs pays for that.
 - The busy state does not show how long another member's scan has run: the service does not say.
 - A canceled job stops counting at once while its model request may take a moment to end, so a cancel and a new start can briefly run one more than the limit.
