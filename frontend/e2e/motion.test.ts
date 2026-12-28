@@ -3283,6 +3283,9 @@ test('quick day steps on the strip add up, a day each', async ({ page }) => {
 	await expect(page.getByRole('heading', { level: 2 }).first()).toContainText('November 20–26');
 });
 
+// A glide's end is told a moment after its last move: a step asked for in
+// between lost its day to it, and the next one counted from there.
+test('a step as the last one ends keeps its day', async ({ page }) => {
 	await page.clock.setFixedTime(new Date('2026-11-20T10:00:00'));
 	const id = await personalPlanId(page);
 	// A meal in the loaded weeks, so the days show as the strip.
@@ -3290,6 +3293,57 @@ test('quick day steps on the strip add up, a day each', async ({ page }) => {
 		data: { day: '2026-12-08', title: 'Pizza bestellen' }
 	});
 	expect(meal.ok(), await meal.text()).toBe(true);
+	await visit(page, `/plans/${id}`);
+	await expect(page.locator('[data-week-from-now]')).toHaveText('Around today');
+	const next = page.getByRole('button', { name: 'One day ahead', exact: true });
+	await next.evaluate((button: HTMLElement) =>
+		// Ahead of the strip's own listener: the second step is under way as it hears the end.
+		addEventListener(
+			'scrollend',
+			() => {
+				button.click();
+				setTimeout(() => button.click());
+			},
+			{ capture: true, once: true }
+		)
+	);
+	await next.click();
+	await expect(page).toHaveURL(new RegExp(`/plans/${id}\\?from=2026-11-20$`));
+});
+
+// A finger can take the strip back to the very place a step set out from:
+// that rest is the step's end too, and the next step counts from there.
+test('a step taken back to its start is over', async ({ page }) => {
+	await page.clock.setFixedTime(new Date('2026-11-20T10:00:00'));
+	const id = await personalPlanId(page);
+	// A meal in the loaded weeks, so the days show as the strip.
+	const meal = await page.request.post(`/api/v1/meal-plans/${id}/entries`, {
+		data: { day: '2026-12-08', title: 'Pizza bestellen' }
+	});
+	expect(meal.ok(), await meal.text()).toBe(true);
+	await visit(page, `/plans/${id}`);
+	await expect(page.locator('[data-week-from-now]')).toHaveText('Around today');
+	const next = page.getByRole('button', { name: 'One day ahead', exact: true });
+	const strip = page.getByRole('region', { name: 'Days', exact: true });
+	await next.evaluate(
+		(button, strip) =>
+			new Promise<void>((over) => {
+				const start = strip!.scrollLeft;
+				const back = () => {
+					if (strip!.scrollLeft === start) return;
+					strip!.removeEventListener('scroll', back);
+					strip!.addEventListener('scrollend', () => over(), { once: true });
+					strip!.scrollTo({ left: start, behavior: 'instant' });
+				};
+				strip!.addEventListener('scroll', back);
+				(button as HTMLElement).click();
+			}),
+		await strip.elementHandle()
+	);
+	await next.click();
+	await expect(page).toHaveURL(new RegExp(`/plans/${id}\\?from=2026-11-18$`));
+});
+
 // The next weeks load once the strip rests near the end of the loaded days,
 // and a slow server answers while the next step still glides: the days the
 // load brings re-anchor the strip under that glide, which ends on its day,

@@ -59,6 +59,8 @@
 	 * day; the rest puts it back.
 	 */
 	let landing: number | undefined;
+	/** The scroll the step on its way set out from, until it moved. */
+	let from = NaN;
 	/** The frame watching for the scroll to rest (`watchRest`). */
 	let watching = 0;
 
@@ -92,6 +94,7 @@
 		cancelAnimationFrame(watching);
 		landing = undefined;
 		aiming = to;
+		from = scroller.scrollLeft;
 		scroller.scrollTo({
 			left: to * step(),
 			behavior: prefersReducedMotion.current ? 'instant' : 'smooth'
@@ -161,10 +164,17 @@
 		};
 		watching = requestAnimationFrame(look);
 	}
+	/** An end told before the step has moved is the last glide's: that one can
+	 * rest as the step sets out, and would drop it and snap the strip back. */
+	function ended() {
+		if (aiming === undefined || scroller?.scrollLeft !== from) settle();
+	}
 	// The scroll's own `scrollend` ends it where the engine has one; older
 	// Safari has none.
 	function scrolled() {
 		measure();
+		// Once under way, a finger may take the step back to where it began.
+		if (scroller?.scrollLeft !== from) from = NaN;
 		if (!('onscrollend' in window)) watchRest();
 	}
 
@@ -312,7 +322,7 @@
 	aria-label={m.plan_days()}
 	tabindex="0"
 	onscroll={scrolled}
-	onscrollend={settle}
+	onscrollend={ended}
 	onpointerdown={grab}
 	onkeydown={key}
 	{@attach wheels}

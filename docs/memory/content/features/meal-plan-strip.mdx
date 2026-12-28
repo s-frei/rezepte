@@ -20,7 +20,7 @@ From `md` a plan's days are one horizontal strip that the reader steps, scrolls 
 
 **A step adds up and snaps only at rest.** `scrollToIndex` remembers the day it is on its way to (`aiming`), so quick taps go one day each. Until the step ends, snap is off: with snap on, any layout change during a smooth step snaps the strip back and drops a tap.
 
-**A step ends when the scroll rests: at its `scrollend`, or, in an engine without one, once `scrollLeft` held still for two frames** (`watchRest`). A pause between scroll events is no rest: a page too busy to paint went longer than any fixed pause, ended the step mid-glide and dropped the taps queued on it (`motion.test.ts`, "quick day steps on the strip…"). A pointer holding the strip, a mouse or the lens, rests only once let go.
+**A step ends when the scroll rests: at its `scrollend`, or, in an engine without one, once `scrollLeft` held still for two frames** (`watchRest`). A pause between scroll events is no rest: a page too busy to paint went longer than any fixed pause, ended the step mid-glide and dropped the taps queued on it (`motion.test.ts`, "quick day steps on the strip…"). An end told before the step has moved is the last glide's and is ignored; once it moved, every rest ends it, one back at its start too. A pointer holding the strip, a mouse or the lens, rests only once let go.
 
 **A week's step is a week, counted from where the strip is heading.** The page steps from `aimed`, the day asked for or the running step's target. When the loaded days hold the new target, the strip scrolls there; otherwise `jumpTo` loads the weeks around it and lands there.
 
