@@ -75,6 +75,7 @@ type ShellHeaderFunc func(r *http.Request, h http.Header)
 // not nil, adjusts the shell's response headers per page.
 func SPAHandler(fsys fs.FS, secure bool, preview PreviewFunc, headers ShellHeaderFunc) http.Handler {
 	files := http.FileServerFS(fsys)
+	gzipped := &packed{fsys: fsys}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			http.NotFound(w, r)
@@ -89,7 +90,10 @@ func SPAHandler(fsys fs.FS, secure bool, preview PreviewFunc, headers ShellHeade
 				// Revalidated on every check, so a new worker reaches devices at once.
 				w.Header().Set("Cache-Control", "no-cache")
 			}
-			files.ServeHTTP(w, r)
+			// The file server sends /index.html on to /, where the shell is served.
+			if name == "index.html" || !gzipped.serve(w, r, name) {
+				files.ServeHTTP(w, r)
+			}
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {

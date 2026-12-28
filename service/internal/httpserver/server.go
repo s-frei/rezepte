@@ -199,9 +199,10 @@ func PublicError(status int, detail string, errs ...error) error {
 func (s *Server) API() huma.API { return s.api }
 
 // Handler returns the root handler with Origin check, request logging,
-// nosniff and the configured frame-ancestors policy on every response.
+// nosniff and the configured frame-ancestors policy on every response, and
+// gzip on the text ones (compress).
 func (s *Server) Handler() http.Handler {
-	return s.logRequests(noSniff(frameAncestors(s.cfg.FrameAncestors, checkOrigin(s.guardSpec(s.mux)))))
+	return s.logRequests(noSniff(frameAncestors(s.cfg.FrameAncestors, checkOrigin(compress(s.guardSpec(s.mux))))))
 }
 
 // frameAncestors sends Content-Security-Policy: frame-ancestors with sources

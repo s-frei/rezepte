@@ -23,6 +23,8 @@ flowchart LR
 
 **Every response carries `X-Content-Type-Options: nosniff`** (`noSniff`), so a browser takes each body for its declared type. A file type the Go `mime` table does not know (`.webmanifest`, see `spa.go`) must be registered, or a script or stylesheet of that type is refused.
 
+**Text goes out gzipped to a client that asks for it** (`compress.go`). `SPAHandler` packs a static file on its first request and keeps it in memory; `compress` gzips API JSON and the app shell per request, from 1 KB. Any Content-Type missing from `compressible` passes through untouched: event streams stay unbuffered, downloads keep `Content-Length` and `Range`. A new text type is added there. A proxy that compresses too leaves an answer with `Content-Encoding` alone.
+
 **Framing is open unless `REZEPTE_FRAME_ANCESTORS` is set**; then every response carries `Content-Security-Policy: frame-ancestors <value>` (`frameAncestors`). Unset, a Home Assistant panel on the same site keeps embedding Rezepte signed in. `config.load` refuses a bare `self` or `none`, which a browser would read as a host name. The print frame is a blob iframe of the app's own page, which `'self'` allows. There is no `X-Frame-Options`, since it cannot list origins. No other CSP header exists; a second one would have to merge into this one, because browsers enforce every CSP header.
 
 **A long-lived response registers its close with `httpserver.Server.OnShutdown`**, which runs when shutdown starts; otherwise `Shutdown` waits on an event stream until the stop timeout ([Live updates](/features/live-updates)).
