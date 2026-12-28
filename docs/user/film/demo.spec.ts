@@ -66,7 +66,7 @@ test('demo', async ({ page }, testInfo) => {
 
 	// Scene 2: the editor spots a time as it is typed - accept it, then Save.
 	await f.click(page.getByRole('link', { name: 'Edit', exact: true }), 600, 'left');
-	await f.land(() => expect(page.getByRole('button', { name: /\d+ suggestions?$/ })).toBeVisible(), 0, 'editor');
+	await f.land(() => expect(page.getByRole('button', { name: /\d+ suggestions?$/ }).first()).toBeVisible(), 0, 'editor');
 	const step6 = page.getByRole('listitem', { name: 'Step 6' });
 	await f.scrollTo(step6, 300, 600);
 	const text6 = page.getByRole('textbox', { name: 'Step 6', exact: true });
@@ -94,14 +94,20 @@ test('demo', async ({ page }, testInfo) => {
 	// Scene 3: cook mode, step 3's timer.
 	const cook = page.getByRole('link', { name: 'Cook mode', exact: true });
 	await f.click(cook, 700, 'left');
-	// The recipe page names the same amounts, so the step counter says cook mode has arrived.
+	// The pie links the mash, so cook mode opens on "Goes with it", the mash doubled with the pie.
 	await f.land(async () => {
-		await expect(page.getByText('Step 1 of 6')).toBeVisible();
-		await expect(page.getByText(/mashed potatoes\s*\(2\b/)).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Goes with it' })).toBeVisible();
+		await expect(page.getByRole('button', { name: /^Mashed Potatoes .*8 servings/ })).toBeVisible();
 	}, 0, 'cook');
-	// Straight on to Next: step 1 reads while the pointer travels. The steps cross-fade, which for a
+	// Straight on to the steps: the card reads while the pointer travels. The steps cross-fade, which for a
 	// moment lays two paragraphs over each other: the film cuts from one step to the next instead.
-	await f.click(page.getByRole('button', { name: 'Next', exact: true }), 600);
+	await f.click(page.getByRole('button', { name: 'To step 1', exact: true }), 600);
+	await f.skip(async () => {
+		await expect(page.getByText('Step 1 of 6')).toBeVisible();
+		await f.settle();
+	});
+	await f.hold(600);
+	await f.click();
 	await f.skip(async () => {
 		await expect(page.getByText('Step 2 of 6')).toBeVisible();
 		await f.settle();

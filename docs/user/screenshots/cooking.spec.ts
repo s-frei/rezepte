@@ -37,11 +37,13 @@ test('shopping-list', async ({ page }, testInfo) => {
 
 test('cook-mode', async ({ page }, testInfo) => {
 	await prepare(page, testInfo, { login: true });
-	await page.goto(`${DETAIL}/cook`);
-	// "mashed potatoes" carries an ingredient reference, so its quantity is inserted
-	// right after it and splits that text node. Match across the split so this
-	// also proves the reference itself renders - the word AND its quantity.
-	await expect(page.getByText(/mashed potatoes\s*\(1\b[^)]*\)\s*and keep/)).toBeVisible();
+	// Cook mode opens on "Goes with it", since the pie links the mash; the
+	// picture is of a step.
+	await page.goto(`${DETAIL}/cook?step=1`);
+	// "mashed potatoes" links a recipe, so its amount is inserted right after
+	// it and splits that text node. Match across the split so this also proves
+	// the reference itself renders - the word AND its amount.
+	await expect(page.getByText(/mashed potatoes\s*\(4\sservings\)\s*and keep/)).toBeVisible();
 	await shot(page, 'cook-mode');
 });
 
@@ -55,7 +57,7 @@ test('cook-mode-sheet', async ({ page }, testInfo) => {
 
 test('cook-mode-type-size', async ({ page }, testInfo) => {
 	await prepare(page, testInfo, { login: true });
-	await page.goto(`${DETAIL}/cook`);
+	await page.goto(`${DETAIL}/cook?step=1`);
 	await page.getByRole('button', { name: 'Type size' }).click();
 	// One step down from the default, so the step behind the open specimen
 	// shows the size it was just set in.
