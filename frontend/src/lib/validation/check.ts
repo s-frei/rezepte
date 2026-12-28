@@ -63,6 +63,23 @@ function parseFraction(t: string): number | null {
 	return glyph ? Number(glyph[1] ?? 0) + glyphs[glyph[2]] : null;
 }
 
+const decimalSeparators = new Map<string, string>();
+
+/**
+ * The locale's own decimal separator (`.` in English, `,` in German): asked
+ * once, where a form checks every number at each key.
+ */
+export function decimalSeparator(): string {
+	const locale = getLocale();
+	let separator = decimalSeparators.get(locale);
+	if (separator === undefined) {
+		const parts = new Intl.NumberFormat(locale).formatToParts(1.1);
+		separator = parts.find((p) => p.type === 'decimal')?.value ?? '.';
+		decimalSeparators.set(locale, separator);
+	}
+	return separator;
+}
+
 /**
  * A number as people type it: `2`, `0.5` or `0,5`, and unless `integer` a
  * kitchen fraction as the recipe import reads one (`1/2`, `1 1/2`, `½`,
@@ -73,11 +90,10 @@ function parseFraction(t: string): number | null {
  * half.
  */
 export function parseNumber(value: string, integer = false): number | null {
-	const decimalComma = (0.5).toLocaleString(getLocale()).includes(',');
 	const trimmed = value.trim();
 	const fraction = integer ? null : parseFraction(trimmed);
 	if (fraction !== null) return fraction;
-	const grouped = !decimalComma && /^-?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(trimmed);
+	const grouped = decimalSeparator() !== ',' && /^-?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(trimmed);
 	const t = grouped ? trimmed.replaceAll(',', '') : trimmed.replace(',', '.');
 	return (integer ? /^-?\d+$/ : /^-?(\d+\.?\d*|\.\d+)$/).test(t) ? Number(t) : null;
 }

@@ -13,6 +13,7 @@ const {
 	formatMinutes,
 	formatQuantity,
 	formatServings,
+	formatTime,
 	servingsUnit
 } = await import('./format');
 
@@ -235,5 +236,20 @@ describe('formatDay', () => {
 		expect(formatDay(sunday, { weekday: false })).toBe('September 27');
 		locale = 'de';
 		expect(formatDay(sunday, { weekday: false })).toBe('27. September');
+	});
+});
+
+describe('formatTime', () => {
+	it('writes the time of day, with one formatter per locale however often it is asked', () => {
+		const built = vi.spyOn(Intl, 'DateTimeFormat');
+		const at = new Date('2026-10-03T19:42:00');
+		const times = Array.from({ length: 60 }, () => formatTime(at));
+		locale = 'de';
+		times.push(formatTime(at), formatTime(at.getTime()));
+		const formatters = built.mock.calls.length;
+		built.mockRestore();
+		expect(formatters).toBeLessThanOrEqual(2);
+		expect(new Set(times.slice(0, 60))).toEqual(new Set(['07:42 PM']));
+		expect(times.slice(60)).toEqual(['19:42', '19:42']);
 	});
 });

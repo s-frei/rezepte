@@ -19,7 +19,28 @@ const core = (word: string) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,
 /** An unchanged word this short between two changes reads as part of them. */
 const SHORT = 3;
 
-export function wordDiff(before: string, after: string): { before: DiffPart[]; after: DiffPart[] } {
+type Diff = { before: DiffPart[]; after: DiffPart[] };
+
+/**
+ * The latest diffs by their two texts: a refine's wait and review ask for
+ * every change again with each word the AI writes, and only the newest
+ * change is new. Shared, so never changed by a caller.
+ */
+const kept = new Map<string, Diff>();
+const KEPT = 200;
+
+export function wordDiff(before: string, after: string): Diff {
+	const key = `${before}\0${after}`;
+	let diff = kept.get(key);
+	if (!diff) {
+		// Full: the oldest goes.
+		if (kept.size >= KEPT) kept.delete(kept.keys().next().value!);
+		kept.set(key, (diff = compare(before, after)));
+	}
+	return diff;
+}
+
+function compare(before: string, after: string): Diff {
 	const a = words(before);
 	const b = words(after);
 	const ca = a.map(core);

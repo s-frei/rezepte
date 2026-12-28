@@ -178,20 +178,24 @@ export function formatServings(count: number): string {
 	return `${formatQuantity(count, null)}\u00a0${servingsUnit(count)}`;
 }
 
-let dateFormat: Intl.DateTimeFormat | undefined;
-let dateFormatLocale: string | undefined;
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
 
-function longDate(): Intl.DateTimeFormat {
-	const locale = getLocale();
-	if (!dateFormat || dateFormatLocale !== locale) {
-		dateFormat = new Intl.DateTimeFormat(locale, {
-			day: 'numeric',
-			month: 'long',
-			year: 'numeric'
-		});
-		dateFormatLocale = locale;
+/**
+ * The date formatter for `options`, one per locale: building it costs about a
+ * tenth of a millisecond, and a shopping list names a day per planned entry
+ * on every tick.
+ */
+export function dateFormat(
+	options: Intl.DateTimeFormatOptions,
+	locale: string = getLocale()
+): Intl.DateTimeFormat {
+	const key = `${locale}:${JSON.stringify(options)}`;
+	let format = dateFormats.get(key);
+	if (!format) {
+		format = new Intl.DateTimeFormat(locale, options);
+		dateFormats.set(key, format);
 	}
-	return dateFormat;
+	return format;
 }
 
 /**
@@ -203,10 +207,9 @@ function longDate(): Intl.DateTimeFormat {
  */
 export function formatDate(iso: string): string {
 	const date = new Date(iso);
-	return Number.isNaN(date.getTime()) ? '' : longDate().format(date);
+	if (Number.isNaN(date.getTime())) return '';
+	return dateFormat({ day: 'numeric', month: 'long', year: 'numeric' }).format(date);
 }
-
-const dayFormats = new Map<string, Intl.DateTimeFormat>();
 
 /**
  * A day in the active locale, with its weekday by default
@@ -216,19 +219,17 @@ const dayFormats = new Map<string, Intl.DateTimeFormat>();
  * with the year only when asked (`Wednesday, December 24, 2025`).
  */
 export function formatDay(date: Date, { weekday = true, year = false } = {}): string {
-	const locale = getLocale();
-	const key = `${locale}:${weekday}:${year}`;
-	let format = dayFormats.get(key);
-	if (!format) {
-		format = new Intl.DateTimeFormat(locale, {
-			weekday: weekday ? 'long' : undefined,
-			day: 'numeric',
-			month: 'long',
-			year: year ? 'numeric' : undefined
-		});
-		dayFormats.set(key, format);
-	}
-	return format.format(date);
+	return dateFormat({
+		weekday: weekday ? 'long' : undefined,
+		day: 'numeric',
+		month: 'long',
+		year: year ? 'numeric' : undefined
+	}).format(date);
+}
+
+/** A time of day, HH:MM in the active locale: a diary entry's, or when a timer ends. */
+export function formatTime(at: Date | number): string {
+	return dateFormat({ hour: '2-digit', minute: '2-digit' }).format(at);
 }
 
 /** "3 recipes", for a collection's contents and the like; words for none. */

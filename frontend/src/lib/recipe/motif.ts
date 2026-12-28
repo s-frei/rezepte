@@ -54,6 +54,12 @@ function neutralIndex(id: string): number {
 export const listedMotifs = new Map<string, Motif>();
 
 /**
+ * What `namedMotif` said of a card: "Load more" asks for every card again,
+ * and a card is replaced whole when its recipe changes.
+ */
+const named = new WeakMap<Covered, Motif | null>();
+
+/**
  * Each text card's motif, in list order. A named motif stays as it is; any
  * other recipe takes a neutral one from a hash of its id, stepped on past
  * the motifs of the last three text cards before it, so neighbors in the
@@ -66,7 +72,8 @@ export function coverMotifs(recipes: Covered[]): Map<string, Motif> {
 	const recent: Motif[] = [];
 	for (const recipe of recipes) {
 		if (recipe.coverImageId !== null) continue;
-		let motif = namedMotif(recipe);
+		let motif = named.get(recipe);
+		if (motif === undefined) named.set(recipe, (motif = namedMotif(recipe)));
 		if (!motif) {
 			const start = neutralIndex(recipe.id);
 			for (let step = 0; step < NEUTRAL.length; step++) {

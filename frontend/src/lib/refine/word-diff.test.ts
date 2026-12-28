@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { wordDiff, type DiffPart } from './word-diff';
 
 const changed = (parts: DiffPart[]) => parts.filter((p) => p.changed).map((p) => p.text);
@@ -66,5 +66,34 @@ describe('wordDiff', () => {
 		const d = wordDiff('a b c', 'a b c');
 		expect(d.before).toEqual([{ text: 'a b c', changed: false }]);
 		expect(d.after).toEqual([{ text: 'a b c', changed: false }]);
+	});
+
+	it('compares two texts once, however often a growing answer asks again', () => {
+		// One event per word the AI writes, each naming every change so far.
+		const step = (n: number, k: number) =>
+			[...Array(60).keys()].map((i) => `wort${(i * 7 + k + n) % 90}`).join(' ');
+		// The comparison's table is the one `Array.from` with a fill.
+		const tables = vi.spyOn(Array, 'from');
+		const asked = () => tables.mock.calls.filter(([, fill]) => fill).length;
+		for (const steps of [5, 10, 20]) {
+			const before = asked();
+			let events = 0;
+			for (let s = 0; s < steps; s++)
+				for (let word = 0; word < 60; word++, events++)
+					for (let n = 0; n < s; n++) wordDiff(step(n, steps), step(n, steps + 3));
+			expect(events).toBe(steps * 60);
+			// One table per changed step, not one per step and event.
+			expect(asked() - before).toBe(steps - 1);
+		}
+		tables.mockRestore();
+	});
+
+	it('answers a kept pair as it did, and forgets only the oldest', () => {
+		const first = wordDiff('eins zwei', 'eins drei');
+		expect(wordDiff('eins zwei', 'eins drei')).toBe(first);
+		for (let n = 0; n < 200; n++) wordDiff(`alt ${n}`, `neu ${n}`);
+		const again = wordDiff('eins zwei', 'eins drei');
+		expect(again).not.toBe(first);
+		expect(again).toEqual(first);
 	});
 });

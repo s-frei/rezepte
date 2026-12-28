@@ -6,7 +6,7 @@ import { check } from '#lib/validation/check.js';
 import type { Problem } from '#lib/validation/rule.js';
 import { hasCode, serverProblems } from '#lib/validation/server-errors.js';
 import { rules } from '#lib/validation/fields.js';
-import { formatDay } from './format';
+import { formatDay, formatTime } from './format';
 
 export type DiaryDay<T = Comment> = {
 	/** The local calendar day, YYYY-MM-DD; stable for keyed each blocks. */
@@ -16,8 +16,10 @@ export type DiaryDay<T = Comment> = {
 	entries: T[];
 };
 
-/** The local calendar day as YYYY-MM-DD (Swedish writes dates ISO-style). */
-const dayKey = (d: Date) => d.toLocaleDateString('sv');
+const two = (n: number) => String(n).padStart(2, '0');
+
+/** The local calendar day as YYYY-MM-DD. */
+const dayKey = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 
 /**
  * Groups entries by the reader's local calendar day, keeping their order
@@ -56,9 +58,7 @@ export function groupByDay<T extends { createdAt: string }>(
 
 /** The entry's time of day, HH:MM in the active locale. */
 export function entryTime(iso: string): string {
-	return new Intl.DateTimeFormat(getLocale(), { hour: '2-digit', minute: '2-digit' }).format(
-		new Date(iso)
-	);
+	return formatTime(new Date(iso));
 }
 
 /**

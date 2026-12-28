@@ -144,6 +144,15 @@ describe('a related add', () => {
 			typed
 		);
 
+	it('finds a proposal by its id without walking the list', () => {
+		const review = new RefineReview(pageAnswer(true), fromRecipe(typed));
+		const find = vi.spyOn(Array.prototype, 'find');
+		const { ingredients } = review.choices;
+		expect(find).not.toHaveBeenCalled();
+		find.mockRestore();
+		expect(Object.keys(ingredients).length).toBeGreaterThan(0);
+	});
+
 	it("is one proposal with the row's delete, in the row's place, on New when the removal was asked", () => {
 		const review = new RefineReview(pageAnswer(true), fromRecipe(typed));
 		expect(review.proposals.map((p) => [p.id, p.kind, p.pick])).toEqual([

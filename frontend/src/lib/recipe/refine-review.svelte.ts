@@ -40,6 +40,8 @@ export class RefineReview {
 	/** What the bulk button takes: all but the photos that start unticked (often cookbook pages). */
 	readonly bulk: Proposal[];
 	readonly #preset: ReadonlyMap<string, Pick>;
+	/** The review's own (reactive) proposals by id. */
+	readonly #byId: ReadonlyMap<string, Proposal>;
 
 	constructor(
 		result: RefineResult,
@@ -57,8 +59,10 @@ export class RefineReview {
 		this.lostLinks = built.lostLinks;
 		this.pointers = built.pointers;
 		this.proposals = built.proposals;
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- built once, never changed
+		this.#byId = new Map(this.proposals.map((p) => [p.id, p]));
 		// The blocks hold the review's own (reactive) proposals.
-		const own = (id: string) => this.proposals.find((p) => p.id === id)!;
+		const own = (id: string) => this.#byId.get(id)!;
 		this.blocks = built.blocks.map(({ ids, ...block }) => ({ ...block, proposals: ids.map(own) }));
 		this.bulk = this.proposals.filter(
 			(p) => !p.id.startsWith('photo:') || this.#preset.get(p.id) === 'on'
@@ -75,7 +79,7 @@ export class RefineReview {
 	}
 
 	get choices(): Choices {
-		const pick = (id: string) => this.proposals.find((p) => p.id === id)!.pick;
+		const pick = (id: string) => this.#byId.get(id)!.pick;
 		return choicesOf(this.result.answer, pick, this.edits, this.rescale);
 	}
 
@@ -103,9 +107,7 @@ export class RefineReview {
 		// structuredClone too: a server build (the unit tests) compiles `const x = $state.snapshot(y)` to `const x = y`.
 		const before = structuredClone($state.snapshot(form)) as RecipeForm;
 		const applied = applyRefine(form, this.result.answer, this.choices);
-		const taken = this.photos.filter(
-			(_, n) => this.proposals.find((p) => p.id === `photo:${n}`)?.pick === 'on'
-		);
+		const taken = this.photos.filter((_, n) => this.#byId.get(`photo:${n}`)?.pick === 'on');
 		if (taken.length) {
 			applied.photos = taken;
 			applied.changed += taken.length;

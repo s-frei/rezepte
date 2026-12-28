@@ -78,12 +78,21 @@
 
 	// Page 1 as Typst renders it, the custom template's too: asked for when
 	// the tab shows and again, debounced, after an option changes. A change
-	// while one renders aborts it, which frees its render on the server.
+	// while one renders aborts it, which frees its render on the server. A
+	// tab that comes back with nothing changed keeps the page it shows.
 	let previewUrl = $state<string | null>(null);
+	/** The request the shown preview answers. */
+	let previewed = '';
 	let previewing = $state(false);
 	$effect(() => {
 		if (!shown) return;
 		const body = recipeRequest(recipe, servings, printOptions);
+		const asked = JSON.stringify(body);
+		if (asked === previewed) {
+			// Changed and changed back: the render that was out is aborted.
+			previewing = false;
+			return;
+		}
 		const abort = new AbortController();
 		const timer = setTimeout(async () => {
 			previewing = true;
@@ -91,6 +100,7 @@
 				const blob = await requestPreview(body, abort.signal);
 				if (previewUrl) URL.revokeObjectURL(previewUrl);
 				previewUrl = URL.createObjectURL(blob);
+				previewed = asked;
 			} catch (error) {
 				if (!abort.signal.aborted) console.error(error);
 			} finally {

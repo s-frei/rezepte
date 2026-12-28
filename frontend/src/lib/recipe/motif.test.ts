@@ -53,6 +53,24 @@ describe('coverMotifs', () => {
 		expect(new Set(run).size).toBe(4);
 	});
 
+	it('reads a card it has seen no second time when more arrive', () => {
+		let reads = 0;
+		const counted = (id: string, title: string) => ({
+			...text(id),
+			get title() {
+				reads++;
+				return title;
+			}
+		});
+		const first = Array.from({ length: 24 }, (_, i) => counted(`r${i}`, i % 2 ? 'Tee' : 'Gericht'));
+		const before = coverMotifs(first);
+		expect(reads).toBe(24);
+		const after = coverMotifs([...first, counted('new', 'Brot')]);
+		expect(reads).toBe(25);
+		expect([...after].slice(0, 24)).toEqual([...before]);
+		expect(after.get('new')).toBe('bread');
+	});
+
 	it('keeps a named motif even next to the same one', () => {
 		const motifs = coverMotifs([text('a', 'Tee'), text('b', 'Kaffee')]);
 		expect([motifs.get('a'), motifs.get('b')]).toEqual(['cup', 'cup']);

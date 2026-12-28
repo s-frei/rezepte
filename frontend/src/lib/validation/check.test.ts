@@ -19,6 +19,18 @@ import { rules } from './fields';
 describe('parseNumber by locale', () => {
 	afterAll(() => (locale.current = 'en'));
 
+	test('learns the decimal sign of a locale once, not at every number', () => {
+		const asked = vi.spyOn(Number.prototype, 'toLocaleString');
+		for (const current of ['en', 'de', 'en', 'de']) {
+			locale.current = current;
+			for (let i = 0; i < 80; i++) expect(parseNumber('1,5')).toBe(1.5);
+			expect(parseNumber('1,000')).toBe(current === 'en' ? 1000 : 1);
+		}
+		const calls = asked.mock.calls.length;
+		asked.mockRestore();
+		expect(calls).toBeLessThanOrEqual(2);
+	});
+
 	test('en reads a comma as a decimal unless the whole value is validly grouped', () => {
 		locale.current = 'en';
 		expect(parseNumber('1,000')).toBe(1000);

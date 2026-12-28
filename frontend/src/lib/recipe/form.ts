@@ -10,8 +10,12 @@ import type {
 	StepTime
 } from '#lib/api/recipes.js';
 import { m } from '#lib/paraglide/messages.js';
-import { getLocale } from '#lib/paraglide/runtime.js';
-import { check, checkCount, parseNumber as parseTyped } from '#lib/validation/check.js';
+import {
+	check,
+	checkCount,
+	decimalSeparator,
+	parseNumber as parseTyped
+} from '#lib/validation/check.js';
 import { rules } from '#lib/validation/fields.js';
 import { clampFix, httpsFix, minutesFix } from '#lib/validation/fixes.js';
 import type { Problem, Rule } from '#lib/validation/rule.js';
@@ -177,23 +181,6 @@ export function parseNumber(value: string | number | null): number | null {
 	return parseTyped(value);
 }
 
-// Cached per locale, exactly as `format.ts`'s `decimals()`/`longDate()` and
-// `people-groups.ts`'s `nameCollator()` cache theirs - getLocale() only changes
-// after Paraglide's setLocale() reloads the page.
-let decimalSeparator: string | undefined;
-let decimalSeparatorLocale: string | undefined;
-
-/** The locale's own decimal separator (`.` in English, `,` in German). */
-function localeDecimalSeparator(): string {
-	const locale = getLocale();
-	if (decimalSeparator === undefined || decimalSeparatorLocale !== locale) {
-		const part = new Intl.NumberFormat(locale).formatToParts(1.1).find((p) => p.type === 'decimal');
-		decimalSeparator = part?.value ?? '.';
-		decimalSeparatorLocale = locale;
-	}
-	return decimalSeparator;
-}
-
 /**
  * Renders a stored quantity back into editable text, swapping only the
  * decimal separator for the locale's own (`1.5` -> `1.5` in English, `1,5`
@@ -208,7 +195,7 @@ export function quantityToText(quantity: number | null): string {
 	if (quantity === null) return '';
 	// Three decimals keep what a cook types and cut an imported third
 	// (stored as 1/3) to 0.333 instead of 0.3333333333333333.
-	return String(Math.round(quantity * 1000) / 1000).replace('.', localeDecimalSeparator());
+	return String(Math.round(quantity * 1000) / 1000).replace('.', decimalSeparator());
 }
 
 /** Trims a typed value; an empty one becomes null, the API's "not set". */

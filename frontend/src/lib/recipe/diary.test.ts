@@ -27,6 +27,23 @@ const at = (iso: string, id = 1): Comment => ({
 
 describe('groupByDay', () => {
 	const now = new Date('2026-10-03T12:00:00');
+	it('asks no locale for a day, and builds no formatter per entry time', () => {
+		const days = vi.spyOn(Date.prototype, 'toLocaleDateString');
+		const built = vi.spyOn(Intl, 'DateTimeFormat');
+		const entries = Array.from({ length: 50 }, (_, i) =>
+			at(`2026-10-0${1 + (i % 3)}T0${i % 10}:05:00`, i)
+		).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+		const grouped = groupByDay(entries, now);
+		const times = entries.map((e) => entryTime(e.createdAt));
+		const asked = days.mock.calls.length;
+		const formatters = built.mock.calls.length;
+		days.mockRestore();
+		built.mockRestore();
+		expect(asked).toBe(0);
+		expect(formatters).toBeLessThanOrEqual(2);
+		expect(grouped.map((d) => d.key)).toEqual(['2026-10-01', '2026-10-02', '2026-10-03']);
+		expect(times[0]).toBe('00:05');
+	});
 	it('labels today and yesterday and keeps order', () => {
 		const days = groupByDay(
 			[

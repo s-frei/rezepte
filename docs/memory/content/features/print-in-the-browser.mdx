@@ -31,7 +31,7 @@ Print on a recipe renders the recipe's PDF on the service and hands it to the br
 
 ### The PDF tab
 
-**`SharePdfPanel.svelte` previews page 1 as the server renders it**, a custom template included. Its effect builds `recipeRequest(…)` synchronously so it tracks every input, and debounces only `requestPreview`. A change aborts the request in flight, which cancels the server's render and frees its slot.
+**`SharePdfPanel.svelte` previews page 1 as the server renders it**, a custom template included. Its effect builds `recipeRequest(…)` synchronously so it tracks every input, and debounces only `requestPreview`. A tab that comes back with an equal request keeps the preview it shows. A change aborts the request in flight, which cancels the server's render and frees its slot.
 
 **Share keeps a refused PDF for a second tap.** The request spends the tap's user activation, so Safari may refuse `navigator.share` with `NotAllowedError`; the panel keeps the file and offers "Share now". A change of an option drops the held file, and a late result after one holds nothing, so Share now never shares what the preview no longer shows. That is why it does not reuse `shareImage`, which downloads on `NotAllowedError`.
 

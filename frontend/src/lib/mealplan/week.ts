@@ -1,6 +1,7 @@
 import { getDayOfWeek, parseDate, type CalendarDate } from '@internationalized/date';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale, type Locale } from '#lib/paraglide/runtime.js';
+import { dateFormat } from '#lib/recipe/format.js';
 
 /**
  * Plan days are dates (`YYYY-MM-DD`), never instants: a week is the same
@@ -10,6 +11,8 @@ import { getLocale, type Locale } from '#lib/paraglide/runtime.js';
 const monday = (date: CalendarDate) => date.subtract({ days: getDayOfWeek(date, 'en', 'mon') });
 
 /** The formatter for `options` on a plan day, which is a date in UTC. */
+const dayFormat = (locale: string, options: Intl.DateTimeFormatOptions) =>
+	dateFormat({ ...options, timeZone: 'UTC' }, locale);
 
 /** The Monday of the week `day` falls in. */
 export const mondayOf = (day: string): string => monday(parseDate(day)).toString();
@@ -65,7 +68,7 @@ export function dayRange(
 ): string {
 	const start = parseDate(from);
 	const end = parseDate(to);
-	const format = new Intl.DateTimeFormat(locale, { day: 'numeric', month, timeZone: 'UTC' });
+	const format = dayFormat(locale, { day: 'numeric', month });
 	const [a, b] = [start.toDate('UTC'), end.toDate('UTC')];
 	// Numeric ends are short enough to go unspaced, and Chromium pads a
 	// numeric range's days ("07.–13.12."), which no one writes.
@@ -106,15 +109,10 @@ export function pastDays(monday: string, today: string): string[] {
  */
 export function dayNames(day: string, locale: Locale) {
 	const date = parseDate(day).toDate('UTC');
-	const format = (options: Intl.DateTimeFormatOptions) =>
-		new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' }).format(date);
+	const format = (options: Intl.DateTimeFormatOptions) => dayFormat(locale, options).format(date);
 	// A day alone has no ordinal dot in `Intl`; taken from beside its month,
 	// it keeps the one German writes ("16." against "Nov 16").
-	const parts = new Intl.DateTimeFormat(locale, {
-		day: 'numeric',
-		month: 'short',
-		timeZone: 'UTC'
-	}).formatToParts(date);
+	const parts = dayFormat(locale, { day: 'numeric', month: 'short' }).formatToParts(date);
 	const at = parts.findIndex((part) => part.type === 'day');
 	const dot = parts[at + 1]?.value.startsWith('.') ? '.' : '';
 	return {
@@ -128,6 +126,7 @@ export function dayNames(day: string, locale: Locale) {
 
 /** "16.11." / "11/16": a stamp's date beside its weekday. */
 export function stampDate(day: string): string {
+	return dayFormat(getLocale(), { day: 'numeric', month: 'numeric' }).format(
 		parseDate(day).toDate('UTC')
 	);
 }
