@@ -46,23 +46,11 @@ esac
 # The body comes from the release's changelog page (release:notes); the page
 # itself goes live through the main push's Pages run, which races this
 # workflow. Wait for it, so the release never links a page that is not there
-# yet. On timeout nothing is created: re-run this job once the docs are up.
+# yet. When it will not come, nothing is created.
 NOTES="$(mktemp)"
 trap 'rm -f "$NOTES"' EXIT
 ./mise/tasks/release/notes.ts "$VERSION" >"$NOTES"
-PAGE="$(./mise/tasks/release/notes.ts "$VERSION" --url)"
-
-for attempt in $(seq 1 40); do
-	if curl -fsS -o /dev/null "$PAGE"; then
-		break
-	fi
-	if [ "$attempt" = 40 ]; then
-		echo "release:publish: $PAGE is not live after 20 minutes - re-run once the Pages workflow has finished" >&2
-		exit 1
-	fi
-	echo "release:publish: waiting for $PAGE ($attempt/40)"
-	sleep 30
-done
+./mise/tasks/release/wait-page.ts "$VERSION"
 
 echo "release:publish: creating release $VERSION from $DIST"
 gh release create "$VERSION" "$@" --notes-file "$NOTES" "$DIST"/*

@@ -168,6 +168,8 @@ jobs:
     if: github.event_name == 'push'
     permissions:
       contents: write
+      # release:publish looks whether a run is still publishing the docs.
+      actions: read
     steps:
       - name: "Check out the repository"
         uses: actions/checkout@v7
