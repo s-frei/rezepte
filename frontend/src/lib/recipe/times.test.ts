@@ -137,6 +137,17 @@ describe.each([
 	});
 });
 
+// Guard: the catalog's patterns are compiled once and reused for every text.
+test('the kept detector answers a text the same every time', () => {
+	const text = 'Erst 10 Minuten braten, dann 1 Stunde 20 Minuten schmoren.';
+	const first = suggestTimes(text);
+	expect(first).toEqual(suggestTimes(text, catalogUnits()));
+	expect(suggestTimes('bake 5-10 min')).toEqual([
+		{ phrase: '5-10 min', seconds: 300, maxSeconds: 600 }
+	]);
+	expect(suggestTimes(text)).toEqual(first);
+});
+
 describe('phrase length', () => {
 	// Leading zeros keep the duration at 5 minutes, so only the length decides.
 	test('suggestTimes keeps a phrase of exactly 60 characters', () => {

@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { servingsUnit } from './format';
-import { firstWordMatch, segmentStep, suggestReferences } from './references';
+import {
+	firstWordMatch,
+	matchStep,
+	segmentStep,
+	stepMatcher,
+	suggestReferences
+} from './references';
 import type { IngredientGroup, LinkedRecipe } from '#lib/api/recipes.js';
 
 const groups: IngredientGroup[] = [
@@ -617,5 +623,49 @@ describe('segmentStep links', () => {
 		const out = segmentStep({ ...step, photos }, tart('d'), 1, 1, [dough]);
 		expect(out[0].photo).toEqual(photos[0]);
 		expect(out.every((segment) => !segment.link)).toBe(true);
+	});
+});
+
+describe('stepMatcher', () => {
+	const pantry: IngredientGroup[] = [
+		{
+			name: null,
+			ingredients: ['Zucker', 'Crème fraîche', 'Vanillin-Zucker', 'Reis'].map((name) => ({
+				quantity: 1,
+				unit: null,
+				name,
+				note: null
+			}))
+		},
+		...groups
+	];
+	const text =
+		'Zucker, Vanillinzucker und fraîche mit dem Zuckerguss verrühren, Milchreis kochen, Zucker und Kreis.';
+
+	it('answers every text as matchStep does', () => {
+		const match = stepMatcher(pantry);
+		for (const t of [text, 'Reis waschen.', '', text])
+			expect(match(t)).toEqual(matchStep(t, pantry));
+		expect(match(text).refs.map((ref) => ref.word)).toEqual([
+			'Vanillinzucker',
+			'fraîche',
+			'Milchreis'
+		]);
+		// Named twice in the text, offered once.
+		expect(match(text).ambiguous.map((a) => a.word)).toEqual(['Zucker']);
+	});
+
+	// Guard: the editor matches every step on every key, so the names are
+	// normalized when the matcher is made and a text costs only its words.
+	it('normalizes the names once, not for every word', () => {
+		const lower = vi.spyOn(String.prototype, 'toLowerCase');
+		try {
+			const match = stepMatcher(pantry);
+			expect(lower.mock.calls.length).toBe(7);
+			for (let i = 0; i < 10; i++) match(text);
+			expect(lower.mock.calls.length).toBeLessThanOrEqual(7 + 10 * text.split(' ').length);
+		} finally {
+			lower.mockRestore();
+		}
 	});
 });

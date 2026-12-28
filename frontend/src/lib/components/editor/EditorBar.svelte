@@ -70,6 +70,12 @@
 	const duration = $derived(prefersReducedMotion.current ? 0 : 160);
 	const markerId = $props.id();
 
+	$effect(() => {
+		const root = document.documentElement;
+		root.toggleAttribute('data-under-bar', true);
+		return () => root.removeAttribute('data-under-bar');
+	});
+
 	/** Fill of segment `i`: whole before the current one, partial on it, none after. */
 	function fill(i: number): number {
 		if (i < index) {
@@ -249,11 +255,12 @@
 </div>
 
 <style>
-	/* `:has`, not a plain `:global(html)`: a component's styles stay in the
-	   document after it unmounts, and the rest of the app has no bar to clear.
+	/* A mark on the root, not a plain `:global(html)`: a component's styles stay
+	   in the document after it unmounts, and the rest of the app has no bar to
+	   clear. Never `html:has(...)`, as at `data-bare` in app.css.
 	   48rem is `md`, where the bar hides. */
 	@media (width < 48rem) {
-		:global(html:has([data-editor-bar])) {
+		:global(html[data-under-bar]) {
 			scroll-padding-top: calc(var(--spacing) * 15);
 		}
 	}

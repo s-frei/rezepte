@@ -402,18 +402,16 @@
 			tab growing out of the card's top-left edge: dashed and quiet while
 			unnamed (an empty label waiting to be written on), filled with the
 			accent once named, and in the focus color while typed in - card
-			included, like a focused field. The tab overlaps the card's top
-			border by its own width and sits above it, so its open bottom edge
-			merges into the card. Beside it, at the far end, a quiet count of
+			included, like a focused field: the card reads the focus off the row
+			before it (`peer/head`), never off a box around its rows, or every
+			row added would have the browser restyle all of them. The tab
+			overlaps the card's top border by its own width and sits above it,
+			so its open bottom edge merges into the card. Beside it, at the far end, a quiet count of
 			the rows that name an ingredient, gone while none does: a new
 			group's empty row is not "1 ingredient".
 		-->
-		<div
-			id="ingredient-group-{group.id}"
-			in:reveal={{ fresh: fresh.has(group.id) }}
-			class="group/card"
-		>
-			<div class="flex items-end gap-2">
+		<div id="ingredient-group-{group.id}" in:reveal={{ fresh: fresh.has(group.id) }}>
+			<div class="peer/head flex items-end gap-2">
 				<!-- The tab is the field: a tap anywhere on it lands in the name. -->
 				<label
 					data-limit-box
@@ -529,7 +527,7 @@
 						? 'border-accent'
 						: 'border-dashed border-handle'} {groupError
 					? ''
-					: 'group-has-[[id^=ingredient-group-name]:focus]/card:border-solid group-has-[[id^=ingredient-group-name]:focus]/card:border-primary'}"
+					: 'peer-has-[[id^=ingredient-group-name]:focus]/head:border-solid peer-has-[[id^=ingredient-group-name]:focus]/head:border-primary'}"
 			>
 				<!-- Said as it appears: it shows once the field is left, where a
 				     description of that field is no longer read. -->

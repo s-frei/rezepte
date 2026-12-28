@@ -107,7 +107,11 @@
 		};
 	});
 	const nameError = $derived(!!problems.name);
-	const bubbled = $derived(Object.values(problems).some(Boolean));
+	/** The fields showing a bubble, as text: the same for as long as the same bubbles show. */
+	const bubbles = $derived(
+		(['name', 'quantity', 'unit', 'note'] as const).filter((field) => problems[field]).join(' ')
+	);
+	const bubbled = $derived(bubbles !== '');
 	/** The first of the bubbles under the grid, by its index in `quantity, unit, note`. */
 	const firstBelow = $derived([problems.quantity, problems.unit, problems.note].findIndex(Boolean));
 	const quantityError = $derived(!!problems.quantity);
@@ -130,7 +134,8 @@
 	let arrows = $state<Partial<Record<keyof typeof labels, string>>>({});
 
 	function pointArrows(node: HTMLElement) {
-		void problems; // the bubbles to measure come and go with these
+		// Measured again when a bubble comes or goes, not on every key: `problems` is a new object each time the form is checked.
+		if (!bubbles) return;
 		const measure = () => {
 			const next: typeof arrows = {};
 			for (const field of ['name', 'quantity', 'unit', 'note'] as const) {

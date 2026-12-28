@@ -3893,4 +3893,36 @@ test.describe('what a motion costs', () => {
 		expect(animated).toContain('height');
 		expect(animated).not.toContain('--unfold');
 	});
+
+	// A `:has()` on the box around a group's rows restyled every row for each
+	// row added: 2,000 elements for the 37th line.
+	test('a line added to a long recipe does not restyle the lines it has', async ({
+		page,
+		browser
+	}) => {
+		const recipe = await create(page, {
+			title: `Long ${uniqueToken()}`,
+			ingredientGroups: [
+				{ name: null, ingredients: Array.from({ length: 40 }, (_, i) => line(`Thing ${i}`, i + 1)) }
+			]
+		});
+		await visit(page, `/recipes/${recipe.slug}/edit`);
+		const names = page.locator('input[id^="ingredient-name-"]');
+		await expect(names).toHaveCount(40);
+		const inRows = await names
+			.first()
+			.evaluate((el) => el.closest('ul')!.querySelectorAll('*').length);
+		await browser.startTracing(page, { categories: ['devtools.timeline'] });
+		await page.getByRole('button', { name: 'Add ingredient', exact: true }).first().click();
+		await expect(names).toHaveCount(41);
+		await frames(page);
+		const trace = JSON.parse((await browser.stopTracing()).toString()) as {
+			traceEvents: { name: string; args: { elementCount?: number } }[];
+		};
+		const styled = trace.traceEvents
+			.filter((event) => event.name === 'UpdateLayoutTree')
+			.map((event) => event.args.elementCount ?? 0);
+		expect(Math.max(...styled)).toBeGreaterThan(0);
+		expect(Math.max(...styled), 'elements styled in one pass').toBeLessThan(inRows / 4);
+	});
 });

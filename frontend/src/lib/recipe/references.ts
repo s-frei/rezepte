@@ -317,6 +317,19 @@ export function matchStep(
 	text: string,
 	groups: IngredientGroup[]
 ): { refs: IngredientRef[]; ambiguous: AmbiguousWord[] } {
+	return stepMatcher(groups)(text);
+}
+
+/** What the matcher reads of a recipe's groups: their names and their rows' names. */
+type NamedGroup = { name?: string | null; ingredients: { name: string }[] };
+
+/**
+ * `matchStep` for every step of one recipe. The names are read once, here:
+ * each row's head noun is normalized a single time and the exact matches
+ * are looked up by it, so a step costs its words, not its words times the
+ * recipe's rows times a normalization. The editor matches on every key.
+ */
+export function stepMatcher(groups: NamedGroup[]): (text: string) => ReturnType<typeof matchStep> {
 	const groupCount = new Map<string, number>();
 	for (const g of groups) {
 		const key = g.name ?? '';
@@ -326,58 +339,63 @@ export function matchStep(
 		g.ingredients.map((i) => ({
 			group: g.name ?? null,
 			name: i.name,
+			head: head(i.name),
 			usable: (groupCount.get(g.name ?? '') ?? 0) === 1
 		}))
 	);
-	const out: IngredientRef[] = [];
-	const ambiguous: AmbiguousWord[] = [];
-	const taken = new Set<string>();
+	const byHead = new Map<string, typeof entries>();
+	for (const e of entries) byHead.set(e.head, [...(byHead.get(e.head) ?? []), e]);
+	// A head under 4 characters is never half of a compound.
+	const compoundable = entries.filter((e) => e.head.length >= 4);
 
-	for (const found of text.matchAll(WORD)) {
-		const word = found[0];
-		if (taken.has(word)) continue;
-		// Without hyphens, so "Vanillin-Zucker" finds `Vanillinzucker` and back.
-		const w = unhyphen(word);
+	return (text) => {
+		const out: IngredientRef[] = [];
+		const ambiguous: AmbiguousWord[] = [];
+		// A word is decided where it first stands; a repeat would get the same answer.
+		const seen = new Set<string>();
 
-		// Exact match always wins, and is never filtered by NOT_INGREDIENTS:
-		// that is what lets the ingredient "Salz" match the word "Salz".
-		const exact = entries.filter((e) => head(e.name) === w);
-		if (exact.length > 0) {
-			if (exact.length === 1 && exact[0].usable) {
-				taken.add(word);
-				out.push({ word, groupName: exact[0].group, ingredientName: exact[0].name });
+		for (const found of text.matchAll(WORD)) {
+			const word = found[0];
+			if (seen.has(word)) continue;
+			seen.add(word);
+			// Without hyphens, so "Vanillin-Zucker" finds `Vanillinzucker` and back.
+			const w = unhyphen(word);
+
+			// Exact match always wins, and is never filtered by NOT_INGREDIENTS:
+			// that is what lets the ingredient "Salz" match the word "Salz".
+			const exact = byHead.get(w);
+			if (exact) {
+				if (exact.length === 1 && exact[0].usable) {
+					out.push({ word, groupName: exact[0].group, ingredientName: exact[0].name });
+				}
+				// exact.length > 1: the name is ambiguous in this recipe - no
+				// proposal, but the author is offered the candidates.
+				if (exact.length > 1 && exact.every((e) => e.usable)) {
+					ambiguous.push({
+						word,
+						candidates: exact.map((e) => ({ groupName: e.group, ingredientName: e.name }))
+					});
+				}
+				continue;
 			}
-			// exact.length > 1: the name is ambiguous in this recipe - no
-			// proposal, but the author is offered the candidates.
-			if (exact.length > 1 && exact.every((e) => e.usable) && !taken.has(word)) {
-				taken.add(word);
-				ambiguous.push({
-					word,
-					candidates: exact.map((e) => ({ groupName: e.group, ingredientName: e.name }))
-				});
-			}
-			continue;
+
+			if (w.length < 4 || NOT_INGREDIENTS.test(w)) continue;
+
+			// An ordinary German plural ("Zwiebeln" against ingredient "Zwiebel")
+			// is a known, accepted gap here: the remainder is only 1 character,
+			// same as "Kreis" against "Reis", so MIN_COMPOUND_REMAINDER rejects
+			// it too. Inflection stemming was measured and rejected (see the
+			// doc comment above) - this is that trade-off surfacing again, not
+			// an oversight.
+			const compound = compoundable.filter(({ head: h }) => {
+				if (h.endsWith(w)) return h.length - w.length >= MIN_COMPOUND_REMAINDER;
+				if (w.endsWith(h)) return w.length - h.length >= MIN_COMPOUND_REMAINDER;
+				return false;
+			});
+
+			if (compound.length !== 1 || !compound[0].usable) continue;
+			out.push({ word, groupName: compound[0].group, ingredientName: compound[0].name });
 		}
-
-		if (NOT_INGREDIENTS.test(w)) continue;
-
-		// An ordinary German plural ("Zwiebeln" against ingredient "Zwiebel")
-		// is a known, accepted gap here: the remainder is only 1 character,
-		// same as "Kreis" against "Reis", so MIN_COMPOUND_REMAINDER rejects
-		// it too. Inflection stemming was measured and rejected (see the
-		// doc comment above) - this is that trade-off surfacing again, not
-		// an oversight.
-		const compound = entries.filter((e) => {
-			const h = head(e.name);
-			if (h.length < 4 || w.length < 4) return false;
-			if (h.endsWith(w)) return h.length - w.length >= MIN_COMPOUND_REMAINDER;
-			if (w.endsWith(h)) return w.length - h.length >= MIN_COMPOUND_REMAINDER;
-			return false;
-		});
-
-		if (compound.length !== 1 || !compound[0].usable) continue;
-		taken.add(word);
-		out.push({ word, groupName: compound[0].group, ingredientName: compound[0].name });
-	}
-	return { refs: out, ambiguous };
+		return { refs: out, ambiguous };
+	};
 }

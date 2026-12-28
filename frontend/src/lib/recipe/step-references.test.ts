@@ -1,10 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { newIngredient, type FormGroup, type FormRef, type FormStep } from './form';
 import { firstWordMatch } from './references';
 import {
 	acceptAll,
 	addReference,
-	choicesFor,
 	countPending,
 	entryLabel,
 	findDuplicates,
@@ -12,13 +11,12 @@ import {
 	isResolved,
 	matchEntries,
 	matchedPart,
-	pendingFor,
 	pickerEntries,
+	proposer,
 	refLabel,
 	refView,
 	removeReference,
 	repeatAtCaret,
-	toIngredientGroups,
 	waitingChoices,
 	wordAt,
 	wordAtCaret
@@ -58,9 +56,19 @@ const AMBIGUOUS = [
 	group('Vanillesoße', ['50', 'g', 'Zucker'])
 ];
 
-describe('toIngredientGroups', () => {
+const pendingFor = (s: FormStep, groups: FormGroup[]) => proposer(groups)(s).pending;
+const choicesFor = (s: FormStep, groups: FormGroup[]) => proposer(groups)(s).choices;
+
+describe('proposer', () => {
+	const groups = [group('', ['100', 'g', 'Zucker'], ['200', 'g', 'Mehl'])];
+	const steps = (count: number): FormStep[] =>
+		Array.from({ length: count }, (_, index) => ({
+			...step(`Schritt ${index}: Zucker und Mehl mit dem Zuckerguss verrühren.`),
+			id: `s${index}`
+		}));
+
 	it('shapes the form the way the API will see it', () => {
-		const groups = toIngredientGroups([
+		const shaped: FormGroup[] = [
 			{
 				id: 'g1',
 				name: '  ',
@@ -69,14 +77,81 @@ describe('toIngredientGroups', () => {
 					{ ...newIngredient(), id: 'b', quantity: '2', name: '   ' }
 				]
 			}
+		];
+		expect(proposer(shaped)(step('Salz zugeben.')).pending).toEqual([
+			ref('Salz', 'a', null, 'Salz')
 		]);
-		expect(groups).toEqual([
-			{ name: null, ingredients: [{ quantity: 1.5, unit: 'TL', name: 'Salz', note: null }] }
+	});
+
+	// Guard: the counts above the steps and each step's field ask the same
+	// proposer, and the matcher runs once for all of them.
+	it("keeps a step's answer until its text or its links change", () => {
+		const propose = proposer(groups);
+		const s = step('Zucker und Mehl verrühren.');
+		const first = propose(s);
+		expect(propose(s)).toBe(first);
+
+		s.text = 'Mehl sieben.';
+		expect(propose(s).pending).toEqual([ref('Mehl', '-1', null, 'Mehl')]);
+
+		s.references = [ref('Mehl', '-1', null, 'Mehl')];
+		expect(propose(s).pending).toEqual([]);
+	});
+
+	// Guard: the answer is kept under the step's id, so it is checked against
+	// what the step holds - a step that took another's id gets its own answer.
+	it('never hands a step the answer of another', () => {
+		const propose = proposer(groups);
+		expect(propose(step('Zucker schmelzen.')).pending.map((r) => r.word)).toEqual(['Zucker']);
+		expect(propose(step('Mehl sieben.')).pending.map((r) => r.word)).toEqual(['Mehl']);
+	});
+
+	// Guard: a `$derived` depends on what it reads. A proposer that read a
+	// row's amount would be rebuilt, and every step matched again, on each
+	// key typed into a quantity, unit or note.
+	it('reads only the names and ids of the rows', () => {
+		const read: string[] = [];
+		const watched = groups.map((g) => ({
+			...g,
+			ingredients: g.ingredients.map(
+				(row) =>
+					new Proxy(row, {
+						get: (target, key) => (read.push(String(key)), Reflect.get(target, key))
+					})
+			)
+		}));
+		expect(countPending(steps(2), proposer(watched), [])).toBe(4);
+		expect([...new Set(read)].sort()).toEqual(['id', 'name']);
+	});
+
+	// Guard: typing in the editor matches on every key. A row's name is
+	// normalized once per proposer - not once per word of every step, which
+	// grew as steps x words x rows and made a large recipe slow to type in.
+	it('normalizes each name once, however many steps and words are matched', () => {
+		const rows = Array.from({ length: 40 }, (_, i): [string, string, string] => [
+			'1',
+			'g',
+			`Zutat${i}`
 		]);
+		const many = [group('', ...rows)];
+		const all = steps(15);
+		const words = all.reduce((total, s) => total + s.text.split(' ').length, 0);
+		const lower = vi.spyOn(String.prototype, 'toLowerCase');
+		try {
+			const propose = proposer(many);
+			const prepared = lower.mock.calls.length;
+			expect(prepared).toBe(40);
+			countPending(all, propose, []);
+			waitingChoices(all, propose);
+			for (const s of all) propose(s);
+			expect(lower.mock.calls.length - prepared).toBeLessThanOrEqual(words);
+		} finally {
+			lower.mockRestore();
+		}
 	});
 });
 
-describe('choicesFor', () => {
+describe('the choices of a step', () => {
 	const SAUCE = [
 		group('Klopse', ['500', 'g', 'Hackfleisch'], ['1', 'Prise', 'Salz']),
 		group('Kapernsauce', ['200', 'ml', 'Sahne'], ['2', 'EL', 'Kapern'], ['1', 'Prise', 'Salz'])
@@ -94,7 +169,7 @@ describe('choicesFor', () => {
 		expect(labels([choice.guess!])).toEqual(['Salz · 1 Prise · Kapernsauce']);
 		expect(choice.because).toEqual(['Sahne', 'Kapern']);
 		expect(labels(pendingFor(s, SAUCE))).toContain('Salz · 1 Prise · Kapernsauce');
-		expect(waitingChoices([s], SAUCE)).toEqual([]);
+		expect(waitingChoices([s], proposer(SAUCE))).toEqual([]);
 	});
 
 	it('counts a stored link as much as a proposal', () => {
@@ -109,7 +184,7 @@ describe('choicesFor', () => {
 			const s = step(text);
 			expect(choicesFor(s, SAUCE)[0].guess).toBeNull();
 			expect(pendingFor(s, SAUCE).map((p) => p.word)).not.toContain('Salz');
-			expect(waitingChoices([step('Zwiebel schneiden.'), s], SAUCE)).toEqual([
+			expect(waitingChoices([step('Zwiebel schneiden.'), s], proposer(SAUCE))).toEqual([
 				{ word: 'Salz', step: 2 }
 			]);
 		}
@@ -241,6 +316,26 @@ describe('matchEntries', () => {
 	});
 });
 
+describe('matchEntries, many rows', () => {
+	it('reads each name a fixed number of times, however many rows match', () => {
+		const reads = (rows: number) => {
+			let n = 0;
+			const entries = Array.from({ length: rows }, (_, i) => ({
+				ingredientId: `i${i}`,
+				group: null,
+				amount: '',
+				get name() {
+					n++;
+					return `Salz ${i % 7}`;
+				}
+			}));
+			expect(matchEntries(entries, 'sa')).toHaveLength(rows);
+			return n / rows;
+		};
+		expect(reads(160)).toBe(reads(10));
+	});
+});
+
 describe('matchedPart', () => {
 	it('finds the query in the name, keeping how the name writes it', () => {
 		expect(matchedPart('Rohrzucker', 'ZUCK')).toEqual({ before: 'Rohr', hit: 'zuck', after: 'er' });
@@ -350,7 +445,7 @@ describe('wordAtCaret', () => {
 	});
 });
 
-describe('pendingFor', () => {
+describe('the pending proposals of a step', () => {
 	const groups = [group('', ['100', 'g', 'Zucker'], ['200', 'g', 'Mehl'])];
 
 	it('proposes what the matcher found, anchored to the row it found', () => {
@@ -372,7 +467,7 @@ describe('pendingFor', () => {
 	// is an ordinary state to be in halfway through writing a recipe.
 	//
 	// Two things enforce this - the matcher declines to propose a row in a
-	// group that occurs twice, and `pendingFor` keeps only what it finds in the
+	// group that occurs twice, and `proposer` keeps only what it finds in the
 	// picker's own list. Removing either one alone leaves this passing;
 	// removing both makes it fail. That is the point of having both.
 	it('does not propose what the API could not resolve', () => {
@@ -390,14 +485,14 @@ describe('countPending', () => {
 			{ id: 'a', text: 'Zucker und Mehl verrühren.', references: [], times: [], photos: [] },
 			{ id: 'b', text: 'Mehl sieben.', references: [], times: [], photos: [] }
 		];
-		expect(countPending(steps, groups, [])).toBe(3);
+		expect(countPending(steps, proposer(groups), [])).toBe(3);
 	});
 });
 
 describe('times among the proposals', () => {
 	const groups = [group('', ['100', 'g', 'Zwiebel'])];
 	it('countPending counts a time beside a link', () => {
-		expect(countPending([step('Zwiebel 10 Minuten dünsten.')], groups, [])).toBe(2);
+		expect(countPending([step('Zwiebel 10 Minuten dünsten.')], proposer(groups), [])).toBe(2);
 	});
 	it('acceptAll stores the time', () => {
 		const steps = [step('Zwiebel 10 Minuten dünsten.')];
@@ -418,11 +513,11 @@ describe('times among the proposals', () => {
 			height: 1,
 			focus: { x: 0.5, y: 0.5 }
 		};
-		expect(countPending([linked()], groups, [tile])).toBe(0);
+		expect(countPending([linked()], proposer(groups), [tile])).toBe(0);
 		const steps = [linked()];
 		expect(acceptAll(steps, groups, [tile])).toBe(0);
 		expect(steps[0].times).toEqual([]);
-		expect(countPending([linked()], groups, [])).toBe(1);
+		expect(countPending([linked()], proposer(groups), [])).toBe(1);
 	});
 });
 

@@ -1,14 +1,15 @@
-import type { Ingredient, IngredientGroup } from '#lib/api/recipes.js';
+import type { Ingredient } from '#lib/api/recipes.js';
 import { rules } from '#lib/validation/fields.js';
 import {
 	blankToNull,
 	presentReferences,
 	rowInput,
 	type FormGroup,
+	type FormIngredient,
 	type FormRef,
 	type FormStep
 } from './form';
-import { firstWordMatch, inWord, laterWordMatches, matchStep } from './references';
+import { firstWordMatch, inWord, laterWordMatches, stepMatcher } from './references';
 import { lineAmount } from './links';
 import { withShownPhotos, type PhotoTile } from './step-photos';
 import { addTime, pendingTimes } from './step-times';
@@ -34,10 +35,24 @@ export type PickerEntry = {
 	amount: string;
 };
 
+/** A `PickerEntry` as the matcher needs it: which row, under which names. */
+type Target = Omit<PickerEntry, 'amount'>;
+
 /** A row as it is saved, with its `FormIngredient.id`, which is what a reference is anchored to. */
 type ShapedRow = Ingredient & { id: string };
 
-type ShapedGroup = { id: string; name: string | null; rows: ShapedRow[] };
+/** What every reader needs of a row: the id a reference is anchored to and the name it is found by. */
+type NamedRow = { id: string; name: string };
+
+type ShapedGroup<Row extends NamedRow = ShapedRow> = {
+	id: string;
+	name: string | null;
+	rows: Row[];
+};
+
+const savedRow = (row: FormIngredient): ShapedRow => ({ id: row.id, ...rowInput(row) });
+/** Reads nothing but the id and the name, which is all the matcher's `$derived` then depends on. */
+const namedRow = (row: FormIngredient): NamedRow => ({ id: row.id, name: row.name.trim() });
 
 /**
  * The form's groups as resolution will see them: every string trimmed, blanks
@@ -47,67 +62,65 @@ type ShapedGroup = { id: string; name: string | null; rows: ShapedRow[] };
  * it, so the API never sees it, and counting it would make the one unnamed
  * group the API does see look like one of two.
  *
- * The matcher and the picker both start here, through `toIngredientGroups` and
+ * The matcher and the picker both start here, through `proposer` and
  * `pickerEntries`, so the two can never disagree about which rows exist or what
  * they are called. They would have to agree exactly: the matcher decides what
  * is proposed and the picker decides what can be resolved, and a row the one
  * sees and the other does not is a link the author is offered and then refused.
+ * `row` is how much of a row the caller reads: the matcher takes `namedRow`.
  */
-function shapeGroups(groups: FormGroup[]): ShapedGroup[] {
+function shapeGroups(groups: FormGroup[]): ShapedGroup[];
+function shapeGroups<Row extends NamedRow>(
+	groups: FormGroup[],
+	row: (row: FormIngredient) => Row
+): ShapedGroup<Row>[];
+function shapeGroups(
+	groups: FormGroup[],
+	row: (row: FormIngredient) => NamedRow = savedRow
+): ShapedGroup<NamedRow>[] {
 	return groups
 		.map((group) => ({
 			id: group.id,
 			name: blankToNull(group.name),
-			rows: group.ingredients
-				.filter((row) => row.name.trim() !== '')
-				.map((row) => ({ id: row.id, ...rowInput(row) }))
+			rows: group.ingredients.filter((r) => r.name.trim() !== '').map(row)
 		}))
 		.filter((group) => group.name !== null || group.rows.length > 0);
 }
 
 /**
- * The same groups as the API type, which is what the matcher takes: the client
- * ids stripped, because nothing downstream of a save may carry one.
+ * The rows the API can resolve back to a single row, each with its group's
+ * name: it refuses a reference whose group name occurs twice (two unnamed
+ * groups included) or whose ingredient name occurs twice inside its group,
+ * with a 422.
  */
-export function toIngredientGroups(groups: FormGroup[]): IngredientGroup[] {
-	return shapeGroups(groups).map((group) => ({
-		name: group.name,
-		ingredients: group.rows.map((row) => ({
-			quantity: row.quantity,
-			unit: row.unit,
-			name: row.name,
-			note: null
-		}))
-	}));
-}
-
-/**
- * The ingredients the picker may offer.
- *
- * Only the ones the API can resolve back to a single row: it refuses a
- * reference whose group name occurs twice (two unnamed groups included) or
- * whose ingredient name occurs twice inside its group, with a 422. Offering
- * such a row would hand the author a link that cannot be saved, so it is left
- * out rather than shown and then rejected.
- */
-export function pickerEntries(groups: FormGroup[]): PickerEntry[] {
-	const shaped = shapeGroups(groups);
+function linkable<Row extends NamedRow>(
+	shaped: ShapedGroup<Row>[]
+): { group: string | null; row: Row }[] {
 	const groupCount = tally(shaped.map((group) => group.name ?? ''));
-	const out: PickerEntry[] = [];
+	const out: { group: string | null; row: Row }[] = [];
 	for (const group of shaped) {
 		if ((groupCount.get(group.name ?? '') ?? 0) > 1) continue;
 		const nameCount = tally(group.rows.map((row) => row.name));
 		for (const row of group.rows) {
 			if ((nameCount.get(row.name) ?? 0) > 1) continue;
-			out.push({
-				ingredientId: row.id,
-				group: group.name,
-				name: row.name,
-				amount: lineAmount(row, 1, 1)
-			});
+			out.push({ group: group.name, row });
 		}
 	}
 	return out;
+}
+
+/**
+ * The ingredients the picker may offer: only the `linkable` ones. Offering
+ * another would hand the author a link that cannot be saved, so it is left
+ * out rather than shown and then rejected.
+ */
+export function pickerEntries(groups: FormGroup[]): PickerEntry[] {
+	return linkable(shapeGroups(groups)).map(({ group, row }) => ({
+		ingredientId: row.id,
+		group,
+		name: row.name,
+		amount: lineAmount(row, 1, 1)
+	}));
 }
 
 /** What `findDuplicates` finds; see there. */
@@ -168,13 +181,15 @@ export function matchEntries(entries: PickerEntry[], query: string): PickerEntry
 		else if (name.includes(q)) contains.push(entry);
 	}
 	const ranked = [...starts, ...contains];
-	const key = (entry: PickerEntry) => entry.name.trim().toLowerCase();
-	const seen = new Set<string>();
-	return ranked.flatMap((entry) => {
-		if (seen.has(key(entry))) return [];
-		seen.add(key(entry));
-		return ranked.filter((other) => key(other) === key(entry));
-	});
+	// A Map keeps its keys in the order they came, so a name stands where its first row does.
+	const byName = new Map<string, PickerEntry[]>();
+	for (const entry of ranked) {
+		const key = entry.name.trim().toLowerCase();
+		const rows = byName.get(key);
+		if (rows) rows.push(entry);
+		else byName.set(key, [entry]);
+	}
+	return [...byName.values()].flat();
 }
 
 /**
@@ -203,7 +218,7 @@ export function matchedPart(
  * breaking it. A reference that arrived naming a row the recipe no longer has
  * carries no id at all and is unresolved by definition.
  */
-export function entryFor(entries: PickerEntry[], ref: FormRef): PickerEntry | undefined {
+export function entryFor<Entry extends Target>(entries: Entry[], ref: FormRef): Entry | undefined {
 	if (ref.ingredientId === null) return undefined;
 	return entries.find((entry) => entry.ingredientId === ref.ingredientId);
 }
@@ -213,10 +228,10 @@ export function entryFor(entries: PickerEntry[], ref: FormRef): PickerEntry | un
  * made of names and has to find its row before it can become a reference.
  */
 function entryByName(
-	entries: PickerEntry[],
+	entries: Target[],
 	group: string | null,
 	ingredient: string
-): PickerEntry | undefined {
+): Target | undefined {
 	return entries.find((entry) => entry.group === group && entry.name === ingredient);
 }
 
@@ -315,38 +330,15 @@ export function repeatAtCaret(text: string, words: string[], caret: number): str
 }
 
 /**
- * The matcher's proposals for one step that are not links yet. Nothing turns
- * a proposal down for good: "Dismiss" only closes its card, and the word stays
- * proposed until it is accepted. A word already carrying a reference is never proposed again:
- * the API allows one reference per word per step.
- *
- * Everything the matcher returns has to be found in the same list the picker
- * offers, which is also where a proposal picks up the client id that anchors
- * it. "Accept all" turns every open proposal into a real reference at once, so
- * a proposal the API cannot resolve would fail the next save with a message
- * about the ingredient list, shown under a step the author never looked at. This
- * is the structural guarantee that nothing unusable is ever offered; the
- * matcher itself already declines to propose such a row, and these two are
- * deliberately belt and braces.
- */
-export function pendingFor(step: FormStep, groups: FormGroup[]): FormRef[] {
-	return proposals(step, groups).pending;
-}
-
-/**
  * A word that names one ingredient in several groups, with a row to link
  * for each. `guess` is the row the rest of the sentence points at - the
  * group most of the step's other links and proposals come from, when one
  * group leads - and `because` the words that point there. A guessed choice
- * is an ordinary proposal as well: `pendingFor` holds its guess, so "Accept
+ * is an ordinary proposal as well: `pending` holds its guess, so "Accept
  * all" takes it. Without a guess the word waits for the author's pick, and
  * "Accept all" leaves it alone.
  */
 export type Choice = { word: string; options: FormRef[]; guess: FormRef | null; because: string[] };
-
-export function choicesFor(step: FormStep, groups: FormGroup[]): Choice[] {
-	return proposals(step, groups).choices;
-}
 
 /** A choice's options as the author meets them: the guess first, then recipe order. */
 export function guessFirst(choice: Choice): FormRef[] {
@@ -355,23 +347,77 @@ export function guessFirst(choice: Choice): FormRef[] {
 }
 
 /**
- * `pendingFor` and `choicesFor` in one pass, for a caller that needs both:
- * the matcher runs once.
+ * The matcher's proposals for one step that are not links yet, and its open
+ * choices. Nothing turns a proposal down for good: "Dismiss" only closes its
+ * card, and the word stays proposed until it is accepted. A word already
+ * carrying a reference is never proposed again: the API allows one reference
+ * per word per step.
+ *
+ * Everything the matcher returns has to be found in the same list the picker
+ * offers, which is also where a proposal picks up the client id that anchors
+ * it. "Accept all" turns every open proposal into a real reference at once, so
+ * a proposal the API cannot resolve would fail the next save with a message
+ * about the ingredient list, shown under a step the author never looked at.
+ * This is the structural guarantee that nothing unusable is ever offered; the
+ * matcher itself already declines to propose such a row, and these two are
+ * deliberately belt and braces.
  */
-export function proposals(
+export type Proposals = { pending: FormRef[]; choices: Choice[] };
+
+/** Answers for the steps of one recipe as its ingredient names stand; see `proposer`. */
+export type Proposer = (step: FormStep) => Proposals;
+
+/**
+ * The matcher for every step of one recipe, which the editor asks on every
+ * key. Two things keep that cheap, and a caller has to keep both:
+ *
+ * - The groups are read here, once, and only their names and row ids. A
+ *   `$derived` holding the proposer is therefore left alone by a quantity,
+ *   unit or note; only a name, or a row or group coming or going, makes a
+ *   new one. Share that one proposer between everything that asks.
+ * - A step's answer is kept until its text or its links change, so whoever
+ *   asks again (the two counts above the steps, the step's own field) gets
+ *   the same object back and the matcher has run once. It is kept under the
+ *   step's id but checked against what the step holds, so a step that moved,
+ *   or two steps of one id, never get each other's answer.
+ */
+export function proposer(groups: FormGroup[]): Proposer {
+	const shaped = shapeGroups(groups, namedRow);
+	const entries: Target[] = linkable(shaped).map(({ group, row }) => ({
+		ingredientId: row.id,
+		group,
+		name: row.name
+	}));
+	const match = stepMatcher(shaped.map((group) => ({ name: group.name, ingredients: group.rows })));
+	const kept = new Map<string, { asked: string; found: Proposals }>();
+	return (step) => {
+		// All `propose` reads of a step.
+		const asked = JSON.stringify([
+			step.text,
+			step.references.map((ref) => [ref.word, ref.ingredientId])
+		]);
+		const last = kept.get(step.id);
+		if (last?.asked === asked) return last.found;
+		const found = propose(step, entries, match);
+		kept.set(step.id, { asked, found });
+		return found;
+	};
+}
+
+function propose(
 	step: FormStep,
-	groups: FormGroup[]
-): { pending: FormRef[]; choices: Choice[] } {
+	entries: Target[],
+	match: ReturnType<typeof stepMatcher>
+): Proposals {
 	const confirmed = new Set(step.references.map((ref) => ref.word));
-	const entries = pickerEntries(groups);
-	const toRef = (word: string, entry: PickerEntry): FormRef => ({
+	const toRef = (word: string, entry: Target): FormRef => ({
 		word,
 		ingredientId: entry.ingredientId,
 		groupName: entry.group,
 		ingredientName: entry.name
 	});
 	const open = (word: string) => !confirmed.has(word);
-	const matched = matchStep(step.text, toIngredientGroups(groups));
+	const matched = match(step.text);
 
 	const pending: FormRef[] = [];
 	for (const ref of matched.refs) {
@@ -401,7 +447,7 @@ export function proposals(
 		if (!open(word)) continue;
 		const found = candidates.map((c) => entryByName(entries, c.groupName, c.ingredientName));
 		if (found.some((entry) => entry === undefined)) continue;
-		const options = (found as PickerEntry[]).map((entry) => toRef(word, entry));
+		const options = (found as Target[]).map((entry) => toRef(word, entry));
 		const votes = options.map((option) =>
 			context.filter((c) => c.group === option.groupName).map((c) => c.word)
 		);
@@ -420,10 +466,10 @@ export function proposals(
 }
 
 /** How many proposals, ingredient links and times, are open across the whole recipe. */
-export function countPending(steps: FormStep[], groups: FormGroup[], tiles: PhotoTile[]): number {
+export function countPending(steps: FormStep[], propose: Proposer, tiles: PhotoTile[]): number {
 	return steps.reduce(
 		(total, step) =>
-			total + pendingFor(step, groups).length + pendingTimes(withShownPhotos(step, tiles)).length,
+			total + propose(step).pending.length + pendingTimes(withShownPhotos(step, tiles)).length,
 		0
 	);
 }
@@ -434,11 +480,11 @@ export function countPending(steps: FormStep[], groups: FormGroup[], tiles: Phot
  */
 export function waitingChoices(
 	steps: FormStep[],
-	groups: FormGroup[]
+	propose: Proposer
 ): { word: string; step: number }[] {
 	return steps.flatMap((step, index) =>
-		choicesFor(step, groups)
-			.filter((choice) => choice.guess === null)
+		propose(step)
+			.choices.filter((choice) => choice.guess === null)
 			.map((choice) => ({ word: choice.word, step: index + 1 }))
 	);
 }
@@ -451,8 +497,9 @@ export function waitingChoices(
  */
 export function acceptAll(steps: FormStep[], groups: FormGroup[], tiles: PhotoTile[]): number {
 	let taken = 0;
+	const propose = proposer(groups);
 	for (const step of steps) {
-		for (const ref of pendingFor(step, groups)) {
+		for (const ref of propose(step).pending) {
 			step.references = addReference(step.references, ref);
 			taken++;
 		}

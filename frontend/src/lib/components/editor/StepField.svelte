@@ -30,13 +30,13 @@
 		fitsWordLimit,
 		MAX_WORD_LENGTH,
 		matchEntries,
-		proposals,
 		removeReference,
 		repeatAtCaret,
 		wordAt,
 		wordAtCaret,
 		type Choice,
-		type PickerEntry
+		type PickerEntry,
+		type Proposer
 	} from '#lib/recipe/step-references.js';
 	import {
 		addTime,
@@ -85,6 +85,7 @@
 		index,
 		groups,
 		entries,
+		propose,
 		tiles,
 		problem,
 		changed = false
@@ -93,11 +94,12 @@
 		step: FormStep;
 		/** Position in the list, for the field's label. Changes when steps are reordered. */
 		index: number;
-		/** The recipe's ingredient groups; the matcher and the picker read both
-		 * their names and the client ids a link is anchored to. */
+		/** The recipe's ingredient groups, which tell why a link is broken. */
 		groups: FormGroup[];
 		/** Every ingredient the picker may offer, for the whole recipe. */
 		entries: PickerEntry[];
+		/** The recipe's matcher, the one the counts above the steps ask too. */
+		propose: Proposer;
 		/** The recipe's photos a phrase may link to, as the images section shows them. */
 		tiles: PhotoTile[];
 		/** What the form shows on this step now, drawn as its bubble (`step-error-<id>`). */
@@ -189,7 +191,7 @@
 	let timeMark: TimeMarkPopover | undefined;
 
 	// The matcher, once per edit for both.
-	const found = $derived(proposals(step, groups));
+	const found = $derived(propose(step));
 	const pending = $derived(found.pending);
 	/** Words naming an ingredient in several groups; a guessed one is in `pending` too. */
 	const choices = $derived(found.choices);

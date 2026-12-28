@@ -17,7 +17,8 @@
 		acceptAll,
 		countPending,
 		waitingChoices,
-		pickerEntries
+		pickerEntries,
+		proposer
 	} from '#lib/recipe/step-references.js';
 	import { ACCEPT, ACTION, LIST, ROW } from './link-list';
 	import AddButton from './AddButton.svelte';
@@ -53,9 +54,12 @@
 	const FLIP_DURATION = $derived(prefersReducedMotion.current ? 0 : 150);
 
 	const entries = $derived(pickerEntries(groups));
-	const pendingCount = $derived(countPending(steps, groups, tiles));
+	// One matcher for the counts here and every step's field: it reads the
+	// groups' names only, so no other field of a row runs it again.
+	const propose = $derived(proposer(groups));
+	const pendingCount = $derived(countPending(steps, propose, tiles));
 	/** Words naming an ingredient in several groups that no save will link. */
-	const waiting = $derived(waitingChoices(steps, groups));
+	const waiting = $derived(waitingChoices(steps, propose));
 
 	async function addStep(index = steps.length) {
 		if (full) return;
@@ -250,6 +254,7 @@
 						{index}
 						{entries}
 						{groups}
+						{propose}
 						{tiles}
 						problem={problem(`step:${step.id}`)}
 						changed={changed(`step:${step.id}`)}

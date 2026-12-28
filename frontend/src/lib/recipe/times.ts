@@ -76,7 +76,19 @@ function ownDot(phrase: string, after: string): string {
 	return /^\s*\p{Ll}/u.test(after) ? phrase : phrase.slice(0, -1);
 }
 
-export function suggestTimes(text: string, units: TimeUnits = catalogUnits()): StepTime[] {
+/**
+ * The catalog's detector, built on first use and kept: its words come from
+ * every locale's messages, which do not change while the app runs, and the
+ * editor asks for every step on every key.
+ */
+let catalog: ReturnType<typeof detector> | undefined;
+
+export function suggestTimes(text: string, units?: TimeUnits): StepTime[] {
+	return (units ? detector(units) : (catalog ??= detector(catalogUnits())))(text);
+}
+
+/** The detector for one set of words: its patterns are compiled here, once for every text. */
+function detector(units: TimeUnits): (text: string) => StepTime[] {
 	const factor = new Map<string, number>();
 	for (const [name, k] of Object.entries(UNIT_SECONDS))
 		for (const w of units[name as TimeUnit]) factor.set(w.toLowerCase(), k);
@@ -86,53 +98,61 @@ export function suggestTimes(text: string, units: TimeUnits = catalogUnits()): S
 	const lead = String.raw`(?<![\p{L}\p{N}/])`;
 	const mult = (u: string) => factor.get(u.toLowerCase()) ?? 0;
 
-	const found: { start: number; len: number; time: StepTime }[] = [];
-	const scan = (re: RegExp, build: (g: RegExpExecArray) => Omit<StepTime, 'phrase'>) => {
-		for (const g of text.matchAll(new RegExp(re, 'giu'))) {
-			found.push({
-				start: g.index,
-				len: g[0].length,
-				time: {
-					phrase: ownDot(g[0], text.slice(g.index + g[0].length)),
-					...build(g as RegExpExecArray)
-				}
-			});
-		}
-	};
-	scan(
-		new RegExp(
-			`${lead}(${NUM})\\s+${hour}\\s+(?:(?:${esc(units.and)})\\s+)?(${NUM})\\s+${min}`,
-			'u'
-		),
-		(g) => ({
-			seconds: Math.round(parseNum(g[1]) * mult(g[2]) + parseNum(g[3]) * mult(g[4]))
-		})
-	);
-	scan(
-		new RegExp(
-			`${lead}(${NUM})\\s*(?:[-–—]|\\s(?:${esc(units.range)})\\s)\\s*(${NUM})\\s+${unit}`,
-			'u'
-		),
-		(g) => ({
-			seconds: Math.round(parseNum(g[1]) * mult(g[3])),
-			maxSeconds: Math.round(parseNum(g[2]) * mult(g[3]))
-		})
-	);
-	scan(new RegExp(`${lead}(${NUM})\\s+${unit}`, 'u'), (g) => ({
-		seconds: Math.round(parseNum(g[1]) * mult(g[2]))
-	}));
+	// `matchAll` works on a copy of its pattern, so one text never moves another's `lastIndex`.
+	const rules: [RegExp, (g: RegExpExecArray) => Omit<StepTime, 'phrase'>][] = [
+		[
+			new RegExp(
+				`${lead}(${NUM})\\s+${hour}\\s+(?:(?:${esc(units.and)})\\s+)?(${NUM})\\s+${min}`,
+				'giu'
+			),
+			(g) => ({
+				seconds: Math.round(parseNum(g[1]) * mult(g[2]) + parseNum(g[3]) * mult(g[4]))
+			})
+		],
+		[
+			new RegExp(
+				`${lead}(${NUM})\\s*(?:[-–—]|\\s(?:${esc(units.range)})\\s)\\s*(${NUM})\\s+${unit}`,
+				'giu'
+			),
+			(g) => ({
+				seconds: Math.round(parseNum(g[1]) * mult(g[3])),
+				maxSeconds: Math.round(parseNum(g[2]) * mult(g[3]))
+			})
+		],
+		[
+			new RegExp(`${lead}(${NUM})\\s+${unit}`, 'giu'),
+			(g) => ({ seconds: Math.round(parseNum(g[1]) * mult(g[2])) })
+		]
+	];
 
-	found.sort((a, b) => a.start - b.start || b.len - a.len);
-	const out: StepTime[] = [];
-	let end = 0;
-	for (const f of found) {
-		if (f.start < end) continue;
-		end = f.start + f.len; // an invalid match still claims its span, so "25–20 min" does not yield "20 min"
-		// A stored phrase anchors to its first whole-word occurrence, so a repeat
-		// ("20 Minuten … weitere 20 Minuten") or one inside a compound is no suggestion.
-		if (valid(f.time) && wordPattern(f.time.phrase).exec(text)?.index === f.start) out.push(f.time);
-	}
-	return out;
+	return (text) => {
+		const found: { start: number; len: number; time: StepTime }[] = [];
+		for (const [re, build] of rules) {
+			for (const g of text.matchAll(re)) {
+				found.push({
+					start: g.index,
+					len: g[0].length,
+					time: {
+						phrase: ownDot(g[0], text.slice(g.index + g[0].length)),
+						...build(g as RegExpExecArray)
+					}
+				});
+			}
+		}
+
+		found.sort((a, b) => a.start - b.start || b.len - a.len);
+		const out: StepTime[] = [];
+		let end = 0;
+		for (const f of found) {
+			if (f.start < end) continue;
+			end = f.start + f.len; // an invalid match still claims its span, so "25–20 min" does not yield "20 min"
+			// A stored phrase anchors to its first whole-word occurrence, so a repeat
+			// ("20 Minuten … weitere 20 Minuten") or one inside a compound is no suggestion.
+			if (valid(f.time) && wordPattern(f.time.phrase).exec(text)?.index === f.start)
+				out.push(f.time);
+		}
+		return out;
+	};
 }
 
 /** Reads the number or range out of an author's selection; the unit is the author's choice. */
