@@ -1,25 +1,29 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Browser, Locator, Page } from '@playwright/test';
 import {
+	type Caller,
 	cards,
 	createRecipe,
 	createUser,
+	expect,
+	focusInside,
+	expectOnStoppedClock,
 	frames,
 	isPhone,
 	loadFixture,
-	login,
-	loginFresh,
 	openDialog,
 	personalPlanId,
 	type Refusal,
+	SIGNED_OUT,
 	signedInAs,
-	switchTo,
+	signIn,
+	signInAs,
+	stopClock,
+	test,
 	tinyPng,
 	uniqueToken,
-	uploadImage
+	uploadImage,
+	visit
 } from './helpers';
-
-// A stub that awaits `route.fetch()` must not outlive its test.
-test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
 const phone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
 
@@ -47,7 +51,7 @@ async function expectSide(page: Page, name: 'Lists' | 'Plans') {
 }
 
 test('place switch remembers the side', async ({ page }) => {
-	await loginFresh(page);
+	await visit(page, '/');
 	const title = (side: string) => (phone(page) ? 'Shopping & plans' : side);
 	// A first visit opens the lists; from `md` each side has its own segment.
 	await expect(placeLink(page)).toHaveAttribute('href', '/lists');
@@ -63,7 +67,7 @@ test('place switch remembers the side', async ({ page }) => {
 	await expect(page.getByRole('heading', { level: 1, name: title('Meal plans') })).toBeVisible();
 	await expectSide(page, 'Plans');
 	// The week side opens on the plans overview.
-	await expect(page.getByRole('heading', { level: 2, name: 'Your plans' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 2, name: /^Your plans/ })).toBeVisible();
 	if (!phone(page)) {
 		// The overview's own action replaces New list, and the page's switch
 		// steps aside for the bar's segments.
@@ -75,7 +79,7 @@ test('place switch remembers the side', async ({ page }) => {
 	}
 
 	// The phone's one slot reopens the place on the week, also after a reload.
-	await page.goto('/');
+	await visit(page, '/', page.getByRole('main'));
 	await expect(placeLink(page)).toHaveAttribute('href', '/plans');
 	await placeLink(page).click();
 	await expect(page).toHaveURL(/\/plans$/);
@@ -92,12 +96,11 @@ test.describe('with motion', () => {
 	test.use({ reducedMotion: 'no-preference' });
 
 	test('the switch swaps the sides in place, without a reload or a fade', async ({ page }) => {
-		await loginFresh(page);
 		const list = `Switch ${uniqueToken()}`;
 		expect((await page.request.post('/api/v1/shopping-lists', { data: { name: list } })).ok()).toBe(
 			true
 		);
-		await page.goto('/lists');
+		await visit(page, '/lists', page.getByRole('main'));
 		await expect(page.getByRole('link', { name: list })).toBeVisible();
 		const documents: string[] = [];
 		page.on('request', (r) => {
@@ -150,7 +153,6 @@ test(
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-20T10:00:00'));
-		await loginFresh(page);
 		await plan(page, { day: '2026-11-21', title: 'Pizza bestellen' });
 		await page.goto('/lists');
 		const id = await openOwn(page);
@@ -169,30 +171,30 @@ test(
 		await page.keyboard.press('Enter');
 		await expect(page).toHaveURL(new RegExp(`/plans/${id}$`));
 		await expect(today).toBeFocused();
-		await page.getByRole('button', { name: 'Next week' }).click();
+		await page.getByRole('button', { name: 'Next week', exact: true }).click();
 		await expect(page).toHaveURL(new RegExp(`/plans/${id}\\?from=2026-11-23$`));
 		await expect(label).toContainText(/November 23–29|Nov 23–29/);
 		await expect(where).toHaveText('Next week');
 		await expect(page.locator('[aria-current="date"]')).toHaveCount(0);
-		await page.getByRole('button', { name: 'Today, go to the current week' }).click();
+		await page.getByRole('button', { name: 'Today, go to the current week', exact: true }).click();
 		await expect(page).toHaveURL(new RegExp(`/plans/${id}$`));
 		await expect(where).toHaveText('This week');
 		await expect(today).toHaveAttribute('aria-disabled', 'true');
 		await expect(friday).toHaveAttribute('aria-current', 'date');
 		await expect(day(page, 'Saturday, November 21').getByText('Pizza bestellen')).toBeVisible();
-		await page.getByRole('button', { name: 'Previous week' }).click();
+		await page.getByRole('button', { name: 'Previous week', exact: true }).click();
 		await expect(where).toHaveText('Last week');
-		await page.getByRole('button', { name: 'Previous week' }).click();
+		await page.getByRole('button', { name: 'Previous week', exact: true }).click();
 		await expect(page).toHaveURL(new RegExp(`/plans/${id}\\?from=2026-11-02$`));
 		await expect(where).toHaveText('2 weeks ago');
 		await expect(
-			page.getByRole('button', { name: 'Today, go to the current week' })
+			page.getByRole('button', { name: 'Today, go to the current week', exact: true })
 		).not.toHaveAttribute('aria-disabled');
-		await page.getByRole('button', { name: 'Next week' }).click();
+		await page.getByRole('button', { name: 'Next week', exact: true }).click();
 		await expect(page).toHaveURL(new RegExp(`/plans/${id}\\?from=2026-11-09$`));
 		// An empty week shows its days all the same, each with its "+".
 		await expect(
-			page.getByRole('button', { name: 'Plan for Wednesday, November 11' })
+			page.getByRole('button', { name: 'Plan for Wednesday, November 11', exact: true })
 		).toBeVisible();
 		// The plan has a meal in another week: no hint how to begin.
 		await expect(hint(page)).toHaveCount(0);
@@ -258,26 +260,28 @@ async function dayOf(page: Page, planId: string, entry: string, from: string, to
 	return ((await got.json()) as Plan).entries.find((e) => e.id === entry)?.day;
 }
 
+/** The plan page's way and place: its label, its rest and the buttons that step a desktop's strip. */
+const stepper = (page: Page) => ({
+	where: page.locator('[data-week-from-now]'),
+	today: page.getByRole('button', { name: 'Today', exact: true }),
+	next: page.getByRole('button', { name: 'One day ahead', exact: true }),
+	back: page.getByRole('button', { name: 'One day back', exact: true })
+});
+
 test(
-	'from md the strip opens around today, steps by days, and the address keeps it',
+	'from md the strip opens around today and steps by a day or a week',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-20T10:00:00'));
-		await loginFresh(page);
-		const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${uniqueToken()}` });
-		await plan(page, { day: '2026-11-27', recipeId: pie.id });
-		await page.goto('/lists');
+		await plan(page, { day: '2026-11-27', title: 'Pizza bestellen' });
 		const id = await openOwn(page);
-		const where = page.locator('[data-week-from-now]');
-		const today = page.getByRole('button', { name: 'Today', exact: true });
+		const { where, today, next } = stepper(page);
 		// Today in the middle: three days back, three ahead.
 		await expect(where).toHaveText('Around today');
 		await expect(weekBar(page)).toContainText('November 17–23');
 		await expect.poll(() => firstInView(page)).toBe('2026-11-17');
 		await expect(today).toHaveAttribute('aria-disabled', 'true');
 
-		const next = page.getByRole('button', { name: 'One day ahead' });
-		const back = page.getByRole('button', { name: 'One day back' });
 		for (let i = 0; i < 3; i++) await next.click();
 		await expect(where).toHaveText('From today');
 		await expect(weekBar(page)).toContainText('November 20–26');
@@ -287,25 +291,49 @@ test(
 		await expect(where).toHaveText('From Fri Nov 27');
 		await expect(weekBar(page)).toContainText('November 27 – December 3');
 		await expect(page).toHaveURL(new RegExp(`/plans/${id}\\?from=2026-11-27$`));
+	}
+);
 
-		// Back from a meal and a reload open where the strip rested.
+test(
+	'from md Back from a meal and a reload open the strip where it rested',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		await page.clock.setFixedTime(new Date('2026-11-20T10:00:00'));
+		const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${uniqueToken()}` });
+		await plan(page, { day: '2026-11-27', recipeId: pie.id });
+		const id = await openOwn(page);
+		await expect.poll(() => firstInView(page)).toBe('2026-11-17');
+		// Stepped there, not opened there: the address takes the day as the strip rests.
+		const { next } = stepper(page);
+		await next.click({ modifiers: ['Shift'] });
+		await expect(page).toHaveURL(new RegExp(`/plans/${id}\\?from=2026-11-24$`));
 		await page.getByRole('link', { name: pie.title }).click();
 		await expect(page.getByRole('heading', { level: 1, name: pie.title })).toBeVisible();
 		await page.goBack();
-		await expect(weekBar(page)).toContainText('November 27 – December 3');
-		await expect.poll(() => firstInView(page)).toBe('2026-11-27');
+		await expect(weekBar(page)).toContainText('November 24–30');
+		await expect.poll(() => firstInView(page)).toBe('2026-11-24');
 		await page.reload();
+		await expect(weekBar(page)).toContainText('November 24–30');
+		await expect.poll(() => firstInView(page)).toBe('2026-11-24');
+	}
+);
+
+test(
+	'from md an arrow key steps the strip, Today leads back and the address follows',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		await page.clock.setFixedTime(new Date('2026-11-20T10:00:00'));
+		const id = await openOwn(page, '2026-11-27');
+		const { where, today, next, back } = stepper(page);
 		await expect(weekBar(page)).toContainText('November 27 – December 3');
 		await expect.poll(() => firstInView(page)).toBe('2026-11-27');
-
-		// The arrow keys step the strip a day at a time.
 		await strip(page).focus();
 		await page.keyboard.press('ArrowLeft');
 		await expect(weekBar(page)).toContainText('November 26 – December 2');
 		await expect(page).toHaveURL(new RegExp(`/plans/${id}\\?from=2026-11-26$`));
 
 		// Today goes back around today, and the address drops the day.
-		await page.getByRole('button', { name: 'Today, show around today' }).click();
+		await page.getByRole('button', { name: 'Today, show around today', exact: true }).click();
 		await expect(where).toHaveText('Around today');
 		await expect(page).toHaveURL(new RegExp(`/plans/${id}$`));
 		await expect(today).toHaveAttribute('aria-disabled', 'true');
@@ -316,13 +344,20 @@ test(
 		await back.click();
 		await expect(where).toHaveText('Around today');
 		await expect(page).toHaveURL(new RegExp(`/plans/${id}$`));
+	}
+);
 
-		// Opened on a Monday, seven days are that week; back to the day it
-		// opened on, the address says so again.
-		await page.goto(`/plans/${id}?from=2026-11-23`);
+test(
+	'from md seven days from a Monday are that week, and the address keeps the Monday',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		await page.clock.setFixedTime(new Date('2026-11-20T10:00:00'));
+		const id = await openOwn(page, '2026-11-23');
+		const { where, next, back } = stepper(page);
 		await expect(where).toHaveText('Next week');
 		await next.click();
 		await expect(page).toHaveURL(new RegExp(`/plans/${id}\\?from=2026-11-24$`));
+		// Back to the day it opened on, the address says so again.
 		await back.click();
 		await expect(page).toHaveURL(new RegExp(`/plans/${id}\\?from=2026-11-23$`));
 		await page.reload();
@@ -336,7 +371,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-20T10:00:00'));
-		await loginFresh(page);
 		await plan(page, { day: '2026-11-24', title: 'Pizza bestellen' });
 		await plan(page, { day: '2026-12-18', title: 'Raclette' });
 		const id = await openOwn(page);
@@ -377,9 +411,7 @@ test(
 		let release = () => {};
 		const held = new Promise<void>((resolve) => (release = resolve));
 		await page.route(
-			(url) =>
-				url.pathname === `/api/v1/meal-plans/${id}` &&
-				url.searchParams.get('from') !== '2026-11-02',
+			new RegExp(`/api/v1/meal-plans/${id}\\?(?!.*from=2026-11-02)`),
 			async (route) => {
 				await held;
 				await route.continue();
@@ -423,10 +455,9 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-20T10:00:00'));
-		await loginFresh(page);
 		await plan(page, { day: '2026-12-08', title: 'Pizza bestellen' });
 		const id = await openOwn(page);
-		const next = page.getByRole('button', { name: 'One day ahead' });
+		const next = page.getByRole('button', { name: 'One day ahead', exact: true });
 		for (const from of ['2026-11-24', '2026-12-01', '2026-12-08']) {
 			await next.click({ modifiers: ['Shift'] });
 			await expect(page).toHaveURL(new RegExp(`/plans/${id}\\?from=${from}$`));
@@ -445,7 +476,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-20T10:00:00'));
-		await loginFresh(page);
 		const t = uniqueToken();
 		const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
 		const mash = await createRecipe(page, { ...loadFixture(2), title: `Mash ${t}` });
@@ -456,8 +486,8 @@ test(
 		await openOwn(page);
 		// Yesterday is done, and Monday week is out of view.
 		await expect(toListButton(page)).toHaveAccessibleName('Put on the list, 1 recipe on no list');
-		const next = page.getByRole('button', { name: 'One day ahead' });
-		const back = page.getByRole('button', { name: 'One day back' });
+		const next = page.getByRole('button', { name: 'One day ahead', exact: true });
+		const back = page.getByRole('button', { name: 'One day back', exact: true });
 		await next.click({ modifiers: ['Shift'] });
 		await expect(weekBar(page)).toContainText('November 24–30');
 		await expect(toListButton(page)).toHaveAccessibleName('Put on the list, 1 recipe on no list');
@@ -485,7 +515,6 @@ test(
 	async ({ page }) => {
 		await page.setViewportSize({ width: 1024, height: 800 });
 		await page.clock.setFixedTime(new Date('2026-11-20T10:00:00'));
-		await loginFresh(page);
 		const t = uniqueToken();
 		const mash = await createRecipe(page, { ...loadFixture(2), title: `Mash ${t}` });
 		const fish = await createRecipe(page, { ...loadFixture(1), title: `Fish ${t}` });
@@ -503,15 +532,17 @@ test(
 		);
 		await page.keyboard.press('Escape');
 		// Five days from a Monday are no week: named by their first day.
-		await page.goto(`/plans/${id}?from=2026-11-23`);
+		await visit(page, `/plans/${id}?from=2026-11-23`, page.getByRole('main'));
 		await expect(where).toHaveText('From Mon Nov 23');
 		await expect(toListButton(page)).toHaveCount(0);
-		await page.getByRole('button', { name: 'One day ahead' }).click();
+		await page.getByRole('button', { name: 'One day ahead', exact: true }).click();
 		await expect(weekBar(page)).toContainText('Nov 24–28');
 		await expect(toListButton(page)).toHaveCount(0);
-		await page.getByRole('button', { name: 'One day ahead' }).click({ modifiers: ['Shift'] });
+		await page
+			.getByRole('button', { name: 'One day ahead', exact: true })
+			.click({ modifiers: ['Shift'] });
 		await expect(weekBar(page)).toContainText('Dec 1–5');
-		await page.getByRole('button', { name: 'One day back' }).click();
+		await page.getByRole('button', { name: 'One day back', exact: true }).click();
 		await expect(weekBar(page)).toContainText('Nov 30 – Dec 4');
 		await expect(toListButton(page)).toHaveAccessibleName('Put on the list, 1 recipe on no list');
 		// Days gone by: the dialog says so about days, not a week.
@@ -529,7 +560,6 @@ test(
 	async ({ page }) => {
 		// The page's clock beats the steps (how fast: `edge-step.test.ts`).
 		await page.clock.install({ time: new Date('2026-11-20T10:00:00') });
-		await loginFresh(page);
 		const made = await plan(page, { day: '2026-11-20', title: 'Pizza bestellen' });
 		const id = made.entries.find((e) => e.title === 'Pizza bestellen')!.id;
 		await openOwn(page);
@@ -559,11 +589,10 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.install({ time: new Date('2026-11-20T10:00:00') });
-		await loginFresh(page);
 		const made = await plan(page, { day: '2026-12-21', title: 'Pizza bestellen' });
 		const entry = made.entries.find((e) => e.title === 'Pizza bestellen')!.id;
 		// Loaded: Nov 30 to Jan 10, around the week of Dec 14.
-		await page.goto(`/plans/${made.id}?from=2026-12-18`);
+		await visit(page, `/plans/${made.id}?from=2026-12-18`, page.getByRole('main'));
 		await expect.poll(() => firstInView(page)).toBe('2026-12-18');
 		const loads = planLoads(page, made.id, '2026-11-30');
 		const card = day(page, 'Monday, December 21').getByText('Pizza bestellen');
@@ -593,7 +622,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.install({ time: new Date('2026-11-20T10:00:00') });
-		await loginFresh(page);
 		const made = await plan(page, { day: '2026-11-20', title: 'Pizza bestellen' });
 		const id = made.entries.find((e) => e.title === 'Pizza bestellen')!.id;
 		await openOwn(page);
@@ -636,7 +664,6 @@ test(
 	async ({ page }) => {
 		// The switch is the phone's: from `md` the top bar has the sides.
 		await page.setViewportSize({ width: 600, height: 900 });
-		await loginFresh(page);
 		await page.goto('/lists');
 		await side(page, 'Lists').focus();
 		await page.keyboard.press('ArrowRight');
@@ -652,7 +679,6 @@ test(
 test('the overview opens a plan, and the way back leads to it', async ({ page }) => {
 	// The page's week is the one it is pinned to, and every day below is from it.
 	await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
-	await loginFresh(page);
 	const idle = `Idle ${uniqueToken()}`;
 	const busy = `Busy ${uniqueToken()}`;
 	const idleId = await namedPlan(page, idle);
@@ -666,7 +692,7 @@ test('the overview opens a plan, and the way back leads to it', async ({ page })
 		data: { day: '2026-12-02', title: 'Raclette' }
 	});
 	expect(planned.ok()).toBe(true);
-	await page.goto('/plans');
+	await visit(page, '/plans', page.getByRole('main'));
 
 	// Every plan a card: my plan first, then the plan with meals this week,
 	// then the one empty this week, which names what comes later.
@@ -683,14 +709,14 @@ test('the overview opens a plan, and the way back leads to it', async ({ page })
 	await quiet.getByRole('link', { name: /^Next: Raclette, / }).click();
 	// The plan opens on that week (it drops `day` and `entry` once shown).
 	await expect(page).toHaveURL(new RegExp(`/plans/${idleId}\\?from=\\d{4}-\\d{2}-\\d{2}`));
-	await expect(page.getByRole('main').getByText('Raclette')).toBeVisible();
+	await expect(page.getByRole('main').getByText('Raclette', { exact: true })).toBeVisible();
 	await page.goto('/plans');
 
 	await card.getByRole('link', { name: busy }).click();
 	await expect(page).toHaveURL(new RegExp(`/plans/${busyId}$`));
 	await expect(page.getByRole('heading', { level: 1, name: busy })).toBeVisible();
 	if (phone(page)) {
-		await page.getByRole('main').getByRole('link', { name: 'Back' }).click();
+		await page.getByRole('main').getByRole('link', { name: 'Back', exact: true }).click();
 	} else {
 		await page.getByRole('banner').getByRole('link', { name: 'Meal plans' }).click();
 	}
@@ -707,40 +733,65 @@ test('the overview opens a plan, and the way back leads to it', async ({ page })
 	// An empty today offers to plan it: the plan opens with the add sheet on today.
 	await page.goto('/plans');
 	await page
-		.getByRole('article', { name: 'My plan' })
+		.getByRole('article', { name: 'My plan', exact: true })
 		.getByRole('link', { name: 'Plan today' })
 		.click();
 	await expect(page.getByRole('dialog', { name: 'Plan a meal' })).toBeVisible();
 	await expect(page).toHaveURL(/\/plans\/[^?]+#today$/);
 });
 
+/**
+ * The requests for plan `id` from here on. A Back onto a plan that is gone is
+ * sent on at once, with a toast that closes by itself: what stays is that the
+ * page asked for it.
+ */
+function askedFor(page: Page, id: string) {
+	const asked: string[] = [];
+	page.on('request', (r) => {
+		if (r.url().includes(`/api/v1/meal-plans/${id}?`)) asked.push(r.url());
+	});
+	return asked;
+}
+
+const noAccess = (page: Page) =>
+	page.getByText('You no longer have access to this plan.', { exact: true });
+
 test(
-	'unknown and invited-only plan links land on the overview',
+	'a link to a plan the reader cannot see lands on the overview',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		const { token, owner, guest, guestId } = await twoPeople(page);
-		const name = `Invited ${token}`;
-		const invited = await namedPlan(page, name, guestId);
-
-		// A plan the reader cannot see (here deleted): the overview, saying so, never a 404.
-		const gone = await namedPlan(page, `Gone ${token}`);
+		await page.clock.install();
+		const gone = await namedPlan(page, `Gone ${uniqueToken()}`);
 		expect((await page.request.delete(`/api/v1/meal-plans/${gone}`)).ok()).toBe(true);
+		// The refusal is held until the clock stands, so the toast cannot run out unseen.
+		let release = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		await page.route(`**/api/v1/meal-plans/${gone}?*`, async (route) => {
+			await held;
+			await route.continue();
+		});
+		const asked = page.waitForRequest(`**/api/v1/meal-plans/${gone}?*`);
 		await page.goto(`/plans/${gone}`);
+		await asked;
+		await stopClock(page);
+		release();
+		await expectOnStoppedClock(page, noAccess(page));
 		await expect(page).toHaveURL(/\/plans$/);
-		await expect(page.getByText('You no longer have access to this plan.')).toBeVisible();
-		await expect(page.getByRole('heading', { level: 2, name: 'Your plans' })).toBeVisible();
+		await expect(overview(page)).toBeVisible();
+	}
+);
 
-		// A card gone stale under the open overview: one toast, and the card goes.
-		const stale = `Stale ${token}`;
+test(
+	'a card gone stale under the open overview goes with one toast',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		await page.clock.install();
+		const stale = `Stale ${uniqueToken()}`;
 		const staleId = await namedPlan(page, stale);
-		await page.request.post(`/api/v1/meal-plans/${staleId}/entries`, { data: { title: 'Suppe' } });
 		await page.goto('/lists');
-		await page.goto('/plans');
-		// The card first: `goto` returns before the SPA has read the week, and
-		// a read after the stubs below would never show it.
-		await expect(page.getByRole('article', { name: stale })).toBeVisible();
-		const toast = page.getByText('You no longer have access to this plan.');
-		await expect(toast).toHaveCount(0);
+		await side(page, 'Plans').click();
+		const card = page.getByRole('article', { name: stale });
+		await expect(card).toBeVisible();
 		// Gone for the reader from now on, as the server would say it: a real
 		// deletion would reach the open overview by its live stream and could
 		// take the card away before the click (and a hover preloads the plan).
@@ -760,20 +811,35 @@ test(
 			body.plans = body.plans.filter((p) => p.id !== staleId);
 			await route.fulfill({ response, json: body });
 		});
-		await page.getByRole('article', { name: stale }).getByRole('link', { name: stale }).click();
+		await stopClock(page);
+		await card.getByRole('link', { name: stale }).click();
+		await expectOnStoppedClock(page, noAccess(page));
+		await page.clock.resume();
 		await expect(page).toHaveURL(/\/plans$/);
-		await expect(toast).toHaveCount(1);
-		await expect(page.getByRole('article', { name: stale })).toHaveCount(0);
+		await expect(card).toHaveCount(0);
 		// The tap left no second overview entry: one Back leaves the overview.
 		await page.goBack();
 		await expect(page).toHaveURL(/\/lists$/);
+	}
+);
 
-		// Only invited: the overview under the invitation's card.
-		await switchTo(page, guest);
-		await page.goto(`/plans/${invited}`);
+test(
+	'a link to a plan the reader is only invited to shows the invitation',
+	{ tag: '@desktop-only' },
+	async ({ page, owner }) => {
+		const { token, host, guest, guestId } = await twoPeople(page, owner);
+		const name = `Invited ${token}`;
+		const invited = await namedPlan(page, name, guestId);
+		await signInAs(page, guest);
+		// `?gone` is how a plan says that it is not there; the overview drops it at once.
+		const gone: string[] = [];
+		page.on('framenavigated', (frame) => {
+			if (new URL(frame.url()).searchParams.has('gone')) gone.push(frame.url());
+		});
+		await visit(page, `/plans/${invited}`, page.getByRole('main'));
+		await expect(page.getByText(`${host} invites you to the plan “${name}”`)).toBeVisible();
 		await expect(page).toHaveURL(/\/plans$/);
-		await expect(page.getByText(`${owner} invites you to the plan “${name}”`)).toBeVisible();
-		await expect(page.getByText('You no longer have access to this plan.')).toHaveCount(0);
+		expect(gone).toEqual([]);
 	}
 );
 
@@ -786,12 +852,13 @@ const emptyWeekAdd = (page: Page) =>
 	page.getByRole('button', { name: 'Plan a meal', exact: true }).filter({ visible: true });
 
 /** The empty plan's hint over the days. */
-const hint = (page: Page) => page.getByRole('complementary', { name: 'Nothing planned yet' });
+const hint = (page: Page) =>
+	page.getByRole('complementary', { name: 'Nothing planned yet', exact: true });
 
 /** Opens the signed-in person's own plan (from `from`: a phone's week, a desktop's strip), and gives its id. */
 async function openOwn(page: Page, from?: string): Promise<string> {
 	const id = await personalPlanId(page);
-	await page.goto(`/plans/${id}${from ? `?from=${from}` : ''}`);
+	await visit(page, `/plans/${id}${from ? `?from=${from}` : ''}`, page.getByRole('main'));
 	return id;
 }
 
@@ -812,7 +879,7 @@ async function plan(
 }
 
 const day = (page: Page, name: string) => page.getByRole('region', { name });
-const tray = (page: Page) => page.getByRole('region', { name: 'Someday' });
+const tray = (page: Page) => page.getByRole('region', { name: 'Someday', exact: true });
 
 /**
  * A finger's drag: held until the zone lifts the card, moved over `to` until
@@ -847,6 +914,13 @@ async function touchDrag(
 	await cdp.detach();
 }
 
+/**
+ * The answer to a drop, asked for before it: the card shows in its new place
+ * at once, and a reload before the answer aborts the save.
+ */
+const dropSaved = (page: Page) =>
+	page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes('/entries/'));
+
 /** Whether a click on the page still reaches the document: a drop's click guard swallows it on the window. */
 const clicksHeard = (page: Page) =>
 	page.evaluate(() => {
@@ -860,7 +934,6 @@ const clicksHeard = (page: Page) =>
 
 test('plans a recipe and a note on a day', async ({ page }) => {
 	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-	await loginFresh(page);
 	const title = `Curry ${uniqueToken()}`;
 	await createRecipe(page, { ...loadFixture(1), title });
 	await openOwn(page);
@@ -896,7 +969,7 @@ test('plans a recipe and a note on a day', async ({ page }) => {
 	await expect(day(page, 'Thursday, November 19').getByText('Pizza bestellen')).toHaveCount(0);
 
 	// Someday's own "+" plans straight onto it.
-	const tray = page.getByRole('region', { name: 'Someday' });
+	const tray = page.getByRole('region', { name: 'Someday', exact: true });
 	const someday = await openDialog(
 		page,
 		tray.getByRole('button', { name: 'Plan for someday' }),
@@ -910,7 +983,6 @@ test('plans a recipe and a note on a day', async ({ page }) => {
 
 test('moves an entry to another day by menu', async ({ page, isMobile }) => {
 	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-	await loginFresh(page);
 	const title = `Klopse ${uniqueToken()}`;
 	const recipe = await createRecipe(page, { ...loadFixture(1), title });
 	await plan(page, { day: '2026-11-17', recipeId: recipe.id, servings: 7 });
@@ -932,7 +1004,7 @@ test('moves an entry to another day by menu', async ({ page, isMobile }) => {
 	// A touch screen's card has no href (`CardLink`); the stepper below checks it there.
 	if (!isMobile) await expect(link).toHaveAttribute('href', `/recipes/${recipe.slug}?servings=7`);
 	await link.click();
-	const stepper = page.getByRole('group', { name: 'Servings' }).first();
+	const stepper = page.getByRole('group', { name: 'Servings', exact: true }).first();
 	await expect(stepper.getByText('7 servings', { exact: true })).toBeVisible();
 	// Applied once, the ask leaves the address: the reader's own change
 	// outlasts the recipe loading again.
@@ -941,7 +1013,10 @@ test('moves an entry to another day by menu', async ({ page, isMobile }) => {
 	await expect(stepper.getByText('6 servings', { exact: true })).toBeVisible();
 	await page.reload();
 	await expect(
-		page.getByRole('group', { name: 'Servings' }).first().getByText('6 servings', { exact: true })
+		page
+			.getByRole('group', { name: 'Servings', exact: true })
+			.first()
+			.getByText('6 servings', { exact: true })
 	).toBeVisible();
 });
 
@@ -950,7 +1025,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-		await loginFresh(page);
 		const title = `Klopse ${uniqueToken()}`;
 		const recipe = await createRecipe(page, { ...loadFixture(1), title });
 		await plan(page, { day: '2026-11-17', recipeId: recipe.id, servings: 4 });
@@ -988,7 +1062,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-		await loginFresh(page);
 		await createRecipe(page, { ...loadFixture(1), title: `Curry ${uniqueToken()}` });
 		await openOwn(page);
 		const sheet = await openDialog(page, emptyWeekAdd(page), 'Plan a meal');
@@ -1003,14 +1076,11 @@ test(
 		const held = new Promise<void>((resolve) => (release = resolve));
 		let asked!: () => void;
 		const searched = new Promise<void>((resolve) => (asked = resolve));
-		await page.route(
-			(url) => url.pathname === '/api/v1/recipes' && !!url.searchParams.get('q'),
-			async (route) => {
-				asked();
-				await held;
-				await route.fallback();
-			}
-		);
+		await page.route(/\/api\/v1\/recipes\?(.*&)?q=[^&]/, async (route) => {
+			asked();
+			await held;
+			await route.fallback();
+		});
 		await field.fill('Pizza bestellen');
 		await searched;
 		await field.press('Enter');
@@ -1022,19 +1092,10 @@ test(
 	}
 );
 
-/**
- * Takes `name` from the open entry menu by keyboard. Bits focuses the first
- * item twice: a tick after opening, and again from the focus scope's
- * `requestAnimationFrame`, which would undo a pick made in between. So: wait
- * for an item to hold the focus, then for one frame - a frame callback asked
- * for now runs after the scope's, which was asked for when the menu opened.
- */
+/** Takes `name` from the open entry menu by keyboard. */
 async function pickByKey(page: Page, name: string) {
 	const menu = page.getByRole('menu');
-	await expect
-		.poll(() => page.evaluate(() => document.activeElement?.getAttribute('role')))
-		.toBe('menuitem');
-	await frames(page, 1);
+	await focusInside(menu);
 	await menu.getByRole('menuitem', { name }).focus();
 	await page.keyboard.press('Enter');
 }
@@ -1044,7 +1105,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-		await loginFresh(page);
 		await plan(page, { day: '2026-11-17', title: 'Reste' });
 		await plan(page, { day: '2026-11-18', title: 'Suppe' });
 		await plan(page, { day: '2026-11-18', title: 'Brot' });
@@ -1084,12 +1144,11 @@ test(
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-		await loginFresh(page);
 		const title = `Curry ${uniqueToken()}`;
 		await createRecipe(page, { ...loadFixture(1), title });
 		const id = await openOwn(page);
-		await page.getByRole('button', { name: 'Next week' }).click();
-		await page.getByRole('button', { name: 'Next week' }).click();
+		await page.getByRole('button', { name: 'Next week', exact: true }).click();
+		await page.getByRole('button', { name: 'Next week', exact: true }).click();
 		await expect(page).toHaveURL(new RegExp(`/plans/${id}\\?from=2026-11-30$`));
 
 		// The empty plan's hint heads the days, never stands in for them: every day has its "+".
@@ -1110,7 +1169,7 @@ test(
 		await expect(hint(page)).toHaveCount(0);
 
 		// The bar's "+" plans on the week shown: its Monday, since today is not in it.
-		await page.getByRole('button', { name: 'Next week' }).click();
+		await page.getByRole('button', { name: 'Next week', exact: true }).click();
 		await expect(page).toHaveURL(new RegExp(`/plans/${id}\\?from=2026-12-07$`));
 		// The nav's "+", named by its label (the days' own "+" name their day).
 		const plus = page.locator('button[aria-label="Plan a meal"]');
@@ -1126,7 +1185,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-		await loginFresh(page);
 		const title = `Curry ${uniqueToken()}`;
 		await createRecipe(page, { ...loadFixture(1), title });
 		await openOwn(page);
@@ -1165,7 +1223,6 @@ test(
 
 test('drags an entry from the tray to a day', async ({ page, isMobile }) => {
 	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-	await loginFresh(page);
 	await plan(page, { title: 'Flammkuchen' });
 	await plan(page, { day: '2026-11-20', title: 'Pizza bestellen' });
 	await openOwn(page);
@@ -1174,6 +1231,7 @@ test('drags an entry from the tray to a day', async ({ page, isMobile }) => {
 	const friday = day(page, 'Friday, November 20');
 	// From md Friday is just past the strip's days around Monday.
 	if (!isMobile) await friday.getByText('Pizza bestellen').scrollIntoViewIfNeeded();
+	const saved = dropSaved(page);
 	if (isMobile) {
 		await card.scrollIntoViewIfNeeded();
 		await touchDrag(page, card, friday.getByText('Pizza bestellen'), friday);
@@ -1189,6 +1247,7 @@ test('drags an entry from the tray to a day', async ({ page, isMobile }) => {
 	await expect(friday.getByText('Flammkuchen')).toBeVisible();
 	await expect(tray(page).getByText('Flammkuchen')).toHaveCount(0);
 	// The server took it: a reload shows it on Friday.
+	expect((await saved).ok()).toBe(true);
 	await page.reload();
 	await expect(day(page, 'Friday, November 20').getByText('Flammkuchen')).toBeVisible();
 });
@@ -1198,7 +1257,6 @@ test(
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-		await loginFresh(page);
 		await plan(page, { day: '2026-11-17', title: 'Linsensuppe' });
 		await openOwn(page);
 		const card = day(page, 'Tuesday, November 17').getByText('Linsensuppe');
@@ -1206,8 +1264,10 @@ test(
 		// Straight down onto the empty day's name, nowhere near its "+"; the
 		// slot it would land in shows, dashed, not as a blank block.
 		const wednesday = day(page, 'Wednesday, November 18');
+		const saved = dropSaved(page);
 		await touchDrag(page, card, wednesday.getByText('Wednesday', { exact: true }), wednesday);
 		await expect(day(page, 'Wednesday, November 18').getByText('Linsensuppe')).toBeVisible();
+		expect((await saved).ok()).toBe(true);
 		await page.reload();
 		await expect(day(page, 'Wednesday, November 18').getByText('Linsensuppe')).toBeVisible();
 	}
@@ -1218,7 +1278,6 @@ test(
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
 		await page.clock.install({ time: new Date('2026-11-16T10:00:00') });
-		await loginFresh(page);
 		const title = `Klopse ${uniqueToken()}`;
 		const recipe = await createRecipe(page, { ...loadFixture(0), title });
 		await plan(page, { day: '2026-11-18', recipeId: recipe.id });
@@ -1242,6 +1301,8 @@ test(
 		const touch = await page.context().newCDPSession(page);
 		const send = (type: 'touchStart' | 'touchEnd', touchPoints: { x: number; y: number }[]) =>
 			touch.send('Input.dispatchTouchEvent', { type, touchPoints });
+		// The page's clock stands still: these fingers never become a long press.
+		await stopClock(page);
 		await send('touchStart', [at]);
 		await send('touchStart', [at, { x: 20, y: 20 }]);
 		await send('touchEnd', [at]);
@@ -1253,16 +1314,20 @@ test(
 		// the list: the window has to refuse the menu there. (Held still, a
 		// finger fires no menu in Chromium: the test sends one to the copy.)
 		await send('touchStart', [at]);
-		await expect(dragged(page)).toBeAttached();
+		await expect
+			.poll(async () => {
+				await page.clock.runFor(100);
+				return dragged(page).count();
+			})
+			.toBe(1);
 		const menu = await dragged(page).evaluate((copy) => {
 			const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
 			copy.querySelector('a, [role="link"]')!.dispatchEvent(event);
 			return { prevented: event.defaultPrevented, inList: !!copy.closest('ul') };
 		});
 		expect(menu).toEqual({ prevented: true, inList: false });
-		// The held press became a drag: the click at its lift is swallowed. The
-		// page's clock stands still from the lift, so the guard cannot run out.
-		await page.clock.pauseAt(new Date('2026-11-16T11:00:00'));
+		// The held press became a drag: the click at its lift is swallowed, for a
+		// moment that cannot run out on the standing clock.
 		await send('touchEnd', []);
 		expect(await clicksHeard(page)).toBe(false);
 		await touch.detach();
@@ -1274,8 +1339,21 @@ test(
 		await expect.poll(() => clicksHeard(page)).toBe(true);
 		await link.tap();
 		await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
-		// Enter opens it too, not a keyboard drag of the card.
-		await page.goBack();
+	}
+);
+
+test(
+	'on a planned recipe Enter opens it, and Space starts no drag',
+	{ tag: '@mobile-only' },
+	async ({ page }) => {
+		await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
+		const title = `Klopse ${uniqueToken()}`;
+		const recipe = await createRecipe(page, { ...loadFixture(0), title });
+		await plan(page, { day: '2026-11-18', recipeId: recipe.id });
+		await plan(page, { day: '2026-11-18', title: 'Pizza bestellen' });
+		await openOwn(page);
+		const link = day(page, 'Wednesday, November 18').getByRole('link', { name: title });
+		// Enter opens it, not a keyboard drag of the card.
 		await link.focus();
 		await page.keyboard.press('Enter');
 		await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
@@ -1302,7 +1380,6 @@ test(
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
 		await page.clock.install({ time: new Date('2026-11-16T10:00:00') });
-		await loginFresh(page);
 		const title = `Klopse ${uniqueToken()}`;
 		const recipe = await createRecipe(page, { ...loadFixture(0), title });
 		await plan(page, { day: '2026-11-17', recipeId: recipe.id });
@@ -1343,7 +1420,6 @@ test(
 
 test('a keyboard drag leaves the clicks alone', { tag: '@desktop-only' }, async ({ page }) => {
 	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-	await loginFresh(page);
 	const title = `Klopse ${uniqueToken()}`;
 	const recipe = await createRecipe(page, { ...loadFixture(0), title });
 	await plan(page, { day: '2026-11-18', title: 'Pizza bestellen' });
@@ -1351,6 +1427,7 @@ test('a keyboard drag leaves the clicks alone', { tag: '@desktop-only' }, async 
 	await openOwn(page);
 	const wednesday = day(page, 'Wednesday, November 18');
 	// The library still drags a focused card by Space, and its drop sends no finalize.
+	const saved = dropSaved(page);
 	await wednesday.locator('li', { hasText: 'Pizza bestellen' }).focus();
 	await page.keyboard.press('Space');
 	await page.keyboard.press('ArrowDown');
@@ -1363,6 +1440,7 @@ test('a keyboard drag leaves the clicks alone', { tag: '@desktop-only' }, async 
 	await wednesday.getByRole('link', { name: title }).click();
 	await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 	// The move was a real one: the server has the new order.
+	expect((await saved).ok()).toBe(true);
 	await openOwn(page);
 	await expect
 		.poll(async () => (await order()).map((t) => t.includes(title)))
@@ -1370,15 +1448,20 @@ test('a keyboard drag leaves the clicks alone', { tag: '@desktop-only' }, async 
 });
 
 test('removes and undoes', { tag: '@desktop-only' }, async ({ page }) => {
-	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-	await loginFresh(page);
+	await page.clock.install({ time: new Date('2026-11-16T10:00:00') });
 	await plan(page, { day: '2026-11-18', title: 'Reste vom Sonntag' });
 	await openOwn(page);
 	const wednesday = day(page, 'Wednesday, November 18');
 	await wednesday.getByRole('button', { name: 'Actions for Reste vom Sonntag' }).click();
-	await page.getByRole('menuitem', { name: 'Remove' }).click();
+	const remove = page.getByRole('menuitem', { name: 'Remove' });
+	await expect(remove).toBeVisible();
+	await stopClock(page);
+	await remove.click();
+	const undo = page.getByRole('button', { name: 'Undo', exact: true });
+	await expectOnStoppedClock(page, undo);
 	await expect(wednesday.getByText('Reste vom Sonntag')).toHaveCount(0);
-	await page.getByRole('button', { name: 'Undo' }).click();
+	await undo.click();
+	await page.clock.resume();
 	await expect(wednesday.getByText('Reste vom Sonntag')).toBeVisible();
 	await page.reload();
 	await expect(day(page, 'Wednesday, November 18').getByText('Reste vom Sonntag')).toBeVisible();
@@ -1388,8 +1471,7 @@ test(
 	'removing a listed recipe says the list lost it too',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-		await loginFresh(page);
+		await page.clock.install({ time: new Date('2026-11-16T10:00:00') });
 		const t = uniqueToken();
 		const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
 		await plan(page, { day: '2026-11-18', recipeId: pie.id });
@@ -1397,14 +1479,16 @@ test(
 		await openOwn(page);
 		const wednesday = day(page, 'Wednesday, November 18');
 		await wednesday.getByRole('button', { name: `Actions for Pie ${t}` }).click();
-		await page.getByRole('menuitem', { name: 'Remove' }).click();
-		await expect(page.getByText(`Pie ${t} removed – from “Week ${t}” too`)).toBeVisible();
+		const remove = page.getByRole('menuitem', { name: 'Remove' });
+		await expect(remove).toBeVisible();
+		await stopClock(page);
+		await remove.click();
+		await expectOnStoppedClock(page, page.getByText(`Pie ${t} removed – from “Week ${t}” too`));
 	}
 );
 
 test('collapses past days on a phone', { tag: '@mobile-only' }, async ({ page }) => {
 	await page.clock.setFixedTime(new Date('2026-11-20T10:00:00'));
-	await loginFresh(page);
 	await plan(page, { day: '2026-11-16', title: 'Klopse' });
 	await plan(page, { day: '2026-11-17', title: 'Rouladen' });
 	await plan(page, { day: '2026-11-20', title: 'Spätzle' });
@@ -1420,7 +1504,7 @@ test('collapses past days on a phone', { tag: '@mobile-only' }, async ({ page })
 	await expect(day(page, 'Monday, November 16').getByText('Klopse')).toBeVisible();
 
 	// Another week shows all its days.
-	await page.getByRole('button', { name: 'Previous week' }).click();
+	await page.getByRole('button', { name: 'Previous week', exact: true }).click();
 	await expect(page.getByRole('button', { name: /^Mon–Thu/ })).toHaveCount(0);
 });
 
@@ -1435,8 +1519,15 @@ type List = {
 const toListButton = (page: Page) =>
 	page.getByRole('main').getByRole('button', { name: /^Put on the list/ });
 
-async function listFromToast(page: Page): Promise<List> {
-	await page.getByRole('button', { name: 'Open list' }).click();
+/** Presses the dialog's `add` on a stopped clock, opens the list from its toast, and gives the list. */
+async function listFromToast(page: Page, add: Locator): Promise<List> {
+	await stopClock(page);
+	await add.click();
+	const open = page.getByRole('button', { name: 'Open list', exact: true });
+	await expectOnStoppedClock(page, open);
+	await expect(page.getByRole('dialog')).toBeHidden();
+	await open.click();
+	await page.clock.resume();
 	await expect(page).toHaveURL(/\/lists\/[^/?]+$/);
 	const id = new URL(page.url()).pathname.split('/').pop()!;
 	return (await (await page.request.get(`/api/v1/shopping-lists/${id}`)).json()) as List;
@@ -1446,8 +1537,7 @@ test(
 	'puts the rest of the week on a new list without staples',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
-		await loginFresh(page);
+		await page.clock.install({ time: new Date('2026-11-18T10:00:00') });
 		const t = uniqueToken();
 		const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
 		const gravy = await createRecipe(page, { ...loadFixture(15), title: `Gravy ${t}` });
@@ -1498,11 +1588,8 @@ test(
 		const sent = page.waitForRequest(
 			(r) => r.method() === 'POST' && /\/meal-plans\/[^/]+\/shopping\?/.test(r.url())
 		);
-		await dialog.getByRole('button', { name: 'Add 2 recipes' }).click();
+		const list = await listFromToast(page, dialog.getByRole('button', { name: 'Add 2 recipes' }));
 		expect((await sent).postDataJSON()).not.toHaveProperty('alsoListed');
-		await expect(dialog).toBeHidden();
-
-		const list = await listFromToast(page);
 		expect(list.name).toBe('Shopping Nov\u00A018–22');
 		expect(list.entries.map((e) => [e.title, e.servings]).sort()).toEqual([
 			[`Gravy ${t}`, 3],
@@ -1519,12 +1606,11 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
-		await loginFresh(page);
 		const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${uniqueToken()}` });
 		await plan(page, { day: '2026-11-19', recipeId: pie.id });
 		await openOwn(page);
 		const chip = page
-			.getByRole('button', { name: /is on no list: put it on one/ })
+			.getByRole('button', { name: `${pie.title} is on no list: put it on one`, exact: true })
 			.filter({ visible: true });
 		const dialog = await openDialog(page, chip);
 		await page.keyboard.press('Escape');
@@ -1538,18 +1624,17 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
-		await loginFresh(page);
 		const t = uniqueToken();
 		const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
 		const mash = await createRecipe(page, { ...loadFixture(2), title: `Mash ${t}` });
 		await plan(page, { day: '2026-11-17', recipeId: pie.id });
 		await plan(page, { day: '2026-11-20', recipeId: mash.id });
-		await page.goto('/plans');
-		await expect(page.getByText('1 not on a list yet')).toBeVisible();
+		await visit(page, '/plans', page.getByRole('main'));
+		await expect(page.getByText('1 not on a list yet', { exact: true })).toBeVisible();
 		await openOwn(page);
 		await expect(toListButton(page)).toHaveAccessibleName('Put on the list, 1 recipe on no list');
 		// Only the coming day's card says so; yesterday's is done.
-		await expect(page.getByRole('main').getByText('On no list')).toHaveCount(1);
+		await expect(page.getByRole('main').getByText('On no list', { exact: true })).toHaveCount(1);
 		const dialog = await openDialog(page, toListButton(page), 'Put on the list');
 		await expect(dialog.getByText(`Mash ${t}`)).toBeVisible();
 		await expect(dialog.getByText(`Pie ${t}`)).toHaveCount(0);
@@ -1559,7 +1644,6 @@ test(
 
 test('a week gone by starts the dialog on the tray alone', async ({ page }) => {
 	await page.clock.setFixedTime(new Date('2026-11-25T10:00:00'));
-	await loginFresh(page);
 	const t = uniqueToken();
 	const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
 	const mash = await createRecipe(page, { ...loadFixture(2), title: `Mash ${t}` });
@@ -1573,7 +1657,7 @@ test('a week gone by starts the dialog on the tray alone', async ({ page }) => {
 		await expect(dialog.getByText(`Mash ${t}`)).toBeVisible();
 		await expect(dialog.getByRole('button', { name: 'Add 1 recipe' })).toBeEnabled();
 	});
-	await page.goto(`/plans/${await personalPlanId(page)}?from=2026-11-16`);
+	await visit(page, `/plans/${await personalPlanId(page)}?from=2026-11-16`, page.getByRole('main'));
 	// The tray belongs to the plan, not to a week: it counts; last Tuesday does not.
 	await expect(toListButton(page)).toHaveAccessibleName('Put on the list, 1 recipe on no list');
 	const dialog = await openDialog(page, toListButton(page), 'Put on the list');
@@ -1600,7 +1684,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.install({ time: new Date('2026-11-18T23:58:00') });
-		await loginFresh(page);
 		const t = uniqueToken();
 		const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
 		const mash = await createRecipe(page, { ...loadFixture(2), title: `Mash ${t}` });
@@ -1608,22 +1691,21 @@ test(
 		await plan(page, { day: '2026-11-19', recipeId: mash.id });
 		await openOwn(page);
 		await expect(toListButton(page)).toHaveAccessibleName('Put on the list, 2 recipes on no list');
-		await expect(page.getByRole('main').getByText('On no list')).toHaveCount(2);
+		await expect(page.getByRole('main').getByText('On no list', { exact: true })).toHaveCount(2);
 		// Wednesday is gone: its recipe needs no shopping.
 		await page.clock.fastForward('05:00');
 		await expect(toListButton(page)).toHaveAccessibleName('Put on the list, 1 recipe on no list');
-		await expect(page.getByRole('main').getByText('On no list')).toHaveCount(1);
+		await expect(page.getByRole('main').getByText('On no list', { exact: true })).toHaveCount(1);
 		// A day later, back on the tab (its timer has not come yet): Thursday is gone too.
 		await page.clock.setFixedTime(new Date('2026-11-20T07:00:00'));
 		await page.evaluate(() => window.dispatchEvent(new Event('focus')));
 		await expect(toListButton(page)).toHaveAccessibleName('Put on the list');
-		await expect(page.getByRole('main').getByText('On no list')).toHaveCount(0);
+		await expect(page.getByRole('main').getByText('On no list', { exact: true })).toHaveCount(0);
 	}
 );
 
 test('the week bar moves on at midnight without a page turn', async ({ page, isMobile }) => {
 	await page.clock.install({ time: new Date('2026-11-22T23:58:00') });
-	await loginFresh(page);
 	await plan(page, { day: '2026-11-23', title: 'Pizza bestellen' });
 	await openOwn(page);
 	const label = page.getByRole('heading', { level: 2 }).first();
@@ -1665,7 +1747,6 @@ test(
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-20T10:00:00'));
-		await loginFresh(page);
 		await plan(page, { day: '2026-11-21', title: 'Pizza bestellen' });
 		const id = await openOwn(page);
 		const where = page.locator('[data-week-from-now]');
@@ -1673,21 +1754,20 @@ test(
 		// Each tap's week is held until the test lets it answer: the first's
 		// after the second tap. Only the pager's weeks count: a live refetch of
 		// the shown week may land after the taps.
-		const pager = (url: URL) =>
-			url.pathname === `/api/v1/meal-plans/${id}` && url.searchParams.get('from') !== '2026-11-16';
+		const pager = new RegExp(`/api/v1/meal-plans/${id}\\?(?!.*from=2026-11-16)`);
 		const releases: (() => void)[] = [];
 		await page.route(pager, async (route) => {
 			await new Promise<void>((resolve) => releases.push(resolve));
 			await route.continue();
 		});
-		const next = page.getByRole('button', { name: 'Next week' });
+		const next = page.getByRole('button', { name: 'Next week', exact: true });
 		await next.click();
 		await next.click();
 		const busy = page.locator('[aria-busy="true"]');
 		await expect(busy).toHaveCount(1);
 		await expect.poll(() => releases.length).toBe(2);
 		// The first tap's week comes back and is dropped; still dimmed.
-		const first = (r: { url(): string }) => pager(new URL(r.url()));
+		const first = (r: { url(): string }) => pager.test(r.url());
 		const answered = Promise.race([
 			page.waitForEvent('requestfinished', first),
 			page.waitForEvent('requestfailed', first)
@@ -1709,19 +1789,18 @@ test(
 test('the dates never run under the pager', { tag: '@mobile-only' }, async ({ page }) => {
 	await page.clock.setFixedTime(new Date('2026-11-20T10:00:00'));
 	await page.setViewportSize({ width: 320, height: 640 });
-	await loginFresh(page);
 	await plan(page, { day: '2026-11-21', title: 'Pizza bestellen' });
 	const id = await openOwn(page);
 	for (const [from, dates] of [
 		['2026-11-30', '11/30–12/6'],
 		['2026-12-28', '12/28–1/3']
 	] as const) {
-		await page.goto(`/plans/${id}?from=${from}`);
+		await visit(page, `/plans/${id}?from=${from}`, page.getByRole('main'));
 		const shown = page.getByRole('heading', { level: 2 }).first().getByText(dates);
 		await expect(shown).toBeVisible();
 		// Whole, not cut short by the truncation that guards the pager.
 		await expect.poll(() => shown.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-		const previous = page.getByRole('button', { name: 'Previous week' });
+		const previous = page.getByRole('button', { name: 'Previous week', exact: true });
 		await expect
 			.poll(async () => {
 				const end = await shown.evaluate((el) => el.getBoundingClientRect().right);
@@ -1732,8 +1811,7 @@ test('the dates never run under the pager', { tag: '@mobile-only' }, async ({ pa
 });
 
 test('second time adds only new entries', { tag: '@desktop-only' }, async ({ page }) => {
-	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-	await loginFresh(page);
+	await page.clock.install({ time: new Date('2026-11-16T10:00:00') });
 	const t = uniqueToken();
 	const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
 	const mash = await createRecipe(page, { ...loadFixture(2), title: `Mash ${t}` });
@@ -1755,10 +1833,8 @@ test('second time adds only new entries', { tag: '@desktop-only' }, async ({ pag
 	);
 	await expect(dialog.getByText('1 recipe is already on “Shopping Nov\u00A016–22”')).toBeVisible();
 	await expect(dialog.getByText(`Pie ${t}`)).toHaveCount(0);
-	await dialog.getByRole('button', { name: 'Add 1 recipe' }).click();
-	await expect(dialog).toBeHidden();
 
-	const list = await listFromToast(page);
+	const list = await listFromToast(page, dialog.getByRole('button', { name: 'Add 1 recipe' }));
 	expect(list.entries.map((e) => e.title).sort()).toEqual([`Mash ${t}`, `Pie ${t}`]);
 });
 
@@ -1767,7 +1843,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
-		await loginFresh(page);
 		const t = uniqueToken();
 		const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
 		const mash = await createRecipe(page, { ...loadFixture(2), title: `Mash ${t}` });
@@ -1832,18 +1907,17 @@ test(
 
 test('plans a recipe from its page for Wednesday at 6 servings', async ({ page, isMobile }) => {
 	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-	await loginFresh(page);
 	const title = `Frühstück ${uniqueToken()}`;
 	const recipe = await createRecipe(page, { ...loadFixture(1), title });
 	await plan(page, { day: '2026-11-17', title: 'Reste' });
 	await page.goto(`/recipes/${recipe.slug}`);
-	const stepper = page.getByRole('group', { name: 'Servings' }).first();
+	const stepper = page.getByRole('group', { name: 'Servings', exact: true }).first();
 	for (let i = 0; i < 4; i++) await stepper.getByRole('button', { name: 'More servings' }).click();
 	await expect(stepper.getByText('6 servings', { exact: true })).toBeVisible();
 
 	const dialog = await openDialog(
 		page,
-		page.getByRole('button', { name: 'Add to plan' }),
+		page.getByRole('button', { name: 'Add to plan', exact: true }),
 		'Add to plan'
 	);
 	await expect(dialog.getByRole('radio', { name: 'Monday, November 16, Today' })).toBeChecked();
@@ -1859,7 +1933,7 @@ test('plans a recipe from its page for Wednesday at 6 servings', async ({ page, 
 	await dialog.getByRole('button', { name: 'Add to plan' }).click();
 	await expect(dialog).toBeHidden();
 
-	await page.getByRole('button', { name: 'Open plan' }).click();
+	await page.getByRole('button', { name: 'Open plan', exact: true }).click();
 	await expect(page).toHaveURL(/\/plans\/[^?]+$/);
 	const link = day(page, 'Wednesday, November 18').getByRole('link', { name: title });
 	// A touch screen's card has no href (`CardLink`): the tap shows the servings.
@@ -1883,18 +1957,17 @@ const planLink = (page: Page, name: string) =>
 
 /** The plans overview, where a plan gone for the reader leads. */
 const overview = (page: Page) =>
-	page.getByRole('main').getByRole('heading', { level: 2, name: 'Your plans' });
+	page.getByRole('main').getByRole('heading', { level: 2, name: /^Your plans/ });
 
-/** Two fresh people, `owner` signed in on `page`; the admin makes them. */
-async function twoPeople(page: Page) {
+/** Two fresh people, `host` signed in on `page`; the owner makes them. */
+async function twoPeople(page: Page, owner: Caller) {
 	const token = uniqueToken();
-	const owner = `pown${token}`.slice(0, 20);
+	const host = `pown${token}`.slice(0, 20);
 	const guest = `pgst${token}`.slice(0, 20);
-	await login(page);
-	await createUser(page, { username: owner, role: 'user' });
-	const made = await createUser(page, { username: guest, role: 'user' });
-	await switchTo(page, owner);
-	return { token, owner, guest, guestId: made.id };
+	await createUser(owner, { username: host });
+	const made = await createUser(owner, { username: guest });
+	await signInAs(page, host);
+	return { token, host, guest, guestId: made.id };
 }
 
 /** A named plan of the signed-in person, made through the API. */
@@ -1911,14 +1984,24 @@ async function namedPlan(page: Page, name: string, invite?: string): Promise<str
 	return id;
 }
 
-test(
-	'creates a named plan and invites someone',
-	{ tag: '@desktop-only' },
-	async ({ page, browser }) => {
-		const { token, owner, guest } = await twoPeople(page);
-		const name = `Household ${token}`;
-		await page.goto('/plans');
+/** `host`'s named plan with `guest` on it, `host` signed in on `page`, and `guest`'s requests beside it. */
+async function sharedPlan(page: Page, browser: Browser, owner: Caller) {
+	const people = await twoPeople(page, owner);
+	const name = `Household ${people.token}`;
+	const id = await namedPlan(page, name, people.guestId);
+	const them = await (await browser.newContext({ storageState: SIGNED_OUT })).newPage();
+	await signIn(them, people.guest);
+	const joined = await them.request.post(`/api/v1/meal-plans/${id}/membership`);
+	expect(joined.ok(), await joined.text()).toBe(true);
+	return { ...people, name, id, them };
+}
 
+test(
+	'"New plan" names a plan and offers its sharing, once',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		const name = `Household ${uniqueToken()}`;
+		await page.goto('/plans');
 		// "New plan" is the overview's action; the draft names it, Enter makes it.
 		await page.getByRole('banner').getByRole('button', { name: 'New plan' }).click();
 		await expect(page).toHaveURL(/\/plans\/new$/);
@@ -1926,89 +2009,142 @@ test(
 		await expect(field).toBeFocused();
 		await field.fill(name);
 		await field.press('Enter');
-		await expect(page).toHaveURL(/\/plans\/[^/?]+$/);
 		await expect(planTitle(page)).toHaveText(name);
+		await expect(page).toHaveURL(/\/plans\/(?!new$)[^/?]+$/);
 		// Created, the plan offers its sharing right away.
 		await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeFocused();
 
-		// The guest has the week open before the invitation exists.
-		const other = await signedInAs(browser, guest);
-		try {
-			const them = other.page;
-			await them.goto('/plans');
-			await expect(overview(them)).toBeVisible();
-			await expect(them.getByText(/invites you to the plan/)).toHaveCount(0);
+		// Once, on arrival: a change that comes in later, over the plan's stream,
+		// leaves the focus where it is.
+		const menu = page.getByRole('main').getByRole('button', { name: 'More actions', exact: true });
+		await menu.focus();
+		const id = new URL(page.url()).pathname.split('/').pop();
+		const added = await page.request.post(`/api/v1/meal-plans/${id}/entries`, {
+			data: { title: 'Suppe' }
+		});
+		expect(added.ok(), await added.text()).toBe(true);
+		await expect(page.getByRole('main').getByText('Suppe', { exact: true })).toBeVisible();
+		await frames(page);
+		await expect(menu).toBeFocused();
+	}
+);
 
-			await page.getByRole('button', { name: 'Share', exact: true }).click();
-			const dialog = page.getByRole('dialog', { name: `Share “${name}”` });
-			await dialog.getByRole('combobox', { name: 'Invite people' }).click();
-			await dialog.getByRole('option', { name: `@${guest}` }).click();
-			await dialog.getByRole('button', { name: 'Invite 1 person' }).click();
-			await expect(dialog.getByText('Waiting for an answer')).toBeVisible();
-			// The answer replaced the plan; the focus stays in the dialog.
-			await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
-			await expect(page.locator('[data-plan-share]').filter({ visible: true })).not.toBeFocused();
-			await dialog.getByRole('button', { name: 'Done' }).filter({ visible: true }).first().click();
-			await expect(dialog).toBeHidden();
+test(
+	'inviting someone to a plan keeps the focus in the dialog',
+	{ tag: '@desktop-only' },
+	async ({ page, owner }) => {
+		const { token, guest } = await twoPeople(page, owner);
+		const name = `Household ${token}`;
+		await page.goto(`/plans/${await namedPlan(page, name)}`);
+		await page.getByRole('button', { name: 'Share', exact: true }).click();
+		const dialog = page.getByRole('dialog', { name: `Share “${name}”` });
+		await dialog.getByRole('combobox', { name: 'Invite people' }).click();
+		await dialog.getByRole('option', { name: `@${guest}` }).click();
+		await dialog.getByRole('button', { name: 'Invite 1 person' }).click();
+		await expect(dialog.getByText('Waiting for an answer')).toBeVisible();
+		// The answer replaced the plan; the focus stays in the dialog.
+		await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
+		await expect(page.locator('[data-plan-share]').filter({ visible: true })).not.toBeFocused();
+		await dialog.getByRole('button', { name: 'Done' }).filter({ visible: true }).first().click();
+		await expect(dialog).toBeHidden();
+	}
+);
 
-			// Back on the tab, the open overview shows the new invitation's card.
-			await them.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-			await expect(side(them, 'Plans')).toHaveAccessibleName(/1 invitation/);
-			await expect(them.getByText(`${owner} invites you to the plan “${name}”`)).toBeVisible();
-			await them.getByRole('button', { name: 'Accept' }).click();
-			await expect(planTitle(them)).toHaveText(name);
-			await expect(placeLink(them)).not.toHaveAccessibleName(/invitation/);
-			await expect(them.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
+test(
+	'an invitation reaches the open overview, and accepting it opens the plan',
+	{ tag: '@desktop-only' },
+	async ({ page, browser, owner }) => {
+		const { token, host, guest, guestId } = await twoPeople(page, owner);
+		const name = `Household ${token}`;
+		// The guest has the overview open before the invitation exists.
+		const context = await browser.newContext({ storageState: SIGNED_OUT });
+		const them = await context.newPage();
+		await signIn(them, guest);
+		await them.goto('/plans');
+		await expect(overview(them)).toBeVisible();
+		await expect(them.getByText(/invites you to the plan/)).toHaveCount(0);
 
-			// One plans, the other sees it without a reload.
-			const sheet = await openDialog(page, emptyWeekAdd(page), 'Plan a meal');
-			await sheet.getByRole('combobox', { name: 'Recipe or note' }).fill('Pizza bestellen');
-			await sheet.getByRole('option', { name: 'Add “Pizza bestellen” as a note' }).click();
-			await expect(sheet).toBeHidden();
-			await expect(page.getByRole('main').getByText('Pizza bestellen')).toBeVisible();
-			await expect(them.getByRole('main').getByText('Pizza bestellen')).toBeVisible();
+		await namedPlan(page, name, guestId);
+		// Back on the tab, the open overview shows the new invitation's card.
+		await them.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+		await expect(side(them, 'Plans')).toHaveAccessibleName(/1 invitation/);
+		await expect(them.getByText(`${host} invites you to the plan “${name}”`)).toBeVisible();
+		await them.getByRole('button', { name: 'Accept' }).click();
+		await expect(planTitle(them)).toHaveText(name);
+		await expect(placeLink(them)).not.toHaveAccessibleName(/invitation/);
+		await expect(them.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
+		await context.close();
+	}
+);
 
-			// The share button took the focus once, on arrival: a change arriving
-			// later (here the guest's, over the stream) leaves the focus where it is.
-			const menu = page.getByRole('main').getByRole('button', { name: 'More actions' });
-			await menu.focus();
-			const id = new URL(page.url()).pathname.split('/').pop();
-			const added = await them.request.post(`/api/v1/meal-plans/${id}/entries`, {
-				data: { title: 'Suppe' }
-			});
-			expect(added.ok()).toBe(true);
-			await expect(page.getByRole('main').getByText('Suppe')).toBeVisible();
-			await frames(page);
-			await expect(menu).toBeFocused();
+test(
+	'a member sees who is on the plan, and what another one plans, without a reload',
+	{ tag: '@desktop-only' },
+	async ({ page, browser, owner }) => {
+		const { id, name, them } = await sharedPlan(page, browser, owner);
+		await them.goto(`/plans/${id}`);
+		await expect(planTitle(them)).toHaveText(name);
+		const added = await page.request.post(`/api/v1/meal-plans/${id}/entries`, {
+			data: { title: 'Pizza bestellen' }
+		});
+		expect(added.ok(), await added.text()).toBe(true);
+		await expect(
+			them.getByRole('main').getByText('Pizza bestellen', { exact: true })
+		).toBeVisible();
+		await them.getByRole('button', { name: '2 people on this plan' }).click();
+		const people = them.getByRole('dialog', { name: 'Shared with' });
+		await expect(people.getByText('You · can plan and change')).toBeVisible();
+		await them.context().close();
+	}
+);
 
-			// The faces show who is on it.
-			await them.getByRole('button', { name: '2 people on this plan' }).click();
-			const people = them.getByRole('dialog', { name: 'Shared with' });
-			await expect(people.getByText('You · can plan and change')).toBeVisible();
-			await people.getByRole('button', { name: 'Done' }).last().click();
+test(
+	'the owner takes a member off a plan, after a question',
+	{ tag: '@desktop-only' },
+	async ({ page, browser, owner }) => {
+		const { id, guest, them } = await sharedPlan(page, browser, owner);
+		await page.goto(`/plans/${id}`);
+		await page.getByRole('button', { name: 'Share', exact: true }).click();
+		await page
+			.getByRole('dialog')
+			.getByRole('button', { name: `Remove ${guest}` })
+			.click();
+		await page
+			.getByRole('dialog', { name: `Remove ${guest}?` })
+			.getByRole('button', { name: 'Remove', exact: true })
+			.click();
+		await expect(page.getByRole('dialog').getByText(guest)).toHaveCount(0);
+		const read = await them.request.get(`/api/v1/meal-plans/${id}`);
+		expect(read.status()).toBe(404);
+		await them.context().close();
+	}
+);
 
-			// Removed by the owner, the open plan says so and goes to the overview.
-			await page.getByRole('button', { name: 'Share', exact: true }).click();
-			await page
-				.getByRole('dialog')
-				.getByRole('button', { name: `Remove ${guest}` })
-				.click();
-			await page
-				.getByRole('dialog', { name: `Remove ${guest}?` })
-				.getByRole('button', { name: 'Remove', exact: true })
-				.click();
-			await expect(page.getByRole('dialog').getByText(guest)).toHaveCount(0);
-			await expect(them.getByText('You no longer have access to this plan.')).toBeVisible();
-			await expect(them).toHaveURL(/\/plans$/);
-			await expect(overview(them)).toBeVisible();
-		} finally {
-			await other.context.close();
-		}
+test(
+	'a member the owner removes is sent away from the open plan',
+	{ tag: '@desktop-only' },
+	async ({ page, browser, owner }) => {
+		const { id, name, guestId, them } = await sharedPlan(page, browser, owner);
+		await them.clock.install();
+		await them.goto(`/plans/${id}`);
+		await expect(planTitle(them)).toHaveText(name);
+		await stopClock(them);
+		// The stream ends, and the browser asks again after some seconds of its own,
+		// which the page's clock does not hold: its 404 says the reader is out.
+		const refused = them.waitForResponse(
+			(r) => r.url().endsWith(`/meal-plans/${id}/events`) && r.status() === 404
+		);
+		const removed = await page.request.delete(`/api/v1/meal-plans/${id}/members/${guestId}`);
+		expect(removed.ok(), await removed.text()).toBe(true);
+		await refused;
+		await expectOnStoppedClock(them, noAccess(them));
+		await expect(them).toHaveURL(/\/plans$/);
+		await expect(overview(them)).toBeVisible();
+		await them.context().close();
 	}
 );
 
 test('personal plan has no share or rename', { tag: '@desktop-only' }, async ({ page }) => {
-	await loginFresh(page);
 	await openOwn(page);
 	await expect(planTitle(page)).toHaveText('My plan');
 	const main = page.getByRole('main');
@@ -2026,16 +2162,10 @@ test('personal plan has no share or rename', { tag: '@desktop-only' }, async ({ 
 	expect(renamed.status()).toBe(422);
 });
 
-test('the owner renames and deletes a plan', async ({ page }) => {
-	await loginFresh(page);
+test('the owner renames a plan', async ({ page }) => {
 	const name = `Holiday ${uniqueToken()}`;
-	const id = await namedPlan(page, name);
-	// Opened from the overview, so Back after the delete has somewhere to go.
-	await page.goto('/plans');
-	await planLink(page, name).click();
-	await expect(page).toHaveURL(new RegExp(`/plans/${id}$`));
-
-	await page.getByRole('main').getByRole('button', { name: 'More actions' }).click();
+	await page.goto(`/plans/${await namedPlan(page, name)}`);
+	await page.getByRole('main').getByRole('button', { name: 'More actions', exact: true }).click();
 	await expect(page.getByRole('menuitem')).toHaveText([
 		'Rename',
 		'Share',
@@ -2051,48 +2181,63 @@ test('the owner renames and deletes a plan', async ({ page }) => {
 	await rename.getByRole('button', { name: 'Save' }).click();
 	await expect(planTitle(page)).toHaveText(`${name} 2`);
 	await expect(rename).toBeHidden();
+});
 
-	await page.getByRole('main').getByRole('button', { name: 'More actions' }).click();
+test('a deleted plan leads back to the overview, and Back never reopens it', async ({ page }) => {
+	await page.clock.install();
+	const name = `Holiday ${uniqueToken()}`;
+	const id = await namedPlan(page, name);
+	// Opened from the overview, so Back after the delete has somewhere to go.
+	await page.goto('/plans');
+	await planLink(page, name).click();
+	await expect(page).toHaveURL(new RegExp(`/plans/${id}$`));
+	await page.getByRole('main').getByRole('button', { name: 'More actions', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Delete plan' }).click();
-	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
-	await expect(page.getByText(`“${name} 2” deleted`)).toBeVisible();
-	// Opened from the overview, the plan goes back to it, focus on its heading.
+	const sure = page.getByRole('dialog').getByRole('button', { name: 'Delete' });
+	await expect(sure).toBeVisible();
+	await stopClock(page);
+	await sure.click();
+	await expectOnStoppedClock(page, page.getByText(`“${name}” deleted`));
+	await page.clock.resume();
+	// The plan goes back to the overview, focus on its heading.
 	await expect(page).toHaveURL(/\/plans$/);
 	await expect(overview(page)).toBeFocused();
-	await expect(planLink(page, `${name} 2`)).toHaveCount(0);
-	// The deleted plan left the history: Back never reopens it.
+	await expect(planLink(page, name)).toHaveCount(0);
+	// The deleted plan left the history.
+	const asked = askedFor(page, id);
 	await page.goBack();
 	await expect(page).not.toHaveURL(new RegExp(id));
 	await frames(page);
-	await expect(page.getByText('You no longer have access to this plan.')).toHaveCount(0);
+	expect(asked).toEqual([]);
 });
 
 test(
 	'a plan deleted when opened directly replaces itself with the overview',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		await loginFresh(page);
 		const name = `Direct ${uniqueToken()}`;
 		const id = await namedPlan(page, name);
 		await page.goto('/lists');
 		await page.goto(`/plans/${id}`);
-		await page.getByRole('main').getByRole('button', { name: 'More actions' }).click();
+		await page.getByRole('main').getByRole('button', { name: 'More actions', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Delete plan' }).click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
 		await expect(page).toHaveURL(/\/plans$/);
 		await expect(overview(page)).toBeFocused();
+		const asked = askedFor(page, id);
 		await page.goBack();
 		await expect(page).toHaveURL(/\/lists$/);
 		await frames(page);
-		await expect(page.getByText('You no longer have access to this plan.')).toHaveCount(0);
+		expect(asked).toEqual([]);
 	}
 );
 
-test('member leaves a plan', { tag: '@desktop-only' }, async ({ page }) => {
-	const { token, guest, guestId } = await twoPeople(page);
+test('member leaves a plan', { tag: '@desktop-only' }, async ({ page, owner }) => {
+	await page.clock.install();
+	const { token, guest, guestId } = await twoPeople(page, owner);
 	const name = `Family ${token}`;
 	const id = await namedPlan(page, name, guestId);
-	await switchTo(page, guest);
+	await signInAs(page, guest);
 	const accepted = await page.request.post(`/api/v1/meal-plans/${id}/membership`);
 	expect(accepted.ok()).toBe(true);
 	await page.goto('/plans');
@@ -2100,8 +2245,10 @@ test('member leaves a plan', { tag: '@desktop-only' }, async ({ page }) => {
 	await expect(planTitle(page)).toHaveText(name);
 
 	// A member renames and leaves; sharing and deleting are the owner's.
-	await expect(page.getByRole('main').getByRole('button', { name: 'Share' })).toHaveCount(0);
-	await page.getByRole('main').getByRole('button', { name: 'More actions' }).click();
+	await expect(
+		page.getByRole('main').getByRole('button', { name: 'Share', exact: true })
+	).toHaveCount(0);
+	await page.getByRole('main').getByRole('button', { name: 'More actions', exact: true }).click();
 	await expect(page.getByRole('menuitem')).toHaveText([
 		'Rename',
 		'We always have it',
@@ -2110,23 +2257,27 @@ test('member leaves a plan', { tag: '@desktop-only' }, async ({ page }) => {
 	]);
 	await page.getByRole('menuitem', { name: 'Leave plan' }).click();
 	const confirm = page.getByRole('dialog', { name: `Leave the plan “${name}”?` });
+	await expect(confirm).toBeVisible();
+	await stopClock(page);
 	await confirm.getByRole('button', { name: 'Leave plan' }).click();
-	await expect(page.getByText(`You left “${name}”`)).toBeVisible();
+	await expectOnStoppedClock(page, page.getByText(`You left “${name}”`));
+	await page.clock.resume();
 	await expect(page).toHaveURL(/\/plans$/);
 	await expect(planLink(page, name)).toHaveCount(0);
+	const asked = askedFor(page, id);
 	await page.goBack();
 	await expect(page).not.toHaveURL(new RegExp(id));
 	await frames(page);
-	await expect(page.getByText('You no longer have access to this plan.')).toHaveCount(0);
+	expect(asked).toEqual([]);
 });
 
-test('invitation dot shows on the place and the Plans segment', async ({ page }) => {
-	const { token, owner, guest, guestId } = await twoPeople(page);
+test('invitation dot shows on the place and the Plans segment', async ({ page, owner }) => {
+	const { token, host, guest, guestId } = await twoPeople(page, owner);
 	const name = `Weekend ${token}`;
 	await namedPlan(page, name, guestId);
-	await switchTo(page, guest);
+	await signInAs(page, guest);
 
-	await page.goto('/lists');
+	await visit(page, '/lists', page.getByRole('main'));
 	// The phone's one slot counts both sides; from `md` each side its own.
 	if (phone(page)) await expect(placeLink(page)).toHaveAccessibleName(/1 invitation/);
 	await expect(side(page, 'Plans')).toHaveAccessibleName(/1 invitation/);
@@ -2134,8 +2285,13 @@ test('invitation dot shows on the place and the Plans segment', async ({ page })
 
 	// The card waits on the week; declined, every dot is gone.
 	await side(page, 'Plans').click();
-	await expect(page.getByText(`${owner} invites you to the plan “${name}”`)).toBeVisible();
-	await page.getByRole('button', { name: 'Decline' }).click();
+	await expect(page.getByText(`${host} invites you to the plan “${name}”`)).toBeVisible();
+	await page
+		.getByRole('button', {
+			name: `Decline: ${host} invites you to the plan “${name}”`,
+			exact: true
+		})
+		.click();
 	await expect(page.getByText(`invites you to the plan “${name}”`)).toHaveCount(0);
 	await expect(side(page, 'Plans')).not.toHaveAccessibleName(/invitation/);
 	await expect(placeLink(page)).not.toHaveAccessibleName(/invitation/);
@@ -2143,8 +2299,18 @@ test('invitation dot shows on the place and the Plans segment', async ({ page })
 
 // The list side: the planned day, the way back to the week, staples from the list.
 
-/** Every recipe of the plan's `from`–`to` on a new list, all ingredients picked, through the API. */
-async function planOnList(page: Page, planId: string, from: string, to: string, name: string) {
+/**
+ * Every recipe of the plan's `from`–`to` on a new list, all ingredients picked,
+ * through the API; one that is on a list already only with `alsoListed`.
+ */
+async function planOnList(
+	page: Page,
+	planId: string,
+	from: string,
+	to: string,
+	name: string,
+	alsoListed = false
+) {
 	const range = `from=${from}&to=${to}`;
 	const preview = (await (
 		await page.request.get(`/api/v1/meal-plans/${planId}/shopping-preview?${range}&tray=false`)
@@ -2154,7 +2320,7 @@ async function planOnList(page: Page, planId: string, from: string, to: string, 
 		ingredients: e.ingredients.map(({ group, index }) => ({ group, index }))
 	}));
 	const made = await page.request.post(`/api/v1/meal-plans/${planId}/shopping?${range}`, {
-		data: { newListName: name, picks }
+		data: { newListName: name, picks, ...(alsoListed && { alsoListed }) }
 	});
 	expect(made.ok(), await made.text()).toBe(true);
 	return ((await made.json()) as { listId: string }).listId;
@@ -2162,7 +2328,6 @@ async function planOnList(page: Page, planId: string, from: string, to: string, 
 
 test('a planned block wears its plan stamp, which jumps to the meal', async ({ page }) => {
 	await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
-	await loginFresh(page);
 	const t = uniqueToken();
 	const fish = await createRecipe(page, { ...loadFixture(3), title: `Fish ${t}` });
 	const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
@@ -2216,9 +2381,9 @@ test('a planned block wears its plan stamp, which jumps to the meal', async ({ p
 test(
 	'a list member outside the plan sees who planned it, and no way to the plan',
 	{ tag: '@desktop-only' },
-	async ({ page, browser }) => {
+	async ({ page, browser, owner }) => {
 		await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
-		const { token, owner, guest, guestId } = await twoPeople(page);
+		const { token, host, guest, guestId } = await twoPeople(page, owner);
 		const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${token}` });
 		await plan(page, { day: '2026-11-18', recipeId: pie.id });
 		const listId = await planOnList(
@@ -2244,7 +2409,7 @@ test(
 			const main = other.page.getByRole('main');
 			await expect(main.getByRole('heading', { level: 2, name: `Pie ${token}` })).toBeVisible();
 			// Not the plan's name ("My plan" is the owner's), and no link that would be a 404.
-			await expect(main.getByText(`Planned by ${owner}`).first()).toBeVisible();
+			await expect(main.getByText(`Planned by ${host}`).first()).toBeVisible();
 			await expect(main.getByText('My plan')).toHaveCount(0);
 			await expect(main.locator('a[href^="/plans/"]')).toHaveCount(0);
 			// Nor its staples: the item sheet has no "We always have it" for a plan they are not in.
@@ -2267,7 +2432,6 @@ test("a card's list stamp lands on the meal's block, its title in view", async (
 }) => {
 	if (isMobile) await page.setViewportSize({ width: 360, height: 780 });
 	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-	await loginFresh(page);
 	const t = uniqueToken();
 	// A block taller than the screen, below another: centered, its title went out of view.
 	const breakfast = await createRecipe(page, { ...loadFixture(1), title: `Breakfast ${t}` });
@@ -2293,14 +2457,13 @@ test("a card's list stamp lands on the meal's block, its title in view", async (
 
 test('a meal whose list block is all bought wears a check', async ({ page, isMobile }) => {
 	await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
-	await loginFresh(page);
 	const t = uniqueToken();
 	const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
 	await plan(page, { day: '2026-11-19', recipeId: pie.id });
 	const planId = await personalPlanId(page);
 	const name = `Shop ${t.slice(-3)}`;
 	const listId = await planOnList(page, planId, '2026-11-16', '2026-11-22', name);
-	await page.goto(`/plans/${planId}`);
+	await visit(page, `/plans/${planId}`, page.getByRole('main'));
 	const card = page.locator('[data-entry-id]', { hasText: `Pie ${t}` });
 	await expect(card.getByRole('link', { name: `List ${name}`, exact: true })).toBeVisible();
 
@@ -2330,7 +2493,6 @@ test('a meal whose list block is all bought wears a check', async ({ page, isMob
 
 test('one meal goes on a second list from its menu', async ({ page, isMobile }) => {
 	await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
-	await loginFresh(page);
 	const t = uniqueToken();
 	// Short list names: two fit a desktop column's card whole, so the card shows them as links.
 	const a = `A ${t.slice(-3)}`;
@@ -2373,22 +2535,27 @@ test('one meal goes on a second list from its menu', async ({ page, isMobile }) 
 		await page.keyboard.press('Escape');
 	}
 	await expect(
-		page.getByRole('list', { name: 'Lists of this plan' }).getByRole('link', { name: /^List B / })
+		page
+			.getByRole('list', { name: 'Lists of this plan', exact: true })
+			.getByRole('link', { name: /^List B / })
 	).toBeVisible();
 	for (const id of [first, second]) {
 		const list = (await (await page.request.get(`/api/v1/shopping-lists/${id}`)).json()) as List;
 		expect(list.entries.map((e) => e.title)).toEqual([`Pie ${t}`]);
 	}
+});
 
-	// Both lists name the plan the meal came from.
-	await page.goto(`/lists/${second}`);
-	await page.getByRole('radio', { name: 'Recipe' }).click();
-	await expect(
-		page.getByRole('main').getByRole('link', { name: 'My plan, Thursday, November 19' })
-	).toBeVisible();
-	// The reader's own view from here on is by department.
-	await page.getByRole('radio', { name: 'Department' }).click();
-	// The menu leads to each list.
+test('a meal’s menu opens its list at the meal, by recipe for that visit only', async ({
+	page
+}) => {
+	await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
+	const t = uniqueToken();
+	const [a, b] = [`A ${t.slice(-3)}`, `B ${t.slice(-3)}`];
+	const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
+	await plan(page, { day: '2026-11-19', recipeId: pie.id });
+	const planId = await personalPlanId(page);
+	const first = await planOnList(page, planId, '2026-11-16', '2026-11-22', a);
+	const second = await planOnList(page, planId, '2026-11-16', '2026-11-22', b, true);
 	await page.goto(`/plans/${planId}`);
 	await page.getByRole('button', { name: `Actions for Pie ${t}` }).click();
 	await page.getByRole('menuitem', { name: `Open “${a}”` }).click();
@@ -2401,11 +2568,18 @@ test('one meal goes on a second list from its menu', async ({ page, isMobile }) 
 	// The recipe view was for that visit: the next list is by department again.
 	await page.goBack();
 	await page
-		.getByRole('list', { name: 'Lists of this plan' })
+		.getByRole('list', { name: 'Lists of this plan', exact: true })
 		.getByRole('link', { name: /^List B / })
 		.click();
 	await expect(page).toHaveURL(`/lists/${second}`);
 	await expect(page.getByRole('radio', { name: 'Department' })).toBeChecked();
+	// The second list names the plan the meal came from, as the first does.
+	await page.getByRole('radio', { name: 'Recipe' }).click();
+	await expect(
+		page
+			.getByRole('main')
+			.getByRole('link', { name: 'My plan, Thursday, November 19', exact: true })
+	).toBeVisible();
 });
 
 /** The staple names of one plan, by key. */
@@ -2415,51 +2589,24 @@ async function stapleKeys(page: Page, planId: string) {
 	return ((await got.json()) as { staples: { nameKey: string }[] }).staples.map((s) => s.nameKey);
 }
 
-test(
-	"a list item's staple acts on the plans its recipes came from, no other",
-	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
-		await loginFresh(page);
-		const t = uniqueToken();
-		const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
-		const own = await personalPlanId(page);
-		const made = await page.request.post('/api/v1/meal-plans', { data: { name: `Home ${t}` } });
-		const home = ((await made.json()) as { id: string }).id;
-		for (const id of [own, home]) {
-			const entry = await page.request.post(`/api/v1/meal-plans/${id}/entries`, {
-				data: { day: '2026-11-19', recipeId: pie.id }
-			});
-			expect(entry.ok()).toBe(true);
-		}
-		const listId = await planOnList(page, home, '2026-11-16', '2026-11-22', `L ${t}`);
-		const typed = await page.request.post(`/api/v1/shopping-lists/${listId}/items`, {
-			data: { text: 'tahini' }
+/**
+ * The same recipe planned in the reader's own plan and in "Home <t>", and
+ * Home's meal on a list; `both` puts the own plan's meal on it too.
+ */
+async function twoPlansOneList(page: Page, both: boolean) {
+	await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
+	const t = uniqueToken();
+	const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
+	const own = await personalPlanId(page);
+	const home = await namedPlan(page, `Home ${t}`);
+	for (const id of [own, home]) {
+		const entry = await page.request.post(`/api/v1/meal-plans/${id}/entries`, {
+			data: { day: '2026-11-19', recipeId: pie.id }
 		});
-		expect(typed.ok()).toBe(true);
-
-		await page.goto(`/lists/${listId}`);
-		const row = (name: string) => page.getByRole('main').getByRole('button', { name, exact: true });
-		let sheet = await openDialog(page, row('salt'), 'salt');
-		await expect(sheet.getByText(`We always have it · Home ${t}`)).toBeVisible();
-		const always = sheet.getByRole('switch', { name: `We always have salt in Home ${t}` });
-		await expect(always).not.toBeChecked();
-		await always.click();
-		await expect(always).toBeChecked();
-		await expect.poll(() => stapleKeys(page, home)).toEqual(['salt']);
-		// The reader's other plan, which holds the same recipe, is left alone.
-		expect(await stapleKeys(page, own)).toEqual([]);
-		await page.keyboard.press('Escape');
-		await expect(sheet).toBeHidden();
-
-		// A name typed in comes from no plan: no switch, and no gap where it was.
-		sheet = await openDialog(page, row('tahini'), 'tahini');
-		await expect(sheet.getByRole('switch')).toHaveCount(0);
-		await expect(sheet.getByText('We always have it')).toHaveCount(0);
-		await page.keyboard.press('Escape');
-		await expect(sheet).toBeHidden();
-
-		// From two plans, the switch names both, is on only when both have it, and sets both.
+		expect(entry.ok(), await entry.text()).toBe(true);
+	}
+	const listId = await planOnList(page, home, '2026-11-16', '2026-11-22', `L ${t}`);
+	if (both) {
 		const range = 'from=2026-11-16&to=2026-11-22';
 		const preview = (await (
 			await page.request.get(`/api/v1/meal-plans/${own}/shopping-preview?${range}&tray=false`)
@@ -2476,9 +2623,56 @@ test(
 			}
 		});
 		expect(second.ok(), await second.text()).toBe(true);
-		await page.reload();
-		sheet = await openDialog(page, row('salt'), 'salt');
-		// One switch per plan, each for its own: Home has salt, My plan not yet.
+	}
+	return { t, pie, own, home, listId };
+}
+
+/** An item of the open list, by the button that opens its sheet. */
+const itemRow = (page: Page, name: string) =>
+	page.getByRole('main').getByRole('button', { name, exact: true });
+
+test(
+	"a list item's staple acts on the plan its recipe came from, no other",
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		const { t, own, home, listId } = await twoPlansOneList(page, false);
+		const typed = await page.request.post(`/api/v1/shopping-lists/${listId}/items`, {
+			data: { text: 'tahini' }
+		});
+		expect(typed.ok()).toBe(true);
+		await page.goto(`/lists/${listId}`);
+		let sheet = await openDialog(page, itemRow(page, 'salt'), 'salt');
+		await expect(sheet.getByText(`We always have it · Home ${t}`)).toBeVisible();
+		const always = sheet.getByRole('switch', { name: `We always have salt in Home ${t}` });
+		await expect(always).not.toBeChecked();
+		await always.click();
+		await expect(always).toBeChecked();
+		await expect.poll(() => stapleKeys(page, home)).toEqual(['salt']);
+		// The reader's other plan, which holds the same recipe, is left alone.
+		expect(await stapleKeys(page, own)).toEqual([]);
+		await page.keyboard.press('Escape');
+		await expect(sheet).toBeHidden();
+
+		// A name typed in comes from no plan: no switch, and no gap where it was.
+		sheet = await openDialog(page, itemRow(page, 'tahini'), 'tahini');
+		await expect(sheet.getByRole('switch')).toHaveCount(0);
+		await expect(sheet.getByText('We always have it')).toHaveCount(0);
+	}
+);
+
+test(
+	'an item from two plans has a switch for each, in the recipe view too',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		const { t, own, home, listId } = await twoPlansOneList(page, true);
+		const put = await page.request.put(`/api/v1/meal-plans/${home}/staples`, {
+			data: { name: 'salt', staple: true }
+		});
+		expect(put.ok(), await put.text()).toBe(true);
+		await page.goto(`/lists/${listId}`);
+		let sheet = await openDialog(page, itemRow(page, 'salt'), 'salt');
+		// Each for its own: Home has salt, My plan not yet.
+		const always = sheet.getByRole('switch', { name: `We always have salt in Home ${t}` });
 		const mine = sheet.getByRole('switch', { name: 'We always have salt in My plan' });
 		await expect(sheet.getByRole('switch')).toHaveCount(2);
 		await expect(always).toBeChecked();
@@ -2495,18 +2689,28 @@ test(
 		await expect(sheet).toBeHidden();
 		// The recipe view offers the same plans for the name as the department view.
 		await page.getByRole('radio', { name: 'Recipe' }).click();
-		sheet = await openDialog(page, row('salt').first(), 'salt');
+		sheet = await openDialog(page, itemRow(page, 'salt').first(), 'salt');
 		await expect(sheet.getByRole('switch')).toHaveCount(2);
 		await expect(mine).toBeChecked();
-		await page.keyboard.press('Escape');
+	}
+);
 
-		// A recipe's own "Add to shopping list" belongs to no plan: no house, salt picked.
+test(
+	'a recipe put on a list from its own page knows no staples of a plan',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		const { pie, own } = await twoPlansOneList(page, false);
+		const put = await page.request.put(`/api/v1/meal-plans/${own}/staples`, {
+			data: { name: 'salt', staple: true }
+		});
+		expect(put.ok(), await put.text()).toBe(true);
 		await page.goto(`/recipes/${pie.slug}`);
 		const basket = await openDialog(
 			page,
-			page.getByRole('button', { name: 'Add to shopping list' }),
+			page.getByRole('button', { name: 'Add to shopping list', exact: true }),
 			'Add to shopping list'
 		);
+		// No house, salt picked.
 		await expect(basket.getByRole('checkbox', { name: 'salt', exact: true }).first()).toBeChecked();
 		await expect(basket.getByRole('button', { name: /^We always have/ })).toHaveCount(0);
 		await expect(basket.getByText('We always have it')).toHaveCount(0);
@@ -2514,8 +2718,7 @@ test(
 );
 
 test('a plan shows its staples and takes one off', async ({ page }) => {
-	await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
-	await loginFresh(page);
+	await page.clock.install({ time: new Date('2026-11-18T10:00:00') });
 	const t = uniqueToken();
 	const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
 	await plan(page, { day: '2026-11-19', recipeId: pie.id });
@@ -2528,17 +2731,24 @@ test('a plan shows its staples and takes one off', async ({ page }) => {
 	}
 	await openOwn(page);
 
-	await page.getByRole('main').getByRole('button', { name: 'More actions' }).click();
+	await page.getByRole('main').getByRole('button', { name: 'More actions', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'We always have it' }).click();
 	const sheet = page.getByRole('dialog', { name: 'We always have it' });
 	await expect(sheet.getByRole('listitem')).toHaveText(['pepper', 'salt']);
 	// How else they get here stays said beside the list, not only when it is empty.
 	await expect(sheet.getByText('You can also mark ingredients with the house')).toBeVisible();
+	await stopClock(page);
+	// The dialog focuses its first control a frame or more after it shows; that
+	// passes here, before the removal moves the focus.
+	await page.clock.runFor(1000);
 	await sheet.getByRole('button', { name: 'Remove salt' }).click();
+	const undo = page.getByRole('button', { name: 'Undo', exact: true });
+	await expectOnStoppedClock(page, undo);
 	await expect(sheet.getByRole('listitem')).toHaveText(['pepper']);
 	// The keyboard stays in the list.
 	await expect(sheet.getByRole('button', { name: 'Remove pepper' })).toBeFocused();
-	await page.getByRole('button', { name: 'Undo' }).click();
+	await undo.click();
+	await page.clock.resume();
 	await expect(sheet.getByRole('listitem')).toHaveText(['pepper', 'salt']);
 	await sheet.getByRole('button', { name: 'Remove salt' }).click();
 	await sheet.getByRole('button', { name: 'Remove pepper' }).click();
@@ -2560,7 +2770,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
-		await loginFresh(page);
 		const t = uniqueToken();
 		await createRecipe(page, { ...loadFixture(0), title: `Pie ${t}` });
 		// A longer name starting the same, so the search offers more than salt.
@@ -2581,7 +2790,7 @@ test(
 		const own = await personalPlanId(page);
 		await openOwn(page);
 
-		await page.getByRole('main').getByRole('button', { name: 'More actions' }).click();
+		await page.getByRole('main').getByRole('button', { name: 'More actions', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'We always have it' }).click();
 		const sheet = page.getByRole('dialog', { name: 'We always have it' });
 		await expect(sheet.getByText('You can also mark ingredients with the house')).toBeVisible();
@@ -2633,7 +2842,6 @@ test(
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
-		await loginFresh(page);
 		// Three names of its own, so the rows under the field are the same in any run.
 		const t = uniqueToken().toLowerCase();
 		const base = loadFixture(0);
@@ -2663,7 +2871,10 @@ test(
 		for (const width of [320, 390]) {
 			await page.setViewportSize({ width, height: 700 });
 			await openOwn(page);
-			await page.getByRole('main').getByRole('button', { name: 'More actions' }).click();
+			await page
+				.getByRole('main')
+				.getByRole('button', { name: 'More actions', exact: true })
+				.click();
 			await page.getByRole('menuitem', { name: 'We always have it' }).click();
 			const sheet = page.getByRole('dialog', { name: 'We always have it' });
 			await sheet.getByRole('button', { name: 'Add ingredient' }).click();
@@ -2704,7 +2915,6 @@ test(
 	'the staples search box follows the names once they rest',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		await loginFresh(page);
 		// Six names of their own, the search's cap: "x" after them matches none.
 		const t = uniqueToken().toLowerCase();
 		await createRecipe(page, {
@@ -2724,7 +2934,7 @@ test(
 			steps: [{ text: 'Mix.', references: [], times: [] }]
 		});
 		await openOwn(page);
-		await page.getByRole('main').getByRole('button', { name: 'More actions' }).click();
+		await page.getByRole('main').getByRole('button', { name: 'More actions', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'We always have it' }).click();
 		const sheet = page.getByRole('dialog', { name: 'We always have it' });
 		await sheet.getByRole('button', { name: 'Add ingredient' }).click();
@@ -2757,64 +2967,76 @@ async function keyboard(page: Page, width: number, up: boolean) {
 }
 
 /**
- * Types `keys` one by one, each once the answer to the one before is in (the
- * options then, where the count is known). The page itself records, on every
- * frame, how far the field's top and the sheet's top stray from where they
- * stood: a jump that heals before a poll samples it is still seen, and a slow
- * runner only paints fewer frames.
+ * Presses `keys` one by one, a longer text as a run of keys, each once the
+ * answer to the one before is in (the options then, where the count is known).
+ * Meanwhile the browser itself reports each layout shift: a jump of the sheet
+ * or of its field that heals before a look would see it is still told.
  */
 async function typeStill(sheet: Locator, field: Locator, keys: [string, number?][]) {
 	const watch = await sheet.evaluateHandle(
 		(sheetEl, fieldEl) => {
-			const tops = () => [
-				fieldEl!.getBoundingClientRect().top,
-				sheetEl.getBoundingClientRect().top
-			];
-			const start = tops();
-			const record = { most: 0, frame: 0 };
-			const look = () => {
-				tops().forEach((v, i) => (record.most = Math.max(record.most, Math.abs(v - start[i]))));
-				record.frame = requestAnimationFrame(look);
+			type Shift = PerformanceEntry & {
+				sources: { node: Node | null; previousRect: DOMRect; currentRect: DOMRect }[];
 			};
-			look();
-			return record;
+			const jumps: string[] = [];
+			const note = (entries: PerformanceEntry[]) => {
+				for (const moved of (entries as Shift[]).flatMap((entry) => entry.sources))
+					if (moved.node?.contains(fieldEl) || moved.node?.contains(sheetEl))
+						jumps.push(
+							`${moved.node.nodeName} from ${moved.previousRect.top} to ${moved.currentRect.top}`
+						);
+			};
+			const observer = new PerformanceObserver((list) => note(list.getEntries()));
+			observer.observe({ type: 'layout-shift' });
+			return { jumps, rest: () => note(observer.takeRecords()) };
 		},
 		await field.elementHandle()
 	);
 	for (const [key, count] of keys) {
-		await field.press(key);
+		await (key === 'Backspace' ? field.press(key) : field.pressSequentially(key));
 		await expect(sheet.getByRole('listbox')).toHaveAttribute('aria-busy', 'false');
 		if (count !== undefined) await expect(sheet.getByRole('option')).toHaveCount(count);
 	}
 	await frames(sheet.page());
-	const most = await watch.evaluate((record) => {
-		cancelAnimationFrame(record.frame);
-		return record.most;
+	const jumps = await watch.evaluate(({ jumps, rest }) => {
+		rest();
+		return jumps;
 	});
-	expect(most, 'the field and the sheet never moved while typing').toBeLessThanOrEqual(2);
+	expect(jumps, 'the field and the sheet never moved while typing').toEqual([]);
+}
+
+/**
+ * The add sheet on the narrowest phone (390px takes no other branch), Thursday
+ * picked, and four recipes of the test's own named `Zq<t> …`.
+ */
+async function phoneAddSheet(page: Page) {
+	await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
+	const t = uniqueToken();
+	for (const n of ['one', 'two', 'three', 'four'])
+		await createRecipe(page, { ...loadFixture(0), title: `Zq${t} ${n}` });
+	await page.setViewportSize({ width: 320, height: 700 });
+	await openOwn(page);
+	const sheet = await openDialog(page, emptyWeekAdd(page), 'Plan a meal');
+	const thursday = sheet.getByRole('radio', { name: 'Thursday, November 19' });
+	await thursday.click();
+	// The title and the chips fold inside one clipping box (8px: its ring padding, in no flow).
+	const folding = sheet.getByRole('heading', { name: 'Plan a meal' }).locator('..');
+	return {
+		t,
+		sheet,
+		thursday,
+		field: sheet.getByRole('combobox', { name: 'Recipe or note' }),
+		height: async () => (await folding.boundingBox())?.height ?? 0
+	};
 }
 
 test(
 	'on a phone, the add sheet heads with its field while typing, the day on a chip',
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
-		await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
-		await loginFresh(page);
-		const t = uniqueToken();
-		for (const n of ['one', 'two', 'three', 'four'])
-			await createRecipe(page, { ...loadFixture(0), title: `Zq${t} ${n}` });
-		// The narrowest phone: 390px takes no other branch.
-		const width = 320;
-		await page.setViewportSize({ width, height: 700 });
-		await openOwn(page);
-		const sheet = await openDialog(page, emptyWeekAdd(page), 'Plan a meal');
-		await sheet.getByRole('radio', { name: 'Thursday, November 19' }).click();
-		const field = sheet.getByRole('combobox', { name: 'Recipe or note' });
-		// The title and the chips fold inside one clipping box (8px: its ring padding, in no flow).
-		const folding = sheet.getByRole('heading', { name: 'Plan a meal' }).locator('..');
-		const height = async () => (await folding.boundingBox())?.height ?? 0;
+		const { t, sheet, thursday, field, height } = await phoneAddSheet(page);
 		await field.click();
-		await keyboard(page, width, true);
+		await keyboard(page, 320, true);
 		await field.fill(`Zq${t}`);
 		await expect(sheet.getByRole('option')).toHaveCount(5);
 		const chip = sheet.getByRole('button', { name: 'Change the day: Thu 19' });
@@ -2831,44 +3053,65 @@ test(
 			await expect.poll(() => inView(sheet.getByRole('option').nth(i))).toBe(true);
 		// The chip puts the keyboard away and brings the chips back, on the picked day.
 		await chip.click();
-		await keyboard(page, width, false);
-		const thursday = sheet.getByRole('radio', { name: 'Thursday, November 19' });
+		await keyboard(page, 320, false);
 		await expect(thursday).toBeFocused();
 		await expect.poll(height).toBeGreaterThan(100);
 		await expect(chip).toBeHidden();
+	}
+);
 
-		// The keyboard put away without a blur (Android's back): the sheet takes the focus, the top comes back.
+// Android's back puts the keyboard away without a blur.
+test(
+	'on a phone, the add sheet unfolds once the keyboard is put away',
+	{ tag: '@mobile-only' },
+	async ({ page }) => {
+		const { sheet, field, height } = await phoneAddSheet(page);
 		await field.click();
-		await keyboard(page, width, true);
+		await keyboard(page, 320, true);
 		await expect.poll(height).toBeLessThan(9);
-		await keyboard(page, width, false);
+		await keyboard(page, 320, false);
 		await expect(sheet).toBeFocused();
 		await expect.poll(height).toBeGreaterThan(100);
+	}
+);
 
-		// Typing, neither the field nor the sheet's top moves, whatever the rows do.
+test(
+	'on a phone, typing moves neither the field nor the sheet, and a tapped row is planned',
+	{ tag: '@mobile-only' },
+	async ({ page }) => {
+		const { t, sheet, field, height } = await phoneAddSheet(page);
 		await field.click();
-		await keyboard(page, width, true);
+		await keyboard(page, 320, true);
 		await expect.poll(height).toBeLessThan(9);
-		await field.fill('');
 		await expect(sheet.getByRole('listbox')).toHaveAttribute('aria-busy', 'false');
+		// At rest: the sheet's own way up is over before the watch starts.
+		await expect
+			.poll(() =>
+				sheet.evaluate(
+					(el) =>
+						el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length
+				)
+			)
+			.toBe(0);
 		// Typed out to this test's own token, then one letter past it: other
 		// tests' titles carry random tokens, so only that matches nothing.
 		await typeStill(sheet, field, [
 			['Z'],
 			['q'],
-			...[...t].map((key): [string] => [key]),
+			[t[0]],
+			[t.slice(1), 5],
 			['x', 1],
 			['Backspace', 5]
 		]);
 		// A tap on a row while folded lands: nothing unfolds under the finger.
 		const third = sheet.getByRole('option').nth(2);
 		const title = (await third.locator('span').last().textContent())!.trim();
-		const planned = day(page, 'Thursday, November 19').getByRole('link', { name: title });
-		const before = await planned.count();
 		await third.tap();
 		await expect(sheet).toBeHidden();
-		await keyboard(page, width, false);
-		await expect(planned).toHaveCount(before + 1);
+		await keyboard(page, 320, false);
+		await expect(day(page, 'Thursday, November 19').getByRole('link', { name: title })).toHaveCount(
+			1
+		);
 	}
 );
 
@@ -2876,7 +3119,6 @@ test(
 	'a narrow desktop window keeps the add sheet whole while typing',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		await loginFresh(page);
 		await page.setViewportSize({ width: 390, height: 700 });
 		await openOwn(page);
 		const sheet = await openDialog(page, emptyWeekAdd(page), 'Plan a meal');
@@ -2893,8 +3135,7 @@ test('creates and replaces the calendar link', async ({ page }) => {
 	// The feed holds the last 365 days by the server's real date and every
 	// day after: a meal the day after this far-off instant never drops out.
 	const now = new Date('2099-11-18T10:00:00Z');
-	await page.clock.setFixedTime(now);
-	await loginFresh(page);
+	await page.clock.install({ time: now });
 	const t = uniqueToken();
 	const tomorrow = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
 	await plan(page, { day: tomorrow, title: `Curry ${t}` });
@@ -2905,7 +3146,7 @@ test('creates and replaces the calendar link', async ({ page }) => {
 	await openOwn(page);
 
 	const open = async () => {
-		await page.getByRole('main').getByRole('button', { name: 'More actions' }).click();
+		await page.getByRole('main').getByRole('button', { name: 'More actions', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Subscribe in calendar' }).click();
 		const dialog = page.getByRole('dialog', { name: 'Subscribe in calendar' });
 		await expect(dialog).toBeVisible();
@@ -2919,8 +3160,10 @@ test('creates and replaces the calendar link', async ({ page }) => {
 	// Focus lands on Copy, and the copy says so.
 	const copy = dialog.getByRole('button', { name: 'Copy' });
 	await expect(copy).toBeFocused();
+	await stopClock(page);
 	await copy.click();
-	await expect(page.getByText('Calendar link copied')).toBeVisible();
+	await expectOnStoppedClock(page, page.getByText('Calendar link copied', { exact: true }));
+	await page.clock.resume();
 	const feed = await page.request.get(first);
 	expect(feed.status()).toBe(200);
 	expect(feed.headers()['content-type']).toContain('text/calendar');
@@ -2953,11 +3196,14 @@ test('creates and replaces the calendar link', async ({ page }) => {
 
 	// Ended: the link is gone and the dialog offers a new one.
 	await dialog.getByRole('button', { name: 'End subscription' }).click();
-	await page
+	const end = page
 		.getByRole('dialog', { name: 'End the subscription?' })
-		.getByRole('button', { name: 'End subscription' })
-		.click();
-	await expect(page.getByText('Subscription ended')).toBeVisible();
+		.getByRole('button', { name: 'End subscription' });
+	await expect(end).toBeVisible();
+	await stopClock(page);
+	await end.click();
+	await expectOnStoppedClock(page, page.getByText('Subscription ended', { exact: true }));
+	await page.clock.resume();
 	await expect(dialog.getByRole('button', { name: 'Create link' })).toBeFocused();
 	expect((await page.request.get(second)).status()).toBe(404);
 });
@@ -2965,12 +3211,13 @@ test('creates and replaces the calendar link', async ({ page }) => {
 // A recipe's plan date: the row in its facts card and the overview behind it.
 
 /** The recipe page's plan row, named by what it opens. */
-const planRow = (page: Page) => page.getByRole('button', { name: 'Show all plan dates' });
+const planRow = (page: Page) =>
+	page.getByRole('article').getByRole('button', { name: 'Show all plan dates' });
 
 /** Opens a recipe page once its plan dates have been asked for. */
 async function openWithDates(page: Page, slug: string) {
 	const dates = page.waitForResponse((r) => r.url().includes('/api/v1/meal-plans/dates'));
-	await page.goto(`/recipes/${slug}`);
+	await visit(page, `/recipes/${slug}`, page.getByRole('main'));
 	expect((await dates).ok()).toBe(true);
 }
 
@@ -2979,7 +3226,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-		await loginFresh(page);
 		const title = `Dates ${uniqueToken()}`;
 		const recipe = await createRecipe(page, { ...loadFixture(1), title });
 		await plan(page, { day: '2026-11-18', recipeId: recipe.id });
@@ -2994,16 +3240,16 @@ test(
 		const overview = page.getByRole('dialog', { name: 'On the table' });
 		await expect(overview.getByRole('heading', { name: 'On the table' })).toBeVisible();
 		await expect(overview.getByRole('list')).toHaveCount(2);
-		await expect(page.getByText('2× in your plans')).toBeVisible();
+		await expect(page.getByText('2× in your plans', { exact: true })).toBeVisible();
 		await expect(page.getByText('Coming up', { exact: true })).toBeVisible();
 		await expect(page.getByText('Before', { exact: true })).toBeVisible();
-		await expect(page.getByRole('link', { name: 'Hide on recipes' })).toHaveAttribute(
+		await expect(page.getByRole('link', { name: 'Hide on recipes', exact: true })).toHaveAttribute(
 			'href',
 			'/settings?show=plan-dates'
 		);
 
 		// The jump names the meal; the plan page takes it out of the address once there.
-		const jump = page.getByRole('link', { name: /Wed Nov 18/ });
+		const jump = overview.getByRole('link', { name: /Wed Nov 18/ });
 		await expect(jump).toHaveAttribute(
 			'href',
 			new RegExp(`^/plans/${planId}\\?day=2026-11-18&entry=`)
@@ -3024,7 +3270,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-		await loginFresh(page);
 		const token = uniqueToken();
 		const recipe = await createRecipe(page, {
 			...loadFixture(1),
@@ -3041,7 +3286,7 @@ test(
 			await route.continue();
 		});
 
-		await page.goto(`/?tags=${token}`);
+		await visit(page, `/?tags=${token}`, page.getByRole('main'));
 		await expect(cards(page)).toHaveCount(1);
 		// Whether the plan row was there when the detail cover came.
 		await page.evaluate(() => {
@@ -3083,9 +3328,8 @@ test(
 // A weekly dish fills the overview past the screen: the popover (and the
 // phone's sheet) scrolls inside the viewport, under the wheel and the keyboard.
 test('a long overview scrolls to its last row', async ({ page }, testInfo) => {
-	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
+	await page.clock.install({ time: new Date('2026-11-16T10:00:00') });
 	if (!isPhone(testInfo)) await page.setViewportSize({ width: 1280, height: 800 });
-	await loginFresh(page);
 	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Weekly ${uniqueToken()}` });
 	const planId = await personalPlanId(page);
 	for (let i = 0; i < 40; i++) {
@@ -3100,9 +3344,17 @@ test('a long overview scrolls to its last row', async ({ page }, testInfo) => {
 	const rows = overview.getByRole('list').getByRole('link');
 	const last = rows.last();
 	const height = page.viewportSize()!.height;
+	// Opening focuses the first row twice, a frame or more apart, and either
+	// would take a scroll or a Tab back. On a stopped clock the frames are the
+	// test's: all of them pass before it goes on.
+	await stopClock(page);
+	const open = async () => {
+		await planRow(page).click();
+		await expect(rows).toHaveCount(40);
+		await page.clock.runFor(1000);
+	};
 
-	await planRow(page).click();
-	await expect(rows).toHaveCount(40);
+	await open();
 	// The sheet slides up first; wait for it to stand still on the screen.
 	await expect
 		.poll(async () => {
@@ -3116,12 +3368,9 @@ test('a long overview scrolls to its last row', async ({ page }, testInfo) => {
 	await expect(last).toBeInViewport();
 
 	await page.keyboard.press('Escape');
+	await page.clock.runFor(1000);
 	await expect(overview).toHaveCount(0);
-	await planRow(page).click();
-	// It takes the focus a frame after it shows, back from a row focused before.
-	await expect
-		.poll(() => overview.evaluate((node) => node.contains(document.activeElement)))
-		.toBe(true);
+	await open();
 	await rows.first().focus();
 	for (let i = 1; i < 40; i++) await page.keyboard.press('Tab');
 	await expect(last).toBeFocused();
@@ -3135,7 +3384,6 @@ test('a long overview scrolls to its last row', async ({ page }, testInfo) => {
 test('the recipe scrolls under an open overview', { tag: '@desktop-only' }, async ({ page }) => {
 	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
 	await page.setViewportSize({ width: 1280, height: 800 });
-	await loginFresh(page);
 	const recipe = await createRecipe(page, {
 		...loadFixture(1),
 		title: `Scroll ${uniqueToken()}`
@@ -3155,7 +3403,6 @@ test('the recipe scrolls under an open overview', { tag: '@desktop-only' }, asyn
 // and focused, and leaves no parameter behind.
 test('the overview rows read as links and the hide link lands on the setting', async ({ page }) => {
 	await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-	await loginFresh(page);
 	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Cue ${uniqueToken()}` });
 	await plan(page, { day: '2026-11-18', recipeId: recipe.id });
 	await plan(page, { day: '2026-11-10', recipeId: recipe.id });
@@ -3195,7 +3442,6 @@ test(
 	async ({ page }) => {
 		await page.setViewportSize({ width: 360, height: 780 });
 		await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-		await loginFresh(page);
 		const recipe = await createRecipe(page, { ...loadFixture(1), title: `Long ${uniqueToken()}` });
 		const long = 'Holidays in Ticino with everyone and the neighbors';
 		const name = 'Ferien im Tessin mit allen';
@@ -3248,7 +3494,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-		await loginFresh(page);
 		const recipe = await createRecipe(page, {
 			...loadFixture(1),
 			title: `Tablet ${uniqueToken()}`
@@ -3286,7 +3531,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.install({ time: new Date('2026-11-16T23:58:00') });
-		await loginFresh(page);
 		const t = uniqueToken();
 		// A date gone by shows as the last one (which ones: `recipe-dates.test.ts`).
 		const recent = await createRecipe(page, { ...loadFixture(2), title: `Recent ${t}` });
@@ -3310,7 +3554,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-		await loginFresh(page);
 		const recipe = await createRecipe(page, { ...loadFixture(1), title: `Off ${uniqueToken()}` });
 		await plan(page, { day: '2026-11-18', recipeId: recipe.id });
 		const off = await page.request.patch('/api/v1/auth/me/profile', {
@@ -3322,7 +3565,7 @@ test(
 		page.on('request', (r) => {
 			if (r.url().includes('/meal-plans/dates')) asked.push(r.url());
 		});
-		await page.goto(`/recipes/${recipe.slug}`);
+		await visit(page, `/recipes/${recipe.slug}`, page.getByRole('main'));
 		await expect(page.getByTestId('recipe-facts')).toBeVisible();
 		await frames(page);
 		expect(asked).toEqual([]);
@@ -3335,14 +3578,13 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-16T10:00:00'));
-		await loginFresh(page);
 		const recipe = await createRecipe(page, { ...loadFixture(1), title: `New ${uniqueToken()}` });
 		await openWithDates(page, recipe.slug);
 		await expect(planRow(page)).toHaveCount(0);
 
 		const dialog = await openDialog(
 			page,
-			page.getByRole('button', { name: 'Add to plan' }),
+			page.getByRole('button', { name: 'Add to plan', exact: true }),
 			'Add to plan'
 		);
 		await dialog.getByRole('radio', { name: 'Tuesday, November 17' }).check();

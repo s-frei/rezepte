@@ -1,23 +1,30 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
 	addDiaryEntry,
 	addDiaryPhoto,
+	type Caller,
+	cards,
 	createRecipe,
 	createUser,
+	expect,
+	expectOnStoppedClock,
+	focusInside,
 	frames,
 	isPhone,
 	loadFixture,
-	login,
 	type Refusal,
-	signIn,
-	switchTo,
+	signInAs,
+	stopClock,
+	test,
 	tinyPng,
-	uniqueToken
+	uniqueToken,
+	visit
 } from './helpers';
+import type { UserAccount } from '../src/lib/api/users';
 
 const diary = (page: Page) => page.getByRole('tabpanel', { name: /^Comments/ });
 const diaryTab = (page: Page) => page.getByRole('tab', { name: /^Comments/ });
-const dot = (page: Page) => page.getByRole('button', { name: /new comments/ });
+const dot = (page: Page) => page.getByRole('button', { name: /^.+, new comments$/ });
 
 /** Opens the recipe page, then its diary tab, and waits until that marked the diary seen. */
 async function openRecipe(page: Page, slug: string) {
@@ -29,52 +36,55 @@ async function openRecipe(page: Page, slug: string) {
 	expect((await seen).status()).toBe(204);
 }
 
-test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
-
-/**
- * Creates people of the test's own, signed in as the worker's admin, then
- * signs the first of them in.
- */
-async function people(page: Page, ...accounts: Parameters<typeof createUser>[1][]) {
-	await signIn(page);
-	for (const account of accounts) await createUser(page, account);
-	await page.context().clearCookies();
-	await login(page, accounts[0].username);
+/** Creates people of the test's own, then signs the first of them in. */
+async function people(page: Page, owner: Caller, ...accounts: Parameters<typeof createUser>[1][]) {
+	const made: UserAccount[] = [];
+	for (const account of accounts) made.push(await createUser(owner, account));
+	await signInAs(page, made[0].username);
 }
 
-test('members talk in the comments and the author sees the dot', async ({ page }, testInfo) => {
+/**
+ * A recipe of `author`'s, both people the test's own: the dot and the seen
+ * marks are per person, and a shared one's would leak into other tests. Leaves the
+ * context signed out.
+ */
+async function sharedDiary(
+	page: Page,
+	owner: Caller,
+	...others: Parameters<typeof createUser>[1][]
+) {
 	const token = uniqueToken();
-	// The author, the member and the admin are the test's own: the dot and
-	// the seen marks are per person, and admin's would leak into other tests.
-	const [author, mara, boss] = ['ann', 'mara', 'boss'].map((n) => `${n}${token}`.slice(0, 20));
-	await people(
-		page,
-		{ username: author, role: 'user' },
-		{ username: mara, role: 'user' },
-		{ username: boss, role: 'admin' }
-	);
+	const author = `ann${token}`.slice(0, 20);
+	await people(page, owner, { username: author, role: 'user' }, ...others);
 	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Diary ${token}` });
+	await page.context().clearCookies();
+	return { author, token, recipe };
+}
 
-	// A member writes on somebody else's recipe, then edits it in place.
-	// An empty diary has nothing to mark seen, opened or not.
-	await switchTo(page, mara);
-	let seenCalls = 0;
-	const count = (r: { url(): string; method(): string }) => {
-		if (r.url().endsWith('/comments/seen') && r.method() === 'PUT') seenCalls++;
-	};
-	page.on('request', count);
-	await page.goto(`/recipes/${recipe.slug}`);
-	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+/** Counts the diary's "seen" marks the page sends from here on. */
+function seenMarks(page: Page) {
+	const marks = { count: 0 };
+	page.on('request', (r) => {
+		if (r.url().endsWith('/comments/seen') && r.method() === 'PUT') marks.count++;
+	});
+	return marks;
+}
+
+const composerField = (page: Page) => diary(page).getByPlaceholder('What did you notice?');
+
+test('a member writes a comment on somebody else’s recipe', async ({ page, owner }, testInfo) => {
+	const mara = `mara${uniqueToken()}`.slice(0, 20);
+	const { recipe } = await sharedDiary(page, owner, { username: mara, role: 'user' });
+	await signInAs(page, mara);
+	const marks = seenMarks(page);
+	await visit(page, `/recipes/${recipe.slug}`, diaryTab(page));
 	await diaryTab(page).click();
 	await expect(diary(page).getByText('No comments yet')).toBeVisible();
-	await frames(page);
-	expect(seenCalls).toBe(0);
-	page.off('request', count);
 	await expect(diaryTab(page)).toHaveAccessibleName(/No comments yet/);
 	// With a keyboard Shift+Enter breaks the line and Enter writes the entry;
 	// on a touch screen Enter breaks the line and the send button writes.
 	const touch = isPhone(testInfo);
-	const composer = diary(page).getByPlaceholder('What did you notice?');
+	const composer = composerField(page);
 	await composer.fill('Capers only');
 	// An IME's Enter only confirms its composition: nothing is written (a
 	// second entry would break the single-entry checks below).
@@ -83,19 +93,26 @@ test('members talk in the comments and the author sees the dot', async ({ page }
 	await composer.press(touch ? 'Enter' : 'Shift+Enter');
 	await composer.pressSequentially('at the very end.');
 	await expect(composer).toHaveValue('Capers only\nat the very end.');
-	if (touch) {
-		await diary(page).getByRole('button', { name: 'Send' }).click();
-	} else {
-		await composer.press('Enter');
-	}
-	const entry = diary(page).getByRole('listitem');
-	await expect(entry).toHaveText(/Capers only\s+at the very end\./);
+	// An empty diary has nothing to mark seen, opened or not. Every key above
+	// was handled after the diary opened, so a mark would have gone out by now.
+	expect(marks.count).toBe(0);
+	if (touch) await diary(page).getByRole('button', { name: 'Send' }).click();
+	else await composer.press('Enter');
+	await expect(diary(page).getByRole('listitem')).toHaveText(/Capers only\s+at the very end\./);
 	await expect(diaryTab(page)).toHaveAccessibleName(/1 comment/);
 	await expect(composer).toHaveValue('');
 	// Ready for the next one, keyboard still up on a phone.
 	await expect(composer).toBeFocused();
 	await expect(diary(page).getByText('Comment sent')).toBeAttached();
+});
 
+test('a comment is edited in place', async ({ page }, testInfo) => {
+	const touch = isPhone(testInfo);
+	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Edit ${uniqueToken()}` });
+	await addDiaryEntry(page, recipe.id, 'Capers only\nat the very end.');
+	await visit(page, `/recipes/${recipe.slug}`, diaryTab(page));
+	await diaryTab(page).click();
+	const entry = diary(page).getByRole('listitem');
 	await entry.getByRole('button', { name: 'Comment options' }).click();
 	await page.getByRole('menuitem', { name: 'Edit' }).click();
 	const field = entry.getByRole('textbox');
@@ -112,40 +129,82 @@ test('members talk in the comments and the author sees the dot', async ({ page }
 	}
 	await expect(entry).toHaveText(/or they go mushy\./);
 	await expect(entry.getByText('edited')).toBeVisible();
+});
 
-	// The recipe's author sees the dot on the card until opening the diary;
-	// the tab carries it too, and drops it once opened - once a visit.
-	await switchTo(page, author);
-	await page.goto(`/?q=${token}`);
-	await expect(dot(page)).toBeVisible();
-	await page.goto(`/recipes/${recipe.slug}`);
+/** A recipe under which somebody else wrote a comment; signs its author in. */
+async function newComment(page: Page, owner: Caller) {
+	const mara = `mara${uniqueToken()}`.slice(0, 20);
+	const { author, token, recipe } = await sharedDiary(page, owner, {
+		username: mara,
+		role: 'user'
+	});
+	await signInAs(page, mara);
+	await addDiaryEntry(page, recipe.id, 'Capers only at the very end.');
+	await signInAs(page, author);
+	return { token, recipe };
+}
+
+test('a new comment gives its author a dot, which the closed diary leaves', async ({
+	page,
+	owner
+}) => {
+	const { token, recipe } = await newComment(page, owner);
+	// The recipe page alone, its diary closed, does not count as seen.
+	await visit(page, `/recipes/${recipe.slug}`, diaryTab(page));
 	await expect(diaryTab(page)).toHaveAccessibleName(/1 comment\s*New/);
-	await page.goto(`/?q=${token}`);
+	await visit(page, `/?q=${token}`, cards(page).first());
 	await expect(dot(page)).toBeVisible();
+});
+
+test('opening the diary takes the dot of a new comment away', async ({ page, owner }) => {
+	const { token, recipe } = await newComment(page, owner);
 	await openRecipe(page, recipe.slug);
+	// The entry still says it is new.
+	const entry = diary(page).getByRole('listitem');
 	await expect(entry.getByText('New', { exact: true })).toBeAttached();
 	await expect(diaryTab(page)).not.toHaveAccessibleName(/New/);
-	page.on('request', count);
-	await page.getByRole('tab', { name: 'Method' }).click();
-	await diaryTab(page).click();
-	await expect(diary(page)).toBeVisible();
-	await frames(page);
-	expect(seenCalls).toBe(0);
-	page.off('request', count);
-	await page.goto(`/?q=${token}`);
+	await visit(page, `/?q=${token}`, cards(page).first());
 	await expect(page.getByRole('heading', { level: 3, name: `Diary ${token}` })).toBeVisible();
 	await expect(dot(page)).toHaveCount(0);
+});
 
-	// The author answers with Ctrl/Cmd+Enter; an own entry is never new.
+test('the diary is marked seen once a visit', async ({ page, owner }) => {
+	const { recipe } = await newComment(page, owner);
+	const marks = seenMarks(page);
 	await openRecipe(page, recipe.slug);
-	await expect(entry.getByText('New', { exact: true })).toHaveCount(0);
-	await composer.fill('Noted, thanks.');
-	await composer.press('ControlOrMeta+Enter');
-	await expect(diaryTab(page)).toHaveAccessibleName(/2 comments/);
+	expect(marks.count).toBe(1);
+	await page.getByRole('tab', { name: 'Method' }).click();
+	await expect(diary(page)).toBeHidden();
+	await diaryTab(page).click();
+	await expect(diary(page)).toBeVisible();
 
-	// An admin deletes somebody else's entry, after confirming.
-	await switchTo(page, boss);
-	await page.goto(`/recipes/${recipe.slug}`);
+	// The author answers with Ctrl/Cmd+Enter.
+	await composerField(page).fill('Noted, thanks.');
+	await composerField(page).press('ControlOrMeta+Enter');
+	await expect(diaryTab(page)).toHaveAccessibleName(/2 comments/);
+	// The answer went out after the second opening: a second mark would have too.
+	expect(marks.count).toBe(1);
+});
+
+test('an own answer is never new', async ({ page, owner }) => {
+	const { recipe } = await newComment(page, owner);
+	await addDiaryEntry(page, recipe.id, 'Noted, thanks.');
+	await openRecipe(page, recipe.slug);
+	const entries = diary(page).getByRole('listitem');
+	await expect(entries).toHaveCount(2);
+	const isNew = page.getByText('New', { exact: true });
+	await expect(entries.filter({ hasText: 'Capers' }).filter({ has: isNew })).toHaveCount(1);
+	await expect(entries.filter({ hasText: 'Noted' }).filter({ has: isNew })).toHaveCount(0);
+});
+
+test('an admin deletes somebody else’s comment but cannot edit it', async ({ page, owner }) => {
+	const boss = `boss${uniqueToken()}`.slice(0, 20);
+	const { author, recipe } = await sharedDiary(page, owner, { username: boss, role: 'admin' });
+	await signInAs(page, author);
+	await addDiaryEntry(page, recipe.id, 'They go mushy.');
+	await addDiaryEntry(page, recipe.id, 'Noted, thanks.');
+	await signInAs(page, boss);
+	await visit(page, `/recipes/${recipe.slug}`, diaryTab(page));
 	await diaryTab(page).click();
 	await diary(page)
 		.getByRole('listitem')
@@ -159,12 +218,29 @@ test('members talk in the comments and the author sees the dot', async ({ page }
 	await expect(diary(page).getByText('mushy')).toHaveCount(0);
 	await expect(diaryTab(page)).toHaveAccessibleName(/1 comment/);
 	// The removed entry's menu held the focus; the composer takes it.
-	await expect(composer).toBeFocused();
+	await expect(composerField(page)).toBeFocused();
+});
 
-	// Her only entry is gone, and with it her part in the conversation: the
-	// author's answer brings her no dot.
-	await switchTo(page, mara);
-	await page.goto(`/?q=${token}`);
+// Her only comment gone, she has no part in the conversation any more.
+test('a member whose only comment was deleted gets no dot from an answer', async ({
+	page,
+	owner
+}) => {
+	const mara = `mara${uniqueToken()}`.slice(0, 20);
+	const { author, token, recipe } = await sharedDiary(page, owner, {
+		username: mara,
+		role: 'user'
+	});
+	await signInAs(page, mara);
+	await addDiaryEntry(page, recipe.id, 'They go mushy.');
+	const listed = await page.request.get(`/api/v1/comments?recipeId=${recipe.id}`);
+	const { comments } = (await listed.json()) as { comments: { id: string }[] };
+	const gone = await page.request.delete(`/api/v1/comments/${comments[0].id}`);
+	expect(gone.ok(), await gone.text()).toBe(true);
+	await signInAs(page, author);
+	await addDiaryEntry(page, recipe.id, 'Noted, thanks.');
+	await signInAs(page, mara);
+	await visit(page, `/?q=${token}`, cards(page).first());
 	await expect(page.getByRole('heading', { level: 3, name: `Diary ${token}` })).toBeVisible();
 	await expect(dot(page)).toHaveCount(0);
 });
@@ -175,7 +251,6 @@ test(
 	async ({ page }) => {
 		const token = uniqueToken();
 		await page.setViewportSize({ width: 720, height: 1000 });
-		await login(page);
 		const fixture = loadFixture(1);
 		const long = await createRecipe(page, { ...fixture, title: `Columns ${token}` });
 		const short = await createRecipe(page, {
@@ -194,14 +269,14 @@ test(
 					.evaluateAll((boxes) => boxes.map((b) => Math.round(b.getBoundingClientRect().left)))
 			).size;
 
-		await page.goto(`/recipes/${long.slug}`);
+		await visit(page, `/recipes/${long.slug}`, diaryTab(page));
 		await expect.poll(lefts).toBe(2);
 		// Checking off works in the right column too.
 		const last = page.getByRole('checkbox').last();
 		await last.click();
 		await expect(last).toBeChecked();
 
-		await page.goto(`/recipes/${short.slug}`);
+		await visit(page, `/recipes/${short.slug}`, diaryTab(page));
 		await expect(page.getByRole('heading', { level: 1, name: `Column ${token}` })).toBeVisible();
 		await expect.poll(lefts).toBe(1);
 	}
@@ -213,105 +288,13 @@ const png = (name: string, tint: [number, number, number]) => ({
 	buffer: tinyPng(tint)
 });
 
-test('members attach photos to comments', { tag: '@desktop-only' }, async ({ page }) => {
-	const token = uniqueToken();
-	await login(page);
-	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Photo diary ${token}` });
-	await page.goto(`/recipes/${recipe.slug}`);
-	await diaryTab(page).click();
-
-	const uploads: string[] = [];
-	page.on('request', (r) => {
-		if (r.url().includes('/comment-images')) uploads.push(r.url());
-	});
-	const composer = diary(page).getByPlaceholder('What did you notice?');
-	await diary(page)
-		.getByLabel('Add photos')
-		.setInputFiles([png('one.png', [200, 120, 40]), png('two.png', [40, 120, 200])]);
-	const pending = diary(page).getByRole('list', { name: 'Photos in this comment' });
-	await expect(pending.getByRole('listitem')).toHaveCount(2);
-	await expect(diary(page).getByPlaceholder('Something about your photo?')).toBeVisible();
-	// Nothing goes up before Send.
-	expect(uploads).toEqual([]);
-
-	await pending.getByRole('listitem').nth(1).getByRole('button', { name: 'Remove photo' }).click();
-	await expect(pending.getByRole('listitem')).toHaveCount(1);
-
-	// A GIF is turned away with a toast and does not join the tiles.
-	await diary(page)
-		.getByLabel('Add photos')
-		.setInputFiles({ name: 'loop.gif', mimeType: 'image/gif', buffer: Buffer.from('GIF89a') });
-	await expect(page.getByText('Only JPEG, PNG and WebP are supported.')).toBeVisible();
-	await expect(pending.getByRole('listitem')).toHaveCount(1);
-
-	await diary(page).getByPlaceholder('Something about your photo?').fill('The crust');
-	await diary(page).getByRole('button', { name: 'Send' }).click();
-	// The pending tiles are list items too; an entry is the one with a menu.
-	const entry = diary(page)
-		.getByRole('listitem')
-		.filter({ has: page.getByRole('button', { name: 'Comment options' }) });
-	await expect(entry).toHaveText(/The crust/);
-	await expect(entry.getByRole('button', { name: 'Open photo 1 of 1' })).toBeVisible();
-	expect(uploads).toHaveLength(1);
-	await expect(composer).toHaveValue('');
-
-	// A narrow phone: the bubble holds its photos.
-	await page.setViewportSize({ width: 320, height: 800 });
-	const bubble = entry.locator('.diary-paper');
-	await expect.poll(() => bubble.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-
-	await entry.getByRole('button', { name: 'Open photo 1 of 1' }).click();
-	await expect(page.getByRole('dialog')).toBeVisible();
-	await page.keyboard.press('Escape');
-	await expect(page.getByRole('dialog')).toHaveCount(0);
-
-	// The photo is served until the comment is deleted.
-	const listed = await page.request.get(`/api/v1/comments?recipeId=${recipe.id}`);
-	const {
-		comments: [{ images }]
-	} = (await listed.json()) as { comments: { images: { id: string }[] }[] };
-	const url = `/images/${recipe.id}/comments/${images[0].id}/thumb.jpg`;
-	expect((await page.request.get(url)).status()).toBe(200);
-
-	// Editing takes the photo off the comment.
-	await entry.getByRole('button', { name: 'Comment options' }).click();
-	await page.getByRole('menuitem', { name: 'Edit' }).click();
-	// The edit form replaces the bubble, menu and all.
-	await diary(page).getByRole('button', { name: 'Remove photo' }).click();
-	await diary(page).getByRole('button', { name: 'Save' }).click();
-	await expect(entry.getByRole('button', { name: /^Open photo/ })).toHaveCount(0);
-	await expect(entry.getByText('edited')).toBeVisible();
-
-	// A comment with a photo, deleted, takes the file with it.
-	await diary(page)
-		.getByLabel('Add photos')
-		.setInputFiles(png('three.png', [90, 90, 90]));
-	await diary(page).getByPlaceholder('Something about your photo?').fill('Second look');
-	await diary(page).getByRole('button', { name: 'Send' }).click();
-	const second = entry.filter({ hasText: 'Second look' });
-	await expect(second.getByRole('button', { name: 'Open photo 1 of 1' })).toBeVisible();
-	const again = await page.request.get(`/api/v1/comments?recipeId=${recipe.id}`);
-	const { comments: all } = (await again.json()) as {
-		comments: { body: string; images: { id: string }[] }[];
-	};
-	const kept = all.find((c) => c.body === 'Second look')!.images[0].id;
-	const keptUrl = `/images/${recipe.id}/comments/${kept}/thumb.jpg`;
-	expect((await page.request.get(keptUrl)).status()).toBe(200);
-	await second.getByRole('button', { name: 'Comment options' }).click();
-	await page.getByRole('menuitem', { name: 'Delete' }).click();
-	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
-	await expect(second).toHaveCount(0);
-	expect((await page.request.get(keptUrl)).status()).toBe(404);
-});
-
 /** Signs in, creates a recipe and opens its diary. */
 async function freshDiary(page: Page, title: string) {
-	await login(page);
 	const recipe = await createRecipe(page, {
 		...loadFixture(1),
 		title: `${title} ${uniqueToken()}`
 	});
-	await page.goto(`/recipes/${recipe.slug}`);
+	await visit(page, `/recipes/${recipe.slug}`, diaryTab(page));
 	await diaryTab(page).click();
 	return recipe;
 }
@@ -319,68 +302,157 @@ async function freshDiary(page: Page, title: string) {
 const entries = (page: Page) =>
 	diary(page)
 		.getByRole('listitem')
-		.filter({ has: page.getByRole('button', { name: 'Comment options' }) });
+		.filter({ has: page.getByRole('button', { name: 'Comment options', exact: true }) });
 
-// One test, both statuses. 422 as well: an upload's own refusal (a photo
-// too small, say) must not be read as the comment's, which would unstage
-// the photos that went up.
+test('members attach photos to comments', { tag: '@desktop-only' }, async ({ page }) => {
+	await freshDiary(page, 'Photo diary');
+	const uploads: string[] = [];
+	page.on('request', (r) => {
+		if (r.url().includes('/comment-images')) uploads.push(r.url());
+	});
+	await diary(page)
+		.getByLabel('Add photos')
+		.setInputFiles([png('one.png', [200, 120, 40]), png('two.png', [40, 120, 200])]);
+	const pending = diary(page).getByRole('list', { name: 'Photos in this comment' });
+	await expect(pending.getByRole('listitem')).toHaveCount(2);
+	await expect(diary(page).getByPlaceholder('Something about your photo?')).toBeVisible();
+	await pending.getByRole('listitem').nth(1).getByRole('button', { name: 'Remove photo' }).click();
+	await expect(pending.getByRole('listitem')).toHaveCount(1);
+	// Nothing goes up before Send.
+	expect(uploads).toEqual([]);
+
+	await diary(page).getByPlaceholder('Something about your photo?').fill('The crust');
+	await diary(page).getByRole('button', { name: 'Send' }).click();
+	// The pending tiles are list items too; an entry is the one with a menu.
+	await expect(entries(page)).toHaveText(/The crust/);
+	await expect(entries(page).getByRole('button', { name: 'Open photo 1 of 1' })).toBeVisible();
+	expect(uploads).toHaveLength(1);
+	await expect(composerField(page)).toHaveValue('');
+});
+
 test(
-	'a failed upload (500 or 422) marks its tile and the retry sends only that photo',
+	'a GIF is turned away and does not join the photos',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		for (const status of [500, 422]) {
-			await test.step(`a failed upload (${status})`, async () => {
-				await freshDiary(page, 'Retry');
-				const pending = diary(page).getByRole('list', { name: 'Photos in this comment' });
-
-				// The fourth photo takes the picker away; its tile's remove button takes the focus.
-				await diary(page)
-					.getByLabel('Add photos')
-					.setInputFiles([1, 2, 3, 4].map((n) => png(`${n}.png`, [n * 50, 90, 90])));
-				await expect(pending.getByRole('button', { name: 'Remove photo 4' })).toBeFocused();
-				await pending.getByRole('button', { name: 'Remove photo 4' }).click();
-				await pending.getByRole('button', { name: 'Remove photo 3' }).click();
-				await expect(pending.getByRole('listitem')).toHaveCount(2);
-
-				let uploads = 0;
-				await page.route('**/comment-images', (route) => {
-					uploads++;
-					return uploads === 2
-						? route.fulfill({ status, json: { error: 'boom' } })
-						: route.fallback();
-				});
-				await diary(page).getByPlaceholder('Something about your photo?').fill('Two shots');
-				await diary(page).getByRole('button', { name: 'Send' }).click();
-				const failed = pending.getByRole('button', { name: /could not be uploaded/ });
-				await expect(failed).toHaveCount(1);
-				await expect(
-					pending
-						.getByRole('listitem')
-						.nth(1)
-						.getByRole('button', { name: /^Photo 2 could not/ })
-				).toBeVisible();
-				await expect(
-					diary(page)
-						.getByRole('alert')
-						.getByText('Photo 2 could not be uploaded. Click it to try again.')
-				).toBeVisible();
-				expect(uploads).toBe(2);
-
-				await diary(page).getByRole('button', { name: 'Send' }).click();
-				await expect(
-					entries(page).getByRole('button', { name: 'Open photo 2 of 2' })
-				).toBeVisible();
-				expect(uploads).toBe(3);
-				await page.unroute('**/comment-images');
-			});
-		}
+		await page.clock.install();
+		await freshDiary(page, 'Gif');
+		const pending = diary(page).getByRole('list', { name: 'Photos in this comment' });
+		await diary(page)
+			.getByLabel('Add photos')
+			.setInputFiles(png('one.png', [200, 120, 40]));
+		await expect(pending.getByRole('listitem')).toHaveCount(1);
+		await stopClock(page);
+		await diary(page)
+			.getByLabel('Add photos')
+			.setInputFiles({ name: 'loop.gif', mimeType: 'image/gif', buffer: Buffer.from('GIF89a') });
+		await expectOnStoppedClock(
+			page,
+			page.getByText('Only JPEG, PNG and WebP are supported.', { exact: true })
+		);
+		await expect(pending.getByRole('listitem')).toHaveCount(1);
 	}
 );
+
+test(
+	'a comment’s photo fits a narrow phone, opens large and is taken off by an edit',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		const recipe = await createRecipe(page, { ...loadFixture(1), title: `Pic ${uniqueToken()}` });
+		await addDiaryPhoto(page, recipe.id, 'The crust', tinyPng());
+		await page.setViewportSize({ width: 320, height: 800 });
+		await visit(page, `/recipes/${recipe.slug}`, diaryTab(page));
+		await diaryTab(page).click();
+		const entry = entries(page);
+		await expect(entry.getByRole('button', { name: 'Open photo 1 of 1' })).toBeVisible();
+		// The bubble holds its photos.
+		const bubble = entry.locator('.diary-paper');
+		await expect.poll(() => bubble.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+		await entry.getByRole('button', { name: 'Open photo 1 of 1' }).click();
+		await expect(page.getByRole('dialog')).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+
+		await entry.getByRole('button', { name: 'Comment options' }).click();
+		await page.getByRole('menuitem', { name: 'Edit' }).click();
+		// The edit form replaces the bubble, menu and all.
+		await diary(page).getByRole('button', { name: 'Remove photo' }).click();
+		await diary(page).getByRole('button', { name: 'Save' }).click();
+		await expect(entry.getByText('edited')).toBeVisible();
+		await expect(entry.getByRole('button', { name: /^Open photo/ })).toHaveCount(0);
+	}
+);
+
+test('a deleted comment takes its photo along', { tag: '@desktop-only' }, async ({ page }) => {
+	const recipe = await createRecipe(page, { ...loadFixture(1), title: `File ${uniqueToken()}` });
+	const photo = await addDiaryPhoto(page, recipe.id, 'Second look', tinyPng());
+	const file = async () =>
+		(await page.request.get(`/images/${recipe.id}/comments/${photo}/thumb.jpg`)).status();
+	expect(await file()).toBe(200);
+	await visit(page, `/recipes/${recipe.slug}`, diaryTab(page));
+	await diaryTab(page).click();
+	await entries(page).getByRole('button', { name: 'Comment options' }).click();
+	await page.getByRole('menuitem', { name: 'Delete' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+	await expect(entries(page)).toHaveCount(0);
+	expect(await file()).toBe(404);
+});
+
+// 422 as well: an upload's own refusal (a photo too small, say) must not be
+// read as the comment's, which would unstage the photos that went up.
+for (const status of [500, 422]) {
+	test(
+		`a failed upload (${status}) marks its tile and the retry sends only that photo`,
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			await freshDiary(page, 'Retry');
+			const pending = diary(page).getByRole('list', { name: 'Photos in this comment' });
+
+			// The fourth photo takes the picker away; its tile's remove button takes the focus.
+			await diary(page)
+				.getByLabel('Add photos')
+				.setInputFiles([1, 2, 3, 4].map((n) => png(`${n}.png`, [n * 50, 90, 90])));
+			await expect(pending.getByRole('button', { name: 'Remove photo 4' })).toBeFocused();
+			await pending.getByRole('button', { name: 'Remove photo 4' }).click();
+			await pending.getByRole('button', { name: 'Remove photo 3' }).click();
+			await expect(pending.getByRole('listitem')).toHaveCount(2);
+
+			let uploads = 0;
+			await page.route('**/comment-images', (route) => {
+				uploads++;
+				return uploads === 2
+					? route.fulfill({ status, json: { error: 'boom' } })
+					: route.fallback();
+			});
+			await diary(page).getByPlaceholder('Something about your photo?').fill('Two shots');
+			await diary(page).getByRole('button', { name: 'Send' }).click();
+			const failed = pending.getByRole('button', { name: /could not be uploaded/ });
+			await expect(failed).toHaveCount(1);
+			await expect(
+				pending
+					.getByRole('listitem')
+					.nth(1)
+					.getByRole('button', { name: /^Photo 2 could not/ })
+			).toBeVisible();
+			await expect(
+				diary(page)
+					.getByRole('alert')
+					.getByText('Photo 2 could not be uploaded. Click it to try again.')
+			).toBeVisible();
+			expect(uploads).toBe(2);
+
+			await diary(page).getByRole('button', { name: 'Send' }).click();
+			await expect(entries(page).getByRole('button', { name: 'Open photo 2 of 2' })).toBeVisible();
+			expect(uploads).toBe(3);
+		}
+	);
+}
 
 test(
 	'a comment refused for a gone photo reloads the diary and uploads it again',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
+		await page.clock.install();
 		const recipe = await freshDiary(page, 'Gone');
 		let uploads = 0;
 		page.on('request', (r) => {
@@ -389,22 +461,19 @@ test(
 		// The first comment lands, but its answer says a photo is gone: the
 		// reloaded list shows it once, and the photo goes up again.
 		let posts = 0;
-		await page.route(
-			(url) => url.pathname === `/api/v1/recipes/${recipe.id}/comments`,
-			async (route) => {
-				if (route.request().method() !== 'POST' || ++posts > 1) return route.fallback();
-				await route.fetch();
-				return route.fulfill({
+		await page.route(`**/api/v1/recipes/${recipe.id}/comments`, async (route) => {
+			if (route.request().method() !== 'POST' || ++posts > 1) return route.fallback();
+			await route.fetch();
+			return route.fulfill({
+				status: 422,
+				contentType: 'application/problem+json',
+				json: {
+					title: 'Unprocessable Entity',
 					status: 422,
-					contentType: 'application/problem+json',
-					json: {
-						title: 'Unprocessable Entity',
-						status: 422,
-						errors: [{ location: 'body.imageIds', code: 'unknown_photo' }] satisfies Refusal[]
-					}
-				});
-			}
-		);
+					errors: [{ location: 'body.imageIds', code: 'unknown_photo' }] satisfies Refusal[]
+				}
+			});
+		});
 		await diary(page)
 			.getByLabel('Add photos')
 			.setInputFiles(png('one.png', [200, 120, 40]));
@@ -413,10 +482,15 @@ test(
 		const reloaded = page.waitForResponse(
 			(r) => r.url().includes(`/comments?recipeId=${recipe.id}`) && r.request().method() === 'GET'
 		);
+		await stopClock(page);
 		await diary(page).getByRole('button', { name: 'Send' }).click();
-		await expect(
-			page.getByText('Your comment could not be saved. It is still here, so send it again.')
-		).toBeVisible();
+		await expectOnStoppedClock(
+			page,
+			page.getByText('Your comment could not be saved. It is still here, so send it again.', {
+				exact: true
+			})
+		);
+		await page.clock.resume();
 		await reloaded;
 		await expect(entries(page)).toHaveCount(1);
 		await expect(field).toHaveValue('Once more');
@@ -433,20 +507,18 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		const recipe = await freshDiary(page, 'Refused');
-		await page.route(
-			(url) => url.pathname === `/api/v1/recipes/${recipe.id}/comments`,
-			(route) =>
-				route.request().method() !== 'POST'
-					? route.fallback()
-					: route.fulfill({
+		await page.route(`**/api/v1/recipes/${recipe.id}/comments`, (route) =>
+			route.request().method() !== 'POST'
+				? route.fallback()
+				: route.fulfill({
+						status: 422,
+						contentType: 'application/problem+json',
+						json: {
+							title: 'Unprocessable Entity',
 							status: 422,
-							contentType: 'application/problem+json',
-							json: {
-								title: 'Unprocessable Entity',
-								status: 422,
-								errors: [{ location: 'body.body', code: 'invalid_characters' }] satisfies Refusal[]
-							}
-						})
+							errors: [{ location: 'body.body', code: 'invalid_characters' }] satisfies Refusal[]
+						}
+					})
 		);
 		await diary(page)
 			.getByLabel('Add photos')
@@ -461,7 +533,9 @@ test(
 		await expect(field).toHaveValue('Hidden\u200bspace');
 		await expect(composerPhotos(page).getByRole('listitem')).toHaveCount(1);
 		await expect(
-			page.getByText('Your comment could not be saved. It is still here, so send it again.')
+			page.getByText('Your comment could not be saved. It is still here, so send it again.', {
+				exact: true
+			})
 		).toHaveCount(0);
 
 		await field.fill('Hiddenspace');
@@ -472,10 +546,16 @@ test(
 /** The composer's photos, apart from the posted comments' collages. */
 const composerPhotos = (page: Page) =>
 	diary(page)
-		.locator('form', { has: page.getByRole('button', { name: 'Send' }) })
+		.locator('form', { has: page.getByRole('button', { name: 'Send', exact: true }) })
 		.getByRole('list', { name: 'Photos in this comment' });
 
-/** Drags `from` onto `to` with a mouse, in steps, so the sortable sees the way. */
+/**
+ * How many moves a drag takes: enough that the sortable sees the way, few
+ * because each waits for the page to paint.
+ */
+const STEPS = 6;
+
+/** Drags `from` onto `to` with a mouse, in steps. */
 async function drag(page: Page, from: Locator, to: Locator) {
 	// Both ends on screen: a press outside the viewport never lands.
 	await to.scrollIntoViewIfNeeded();
@@ -490,8 +570,8 @@ async function drag(page: Page, from: Locator, to: Locator) {
 	];
 	await page.mouse.move(ax, ay);
 	await page.mouse.down();
-	for (let i = 1; i <= 12; i++)
-		await page.mouse.move(ax + ((bx - ax) * i) / 12, ay + ((by - ay) * i) / 12);
+	for (let i = 1; i <= STEPS; i++)
+		await page.mouse.move(ax + ((bx - ax) * i) / STEPS, ay + ((by - ay) * i) / STEPS);
 	await page.mouse.up();
 }
 
@@ -668,10 +748,24 @@ test(
 	'reorders the photos of a posted comment when editing',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		const recipe = await freshDiary(page, 'Edit order');
-		await diary(page).getByLabel('Add photos').setInputFiles(threeShapes().slice(0, 2));
-		await diary(page).getByPlaceholder('Something about your photo?').fill('Two of them');
-		await diary(page).getByRole('button', { name: 'Send' }).click();
+		const recipe = await createRecipe(page, {
+			...loadFixture(1),
+			title: `Edit order ${uniqueToken()}`
+		});
+		const imageIds: string[] = [];
+		for (const file of threeShapes().slice(0, 2)) {
+			const up = await page.request.post(`/api/v1/recipes/${recipe.id}/comment-images`, {
+				multipart: { file }
+			});
+			expect(up.status(), await up.text()).toBe(201);
+			imageIds.push(((await up.json()) as { id: string }).id);
+		}
+		const posted = await page.request.post(`/api/v1/recipes/${recipe.id}/comments`, {
+			data: { body: 'Two of them', imageIds }
+		});
+		expect(posted.status(), await posted.text()).toBe(201);
+		await visit(page, `/recipes/${recipe.slug}`, diaryTab(page));
+		await diaryTab(page).click();
 		const entry = entries(page);
 		await expect(entry.getByRole('button', { name: 'Open photo 2 of 2' })).toBeVisible();
 		await expect(entry.getByText('edited')).toHaveCount(0);
@@ -740,9 +834,9 @@ async function dragPhoto(page: Page, isMobile: boolean, from: number, to: number
 	};
 	const [x0, y0] = [a!.x + a!.width / 2, y(a!)];
 	const [x1, y1] = [b!.x + b!.width / 2, y(b!)];
-	const at = (i: number) => ({ x: x0 + ((x1 - x0) * i) / 20, y: y0 + ((y1 - y0) * i) / 20 });
+	const at = (i: number) => ({ x: x0 + ((x1 - x0) * i) / STEPS, y: y0 + ((y1 - y0) * i) / STEPS });
 	const finger = await hold(page, isMobile, at(0));
-	for (let i = 1; i <= 20; i++) await finger.move(at(i));
+	for (let i = 1; i <= STEPS; i++) await finger.move(at(i));
 	await finger.up();
 }
 
@@ -885,11 +979,11 @@ for (const [from, to, order] of [
 		});
 		const [a, b] = [await cells.nth(from - 1).boundingBox(), await cells.nth(to - 1).boundingBox()];
 		const at = (i: number) => ({
-			x: a!.x + a!.width / 2 + ((b!.x - a!.x) * i) / 20,
-			y: a!.y + a!.height / 2 + ((b!.y - a!.y) * i) / 20
+			x: a!.x + a!.width / 2 + ((b!.x - a!.x) * i) / STEPS,
+			y: a!.y + a!.height / 2 + ((b!.y - a!.y) * i) / STEPS
 		});
 		const finger = await hold(page, isMobile, at(0));
-		for (let i = 1; i <= 20; i++) await finger.move(at(i));
+		for (let i = 1; i <= STEPS; i++) await finger.move(at(i));
 		await finger.up();
 
 		await expect
@@ -899,20 +993,24 @@ for (const [from, to, order] of [
 }
 
 test('pastes photos into the composer up to four', { tag: '@desktop-only' }, async ({ page }) => {
+	await page.clock.install();
 	await freshDiary(page, 'Paste');
+	await stopClock(page);
 	const field = diary(page).getByPlaceholder('What did you notice?');
 	await pasteImages(field, [5]);
+	await expectOnStoppedClock(page, page.getByText('Up to 4 photos per comment', { exact: true }));
 	await expect(composerPhotos(page).getByRole('listitem')).toHaveCount(4);
-	await expect(page.getByText('Up to 4 photos per comment')).toBeVisible();
 	await expect(diary(page).getByLabel('Add photos')).toBeDisabled();
 });
 
 test('two quick pastes stop at four photos', { tag: '@desktop-only' }, async ({ page }) => {
+	await page.clock.install();
 	await freshDiary(page, 'Paste twice');
+	await stopClock(page);
 	// Both land before either file is decoded: the limit counts the first.
 	await pasteImages(diary(page).getByPlaceholder('What did you notice?'), [3, 3]);
+	await expectOnStoppedClock(page, page.getByText('Up to 4 photos per comment', { exact: true }));
 	await expect(composerPhotos(page).getByRole('listitem')).toHaveCount(4);
-	await expect(page.getByText('Up to 4 photos per comment')).toBeVisible();
 });
 
 test('shows a picked photo large before sending', { tag: '@desktop-only' }, async ({ page }) => {
@@ -967,112 +1065,99 @@ test('an edit cannot be canceled while it saves', { tag: '@desktop-only' }, asyn
 	expect(patches).toBe(1);
 });
 
+/** A person of the test's own, signed in, and an unlocked recipe of `me`'s; `editPolicy` says who may edit it. */
+async function memberOn(page: Page, owner: Caller, editPolicy: 'open' | 'locked') {
+	const token = uniqueToken();
+	const ben = `ben${token}`.slice(0, 20);
+	await createUser(owner, { username: ben });
+	// Said on the recipe: editing-rights.test.ts flips the instance's default
+	// for a while, and flipping it here would trip that file.
+	const recipe = await createRecipe(page, {
+		...loadFixture(1),
+		title: `Gallery ${token}`,
+		editPolicy
+	});
+	return { ben, recipe };
+}
+
 test(
 	'the author adds a comment photo to the recipe photos',
 	{ tag: '@desktop-only' },
-	async ({ page, browser }) => {
-		const token = uniqueToken();
-		const ben = `ben${token}`.slice(0, 20);
-		await login(page);
-		await createUser(page, { username: ben, role: 'user' });
-		// Open on purpose: editing-rights.test.ts locks the instance for a
-		// while, and on Default the member below could then add no photo.
+	async ({ page }) => {
+		await page.clock.install();
 		const recipe = await createRecipe(page, {
 			...loadFixture(1),
-			title: `Gallery ${token}`,
-			editPolicy: 'open'
+			title: `Gallery ${uniqueToken()}`
 		});
-		const recipeImages = async () =>
-			(
-				(await (await page.request.get(`/api/v1/recipes/${recipe.id}`)).json()) as {
-					images: unknown[];
-				}
-			).images.length;
-		expect(await recipeImages()).toBe(0);
-
-		await page.goto(`/recipes/${recipe.slug}`);
+		await addDiaryPhoto(page, recipe.id, 'Look at this', tinyPng());
+		await visit(page, `/recipes/${recipe.slug}`, diaryTab(page));
 		await diaryTab(page).click();
-		await diary(page)
-			.getByLabel('Add photos')
-			.setInputFiles(png('one.png', [200, 120, 40]));
-		await diary(page).getByPlaceholder('Something about your photo?').fill('Look at this');
-		await diary(page).getByRole('button', { name: 'Send' }).click();
 		await diary(page).getByRole('button', { name: 'Open photo 1 of 1' }).click();
-
 		const dialog = page.getByRole('dialog');
 		// Only the recipe reloads: the cover shows, the comments stay as they were.
 		let listed = 0;
 		page.on('request', (r) => {
 			if (r.url().includes('/comments?recipeId=')) listed++;
 		});
-		await dialog.getByRole('button', { name: 'Add to recipe photos' }).click();
-		await expect(page.getByText('Added to the recipe photos')).toBeVisible();
-		const done = dialog.getByRole('button', { name: 'In the recipe photos' });
-		await expect(done).toBeDisabled();
+		const add = dialog.getByRole('button', { name: 'Add to recipe photos' });
+		await expect(add).toBeVisible();
+		// Its opening focus, still to come, would take back the one checked below.
+		await focusInside(dialog);
+		await stopClock(page);
+		await add.click();
+		await expectOnStoppedClock(page, page.getByText('Added to the recipe photos', { exact: true }));
+		await page.clock.resume();
+		await expect(dialog.getByRole('button', { name: 'In the recipe photos' })).toBeDisabled();
 		// The disabled button dropped the focus; Close took it.
 		await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
-		expect(await recipeImages()).toBe(1);
 		await page.keyboard.press('Escape');
-		await expect(page.getByRole('img', { name: `Cover photo of Gallery ${token}` })).toBeVisible();
+		await expect(page.getByRole('img', { name: `Cover photo of ${recipe.title}` })).toBeVisible();
 		expect(listed).toBe(0);
+		const saved = await page.request.get(`/api/v1/recipes/${recipe.id}`);
+		expect(((await saved.json()) as { images: unknown[] }).images).toHaveLength(1);
+	}
+);
 
-		// A member who marked the recipe tasty adds a photo too: the reload of the
-		// photos keeps their circle.
-		const benContext = await browser.newContext();
-		try {
-			const benPage = await benContext.newPage();
-			await login(benPage, ben);
-			await addDiaryPhoto(benPage, recipe.id, 'Mine too', tinyPng([40, 120, 200]));
-			await benPage.goto(`/recipes/${recipe.slug}`);
-			await benPage.getByRole('button', { name: 'Tasty', exact: true, pressed: false }).click();
-			const circle = benPage.getByRole('button', { name: `Tasty for: ${ben}` });
-			await expect(circle).toBeVisible();
-			await benPage.getByRole('tab', { name: /^Comments/ }).click();
-			await diary(benPage)
-				.getByRole('listitem')
-				.filter({ hasText: 'Mine too' })
-				.getByRole('button', { name: 'Open photo 1 of 1' })
-				.click();
-			await benPage
-				.getByRole('dialog')
-				.getByRole('button', { name: 'Add to recipe photos' })
-				.click();
-			await expect(
-				benPage.getByRole('dialog').getByRole('button', { name: 'In the recipe photos' })
-			).toBeVisible();
-			await benPage.keyboard.press('Escape');
-			await expect(circle).toBeVisible();
-			await expect(
-				benPage.getByRole('button', { name: 'Tasty', exact: true, pressed: true })
-			).toBeVisible();
-		} finally {
-			await benContext.close();
-		}
+test(
+	'a member’s tasty circle outlasts adding a photo to the recipe',
+	{ tag: '@desktop-only' },
+	async ({ page, owner }) => {
+		const { ben, recipe } = await memberOn(page, owner, 'open');
+		await signInAs(page, ben);
+		await addDiaryPhoto(page, recipe.id, 'Mine too', tinyPng());
+		await visit(page, `/recipes/${recipe.slug}`, diaryTab(page));
+		await page.getByRole('button', { name: 'Tasty', exact: true, pressed: false }).click();
+		const circle = page.getByRole('button', { name: `Tasty for: ${ben}` });
+		await expect(circle).toBeVisible();
+		await diaryTab(page).click();
+		await diary(page).getByRole('button', { name: 'Open photo 1 of 1' }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByRole('button', { name: 'Add to recipe photos' }).click();
+		await expect(dialog.getByRole('button', { name: 'In the recipe photos' })).toBeVisible();
+		await page.keyboard.press('Escape');
+		// The recipe has reloaded with its new cover, the circle still there.
+		await expect(page.getByRole('img', { name: `Cover photo of ${recipe.title}` })).toBeVisible();
+		await expect(circle).toBeVisible();
+		await expect(
+			page.getByRole('button', { name: 'Tasty', exact: true, pressed: true })
+		).toBeVisible();
+	}
+);
 
-		// A member on a locked recipe may look, not add. Locked on its own, not
-		// through the shared default: that switch is the instance's, and
-		// flipping it here would trip editing-rights.test.ts running beside.
-		const locked = await createRecipe(page, {
-			...loadFixture(1),
-			title: `Locked ${token}`,
-			editPolicy: 'locked'
-		});
-		await addDiaryPhoto(page, locked.id, 'Nice', tinyPng());
-		const memberContext = await browser.newContext();
-		try {
-			const member = await memberContext.newPage();
-			await login(member, ben);
-			await member.goto(`/recipes/${locked.slug}`);
-			await member.getByRole('tab', { name: /^Comments/ }).click();
-			await expect(diary(member).getByText('Nice')).toBeVisible();
-			await diary(member).getByRole('button', { name: 'Open photo 1 of 1' }).click();
-			await expect(member.getByRole('dialog')).toBeVisible();
-			await expect(
-				member.getByRole('dialog').getByRole('button', { name: 'Add to recipe photos' })
-			).toHaveCount(0);
-		} finally {
-			await memberContext.close();
-		}
+test(
+	'a member looks at a locked recipe’s comment photo but cannot add it',
+	{ tag: '@desktop-only' },
+	async ({ page, owner }) => {
+		const { ben, recipe } = await memberOn(page, owner, 'locked');
+		await addDiaryPhoto(page, recipe.id, 'Nice', tinyPng());
+		await signInAs(page, ben);
+		await visit(page, `/recipes/${recipe.slug}`, diaryTab(page));
+		await diaryTab(page).click();
+		await diary(page).getByRole('button', { name: 'Open photo 1 of 1' }).click();
+		await expect(page.getByRole('dialog').getByRole('button', { name: 'Close' })).toBeVisible();
+		await expect(
+			page.getByRole('dialog').getByRole('button', { name: 'Add to recipe photos' })
+		).toHaveCount(0);
 	}
 );
 
@@ -1080,7 +1165,6 @@ test(
 // ?tab=comments: the page opens there scrolled to the comments, not on the
 // cover with the comments far below the ingredients on a phone.
 test('?tab=comments scrolls to the comments', async ({ page }) => {
-	await login(page);
 	const recipe = await createRecipe(page, loadFixture(0));
 	await page.goto(`/recipes/${recipe.slug}?tab=comments`);
 	await expect(diary(page)).toBeVisible();
@@ -1098,7 +1182,7 @@ test('?tab=comments scrolls to the comments', async ({ page }) => {
 		.toBe(true);
 	// Without the parameter the page opens at its top, settled once the tab
 	// that the parameter would scroll to stands (its panel stays closed).
-	await page.goto(`/recipes/${recipe.slug}`);
+	await visit(page, `/recipes/${recipe.slug}`, diaryTab(page));
 	await expect(diaryTab(page)).toBeVisible();
 	await frames(page);
 	// eslint-disable-next-line no-restricted-syntax -- read once after the tab stood: a scroll to it would have run
@@ -1119,11 +1203,11 @@ const onPaper = (el: Locator, color: string) =>
 test(
 	"the composer stays neutral when focused, the writer's mark beside it",
 	{ tag: '@desktop-only' },
-	async ({ page }) => {
+	async ({ page, owner }) => {
 		const writer = `paper${uniqueToken()}`.slice(0, 20);
-		await people(page, { username: writer, role: 'user', color: 'plum' });
+		await people(page, owner, { username: writer, role: 'user', color: 'plum' });
 		const recipe = await createRecipe(page, { ...loadFixture(0), title: `Paper ${uniqueToken()}` });
-		await page.goto(`/recipes/${recipe.slug}`);
+		await visit(page, `/recipes/${recipe.slug}`, diaryTab(page));
 		await diaryTab(page).click();
 		const field = diary(page).getByRole('textbox', { name: 'What did you notice?' });
 		// The box that carries the field and the send button.
@@ -1148,23 +1232,28 @@ test(
 	}
 );
 
-test("every comment sits on its writer's paper", { tag: '@desktop-only' }, async ({ page }) => {
-	const token = uniqueToken();
-	const [author, mara] = ['ann', 'mara'].map((n) => `${n}${token}`.slice(0, 20));
-	await people(
-		page,
-		{ username: author, role: 'user', color: 'teal' },
-		{ username: mara, role: 'user', color: 'plum' }
-	);
-	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Papers ${token}` });
-	await addDiaryEntry(page, recipe.id, 'From the author');
-	await switchTo(page, mara);
-	await addDiaryEntry(page, recipe.id, 'From a member');
-	await page.goto(`/recipes/${recipe.slug}`);
-	await diaryTab(page).click();
-	const paper = (body: string) =>
-		diary(page).getByRole('listitem').filter({ hasText: body }).locator('.diary-paper');
-	// The viewer's own entry and somebody else's, each in its writer's color.
-	await expect.poll(() => onPaper(paper('From a member'), 'plum')).toBe(true);
-	await expect.poll(() => onPaper(paper('From the author'), 'teal')).toBe(true);
-});
+test(
+	"every comment sits on its writer's paper",
+	{ tag: '@desktop-only' },
+	async ({ page, owner }) => {
+		const token = uniqueToken();
+		const [author, mara] = ['ann', 'mara'].map((n) => `${n}${token}`.slice(0, 20));
+		await people(
+			page,
+			owner,
+			{ username: author, role: 'user', color: 'teal' },
+			{ username: mara, role: 'user', color: 'plum' }
+		);
+		const recipe = await createRecipe(page, { ...loadFixture(1), title: `Papers ${token}` });
+		await addDiaryEntry(page, recipe.id, 'From the author');
+		await signInAs(page, mara);
+		await addDiaryEntry(page, recipe.id, 'From a member');
+		await visit(page, `/recipes/${recipe.slug}`, diaryTab(page));
+		await diaryTab(page).click();
+		const paper = (body: string) =>
+			diary(page).getByRole('listitem').filter({ hasText: body }).locator('.diary-paper');
+		// The viewer's own entry and somebody else's, each in its writer's color.
+		await expect.poll(() => onPaper(paper('From a member'), 'plum')).toBe(true);
+		await expect.poll(() => onPaper(paper('From the author'), 'teal')).toBe(true);
+	}
+);
