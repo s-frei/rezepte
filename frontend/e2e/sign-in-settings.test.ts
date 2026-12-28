@@ -1,3 +1,16 @@
+import type { Page } from '@playwright/test';
+import {
+	type Caller,
+	comeDue,
+	createUser,
+	expect,
+	frames,
+	holdTimer,
+	installUntil,
+	openDialog,
+	stubOidc,
+	test
+} from './helpers';
 
 // The owner's Sign-in page, in whatever state the run left it: with Dex up
 // (mise run oidc:up) the e2e task has saved Dex there, without it sign-in is
@@ -149,7 +162,69 @@ test.describe('as the owner', () => {
 		await expect(confirm.getByText('With a password · 3')).toBeVisible();
 		await confirm.getByRole('button', { name: 'Cancel' }).click();
 	});
+
+	/** Confirms "Disconnect" on a new person's page; its answer waits for `answer`. */
+	async function disconnectHeld(page: Page, owner: Caller) {
+		// Made up around a real account: no provider has to answer.
+		const { username } = await createUser(owner);
+		await installUntil(page);
+		// The page looks where the focus went this long after a dialog closed.
+		const LOOK = 300;
+		await holdTimer(page, LOOK);
+		await stubOidc(page, 'Dex');
+		await page.route('**/api/v1/users', async (route) => {
+			const response = await route.fetch();
+			const list = (await response.json()) as { items: { username: string }[] };
+			const items = list.items.map((user) =>
+				user.username === username ? { ...user, hasPassword: false, hasIdentity: true } : user
+			);
+			await route.fulfill({ response, json: { ...list, items } });
+		});
+		const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+		await page.route('**/api/v1/users/*/identity', async (route) => {
+			await answered;
+			await route.fulfill({ status: 204 });
+		});
+		await page.goto(`/settings/users/${username}`);
+		const disconnect = page.getByRole('button', { name: 'Disconnect Dex', exact: true });
+		await disconnect.click();
+		const confirm = page.getByRole('dialog', { name: 'Disconnect Dex?' });
+		await confirm.getByRole('button', { name: 'Disconnect Dex' }).click();
+		// The closed dialog gave the focus back to the row, which then leaves.
+		await expect(confirm).toHaveCount(0);
+		await expect(disconnect).toBeFocused();
+		await comeDue(page, LOOK);
+		const createLink = page.getByRole('button', { name: `Create link for ${username}` });
+		return { disconnect, createLink, answer };
+	}
+
+	test('focus moves on when the disconnect is answered late', async ({ page, owner }) => {
+		const { disconnect, createLink, answer } = await disconnectHeld(page, owner);
+		answer();
+		await expect(disconnect).toHaveCount(0);
+		await expect(createLink).toBeFocused();
+	});
+
+	test('a late disconnect leaves someone who has moved on where they are', async ({
 		page,
+		owner
+	}) => {
+		// Low enough that the end of the page has the row above it.
+		await page.setViewportSize({ width: 1280, height: 320 });
+		const { disconnect, createLink, answer } = await disconnectHeld(page, owner);
+		// A click on text leaves the focus on no control at all.
+		const text = page.getByText(/^Their recipes and collections go to you/);
+		await text.click();
+		await expect(disconnect).not.toBeFocused();
+		await expect(createLink).not.toBeInViewport();
+		answer();
+		await expect(disconnect).toHaveCount(0);
+		await expect(page.getByText(/^Dex disconnected from/)).toBeVisible();
+		await frames(page);
+		await expect(createLink).not.toBeFocused();
+		await expect(createLink).not.toBeInViewport();
+		await expect(text).toBeInViewport();
+	});
 });
 
 test.describe('as an admin', () => {

@@ -452,10 +452,16 @@
 	 */
 	async function unlinkIdentity() {
 		if (!person) return;
+		const { id, username } = person;
 		try {
-			await unlinkUserIdentity(person.id);
-			patchAccount(person.id, { hasIdentity: false });
-			toast.success(m.users_identity_unlinked({ name: provider ?? '', username: person.username }));
+			await unlinkUserIdentity(id);
+			// Answered after the dialog closed, the row may leave with the focus.
+			// Someone who has moved on, if only to the page's text, stays there.
+			const held = document.activeElement;
+			patchAccount(id, { hasIdentity: false });
+			await tick();
+			if (held && !held.isConnected) focusSetupControl();
+			toast.success(m.users_identity_unlinked({ name: provider ?? '', username }));
 		} catch (error) {
 			refused(error);
 		}
