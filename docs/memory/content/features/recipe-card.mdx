@@ -9,6 +9,7 @@ A member can pass a recipe on as a picture: one long PNG with the cover, title, 
 
 - Nothing may be awaited between the tap and `navigator.share`, so every picture action waits for the drawn blob ([Nothing is drawn after the tap](#nothing-is-drawn-after-the-tap)).
 - Chromium's page crashes when `modern-screenshot` draws a CSS `subgrid`. Nothing in the card may use one, which is why `Thread` takes `--thread-columns`.
+- A turn given to the page lets the iframe `modern-screenshot` reads default styles in navigate mid-copy, and the drawing fails. `renderShareImage` hands it one that stays `about:blank` (`context.sandbox`).
 - WebKit smudges a `box-shadow` inside the `foreignObject` that `modern-screenshot` draws through, so the card uses no shadows ([Limits](#limits)).
 
 </Callout>
@@ -34,7 +35,9 @@ A member can pass a recipe on as a picture: one long PNG with the cover, title, 
 
 ### Drawing the picture
 
-**The card is drawn off-screen, once per opening.** While the sheet is open, `ShareSheet` mounts `ShareCard.svelte` in a host that is fixed off the viewport, `inert` and `aria-hidden` (not `display: none`, which has no layout to draw). An attachment on the host calls `renderShareImage` (`#lib/recipe/share-image.ts`, the only importer of `modern-screenshot`). It waits for `document.fonts.ready` and every `<img>`'s `decode()`, gives a failed cover one `tick()` to swap in `PlaceholderTile`, then calls `domToBlob`. Closing the sheet drops the blob and revokes the preview's object URL. The host is keyed on the recipe, so reloaded page data draws again. Tests find it by `data-testid="share-card"`.
+**The card is drawn off-screen, once per opening.** While the sheet is open, `ShareSheet` mounts `ShareCard.svelte` in a host that is fixed off the viewport, `inert` and `aria-hidden` (not `display: none`, which has no layout to draw). An attachment on the host calls `renderShareImage` (`#lib/recipe/share-image.ts`, the only importer of `modern-screenshot`). It waits for `document.fonts.ready` and every `<img>`'s `decode()`, gives a failed cover one `tick()` to swap in `PlaceholderTile`, then draws. Closing the sheet drops the blob and revokes the preview's object URL. The host is keyed on the recipe, so reloaded page data draws again. Tests find it by `data-testid="share-card"`.
+
+**The copy is the cost, and `renderShareImage` keeps it small.** `modern-screenshot` copies every node with its computed style inline and draws the copy as an SVG. It is given the standard properties only (`includeStyleProperties`): a computed style also lists the page's custom properties, a third of it, and the copy reads none. Every 30 ms the copying gives the page a turn (`onCloneEachNode`). Before the SVG is built, each distinct style becomes one class (`shareStyles`), since a recipe's rows repeat a handful. Without the three, a recipe with twenty linked ones froze Safari for half a minute; the picture is the same to the byte.
 
 **Laid out like the phone page.** The card is one fixed width with the page's type sizes and tokens, and it inherits the active theme from `<html>`. Quantities follow the servings chosen on the page: `createServings` is read afresh on each opening. Left off: the source, tags, further photos, favorite and tasty, author, dates and anything that names the instance. A recipe without ingredients has no servings pill and no Ingredients section, one without steps to show no Method, as on the page.
 
@@ -56,7 +59,7 @@ A member can pass a recipe on as a picture: one long PNG with the cover, title, 
 
 ### Tests
 
-**`pickScale` is unit-tested in `share-image.test.ts`; the sheet in `e2e/share-image.test.ts`.** The e2e spec runs in `desktop`, `mobile` and the `webkit` project (iPhone), whose `testMatch` in `frontend/playwright.config.ts` names the specs that need Safari. It removes or stubs `navigator.share` and the clipboard to reach each primary, the cancel case and plain http. The credit test lives in the serial `public-shares.test.ts`, since it flips an instance-wide setting that file's tests read ([Testing](/conventions/instance-wide-settings)).
+**`pickScale` is unit-tested in `share-image.test.ts`; the sheet in `e2e/share-image.test.ts`.** The e2e spec runs in `desktop`, `mobile` and the `webkit` project (iPhone), whose `testMatch` in `frontend/playwright.config.ts` names the specs that need Safari. It removes or stubs `navigator.share` and the clipboard to reach each primary, the cancel case and plain http. One test reads the SVG the library draws and counts: no style attribute, no custom property. The credit test lives in the serial `public-shares.test.ts`, since it flips an instance-wide setting that file's tests read ([Testing](/conventions/instance-wide-settings)).
 
 ## Why it is this way
 

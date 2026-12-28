@@ -155,6 +155,29 @@ test(
 	}
 );
 
+// What a drawing costs, by count. Copied with the page's custom properties
+// and a style attribute on every node, a recipe that links twenty froze
+// Safari for half a minute.
+test(
+	'the drawing holds each style once and none of the page’s custom properties',
+	{ tag: '@webkit-phone' },
+	async ({ page }, testInfo) => {
+		await noShareSheet(page);
+		await blankDrawing(page);
+		const token = uniqueToken();
+		const tart = await createTart(page, token, await createDough(page, token));
+		await page.goto(`/recipes/${tart.slug}`);
+		await openPassOn(page, testInfo);
+
+		const drawing = await page.evaluate(() => (window as unknown as { drawing: string }).drawing);
+		expect(drawing.match(/ style="/g) ?? []).toHaveLength(0);
+		expect(drawing).not.toMatch(/[{;]\s*--[\w-]+\s*:/);
+		const styles = Array.from(drawing.matchAll(/\.s\d+\{([^}]*)\}/g), ([, css]) => css);
+		expect(styles.length).toBeGreaterThan(0);
+		expect(new Set(styles).size).toBe(styles.length);
+	}
+);
+
 // Not in WebKit: on a CI core its Linux build draws a card this tall for longer than a test may take.
 test('a card with three linked recipes stays under the canvas limits', async ({
 	page
