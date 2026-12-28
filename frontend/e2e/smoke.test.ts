@@ -1,12 +1,13 @@
-import { expect, test } from '@playwright/test';
-import { login, signIn } from './helpers';
+import { expect, test, visit } from './helpers';
 
 test('serves the app shell', async ({ page }) => {
-	await login(page);
+	await visit(page, '/');
 	// The word "Rezepte" in the top bar is the logo, not a heading, and the
 	// bar itself is desktop-only - the overview's own headline is what both
 	// projects can see.
-	await expect(page.getByRole('heading', { name: 'What are we cooking today?' })).toBeVisible();
+	await expect(
+		page.getByRole('heading', { name: 'What are we cooking today?', exact: true })
+	).toBeVisible();
 });
 
 test('health endpoint answers with a status and a version', async ({ request }) => {
@@ -20,12 +21,11 @@ test('health endpoint answers with a status and a version', async ({ request }) 
 });
 
 test('serves the app shell for deep links', async ({ page }) => {
-	await signIn(page);
 	await page.goto('/recipes/some-deep-link');
 	// The SPA answers, not the server's 404: the shell's header is there, and
 	// the app's own page says the recipe is missing.
 	await expect(page.getByRole('banner').getByRole('link', { name: 'Rezepte' })).toBeVisible();
-	await expect(page.getByText('Error 404')).toBeVisible();
+	await expect(page.getByText('Error 404', { exact: true })).toBeVisible();
 });
 
 test('immutable assets are cached', async ({ request }) => {

@@ -1,0 +1,57 @@
+---
+title: E2E test data
+description: The account every Playwright test gets, how it asks for another one or for the owner, and which names need a token
+---
+
+<Callout type="warn" title="Traps">
+
+- A fresh account still sees every other test's recipes, collections and people ([Names](#names)).
+- A new context and the `request` fixture are signed in too ([The account](#the-account)).
+- `signIn` on a page that is signed in adds a second account to the device; `signInAs` changes over ([The account](#the-account)).
+
+</Callout>
+
+The rules for a whole test are on [End-to-end tests](/conventions/e2e-tests); this page is how one gets data nobody else touches. [E2E gate](/conventions/e2e-gate) refuses a spec that goes around it.
+
+## The account
+
+**A spec imports `test` and `expect` from `./helpers`, and its page is then signed in as `me`, an account made for that one test.** The `storageState` fixture in `frontend/e2e/helpers.ts` creates it through the API before the first line runs, for about 20 ms; the spec writes nothing.
+
+```ts
+import { createRecipe, createUser, expect, loadFixture, signInAs, test } from './helpers';
+
+test('a reader sees who wrote it', async ({ page, me, owner }) => {
+	const recipe = await createRecipe(page, loadFixture(0)); // named "Tarte e2e4k…", see recipe.title
+	const { username } = await createUser(owner, { username: 'mila' });
+	await signInAs(page, username);
+	await page.goto(`/recipes/${recipe.slug}`);
+	await expect(page.getByText(`by ${me.username}`, { exact: true })).toBeVisible();
+});
+```
+
+| The test needs | It says |
+| --- | --- |
+| an account that manages people | `test.use({ account: 'admin' })`, a new one too |
+| what only the instance's owner may do | `test.use({ account: 'owner' })`, the one account all tests share |
+| an instance setting, or more people | the `owner` fixture: `patchSettings(owner, …)`, `createUser(owner, …)` |
+| a second person's page | `signInAs(page, username)`, or `signedInAs(browser, username)` beside the first |
+| nobody signed in | `test.use({ storageState: SIGNED_OUT })`; for a second context, `newContext({ storageState: SIGNED_OUT })` |
+
+**A new context and the `request` fixture are signed in as `me` as well**, because Playwright hands `storageState` to both.
+
+**The people a test made are deleted as it ends** (`sweep` in `helpers.ts`), because a page that lists everyone would otherwise grow with every test until it takes seconds. Their recipes and collections stay and pass to a janitor account, never to the owner.
+
+**Every sign-in names its person**, and none names the shared `admin`: the helpers have no default, and the [gate](/conventions/e2e-gate) refuses the name. A test about the form or a refusal uses `signInByForm`.
+
+## Names
+
+**An account does not keep recipes apart.** What belongs to one account needs no unique name; what everyone sees does, and the helper that creates it adds the token and returns the real name.
+
+| Seen by its account and whom it invites | Seen by the whole instance |
+| --- | --- |
+| shopping lists, meal plans, favorites, personal settings, sessions, notifications, scans, API tokens outside an admin's view of everyone's | recipes with their tags, ingredient names, comments and tasty marks; collections; people; a department set for an ingredient; every instance setting |
+
+- **Read the name from what `createRecipe`, `createCollection`, `createUser` and `createInvited` return.** A name that carries a `uniqueToken()` stays as it is, so recipes of one test can share a token to search for. A second word may tell one of them apart: after `e2e` a token is consonants alone, so no word or number stands inside it.
+- **What a test types into a form or gives an ingredient, it names with `uniqueToken()` itself.** `loadFixture` brings no tags, since all recipes made from it would share them.
+- **What the helpers create is `open` to edit.** Left on the instance's default it would close whenever the file that owns that setting locks it meanwhile; a test of the default says `editPolicy: 'default'`.
+- **`{ verbatim: true }` keeps a title without a token**, only for a test of how that very title is laid out, which narrows its list to a tag of its own.

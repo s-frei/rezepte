@@ -17,11 +17,14 @@ The rules for writing a spec live in [End-to-end tests](/conventions/e2e-tests);
 
 ```bash
 mise run e2e e2e/tokens.test.ts --grep 'revoke'                # arguments go to Playwright
+mise run e2e:prove e2e/tokens.test.ts                          # ten times over, after editing a spec
 REZEPTE_E2E_PORT=8051 mise run e2e e2e/tokens.test.ts          # when something foreign holds the e2e port
 REZEPTE_LOG_LEVEL=debug mise run e2e e2e/tokens.test.ts        # log every request
 ```
 
 **`mise run e2e` builds the binary and starts it on its own port, `RZP_E2E_PORT`** (8050 at offset 0, `mise run ports` for this worktree), so it runs beside `mise run dev` and `mise run demo`. It runs on a temporary data directory with `REZEPTE_ADMIN_PASSWORD=admin1234` (`mise/tasks/e2e.sh`), and refuses a busy port.
+
+**GitHub and `e2e:prove` run in a random order and print the seed**: `--shuffle <seed>` repeats it. Elsewhere it is off, as mixed projects restart browsers.
 
 **Name a spec by its path, `e2e/update.test.ts`, never by a bare word.** Playwright matches a spec argument against the full file path, so a word that also occurs in the worktree's name runs every spec.
 
@@ -29,7 +32,7 @@ REZEPTE_LOG_LEVEL=debug mise run e2e e2e/tokens.test.ts        # log every reque
 
 **A request missing from the output may still have arrived**: the request log writes 2xx and 3xx at `debug`. The failing test's trace holds the browser's side.
 
-**Traces, screenshots and `error-context.md` of a failure land in a folder of the run's own, `frontend/test-results/<date-time>-<random>/`**, since Playwright empties its output folder when a run starts (`mise/tasks/e2e.sh`). A failure's trace outlives the reruns; `--last-failed` therefore needs `--output` with that folder. Playwright started any other way, such as `mise run //frontend:e2e`, empties `frontend/test-results` itself, and a running `e2e-ci` container loses its mounted folder: every later set fails at `mktemp`.
+**Traces, screenshots and `error-context.md` of a failure land in a folder of the run's own, `frontend/test-results/<date-time>-<random>/`**, since Playwright empties its output folder when a run starts (`mise/tasks/e2e.sh`). The trace holds the DOM before and after each action, the network and the console, but no film strip, which cost about a tenth of the CPU time. A failure's trace outlives the reruns; `--last-failed` therefore needs `--output` with that folder. `mise run //frontend:e2e` empties `frontend/test-results` itself, and a running `e2e-ci` container loses its mounted folder: every later set fails at `mktemp`.
 
 **A change that sends mail runs the suite with `mise run mail:up` first**; without Mailpit the mail spec skips locally ([Test mail](/howtos/test-mail#in-the-e2e-suite)). The OIDC specs need Dex the same way ([Test OIDC](/howtos/test-oidc)).
 
@@ -39,7 +42,7 @@ REZEPTE_LOG_LEVEL=debug mise run e2e e2e/tokens.test.ts        # log every reque
 mise exec -- sh -c 'E2E_BASE_URL="http://localhost:$RZP_FRONTEND_PORT" mise run //frontend:e2e'
 ```
 
-Faster iteration without a production build; `mise run dev` must be up.
+Needs `mise run dev`.
 
 ### Browsers
 
@@ -49,6 +52,7 @@ Faster iteration without a production build; `mise run dev` must be up.
 
 ```bash
 mise run e2e-ci                                                # the full suite
+mise run e2e-ci e2e/<file>.test.ts --repeat-each 10
 mise run e2e-ci e2e/<a>.test.ts --next e2e/<b>.test.ts         # one fresh instance per set
 ```
 

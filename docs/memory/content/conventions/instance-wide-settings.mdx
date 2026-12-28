@@ -8,8 +8,7 @@ The e2e suite runs every spec file in parallel against one instance, so a settin
 <Callout type="warn" title="Traps">
 
 - `mode: 'serial'` does not keep the desktop and mobile copies of one file apart ([Running an owning file](#running-an-owning-file)).
-- `--repeat-each` on an owning file makes its copies race ([Running an owning file](#running-an-owning-file)).
-- A CI retry of an owning file tells flaky from failed unreliably ([Running an owning file](#running-an-owning-file)).
+- `e2e:prove` on an owning file without `--workers 1` makes its copies race ([Running an owning file](#running-an-owning-file)).
 - A spec expecting a setting at its default fails only when the owning file runs beside it ([Running an owning file](#running-an-owning-file)).
 
 </Callout>
@@ -32,7 +31,7 @@ The e2e suite runs every spec file in parallel against one instance, so a settin
 ## Running an owning file
 
 - The owning file runs `test.describe.configure({ mode: 'serial' })`, unless each page is answered with the value it wrote itself, whatever the instance holds (`notifications.test.ts`). Serial orders tests within one project only, so an owning file runs on desktop alone: it sits on the mobile `testIgnore`, and its stateless phone tests live in a file beside it (`public-shares-stateless.test.ts`).
-- `editing-rights.test.ts` and `collection-editing-rights.test.ts` each hold one test, so each carries the `@desktop-only` tag instead. Each opens its lock as its first step and again in its own `finally`.
+- `editing-rights.test.ts` and `collection-editing-rights.test.ts` stay off mobile through a `@desktop-only` tag on the `describe` around their tests instead. Each of those tests finds its lock open and leaves it open: `beforeEach` and `afterEach` reset it through the `owner` fixture.
 - A spec that only needs to see a setting's state answers its `GET` with `page.route` (`sign-in-settings.test.ts`), the default state too, since the owning file turns it on mid-run. The import dialogs follow the AI models, so `import.test.ts`, `shopping-lists.test.ts` and `field-limits.test.ts` pin no model through `stubAi` (`frontend/e2e/scan-helpers.ts`).
-- Never `--repeat-each` an owning file: its copies flip the setting on each other.
+- Prove an owning file with `mise run e2e:prove e2e/<file>.test.ts --workers 1`: beside each other its copies flip the setting on one another.
 - A test that changes the setting first sets the value it needs, never assuming the default, and puts it back in `finally` or the file's `afterEach`.

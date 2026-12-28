@@ -1,71 +1,189 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import {
-	createFreshUser,
+	type Caller,
 	createUser,
 	devPassword,
+	expect,
 	frames,
 	isPhone,
-	login,
-	loginFresh,
 	openLoginSheet,
 	pinLocale,
 	type Refusal,
 	setOwnAvatarViaApi,
+	SIGNED_OUT,
 	signIn,
 	signInByForm,
 	signOut,
 	stubOidc,
+	test,
 	tinyPng,
-	uniqueToken
+	uniqueToken,
+	visit
 } from './helpers';
 
 /** Whether nothing has the focus: read once, after `frames()`. */
 const nothingFocused = (page: Page) =>
 	page.evaluate(() => document.activeElement === document.body);
 
-test('redirects anonymous users to login', { tag: '@desktop-only' }, async ({ page }) => {
-	await page.goto('/');
-	await expect(page).toHaveURL(/\/login\?next=%2F/);
-});
 
-test(
-	'a page opened while signed out goes to the login without an error',
-	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		const errors: string[] = [];
-		page.on('pageerror', (error) => errors.push(error.message));
-		for (const path of ['/recipes/pie', '/collections/pies']) {
-			await page.goto(path);
-			await expect(page).toHaveURL(`/login?next=${encodeURIComponent(path)}`);
-			// The login page stands, so what runs after the navigation has run.
-			await expect(page.getByRole('button', { name: 'Sign in' }).first()).toBeVisible();
-			await frames(page);
+test.describe('nobody signed in', () => {
+	test.use({ storageState: SIGNED_OUT });
+
+	test('redirects anonymous users to login', { tag: '@desktop-only' }, async ({ page }) => {
+		const asked = countMe(page);
+		await page.goto('/');
+		await expect(page).toHaveURL(/\/login\?next=%2F/);
+		await expect(page.getByRole('button', { name: 'Sign in', exact: true }).first()).toBeVisible();
+		// The redirect's own load does not ask who is signed in a second time.
+		expect(asked.me).toBe(1);
+	});
+
+	test(
+		'a page opened while signed out goes to the login without an error',
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			const errors: string[] = [];
+			page.on('pageerror', (error) => errors.push(error.message));
+			for (const path of ['/recipes/pie', '/collections/pies']) {
+				await page.goto(path);
+				await expect(page).toHaveURL(`/login?next=${encodeURIComponent(path)}`);
+				// The login page stands, so what runs after the navigation has run.
+				await expect(
+					page.getByRole('button', { name: 'Sign in', exact: true }).first()
+				).toBeVisible();
+				await frames(page);
+			}
+			expect(errors).toEqual([]);
 		}
-		expect(errors).toEqual([]);
-	}
-);
+	);
 
-// SvelteKit 3's goto rejects a path without a route, and the login form read
-// that rejection as a failed sign-in: signed in, yet told it went wrong.
-test(
-	'a sign-in towards a page that does not exist lands on its 404',
-	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		// A person of its own: nobody else signs this name in, so no throttle race.
-		const username = await createFreshUser(page);
-		await pinLocale(page);
-		await page.goto('/nope');
-		await expect(page).toHaveURL('/login?next=%2Fnope');
-		// The form, not the API: the redirect after it is what broke.
-		await openLoginSheet(page);
-		await page.getByLabel('Username').fill(username);
-		await page.getByLabel('Password').fill(devPassword(username));
-		await page.getByRole('button', { name: 'Sign in' }).click();
-		await expect(page).toHaveURL('/nope');
-		await expect(page.getByRole('heading', { name: 'This page isn’t in the book' })).toBeVisible();
-		await expect(page.getByRole('alert')).toHaveCount(0);
-	}
-);
+	// SvelteKit 3's goto rejects a path without a route, and the login form read
+	// that rejection as a failed sign-in: signed in, yet told it went wrong.
+	test(
+		'a sign-in towards a page that does not exist lands on its 404',
+		{ tag: '@desktop-only' },
+		async ({ page, me }) => {
+			await pinLocale(page);
+			await page.goto('/nope');
+			await expect(page).toHaveURL('/login?next=%2Fnope');
+			// The form, not the API: the redirect after it is what broke.
+			await openLoginSheet(page);
+			await page.getByLabel('Username', { exact: true }).fill(me.username);
+			await page.getByLabel('Password', { exact: true }).fill(devPassword(me.username));
+			await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+			await expect(page).toHaveURL('/nope');
+			await expect(
+				page.getByRole('heading', { name: 'This page isn’t in the book', exact: true })
+			).toBeVisible();
+			await expect(page.getByRole('alert')).toHaveCount(0);
+		}
+	);
+
+	test('rejects a wrong password', { tag: '@desktop-only' }, async ({ page, me }) => {
+		await signInByForm(page, me.username, 'wrong');
+		await expect(page.getByRole('alert')).toContainText('That username or password is wrong');
+		await expect(page).toHaveURL(/\/login/);
+	});
+
+	test(
+		'a name too long to be one reads as a wrong sign-in, not a fault',
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			await signInByForm(page, 'n'.repeat(70), 'wrong');
+			await expect(page.getByRole('alert')).toContainText('That username or password is wrong');
+			await expect(page.locator('#username')).toHaveAttribute('aria-invalid', 'true');
+			// One bubble under both fields, and each field points at it.
+			await expect(page.locator('#password')).toHaveAccessibleDescription(
+				/^That username or password is wrong/
+			);
+			await expect(page.locator('#login-error')).toHaveAttribute('data-severity', 'error');
+		}
+	);
+
+	// The lock itself is the service's (TestLoginLocksAnUnknownNameToo); here
+	// only what the form says once the service answers it.
+	test(
+		'explains a sign-in locked after too many failures',
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			await page.route('**/api/v1/auth/login', (route) =>
+				route.fulfill({
+					status: 429,
+					json: { status: 429, errors: [{ code: 'rate_limited' }] satisfies Partial<Refusal>[] }
+				})
+			);
+			await signInByForm(page, `locked${uniqueToken()}`, 'wrong');
+			await expect(page.getByRole('alert')).toHaveText(
+				'Too many failed attempts. Wait a little, then try again.'
+			);
+		}
+	);
+
+	// A password manager fills and saves by these attributes alone, and a phone
+	// keyboard that capitalized "sam" to "Sam" would fail the login.
+	test('the login form speaks to password managers', { tag: '@desktop-only' }, async ({ page }) => {
+		await stubOidc(page);
+		await page.goto('/login');
+		const username = page.getByLabel('Username', { exact: true });
+		await expect(username).toHaveAttribute('autocomplete', 'username');
+		await expect(username).toHaveAttribute('autocapitalize', 'none');
+		await expect(username).toHaveAttribute('spellcheck', 'false');
+		await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute(
+			'autocomplete',
+			'current-password'
+		);
+	});
+
+	// The page has one job, so it saves the click into its first field.
+	// The phone opens on a cover instead.
+	test(
+		'the login form starts in the username field',
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			await stubOidc(page);
+			await page.goto('/login');
+			await expect(page.getByLabel('Username', { exact: true })).toBeFocused();
+		}
+	);
+
+	test(
+		"the browser's bar keeps the app's ground, signed in or not",
+		{ tag: '@desktop-only' },
+		async ({ page, me }) => {
+			const bar = (scheme: 'light' | 'dark') =>
+				page.locator(`meta[name="theme-color"][data-scheme="${scheme}"]`);
+			await page.goto('/login');
+			await expect(bar('light')).toHaveAttribute('content', '#f4ede2');
+			await signIn(page, me.username);
+			await visit(page, '/');
+			await expect(bar('light')).toHaveAttribute('content', '#f4ede2');
+			await expect(bar('dark')).toHaveAttribute('content', '#1c1612');
+		}
+	);
+
+	// A name longer than the server takes is answered as any other: no cap,
+	// no count, no error that tells names apart.
+	test(
+		'forgot-password answers a name too long like any other',
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			await pinLocale(page);
+			await page.route('**/api/v1/auth/password', (route) =>
+				route.request().method() === 'GET'
+					? route.fulfill({ json: { available: true } })
+					: route.continue()
+			);
+			await page.goto('/forgot-password');
+			const login = 'x'.repeat(300);
+			await page.getByLabel('Username or email', { exact: true }).fill(login);
+			await expect(page.getByLabel('Username or email', { exact: true })).toHaveValue(login);
+			await page.getByRole('button', { name: 'Send link', exact: true }).click();
+			await expect(
+				page.getByRole('heading', { name: 'Check your inbox', exact: true })
+			).toBeVisible();
+		}
+	);
+});
 
 // A failed session load (the server unreachable) fails the root layout, which
 // SvelteKit would answer with its bare built-in page; ours offers a retry. An
@@ -74,105 +192,52 @@ test(
 	'an unreachable server shows the error page, and trying again recovers',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		await signIn(page);
 		await page.route('**/api/v1/auth/me', (route) => route.abort());
 		for (const path of ['/', '/nope']) {
 			await page.goto(path);
-			await expect(page.getByRole('heading', { name: 'Something went wrong' })).toBeVisible();
+			await expect(
+				page.getByRole('heading', { name: 'Something went wrong', exact: true })
+			).toBeVisible();
 		}
 		await page.unroute('**/api/v1/auth/me');
-		await page.getByRole('button', { name: 'Try again' }).click();
-		await expect(page.getByRole('heading', { name: 'This page isn’t in the book' })).toBeVisible();
-		await page.getByRole('link', { name: 'Back to recipes' }).click();
-		await expect(page.getByRole('heading', { name: 'Something went wrong' })).toHaveCount(0);
+		await page.getByRole('button', { name: 'Try again', exact: true }).click();
+		await expect(
+			page.getByRole('heading', { name: 'This page isn’t in the book', exact: true })
+		).toBeVisible();
+		await page.getByRole('link', { name: 'Back to recipes', exact: true }).click();
+		await expect(
+			page.getByRole('heading', { name: 'Something went wrong', exact: true })
+		).toHaveCount(0);
 		await expect(page).toHaveURL('/');
 	}
 );
 
-test('rejects a wrong password', { tag: '@desktop-only' }, async ({ page }) => {
-	await signInByForm(page, await createFreshUser(page), 'wrong');
-	await expect(page.getByRole('alert')).toContainText('That username or password is wrong');
-	await expect(page).toHaveURL(/\/login/);
-});
-
-test(
-	'a name too long to be one reads as a wrong sign-in, not a fault',
-	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		await signInByForm(page, 'n'.repeat(70), 'wrong');
-		await expect(page.getByRole('alert')).toContainText('That username or password is wrong');
-		await expect(page.locator('#username')).toHaveAttribute('aria-invalid', 'true');
-		// One bubble under both fields, and each field points at it.
-		await expect(page.locator('#password')).toHaveAccessibleDescription(
-			/^That username or password is wrong/
-		);
-		await expect(page.locator('#login-error')).toHaveAttribute('data-severity', 'error');
-	}
-);
-
-// The lock itself is the service's (TestLoginLocksAnUnknownNameToo); here
-// only what the form says once the service answers it.
-test(
-	'explains a sign-in locked after too many failures',
-	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		await page.route('**/api/v1/auth/login', (route) =>
-			route.fulfill({
-				status: 429,
-				json: { status: 429, errors: [{ code: 'rate_limited' }] satisfies Partial<Refusal>[] }
-			})
-		);
-		await signInByForm(page, `locked${uniqueToken()}`, 'wrong');
-		await expect(page.getByRole('alert')).toHaveText(
-			'Too many failed attempts. Wait a little, then try again.'
-		);
-	}
-);
-
 test('logs in, survives reload, logs out', { tag: '@desktop-only' }, async ({ page }, testInfo) => {
-	// A person of its own: signing the worker's admin out would end its session.
-	await loginFresh(page);
+	await visit(page, '/');
 	// Being on the overview is the proof: an anonymous visitor is bounced to
 	// /login by the session guard, so the headline can only render signed in.
 	await expect(page).toHaveURL('/');
-	const headline = page.getByRole('heading', { name: 'What are we cooking today?' });
+	const headline = page.getByRole('heading', { name: 'What are we cooking today?', exact: true });
 	await expect(headline).toBeVisible();
 	await page.reload();
 	await expect(page).toHaveURL('/');
 	await expect(headline).toBeVisible();
+	const asked = countMe(page);
 	await signOut(page, testInfo);
 	await expect(page).toHaveURL(/\/login/);
-});
-
-// A password manager fills and saves by these attributes alone, and a phone
-// keyboard that capitalized "sam" to "Sam" would fail the login.
-test('the login form speaks to password managers', { tag: '@desktop-only' }, async ({ page }) => {
-	await stubOidc(page);
-	await page.goto('/login');
-	const username = page.getByLabel('Username');
-	await expect(username).toHaveAttribute('autocomplete', 'username');
-	await expect(username).toHaveAttribute('autocapitalize', 'none');
-	await expect(username).toHaveAttribute('spellcheck', 'false');
-	await expect(page.getByLabel('Password')).toHaveAttribute('autocomplete', 'current-password');
-});
-
-// The page has one job, so it saves the click into its first field.
-// The phone opens on a cover instead.
-test('the login form starts in the username field', { tag: '@desktop-only' }, async ({ page }) => {
-	await stubOidc(page);
-	await page.goto('/login');
-	await expect(page.getByLabel('Username')).toBeFocused();
+	await expect(page.getByRole('button', { name: 'Sign in', exact: true }).first()).toBeVisible();
+	// The sign-out said who is signed in: nobody.
+	expect(asked.me).toBe(0);
 });
 
 test(
 	'the password change names the account it belongs to',
 	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		await signIn(page);
+	async ({ page, me }) => {
 		await page.goto('/settings');
-		await page.getByRole('button', { name: 'Change password' }).click();
+		await page.getByRole('button', { name: 'Change password', exact: true }).click();
 		const account = page.locator('input[autocomplete="username"]');
-		await expect(account).toHaveValue('admin');
+		await expect(account).toHaveValue(me.username);
 		await expect(account).toBeHidden();
 		await expect(page.getByLabel('New password', { exact: true })).toHaveAttribute(
 			'autocomplete',
@@ -181,35 +246,12 @@ test(
 	}
 );
 
-test(
-	"the browser's bar keeps the app's ground, signed in or not",
-	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		const bar = (scheme: 'light' | 'dark') =>
-			page.locator(`meta[name="theme-color"][data-scheme="${scheme}"]`);
-		await page.goto('/login');
-		await expect(bar('light')).toHaveAttribute('content', '#f4ede2');
-		await login(page);
-		await expect(bar('light')).toHaveAttribute('content', '#f4ede2');
-		await expect(bar('dark')).toHaveAttribute('content', '#1c1612');
-	}
-);
-
 test('the login page says once who signed out, by initial and name', async ({
 	page,
-	browser,
-	baseURL
+	me
 }, testInfo) => {
-	const name = `bye${uniqueToken()}`.toLowerCase();
-	// The account is made from a browser of its own: signing admin in on this
-	// page too would leave admin on the device, and sign-out would then lead
-	// to the picker instead of the login.
-	const owner = await browser.newContext({ baseURL });
-	const ownerPage = await owner.newPage();
-	await login(ownerPage);
-	await createUser(ownerPage, { username: name, role: 'user' });
-	await owner.close();
-	await login(page, name);
+	const name = me.displayName;
+	await visit(page, '/');
 	// A photo, which the public login page must not show.
 	await setOwnAvatarViaApi(page, tinyPng([30, 140, 90]));
 	await signOut(page, testInfo);
@@ -221,56 +263,32 @@ test('the login page says once who signed out, by initial and name', async ({
 	if (isPhone(testInfo)) {
 		// The line stands on the cover, outside the sheet.
 		await expect(page.locator('[data-auth-cover]').getByRole('status')).toContainText(name);
-		await expect(page.getByLabel('Username')).toBeHidden();
+		await expect(page.getByLabel('Username', { exact: true })).toBeHidden();
 		await openLoginSheet(page);
 	}
-	await expect(page.getByLabel('Username')).toHaveValue('');
+	await expect(page.getByLabel('Username', { exact: true })).toHaveValue('');
 
 	await page.reload();
 	await openLoginSheet(page);
-	await expect(page.getByLabel('Username')).toBeVisible();
+	await expect(page.getByLabel('Username', { exact: true })).toBeVisible();
 	await expect(page.getByText(`Signed out: ${name}`)).toHaveCount(0);
 });
-
-// A name longer than the server takes is answered as any other: no cap,
-// no count, no error that tells names apart.
-test(
-	'forgot-password answers a name too long like any other',
-	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		await pinLocale(page);
-		await page.route('**/api/v1/auth/password', (route) =>
-			route.request().method() === 'GET'
-				? route.fulfill({ json: { available: true } })
-				: route.continue()
-		);
-		await page.goto('/forgot-password');
-		const login = 'x'.repeat(300);
-		await page.getByLabel('Username or email').fill(login);
-		await expect(page.getByLabel('Username or email')).toHaveValue(login);
-		await page.getByRole('button', { name: 'Send link' }).click();
-		await expect(page.getByRole('heading', { name: 'Check your inbox' })).toBeVisible();
-	}
-);
 
 // Below lg the login opens on a cover, and the form waits in a sheet behind it.
 // A sign-in ends as a switch does (#lib/arrival.ts): the form grows into the
 // greeting in the person's color, and the reload closes that color into the
-// avatar. A person of their own, so the form meets no throttle race on admin.
+// avatar.
 test.describe('the arrival after a sign-in', () => {
 	// The arrival is motion: under reduced motion it never runs.
-	test.use({ reducedMotion: 'no-preference' });
+	test.use({ reducedMotion: 'no-preference', storageState: SIGNED_OUT });
 
-	async function signInAsNew(page: Page) {
-		await signIn(page);
-		const username = `mila${uniqueToken()}`;
-		await createUser(page, { username, role: 'user', displayName: 'Mila Probe' });
-		await page.context().clearCookies();
+	async function signInAsNew(page: Page, owner: Caller) {
+		const { username } = await createUser(owner, { displayName: 'Mila Probe' });
 		await pinLocale(page);
 		await page.goto('/login');
 		await openLoginSheet(page);
-		await page.getByLabel('Username').fill(username);
-		await page.getByLabel('Password').fill(devPassword(username));
+		await page.getByLabel('Username', { exact: true }).fill(username);
+		await page.getByLabel('Password', { exact: true }).fill(devPassword(username));
 		// Kept over the reload in this tab: whether the greeting ever showed.
 		await page.evaluate(() =>
 			new MutationObserver(() => {
@@ -278,10 +296,10 @@ test.describe('the arrival after a sign-in', () => {
 					sessionStorage.setItem('saw-hello', '1');
 			}).observe(document.body, { subtree: true, childList: true })
 		);
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 	}
 
-	test('greets by first name, then closes into the avatar', async ({ page }) => {
+	test('greets by first name, then closes into the avatar', async ({ page, owner }) => {
 		// `closing` lasts 450ms from the reload's first frames, which a check
 		// after `waitForURL` can miss: each document records it as it comes.
 		await page.addInitScript(() =>
@@ -291,7 +309,7 @@ test.describe('the arrival after a sign-in', () => {
 					sessionStorage.setItem('saw-closing', '1');
 			}).observe(document, { subtree: true, attributeFilter: ['data-arrival'] })
 		);
-		await signInAsNew(page);
+		await signInAsNew(page, owner);
 		// The greeting lasts 900ms before the reload: `saw-hello` below records it.
 		await page.waitForURL('/');
 		const html = page.locator('html');
@@ -305,8 +323,8 @@ test.describe('the arrival after a sign-in', () => {
 	test.describe('under reduced motion', { tag: '@desktop-only' }, () => {
 		test.use({ reducedMotion: 'reduce' });
 
-		test('neither greets nor arrives', async ({ page }) => {
-			await signInAsNew(page);
+		test('neither greets nor arrives', async ({ page, owner }) => {
+			await signInAsNew(page, owner);
 			await page.waitForURL('/');
 			await page.getByRole('main').waitFor();
 			await expect(page.locator('html')).not.toHaveAttribute('data-arrival');
@@ -318,17 +336,23 @@ test.describe('the arrival after a sign-in', () => {
 
 	// The reload replaces the login's entry: Back leaves the app's start
 	// instead of opening the finished sign-in again.
-	test('leaves no login behind to go back to', { tag: '@desktop-only' }, async ({ page }) => {
-		await signInAsNew(page);
-		await page.waitForURL('/');
-		await page.getByRole('main').waitFor();
-		await page.goBack();
-		await expect(page).not.toHaveURL(/\/login/);
-	});
+	test(
+		'leaves no login behind to go back to',
+		{ tag: '@desktop-only' },
+		async ({ page, owner }) => {
+			await signInAsNew(page, owner);
+			await page.waitForURL('/');
+			await page.getByRole('main').waitFor();
+			await page.goBack();
+			await expect(page).not.toHaveURL(/\/login/);
+		}
+	);
 });
 
 // The cover is phone only.
 test.describe('the phone login', { tag: '@mobile-only' }, () => {
+	test.use({ storageState: SIGNED_OUT });
+
 	test.beforeEach(async ({ page }) => {
 		await pinLocale(page);
 		// CI's Dex adds a button to the cover; the tests below measure the page without it.
@@ -342,7 +366,7 @@ test.describe('the phone login', { tag: '@mobile-only' }, () => {
 	test('the phone login opens on a cover with no field focused', async ({ page }) => {
 		await page.goto('/login');
 		await expect(coverButton(page)).toBeVisible();
-		await expect(page.getByLabel('Username')).toBeHidden();
+		await expect(page.getByLabel('Username', { exact: true })).toBeHidden();
 		await frames(page);
 		expect(await nothingFocused(page)).toBe(true);
 	});
@@ -361,12 +385,12 @@ test.describe('the phone login', { tag: '@mobile-only' }, () => {
 		await expect(page.locator('[data-auth-page][role="dialog"][aria-modal="true"]')).toBeVisible();
 	});
 
-	test('Enter in the username moves to the password', async ({ page }) => {
+	test('Enter in the username moves to the password', async ({ page, me }) => {
 		await page.goto('/login');
 		await openLoginSheet(page);
-		await page.getByLabel('Username').fill('admin');
+		await page.getByLabel('Username', { exact: true }).fill(me.username);
 		await page.keyboard.press('Enter');
-		await expect(page.getByLabel('Password')).toBeFocused();
+		await expect(page.getByLabel('Password', { exact: true })).toBeFocused();
 		await expect(page).toHaveURL(/\/login$/);
 		await expect(page.getByRole('alert')).toHaveCount(0);
 	});
@@ -385,7 +409,7 @@ test.describe('the phone login', { tag: '@mobile-only' }, () => {
 			await expect(sheet(page)).toBeHidden();
 			await expect(coverButton(page)).toBeFocused();
 			await coverButton(page).click();
-			await expect(page.getByLabel('Username')).toBeFocused();
+			await expect(page.getByLabel('Username', { exact: true })).toBeFocused();
 			// The same node, so what was typed and the password manager's fill survive.
 			const after = await username.elementHandle();
 			const same = await page.evaluate(([a, b]) => a === b, [before, after]);
@@ -398,9 +422,9 @@ test.describe('the phone login', { tag: '@mobile-only' }, () => {
 	}) => {
 		await page.goto('/login');
 		await openLoginSheet(page);
-		await page.getByLabel('Username').fill(`nobody${uniqueToken()}`);
-		await page.getByLabel('Password').fill('wrong');
-		await page.getByRole('button', { name: 'Sign in' }).click();
+		await page.getByLabel('Username', { exact: true }).fill(`nobody${uniqueToken()}`);
+		await page.getByLabel('Password', { exact: true }).fill('wrong');
+		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 		const alert = sheet(page).getByRole('alert');
 		await expect(alert).toContainText('That username or password is wrong');
 		await expect(page.locator('#password')).toBeFocused();
@@ -440,7 +464,7 @@ test.describe('the phone login', { tag: '@mobile-only' }, () => {
 
 		await coverButton(page).click();
 		// Open: the sheet has risen and handed the focus to its first field.
-		await expect(page.getByLabel('Username')).toBeFocused();
+		await expect(page.getByLabel('Username', { exact: true })).toBeFocused();
 		await frames(page);
 		// A real finger: a mouse ignores the grip's touch-action.
 		const box = (await grip.boundingBox())!;
@@ -460,12 +484,13 @@ test.describe('the phone login', { tag: '@mobile-only' }, () => {
 		await expect(page.locator('[data-auth-page]')).toHaveCSS('transform', 'none');
 	});
 
-	// Every move of the frame's contents, then a frame for the ResizeObserver.
-	const settled = (page: Page) =>
-		page.evaluate(async () => {
-			await new Promise(requestAnimationFrame);
+	// Every move of the frame's contents, once the ResizeObserver has started it.
+	const settled = async (page: Page) => {
+		await frames(page);
+		await page.evaluate(async () => {
 			await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
 		});
+	};
 
 	test('with the painting gone the heading wears the mascot and the lead', async ({ page }) => {
 		await page.goto('/login');
@@ -484,7 +509,7 @@ test.describe('the phone login', { tag: '@mobile-only' }, () => {
 		await expect.poll(header).toMatchObject({ mascot: '0px', leadShown: '0' });
 
 		// The keyboard's stand-in: too short for the painting.
-		await page.getByLabel('Username').focus();
+		await page.getByLabel('Username', { exact: true }).focus();
 		await page.setViewportSize({ width: 360, height: 468 });
 		await expect(main).toHaveAttribute('data-flat');
 		await settled(page);
@@ -510,7 +535,7 @@ test.describe('the phone login', { tag: '@mobile-only' }, () => {
 		await page.goto('/login');
 		await openLoginSheet(page);
 		const main = page.locator('main');
-		await page.getByLabel('Username').focus();
+		await page.getByLabel('Username', { exact: true }).focus();
 		await page.setViewportSize({ width: 360, height: 470 });
 		await expect(main).toHaveAttribute('data-flat');
 		await settled(page);
@@ -535,14 +560,14 @@ test.describe('the phone login', { tag: '@mobile-only' }, () => {
 		await expect.poll(async () => (await layout()).lead).toBe('1');
 		const before = await layout();
 
-		await page.getByLabel('Password').focus();
+		await page.getByLabel('Password', { exact: true }).focus();
 		await page.setViewportSize({ width: 360, height: 700 });
 		await expect(main).toHaveAttribute('data-flat');
 		await settled(page);
 		expect(await layout()).toEqual(before);
 
 		// Focus gone, the plate comes back where it fits, with no resize.
-		await page.getByLabel('Password').blur();
+		await page.getByLabel('Password', { exact: true }).blur();
 		await expect(main).not.toHaveAttribute('data-flat');
 		await settled(page);
 		await expect.poll(async () => (await layout()).lead).toBe('0');
@@ -555,8 +580,12 @@ test.describe('the phone login', { tag: '@mobile-only' }, () => {
 			await test.step(query, async () => {
 				await page.goto(`/login?${query}`);
 				await expect(sheet(page)).toBeVisible();
-				await expect(page.getByRole('heading', { name: 'Sign in another person' })).toBeVisible();
-				await expect(page.getByLabel('Username')).toHaveValue(query.includes('mila') ? 'mila' : '');
+				await expect(
+					page.getByRole('heading', { name: 'Sign in another person', exact: true })
+				).toBeVisible();
+				await expect(page.getByLabel('Username', { exact: true })).toHaveValue(
+					query.includes('mila') ? 'mila' : ''
+				);
 				await frames(page);
 				expect(await nothingFocused(page)).toBe(true);
 			});

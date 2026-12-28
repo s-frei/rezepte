@@ -7,13 +7,14 @@ description: What a Playwright test checks, how it waits, signs in and picks its
 
 - A poll after an action that should change nothing passes on its first sample ([How a test waits](#how-a-test-waits)).
 - `contextOptions: { reducedMotion }` loses to the config's default ([Motion](#motion)).
-- A test that writes `admin`'s own state changes what every other worker sees ([Signing in](#signing-in)).
+- A fresh account still sees every other test's recipes ([E2E test data](/conventions/e2e-test-data#names)).
 - An instance-wide setting flipped outside its owning file leaks into parallel tests ([Instance-wide settings](#instance-wide-settings)).
 - A longer timeout, a retry or a skip hides a broken test; none is ever the fix ([The rule](#the-rule)).
 
 </Callout>
 
-**Playwright specs in `frontend/e2e/` run against the built binary, one test per user-facing flow**, on the projects in `frontend/playwright.config.ts`. [Run the end-to-end tests](/howtos/run-e2e) owns running them; [E2E techniques](/conventions/e2e-techniques) holds how to drive menus, touch, stubs, a paused clock, layout, people and toasts. Helpers more than one spec needs live in `frontend/e2e/helpers.ts`.
+**Playwright specs in `frontend/e2e/` run against the built binary, one test per user-facing flow**, on the projects in `frontend/playwright.config.ts`. [Run the end-to-end tests](/howtos/run-e2e) owns running them; [E2E techniques](/conventions/e2e-techniques) holds how to drive menus, touch, stubs, a paused clock, layout, people and toasts.
+
 ## The rule
 
 **A test that can fail without a fault in the app is not a valid test, however slow, busy or fast the machine is.** This holds for every test, old or new, and whoever meets one that breaks it rebuilds it.
@@ -22,6 +23,7 @@ description: What a Playwright test checks, how it waits, signs in and picks its
 - **A test waits for states only**, through web-first assertions. `toPass` and `expect.poll` ask only for what goes from false to true and stays.
 - **Setup goes through the API** or a helper in `helpers.ts`, never through clicks, unless that path is what the test checks. The test answers any network the app does not control.
 - **One behavior per test**, one test per case instead of a loop, inside 40 % of its budget at full speed; the [duration report](/howtos/run-e2e#find-what-is-slow) names those over it.
+- **[A test owns its data](#every-test-owns-its-data)** and passes alone, repeated, in any order and beside itself.
 - **Never a fix:** a longer timeout, a retry, `test.slow`, a skip, a looser assertion, a slowed machine, or deleting a test to avoid rebuilding it ([when one may go](#what-a-test-checks)).
 - **When the app races, the app is fixed.**
 
@@ -31,7 +33,7 @@ description: What a Playwright test checks, how it waits, signs in and picks its
 
 **A test checks what the user sees once the page has settled**: text, state, place.
 
-- **Find elements as the user does**: `getByRole`, `getByLabel`, `getByText` before CSS or structure.
+- **Find elements as the user does**: `getByRole`, `getByLabel`, `getByText` before CSS or structure, by their whole name: Playwright matches part of one, so "Done" also finds the recipe "Undone …".
 - **Nothing a test asserts depends on how many people, tags or recipes other tests made**, since the instance only grows during a run: it asserts through the rows it owns (`[data-person="<own>"]`, a `uniqueToken()` search or tag).
 - **A test guards an outcome a user would miss.** It is deleted only when it guards nothing a user or an API client can notice, or when the commit names the test, at this level or a lower one, that still guards it.
 
@@ -59,11 +61,9 @@ description: What a Playwright test checks, how it waits, signs in and picks its
 - **A test without an `isMobile`, viewport or touch branch carries `@desktop-only`**: on `mobile` it would run the same steps again at a phone's width.
 - **A new spec file without a phone path goes on the `mobile` project's `testIgnore`**; one that grows a phone path comes off it, or its phone branch never runs.
 
-## Signing in
+## Every test owns its data
 
-**Sign in with `login` or `signIn` from `helpers.ts`.** Both post the development password ([Development credentials](/conventions/dev-credentials)) through `page.request`, which shares the context's cookies. `login` then opens the overview and returns once `main` renders; `signIn` leaves the navigation to the test. A `429` or `503` is asked again, since the workers' first sign-ins race the throttle; any other refusal fails with its status. A test about the form or a refusal uses `signInByForm`.
-
-**`admin` signs in once per worker**, and later tests of that worker reuse its cookies; a `401` from `/auth/me` signs in again, so a test that signed `admin` out costs the next one a sign-in. Every worker shares `admin`, so a test that writes `admin`'s own state (a favorite, the card size, the password, notifications) or sends a wrong password signs in as a person of its own (`createFreshUser`, `loginFresh`).
+**The helpers' own `test` signs every page in as a new account, and the helpers that create recipes and people name them uniquely.** [E2E test data](/conventions/e2e-test-data) holds how a test asks for a second person or the owner, and which names it must make unique itself.
 
 ## Motion
 

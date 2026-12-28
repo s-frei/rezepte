@@ -1,4 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect, SIGNED_OUT, test } from './helpers';
+
+// Head links and the manifest need nobody.
+test.use({ storageState: SIGNED_OUT });
 
 // A missing file is answered by the SPA fallback with 200 and index.html,
 // so every check pins the content type, not only the status.

@@ -263,7 +263,7 @@ test.describe('gallery', () => {
 	 */
 	const asOwner = async (c: Ctx) => {
 		await c.page.context().clearCookies();
-		await login(c.page);
+		await login(c.page, 'admin');
 		const de = await c.page.request.patch('/api/v1/auth/me/profile', { data: { locale: 'de' } });
 		expect(de.ok(), await de.text()).toBe(true);
 	};
@@ -1064,7 +1064,6 @@ test.describe('gallery', () => {
 		theme: (typeof themes)[number],
 		locale: 'de' | 'en'
 	) {
-		// eslint-disable-next-line no-restricted-syntax -- a photo tool, not a test: one area walks every field's states for minutes
 		test.setTimeout(15 * 60_000);
 		const context = await browser.newContext({
 			baseURL: testInfo.project.use.baseURL,
@@ -1080,7 +1079,7 @@ test.describe('gallery', () => {
 		// A state that cannot be reached fails on its own and the next one goes on.
 		page.setDefaultTimeout(10_000);
 		const username = `gal${uniqueToken()}`.slice(0, 20);
-		await login(page);
+		await login(page, 'admin');
 		await createUser(page, { username, role: 'admin', locale });
 		await page.context().clearCookies();
 		await login(page, username);

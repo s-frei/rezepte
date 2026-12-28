@@ -1,6 +1,6 @@
-import { expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import type { Ingredient, Recipe, RecipeInput } from '../src/lib/api/recipes';
-import { createRecipe, tinyPng, uploadImage } from './helpers';
+import { createRecipe, expect, tinyPng, uploadImage } from './helpers';
 
 // Recipes that link each other, made through the API, for every spec that
 // needs them.

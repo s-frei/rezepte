@@ -1,5 +1,5 @@
-import { expect, type APIRequestContext } from '@playwright/test';
-import { MAIL } from './helpers';
+import type { APIRequestContext } from '@playwright/test';
+import { expect, MAIL } from './helpers';
 
 export const mailpitUrl = process.env.MAILPIT_URL ?? '';
 export const mailpitSmtpHost = process.env.MAILPIT_SMTP_HOST ?? 'localhost';

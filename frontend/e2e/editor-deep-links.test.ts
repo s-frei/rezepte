@@ -1,9 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { createRecipe, loadFixture, login, uniqueToken } from './helpers';
-
-test.beforeEach(async ({ page }) => {
-	await login(page);
-});
+import type { Page } from '@playwright/test';
+import { createRecipe, expect, loadFixture, test, uniqueToken } from './helpers';
 
 // A recipe with nothing in the section the link points at.
 async function openSparse(page: Page, section: string) {
@@ -26,15 +22,17 @@ async function expectAtTop(page: Page, section: string) {
 			parseFloat(getComputedStyle(el).scrollMarginTop) +
 			(parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0)
 	);
-	await expect(async () => {
-		const box = await at.boundingBox();
-		expect(box!.y).toBeGreaterThanOrEqual(margin - 4);
-		// Lower than its offset only with the page scrolled as far as it goes.
-		const left = await page.evaluate(
-			() => document.documentElement.scrollHeight - window.innerHeight - window.scrollY
-		);
-		if (box!.y > margin + 4) expect(left).toBeLessThanOrEqual(2);
-	}).toPass();
+	await expect
+		.poll(() =>
+			at.evaluate((el, margin) => {
+				const { top } = el.getBoundingClientRect();
+				const left = document.documentElement.scrollHeight - innerHeight - scrollY;
+				if (top < margin - 4) return `${margin - top}px too high`;
+				// Lower than its offset only with the page scrolled as far as it goes.
+				return top > margin + 4 && left > 2 ? `${top - margin}px too low` : 'at the top';
+			}, margin)
+		)
+		.toBe('at the top');
 }
 
 test(
@@ -70,13 +68,17 @@ test(
 		});
 		await openSparse(page, 'steps');
 		await expect(page.getByRole('textbox', { name: 'Step 1' })).toBeFocused();
-		await expect(page.getByText('right now only you and admins may edit.')).toBeVisible();
+		await expect(
+			page.getByText('Follows the general setting: right now only you and admins may edit.', {
+				exact: true
+			})
+		).toBeVisible();
 		await expectAtTop(page, 'steps');
 	}
 );
 
 test('opens at the images section with its dropzone focused', async ({ page }) => {
 	await openSparse(page, 'images');
-	await expect(page.getByLabel('Choose photos')).toBeFocused();
+	await expect(page.getByLabel('Choose photos', { exact: true })).toBeFocused();
 	await expectAtTop(page, 'images');
 });

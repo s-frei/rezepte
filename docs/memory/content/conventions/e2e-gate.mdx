@@ -8,6 +8,7 @@ title: E2E gate
 
 </Callout>
 
+**`mise run check` refuses a spec that waits on real time, gets out of running or leans on another test's data.** The rule it holds is [End-to-end tests](/conventions/e2e-tests#the-rule); this page is the mechanism. It reads sources and runs no test, so a loaded machine cannot turn it red.
 
 ## What it refuses
 
@@ -21,6 +22,9 @@ title: E2E gate
 | `e2e/budgets` | a `timeout:` that is not `OCR`, `MAIL`, `TOAST`, `DRAW` or a multiple of one, `test.slow`, `test.setTimeout`, default timeouts | - |
 | `e2e/no-skip` | `fixme`, `fail`, `only`, `skip` without a condition, `retries` (in `playwright.config.ts` too) | `test.skip(condition, why)` |
 | `e2e/to-pass` | every `toPass` | one whose comment says why it only goes from false to true |
+| `e2e/own-test` | `test` or `expect` from `@playwright/test` | types and `devices` |
+| `e2e/exact-name` | a written-out name looked up on `page` or its `main` without `exact: true`, or a RegExp without `^` | a name from a variable, which carries the test's token; a lookup inside a dialog or a card; roles the app names itself, such as `dialog` |
+
 
 The `no-restricted-syntax` block of `frontend/eslint.config.js` adds `networkidle`, `is*()` branches, one-shot reads and `force` clicks.
 
