@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/pressly/goose/v3"
-	"modernc.org/sqlite" // also registers the "sqlite" driver
+	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/s-frei/rezepte/service/internal/db/migrations"
@@ -23,7 +23,7 @@ var sqlMigrations embed.FS
 
 // Open opens (and creates if needed) the SQLite database at path with the
 // pragmas the service relies on: WAL, busy timeout, foreign keys, recursive
-// triggers.
+// triggers. Its writers take turns (see turns).
 func Open(ctx context.Context, path string) (*sql.DB, error) {
 	// recursive_triggers is what makes SQLite fire BEFORE DELETE triggers for
 	// the delete half of a REPLACE conflict. Without it an INSERT OR REPLACE
@@ -37,16 +37,28 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		"&_pragma=recursive_triggers(ON)" +
 		"&_pragma=synchronous(NORMAL)" +
 		"&_txlock=immediate"
-	conn, err := sql.Open("sqlite", dsn)
+	connector, err := sqlite.NewConnector(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite %s: %w", path, err)
 	}
+	conn := sql.OpenDB(turns{connector, make(chan struct{}, 1)})
 	if err := conn.PingContext(ctx); err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("ping sqlite %s: %w", path, err)
 	}
+	conn.SetMaxIdleConns(maxIdleConns)
 	return conn, nil
 }
+
+// maxIdleConns is how many connections stay open between requests. Go keeps
+// two, and a page asks for more things at once than that: every further
+// connection was closed after its request and opened again for the next,
+// with its pragmas and an empty page cache. Eight covers the six requests a
+// browser runs at once. There is no upper limit and no idle timeout: the
+// writers wait in turns, a limit would stall a request that needs a second
+// connection while it holds one, and a closed connection's memory stays with
+// the process anyway.
+const maxIdleConns = 8
 
 // NewerError is returned when the database carries a migration this binary
 // does not have: a newer Rezepte ran on it, and this one would start on a
@@ -171,6 +183,12 @@ func Conv[To, From int | int64](p *From) *To {
 func IsForeignKeyViolation(err error) bool {
 	var serr *sqlite.Error
 	return errors.As(err, &serr) && serr.Code() == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY
+}
+
+// IsBusy reports whether err is a write that waited in vain for the
+func IsBusy(err error) bool {
+	var serr *sqlite.Error
+	return errors.Is(err, ErrNoTurn) || errors.As(err, &serr) && serr.Code()&0xff == sqlite3.SQLITE_BUSY
 }
 
 // IsUniqueViolation reports whether err is a SQLite UNIQUE constraint

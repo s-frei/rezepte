@@ -19,8 +19,9 @@ Go tests use the standard library only and run against the real database and the
 - **Database tests run against a real migrated database** from `dbtest.Open(t)` in `service/internal/db/dbtest/`, never a mock or a hand-built schema. [Data model](/architecture/data-model) owns what it opens.
 - **Handler tests build the real server**: `httpserver.New` with `auth.Middleware`, the package's `Register` and a `dbtest.Open(t)` database, driven through `srv.Handler()` with `net/http/httptest`, so every request passes the production middleware. `humatest` skips the middleware; only a test of a schema, validator or middleware on its own uses it.
 - **A test that costs seconds calls `t.Parallel()`**; one that swaps package-level state stays serial.
+- **A test of a wait or a timeout runs in `testing/synctest`**, the database included: its clock moves only while every goroutine waits, so a 20-second stall costs nothing and no machine load changes the result (`service/internal/db/turns_test.go`).
 - **Every `go` command under mise shares one cache across the worktrees and keeps its work files in the checkout** ([Cache and temporary files](#cache-and-temporary-files)).
-- **`check` runs without `-race`.** Run `go test -race` on the packages with real concurrency that you touched: `internal/oidc`, `internal/auth`, `internal/user` and `internal/userapi`. Never run it on `./...`, where argon2 and the demo's image rendering crawl.
+- **`check` runs without `-race`.** Run `go test -race` on the packages with real concurrency that you touched: `internal/db`, `internal/oidc`, `internal/auth`, `internal/user` and `internal/userapi`. Never run it on `./...`, where argon2 and the demo's image rendering crawl.
 
 ## Streaming responses
 

@@ -2,6 +2,7 @@ package userapi_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -125,11 +126,16 @@ func newStackWithIssuer(t *testing.T, environment map[string]string, mailer *fak
 // newStackFull is newStackWithIssuer with the per-person counts source too.
 func newStackFull(t *testing.T, environment map[string]string, mailer *fakeMailer, issuer func(context.Context) string, counts userapi.Counts) (http.Handler, *user.Service) {
 	t.Helper()
+	return newStackOn(t, dbtest.Open(t), environment, mailer, issuer, counts)
+}
+
+// newStackOn is newStackFull on a database the test opened itself.
+func newStackOn(t *testing.T, conn *sql.DB, environment map[string]string, mailer *fakeMailer, issuer func(context.Context) string, counts userapi.Counts) (http.Handler, *user.Service) {
+	t.Helper()
 	cfg, err := config.LoadFrom(environment)
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
-	conn := dbtest.Open(t)
 	users := user.NewService(conn, user.Locale(cfg.Locale))
 	for _, seed := range []struct {
 		name string

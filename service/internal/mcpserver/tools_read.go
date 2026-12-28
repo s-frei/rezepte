@@ -10,6 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/db"
 	"github.com/s-frei/rezepte/service/internal/image"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 	"github.com/s-frei/rezepte/service/internal/recipeimport"
@@ -194,6 +195,9 @@ func toolError(ctx context.Context, err error) error {
 		return errors.New("upload links need REZEPTE_PUBLIC_URL set on the server; use add_photo with a URL instead")
 	default:
 		slog.Default().ErrorContext(ctx, "mcp tool failed", "err", err)
+		if db.IsBusy(err) {
+			return errors.New("the database is busy and nothing was changed; try again")
+		}
 		return errors.New("internal error")
 	}
 }

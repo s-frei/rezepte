@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/s-frei/rezepte/service/internal/ai"
@@ -497,6 +498,37 @@ func TestJobsPersistFinishedAcrossARestart(t *testing.T) {
 	if got := restart(done).List(ann.ID); len(got) != 0 {
 		t.Fatalf("after a week %+v, want none", got)
 	}
+}
+
+// Behind a stalled writer a finished scan gives up its row soon, since the
+// lock it holds blocks everyone's scans, and stays in memory with its pages.
+func TestJobsGiveUpSoonBehindAStalledWriter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		conn := dbtest.Open(t)
+		js := ai.NewJobs(t.Context(), func(context.Context, ai.Input, func(any)) ai.Outcome {
+			return ai.Outcome{Result: []byte(`{}`), Title: "Kuchen"}
+		})
+		if err := js.Persist(t.Context(), conn); err != nil {
+			t.Fatal(err)
+		}
+		release := dbtest.HoldWrites(t, conn)
+		defer release()
+		start := time.Now()
+		id, err := js.Start("ann", ai.Input{Mode: ai.ModePhoto, Photos: []ai.Photo{{Data: []byte("page"), MIME: "image/png"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		js.Wait()
+		if waited := time.Since(start); waited != 5*time.Second {
+			t.Errorf("held the scans for %v, want 5s", waited)
+		}
+		if got := js.List("ann"); len(got) != 1 || got[0].State != ai.StateDone {
+			t.Errorf("scans %+v, want the finished one", got)
+		}
+		if p, ok := js.Photo("ann", id, 0); !ok || string(p.Data) != "page" {
+			t.Errorf("page %+v, want it kept", p)
+		}
+	})
 }
 
 // A deleted account's scans go: the finished one from memory and the

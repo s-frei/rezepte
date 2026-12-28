@@ -30,6 +30,21 @@ func Open(t testing.TB) *sql.DB {
 	return conn
 }
 
+// HoldWrites occupies the database with an open write transaction, as a
+// stalled writer does, until the returned function is called.
+func HoldWrites(t testing.TB, conn *sql.DB) (release func()) {
+	t.Helper()
+	tx, err := conn.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("dbtest: hold the writes: %v", err)
+	}
+	return func() {
+		if err := tx.Rollback(); err != nil {
+			t.Errorf("dbtest: release the writes: %v", err)
+		}
+	}
+}
+
 // Noted returns a second pool on conn's database and the statements it ran,
 // in order, for a test that holds how many a call takes. A service made with
 // the pool is the one to count; conn stays for the setup.

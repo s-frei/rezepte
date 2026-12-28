@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/s-frei/rezepte/service/internal/auth"
+	"github.com/s-frei/rezepte/service/internal/db"
 	"github.com/s-frei/rezepte/service/internal/recipe"
 )
 
@@ -214,4 +215,8 @@ func TestToolErrorHidesInternals(t *testing.T) {
 	if got := toolError(t.Context(), fmt.Errorf("get recipe: %w", recipe.ErrNotFound)); got.Error() != "recipe not found" {
 		t.Fatalf("not found = %q", got)
 	}
+	if got := toolError(t.Context(), fmt.Errorf("begin tx: %w", db.ErrNoTurn)); !strings.Contains(got.Error(), "try again") {
+		t.Fatalf("busy database = %q, want the advice to try again", got)
+	}
+}
 }

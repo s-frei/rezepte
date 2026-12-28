@@ -594,6 +594,9 @@ func (js *Jobs) keep(j *job) error {
 	})
 }
 
+// storeWait is how long store waits for its turn to write.
+const storeWait = 5 * time.Second
+
 // store runs fn in a transaction when Persist set a database; a failure is
 // logged and returned. A busy database keeps the job in memory, never drops
 // it; only finish drops one, when its account is gone. The caller holds the
@@ -607,7 +610,20 @@ func (js *Jobs) store(what string, fn func(ctx context.Context, q *sqlc.Queries)
 	// A job ends on shutdown too: the write must not end with it.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(js.ctx), 30*time.Second)
 	defer cancel()
-	if err := db.Tx(ctx, js.conn, func(q *sqlc.Queries) error { return fn(ctx, q) }); err != nil {
+	// Behind a stalled writer it gives up long before its turn would: every
+	// member's scans wait for the lock meanwhile.
+	ctx, giveUp := context.WithCancelCause(ctx)
+	defer giveUp(nil)
+	turn := time.AfterFunc(storeWait, func() { giveUp(db.ErrNoTurn) })
+	defer turn.Stop()
+	err := db.Tx(ctx, js.conn, func(q *sqlc.Queries) error {
+		turn.Stop()
+		return fn(ctx, q)
+	})
+	if cause := context.Cause(ctx); err != nil && cause != nil {
+		err = cause // not just "context canceled"
+	}
+	if err != nil {
 		slog.Warn("ai: store scan failed", "op", what, "err", err)
 		return err
 	}

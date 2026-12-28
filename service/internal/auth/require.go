@@ -90,10 +90,10 @@ func writeUnauthorized(w http.ResponseWriter, detail string) {
 	httpserver.WriteProblem(w, http.StatusUnauthorized, detail)
 }
 
-// InternalError answers a failure to check the credential, such as a busy
-// database, with a 500 and logs its cause, as huma's error hook does for
-// the operations.
+// InternalError answers a failure to check the credential with a 500, or a
+// 503 when the database was busy, and logs its cause, as huma's error hook
+// does for the operations.
 func InternalError(w http.ResponseWriter, r *http.Request, err error) {
 	slog.ErrorContext(r.Context(), "http: internal error", "method", r.Method, "path", r.URL.Path, "err", err)
-	httpserver.WriteProblem(w, http.StatusInternalServerError, "internal error")
+	httpserver.WriteInternalError(w, err)
 }

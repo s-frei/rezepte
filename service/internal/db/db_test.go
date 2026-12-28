@@ -52,6 +52,38 @@ func TestOpenAndMigrate(t *testing.T) {
 	}
 }
 
+// A page load's parallel requests must find their connections still open,
+// each with the pragmas of the first.
+func TestOpenKeepsAPageLoadsConnections(t *testing.T) {
+	ctx := context.Background()
+	pool, err := db.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer pool.Close()
+
+	conns := make([]*sql.Conn, 8)
+	for i := range conns {
+		if conns[i], err = pool.Conn(ctx); err != nil {
+			t.Fatalf("connection %d: %v", i, err)
+		}
+		for pragma, want := range map[string]string{
+			"journal_mode": "wal", "busy_timeout": "5000", "foreign_keys": "1", "recursive_triggers": "1", "synchronous": "1",
+		} {
+			var got string
+			if err := conns[i].QueryRowContext(ctx, "PRAGMA "+pragma).Scan(&got); err != nil || got != want {
+				t.Errorf("connection %d: %s = %q (%v), want %s", i, pragma, got, err, want)
+			}
+		}
+	}
+	for _, c := range conns {
+		_ = c.Close()
+	}
+	if s := pool.Stats(); s.Idle != len(conns) || s.MaxIdleClosed != 0 {
+		t.Fatalf("after %d requests at once: %d connections kept, %d closed; want all kept", len(conns), s.Idle, s.MaxIdleClosed)
+	}
+}
+
 func TestTimeRoundTrip(t *testing.T) {
 	now := time.Date(2026, 9, 17, 10, 30, 0, 0, time.UTC)
 	s := db.FormatTime(now)

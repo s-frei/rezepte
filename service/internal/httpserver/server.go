@@ -18,6 +18,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/s-frei/rezepte/service/internal/config"
+	"github.com/s-frei/rezepte/service/internal/db"
 	"github.com/s-frei/rezepte/service/internal/problem"
 )
 
@@ -71,6 +72,9 @@ type Options struct {
 // their own short-lived Server sequentially.
 var errorLogger atomic.Pointer[slog.Logger]
 
+// busyDetail is what a client reads when the database had no time for it.
+const busyDetail = "the database is busy, try again"
+
 // installErrorHookOnce guards the one-time capture of huma's original
 // NewErrorWithContext and installation of the replacement below.
 var installErrorHookOnce sync.Once
@@ -95,11 +99,12 @@ func installErrorHook() {
 					"path", ctx.URL().Path,
 					"err", errors.Join(errs...))
 			}
-			return &problem.ErrorModel{
-				Title:  http.StatusText(status),
-				Status: status,
-				Detail: "internal error",
+			// A database too busy to write is no fault of the request or the
+			if db.IsBusy(errors.Join(errs...)) {
+				ctx.SetHeader("Retry-After", "1")
+				return problem.Model(http.StatusServiceUnavailable, busyDetail)
 			}
+			return problem.Model(status, "internal error")
 		}
 	})
 }
@@ -176,6 +181,18 @@ func WriteProblem(w http.ResponseWriter, status int, detail string, errs ...erro
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(problem.Model(status, detail, errs...))
+}
+
+// WriteInternalError answers an unexpected err outside a huma operation as
+// the error hook does inside one: 503 for a busy database, else 500, and
+// never err's own text.
+func WriteInternalError(w http.ResponseWriter, err error) {
+	if db.IsBusy(err) {
+		w.Header().Set("Retry-After", "1")
+		WriteProblem(w, http.StatusServiceUnavailable, busyDetail)
+		return
+	}
+	WriteProblem(w, http.StatusInternalServerError, "internal error")
 }
 
 // publicError is huma's ErrorModel under a type of its own. huma's schema
