@@ -103,6 +103,20 @@ export function redirectSignedOut(): Promise<void> {
 let leaving: Promise<void> | null = null;
 
 /**
+ * Runs the sign-out's own way off the page. A 401 landing meanwhile, for a
+ * read sent just before, waits for it like the calls above instead of
+ * navigating a second time.
+ */
+export async function leaveSignedOut(leave: () => Promise<void>): Promise<void> {
+	leaving = leave();
+	try {
+		await leaving;
+	} finally {
+		leaving = null;
+	}
+}
+
+/**
  * Calls the JSON API. Resolves with the parsed body, or undefined for empty responses.
  * `redirect: false` keeps a 401 from leaving the page: for a page's `load`,
  * which also runs as a preload (on a tap, before the click), when the address
