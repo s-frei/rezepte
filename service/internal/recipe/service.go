@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"uuid"
@@ -30,6 +31,12 @@ type Service struct {
 	notifier CommentNotifier
 	tasty    TastyNotifier
 	public   PublicLookup
+	// names is what IngredientSuggestions keeps between saves.
+	names struct {
+		sync.Mutex
+		all     suggestionNames
+		version int
+	}
 }
 
 // NewService returns a Service backed by conn. imageDir tells Delete where
@@ -129,7 +136,7 @@ func (s *Service) create(ctx context.Context, createdBy string, in Input, announ
 		if err := checkLinks(ctx, q, "", in.IngredientGroups); err != nil {
 			return err
 		}
-		slug, err := UniqueSlug(base, func(slug string) (bool, error) { return slugTaken(ctx, q, slug) })
+		slug, err := freeSlug(ctx, q, base)
 		if err != nil {
 			return err
 		}
@@ -165,6 +172,7 @@ func (s *Service) create(ctx context.Context, createdBy string, in Input, announ
 	if err != nil {
 		return Recipe{}, err
 	}
+	s.namesChanged()
 	return s.ByID(ctx, id)
 }
 
@@ -256,6 +264,7 @@ func (s *Service) Update(ctx context.Context, id string, actor user.User, in Inp
 	if err != nil {
 		return Recipe{}, err
 	}
+	s.namesChanged()
 	return s.ByID(ctx, id)
 }
 
@@ -300,6 +309,7 @@ func (s *Service) Delete(ctx context.Context, id string, actor user.User) error 
 	if err != nil {
 		return err
 	}
+	s.namesChanged()
 	if s.imageDir != "" {
 		// Best effort: the rows are gone (and with them every reference to
 		// the files); a leftover directory is an orphan, not an inconsistency.
@@ -380,17 +390,44 @@ func (s *Service) FillAccess(ctx context.Context, actor user.User, r *Recipe) er
 	return nil
 }
 
+// row reads a recipe's own row, or ErrNotFound when no such recipe exists.
+func (s *Service) row(ctx context.Context, id string) (sqlc.Recipe, error) {
+	row, err := s.q.GetRecipe(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return row, ErrNotFound
+	}
+	if err != nil {
+		return row, fmt.Errorf("get recipe %s: %w", id, err)
+	}
+	return row, nil
+}
+
 // ByID loads a recipe by id. It returns ErrNotFound when no such recipe
 // exists.
 func (s *Service) ByID(ctx context.Context, id string) (Recipe, error) {
-	row, err := s.q.GetRecipe(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Recipe{}, ErrNotFound
-	}
+	row, err := s.row(ctx, id)
 	if err != nil {
-		return Recipe{}, fmt.Errorf("get recipe %s: %w", id, err)
+		return Recipe{}, err
 	}
 	return s.load(ctx, row)
+}
+
+// IDOf resolves a recipe named by its id or, with id empty, by its slug to
+// its id, without loading it. It returns ErrNotFound when no such recipe
+// exists.
+func (s *Service) IDOf(ctx context.Context, id, slug string) (string, error) {
+	get, key := s.q.GetRecipe, id
+	if id == "" {
+		get, key = s.q.GetRecipeBySlug, slug
+	}
+	row, err := get(ctx, key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("get recipe %s: %w", key, err)
+	}
+	return row.ID, nil
 }
 
 // PageByID loads what a public page shows of a recipe, by id: its content and
@@ -398,12 +435,9 @@ func (s *Service) ByID(ctx context.Context, id string) (Recipe, error) {
 // people, marks, collections, links' names and which recipes use it. It
 // returns ErrNotFound when no such recipe exists.
 func (s *Service) PageByID(ctx context.Context, id string) (Recipe, error) {
-	row, err := s.q.GetRecipe(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Recipe{}, ErrNotFound
-	}
+	row, err := s.row(ctx, id)
 	if err != nil {
-		return Recipe{}, fmt.Errorf("get recipe %s: %w", id, err)
+		return Recipe{}, err
 	}
 	return s.page(ctx, row)
 }
@@ -413,26 +447,38 @@ func (s *Service) PageByID(ctx context.Context, id string) (Recipe, error) {
 // recipe in full is eight statements per link, to read a title. It returns
 // ErrNotFound when no such recipe exists.
 func (s *Service) ArchiveByID(ctx context.Context, id string) (Recipe, error) {
-	row, err := s.q.GetRecipe(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Recipe{}, ErrNotFound
-	}
+	r, _, err := s.archive(ctx, id)
+	return r, err
+}
+
+func (s *Service) archive(ctx context.Context, id string) (Recipe, sqlc.Recipe, error) {
+	row, err := s.row(ctx, id)
 	if err != nil {
-		return Recipe{}, fmt.Errorf("get recipe %s: %w", id, err)
+		return Recipe{}, row, err
 	}
 	r, err := s.own(ctx, row)
 	if err != nil {
-		return Recipe{}, err
+		return Recipe{}, row, err
 	}
 	names, err := refs(ctx, s.q, linkTargets(r.IngredientGroups))
 	if err != nil {
-		return Recipe{}, err
+		return Recipe{}, row, err
 	}
 	r.LinkedRecipes = make([]LinkedRecipe, len(names))
 	for i, n := range names {
 		r.LinkedRecipes[i] = LinkedRecipe{Ref: n.Ref, Servings: n.Servings}
 	}
-	return r, nil
+	return r, row, nil
+}
+
+// PrintByID is ArchiveByID with who created and last changed the recipe:
+// what a PDF prints of it, whose linked recipes arrive from the browser.
+func (s *Service) PrintByID(ctx context.Context, id string) (Recipe, error) {
+	r, row, err := s.archive(ctx, id)
+	if err != nil {
+		return Recipe{}, err
+	}
+	return r, s.people(ctx, row, &r)
 }
 
 // BySlug loads a recipe by slug. It returns ErrNotFound when no such recipe
@@ -635,23 +681,8 @@ func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 	if r.Public, r.PublicThrough, err = s.publicOf(ctx, row.ID, r.UsedIn); err != nil {
 		return Recipe{}, err
 	}
-	authors, err := s.q.GetRecipeAuthors(ctx, row.ID)
-	if err != nil {
-		return Recipe{}, fmt.Errorf("get recipe authors: %w", err)
-	}
-	r.CreatedBy = Person{
-		ID:          row.CreatedBy,
-		Username:    authors.CreatedByUsername,
-		DisplayName: authors.CreatedByDisplayName,
-		Color:       authors.CreatedByColor,
-		AvatarID:    authors.CreatedByAvatarID,
-	}
-	r.UpdatedBy = Person{
-		ID:          row.UpdatedBy,
-		Username:    authors.UpdatedByUsername,
-		DisplayName: authors.UpdatedByDisplayName,
-		Color:       authors.UpdatedByColor,
-		AvatarID:    authors.UpdatedByAvatarID,
+	if err := s.people(ctx, row, &r); err != nil {
+		return Recipe{}, err
 	}
 	tastyRows, err := s.q.ListTastyUsers(ctx, row.ID)
 	if err != nil {
@@ -667,6 +698,29 @@ func (s *Service) load(ctx context.Context, row sqlc.Recipe) (Recipe, error) {
 		return Recipe{}, err
 	}
 	return r, nil
+}
+
+// people fills in who created and last changed r.
+func (s *Service) people(ctx context.Context, row sqlc.Recipe, r *Recipe) error {
+	authors, err := s.q.GetRecipeAuthors(ctx, row.ID)
+	if err != nil {
+		return fmt.Errorf("get recipe authors: %w", err)
+	}
+	r.CreatedBy = Person{
+		ID:          row.CreatedBy,
+		Username:    authors.CreatedByUsername,
+		DisplayName: authors.CreatedByDisplayName,
+		Color:       authors.CreatedByColor,
+		AvatarID:    authors.CreatedByAvatarID,
+	}
+	r.UpdatedBy = Person{
+		ID:          row.UpdatedBy,
+		Username:    authors.UpdatedByUsername,
+		DisplayName: authors.UpdatedByDisplayName,
+		Color:       authors.UpdatedByColor,
+		AvatarID:    authors.UpdatedByAvatarID,
+	}
+	return nil
 }
 
 // page assembles what a recipe's row and content say, without what load adds

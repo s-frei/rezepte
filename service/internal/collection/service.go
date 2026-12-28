@@ -55,19 +55,11 @@ func (s *Service) Create(ctx context.Context, actor user.User, in CollectionInpu
 		if base == "" {
 			base = "collection"
 		}
-		slug, err := recipe.UniqueSlug(base, func(slug string) (bool, error) {
-			if slug == reservedSlug {
-				return true, nil
-			}
-			taken, err := q.CollectionSlugTaken(ctx, slug)
-			if err != nil {
-				return false, fmt.Errorf("check slug %q: %w", slug, err)
-			}
-			return taken, nil
-		})
+		taken, err := q.ListCollectionSlugsNumberedFrom(ctx, base)
 		if err != nil {
-			return err
+			return fmt.Errorf("list slugs from %q: %w", base, err)
 		}
+		slug := recipe.UniqueSlug(base, append(taken, reservedSlug))
 		now := db.FormatTime(s.now())
 		if err := q.InsertCollection(ctx, sqlc.InsertCollectionParams{
 			ID: id, Slug: slug, Title: in.Title, Description: in.Description, EditPolicy: in.EditPolicy.ToDB(),
@@ -174,6 +166,13 @@ func (s *Service) ByID(ctx context.Context, actor user.User, id string) (Collect
 		return Collection{}, err
 	}
 	return s.load(ctx, actor, row)
+}
+
+// Exists returns ErrNotFound when no collection has id, without loading its
+// recipes.
+func (s *Service) Exists(ctx context.Context, id string) error {
+	_, err := get(ctx, s.q, id)
+	return err
 }
 
 // BySlug is ByID by the collection's slug.

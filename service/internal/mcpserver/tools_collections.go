@@ -171,11 +171,11 @@ func addRecipeToCollection(s *mcp.Server, c caller) {
 			"A recipe already in it keeps its place. A collection holds at most 500 recipes.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), IdempotentHint: true, OpenWorldHint: new(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in addCollectionRecipeIn) (*mcp.CallToolResult, any, error) {
-		r, err := c.recipe(ctx, "recipeId", in.RecipeID, in.Slug)
+		recipeID, err := c.recipeID(ctx, "recipeId", in.RecipeID, in.Slug)
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := c.collections.AddRecipe(ctx, in.CollectionID, r.ID, c.user); err != nil {
+		if err := c.collections.AddRecipe(ctx, in.CollectionID, recipeID, c.user); err != nil {
 			return nil, nil, toolError(ctx, fmt.Errorf("add recipe to collection: %w", err))
 		}
 		col, err := c.collections.ByID(ctx, c.user, in.CollectionID)

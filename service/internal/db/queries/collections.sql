@@ -12,6 +12,11 @@ SELECT * FROM collections WHERE slug = ?;
 -- name: CollectionSlugTaken :one
 SELECT EXISTS (SELECT 1 FROM collections WHERE slug = ?);
 
+-- As ListSlugsNumberedFrom, for collections.
+-- name: ListCollectionSlugsNumberedFrom :many
+SELECT slug FROM collections
+WHERE slug >= CAST(sqlc.arg(base) AS TEXT) AND slug < CAST(sqlc.arg(base) AS TEXT) || '-:';
+
 -- name: UpdateCollection :exec
 UPDATE collections
 SET title = ?, description = ?, edit_policy = ?, updated_by = ?, updated_at = ?

@@ -183,6 +183,31 @@ func TestUsersTakesTwoStatementsHoweverManyLeadThere(t *testing.T) {
 	}
 }
 
+// A new recipe's slug must not cost a statement per recipe of its title.
+func TestFreeSlugTakesOneStatementHoweverManyShareTheTitle(t *testing.T) {
+	ctx := context.Background()
+	conn := dbtest.Open(t)
+	u, err := user.NewService(conn, "").Create(ctx, user.CreateParams{Username: "sam", Password: "pw", Role: user.RoleAdmin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(conn, "")
+	in := Input{Title: "Dal", Servings: 1, Tags: []string{}, Steps: []Step{{Text: "Simmer."}},
+		IngredientGroups: []IngredientGroup{{Ingredients: []Ingredient{{Name: "Water"}}}}}
+	for _, title := range []string{"Dal", "Dal", "Dal", "Dal", "Dal 20 minutes", "Dalmatian", "New"} {
+		in.Title = title
+		if _, err := svc.Create(ctx, u.ID, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for base, want := range map[string]string{"dal": "dal-5", "dalmatian": "dalmatian-2", "new": "new-3", "pho": "pho"} {
+		c := &counted{DBTX: conn}
+		if got, err := freeSlug(ctx, sqlc.New(c), base); err != nil || got != want || c.queries != 1 {
+			t.Errorf("freeSlug(%q) = %q, %v in %d statements; want %q in 1", base, got, err, c.queries, want)
+		}
+	}
+}
+
 // savedBetween runs save once, just before the statement named at.
 type savedBetween struct {
 	sqlc.DBTX

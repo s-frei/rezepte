@@ -179,11 +179,11 @@ func addAddToMealPlan(s *mcp.Server, c caller) {
 			}
 			add.Title = &in.Title
 		} else {
-			r, err := c.recipe(ctx, "recipeId", in.RecipeID, in.Slug)
+			recipeID, err := c.recipeID(ctx, "recipeId", in.RecipeID, in.Slug)
 			if err != nil {
 				return nil, nil, err
 			}
-			add.RecipeID = &r.ID
+			add.RecipeID = &recipeID
 		}
 		p, err := c.plans.Add(ctx, c.user.ID, id, from, to, add)
 		if err != nil {

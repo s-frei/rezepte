@@ -29,29 +29,61 @@ type IngredientSuggestion struct {
 // with q (folded), the names starting with q as a whole first, then the most
 // used. limit is clamped to 1..50, 10 when unset.
 //
-// ponytail: reads every ingredient name per call; cache them if instances grow to tens of thousands of recipes.
+// The names are read and counted once and kept until a recipe is saved or
+// deleted (namesChanged): a keystroke costs no statement.
 func (s *Service) IngredientSuggestions(ctx context.Context, q string, limit int) ([]IngredientSuggestion, error) {
 	if limit <= 0 {
 		limit = 10
 	}
 	limit = min(limit, 50)
-	rows, err := s.q.ListIngredientNames(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list ingredient names: %w", err)
+	s.names.Lock()
+	names, version := s.names.all, s.names.version
+	s.names.Unlock()
+	if names == nil {
+		rows, err := s.q.ListIngredientNames(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list ingredient names: %w", err)
+		}
+		names = countNames(rows)
+		s.names.Lock()
+		// Rows read before a save that has ended since are not kept.
+		if s.names.version == version {
+			s.names.all = names
+		}
+		s.names.Unlock()
 	}
-	return suggestions(rows, q, limit), nil
+	return names.starting(q, limit), nil
 }
 
-func suggestions(rows []sqlc.ListIngredientNamesRow, q string, limit int) []IngredientSuggestion {
+// namesChanged drops what IngredientSuggestions keeps. Create, Update and
+// Delete call it once their transaction is committed: nothing else writes an
+// ingredient line.
+func (s *Service) namesChanged() {
+	s.names.Lock()
+	s.names.version++
+	s.names.all = nil
+	s.names.Unlock()
+}
+
+// suggestionNames is every ingredient name as a suggestion, in key order, each
+// with the folded words of its name.
+type suggestionNames []struct {
+	IngredientSuggestion
+	words []string
+}
+
+// countNames groups rows by key and counts each key's recipes.
+func countNames(rows []sqlc.ListIngredientNamesRow) suggestionNames {
 	type group struct {
 		spellings map[string]int
 		recipes   map[string]bool
 		name      string
 	}
 	groups := map[string]*group{}
+	keyOf := ingredient.Keyer()
 	for _, r := range rows {
 		name := strings.TrimSpace(r.Name)
-		key := ingredient.Key(name)
+		key := keyOf(name)
 		if key == "" {
 			continue
 		}
@@ -75,25 +107,9 @@ func suggestions(rows []sqlc.ListIngredientNamesRow, q string, limit int) []Ingr
 	slices.Sort(keys) // a stable order for ties
 	index := ingredient.NewIndex(keys)
 
-	fq := db.FoldWords(q)
-	type hit struct {
-		IngredientSuggestion
-		first bool
-	}
-	var hits []hit
-	for _, key := range keys {
+	out := make(suggestionNames, len(keys))
+	for n, key := range keys {
 		g := groups[key]
-		words := strings.Fields(db.FoldWords(g.name))
-		start := -1
-		for i := range words {
-			if strings.HasPrefix(strings.Join(words[i:], " "), fq) {
-				start = i
-				break
-			}
-		}
-		if start < 0 {
-			continue
-		}
 		covered := map[string]bool{}
 		type other struct {
 			name string
@@ -113,7 +129,32 @@ func suggestions(rows []sqlc.ListIngredientNamesRow, q string, limit int) []Ingr
 		for _, o := range others[:min(maxAlso, len(others))] {
 			also = append(also, o.name)
 		}
-		hits = append(hits, hit{IngredientSuggestion{g.name, key, len(covered), also}, start == 0})
+		out[n].IngredientSuggestion = IngredientSuggestion{g.name, key, len(covered), also}
+		out[n].words = strings.Fields(db.FoldWords(g.name))
+	}
+	return out
+}
+
+// starting returns the names with a word starting with q; see
+// IngredientSuggestions.
+func (names suggestionNames) starting(q string, limit int) []IngredientSuggestion {
+	fq := db.FoldWords(q)
+	type hit struct {
+		IngredientSuggestion
+		first bool
+	}
+	var hits []hit
+	for _, name := range names {
+		start := -1
+		for i := range name.words {
+			if strings.HasPrefix(strings.Join(name.words[i:], " "), fq) {
+				start = i
+				break
+			}
+		}
+		if start >= 0 {
+			hits = append(hits, hit{name.IngredientSuggestion, start == 0})
+		}
 	}
 	slices.SortStableFunc(hits, func(a, b hit) int {
 		if a.first != b.first {

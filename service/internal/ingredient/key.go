@@ -12,6 +12,20 @@ var irregularPlurals = map[string]string{
 	"eier": "ei", "eiern": "ei", "pilze": "pilz", "äpfel": "apfel", "nüsse": "nuss", "würste": "wurst", "ananas": "ananas",
 }
 
+// Keyer returns Key remembering its answers, for a caller that keys the
+// names of many recipes: they repeat, and a name is normalized once.
+func Keyer() func(name string) string {
+	keys := map[string]string{}
+	return func(name string) string {
+		key, ok := keys[name]
+		if !ok {
+			key = Key(name)
+			keys[name] = key
+		}
+		return key
+	}
+}
+
 // accents folds French and Spanish accents so "Crème fraîche" and "creme
 // fraiche" meet. ä, ö, ü and ß stay: Mohl/Möhl differ in German.
 var accents = strings.NewReplacer("é", "e", "è", "e", "ê", "e", "ë", "e", "î", "i", "ï", "i", "à", "a", "â", "a", "ô", "o", "ç", "c", "ñ", "n", "á", "a", "í", "i", "ó", "o", "ú", "u", "û", "u", "ù", "u")

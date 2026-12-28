@@ -425,9 +425,11 @@ func (q *Queries) InsertStepTime(ctx context.Context, arg InsertStepTimeParams) 
 }
 
 const lastRecipeTitleByCreator = `-- name: LastRecipeTitleByCreator :many
-SELECT r.created_by, r.title FROM recipes r
-WHERE r.updated_at = (SELECT MAX(updated_at) FROM recipes WHERE created_by = r.created_by)
-ORDER BY r.rowid
+SELECT created_by, title FROM (
+    SELECT created_by, title,
+        ROW_NUMBER() OVER (PARTITION BY created_by ORDER BY updated_at DESC, rowid DESC) AS pos
+    FROM recipes
+) WHERE pos = 1
 `
 
 type LastRecipeTitleByCreatorRow struct {
@@ -435,7 +437,8 @@ type LastRecipeTitleByCreatorRow struct {
 	Title     string
 }
 
-// The title of each person's most recently updated recipe.
+// The title of each person's most recently updated recipe; of several
+// updated in the same second, the one stored last.
 func (q *Queries) LastRecipeTitleByCreator(ctx context.Context) ([]LastRecipeTitleByCreatorRow, error) {
 	rows, err := q.db.QueryContext(ctx, lastRecipeTitleByCreator)
 	if err != nil {
@@ -1175,6 +1178,42 @@ func (q *Queries) ListRecipesLeadingTo(ctx context.Context, id *string) ([]strin
 	return items, nil
 }
 
+const listSlugsNumberedFrom = `-- name: ListSlugsNumberedFrom :many
+
+SELECT slug FROM recipes
+WHERE slug >= CAST(?1 AS TEXT) AND slug < CAST(?1 AS TEXT) || '-:'
+`
+
+// Hand-written beside the generated code in internal/db/sqlc: GetRecipeRowID,
+// InsertFTS and DeleteFTS (fts.go), because sqlc rejects the "rowid"
+// pseudo-column, and ListRecipes, CountRecipes and ListTagCounts
+// (recipe_list.go), because their conditions and order depend on the request.
+// The slugs a new recipe titled base could collide with: base itself and
+// every base-<digit>..., read once through the slug index. ':' is the
+// character behind '9', so the range ends behind the numbered ones.
+func (q *Queries) ListSlugsNumberedFrom(ctx context.Context, base string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listSlugsNumberedFrom, base)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			return nil, err
+		}
+		items = append(items, slug)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStepPhotosByRecipes = `-- name: ListStepPhotosByRecipes :many
 SELECT sp.step_id, sp.image_id, sp.phrase
 FROM step_photos sp
@@ -1615,22 +1654,6 @@ func (q *Queries) SetTasty(ctx context.Context, arg SetTastyParams) (int64, erro
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const slugExists = `-- name: SlugExists :one
-
-SELECT EXISTS(SELECT 1 FROM recipes WHERE slug = ?)
-`
-
-// Hand-written beside the generated code in internal/db/sqlc: GetRecipeRowID,
-// InsertFTS and DeleteFTS (fts.go), because sqlc rejects the "rowid"
-// pseudo-column, and ListRecipes, CountRecipes and ListTagCounts
-// (recipe_list.go), because their conditions and order depend on the request.
-func (q *Queries) SlugExists(ctx context.Context, slug string) (bool, error) {
-	row := q.db.QueryRowContext(ctx, slugExists, slug)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
 
 const updateRecipe = `-- name: UpdateRecipe :one

@@ -197,7 +197,7 @@ func (s *Service) create(ctx context.Context, req *PDFRequest, preview bool) (*R
 	// Several recipes of a book link the same dough: one read for all.
 	own := map[string]ServerLinked{}
 	for i, c := range req.Recipes {
-		rec, err := s.recipes.ByID(ctx, c.ID)
+		rec, err := s.recipes.PrintByID(ctx, c.ID)
 		if errors.Is(err, recipe.ErrNotFound) {
 			return nil, "", huma.Error404NotFound("recipe " + c.ID + " not found")
 		}
@@ -222,7 +222,7 @@ func (s *Service) create(ctx context.Context, req *PDFRequest, preview bool) (*R
 				break
 			}
 			if _, ok := own[l.ID]; !ok {
-				rec, err := s.recipes.ByID(ctx, l.ID)
+				rec, err := s.recipes.PrintByID(ctx, l.ID)
 				if errors.Is(err, recipe.ErrNotFound) {
 					return nil, "", huma.Error404NotFound("recipe " + l.ID + " not found")
 				}

@@ -1,6 +1,9 @@
 package recipe
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestSlugify(t *testing.T) {
 	cases := map[string]string{
@@ -30,10 +33,16 @@ func TestNormalizeTags(t *testing.T) {
 	}
 }
 
-func TestUniqueSlugNumbersPastTakenOnes(t *testing.T) {
-	used := map[string]bool{"cookies": true, "cookies-2": true}
-	got, err := UniqueSlug("cookies", func(s string) (bool, error) { return used[s], nil })
-	if err != nil || got != "cookies-3" {
-		t.Fatalf("UniqueSlug = %q, %v; want cookies-3", got, err)
+func TestUniqueSlugTakesTheFirstFreeNumber(t *testing.T) {
+	for want, taken := range map[string][]string{
+		"cookies":   {"cookies-2", "new"},
+		"cookies-3": {"cookies", "cookies-2", "cookies-20-minutes"},
+		"cookies-2": {"cookies", "cookies-3"}, // a gap is filled
+		"new-2":     {"new"},
+	} {
+		base, _, _ := strings.Cut(want, "-")
+		if got := UniqueSlug(base, taken); got != want {
+			t.Errorf("UniqueSlug(%q, %v) = %q, want %q", base, taken, got, want)
+		}
 	}
 }

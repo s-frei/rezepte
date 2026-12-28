@@ -78,7 +78,7 @@ func addSearchRecipes(s *mcp.Server, c caller) {
 		// REST answers an unknown collection with an empty page; a model
 		// would read that as an empty collection.
 		if in.Collection != "" {
-			if _, err := c.collections.ByID(ctx, c.user, in.Collection); err != nil {
+			if err := c.collections.Exists(ctx, in.Collection); err != nil {
 				return nil, nil, toolError(ctx, fmt.Errorf("get collection: %w", err))
 			}
 		}

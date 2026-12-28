@@ -594,3 +594,29 @@ func TestArchiveByIDNamesWhatTheLinesLink(t *testing.T) {
 		t.Fatalf("missing recipe: %v, want ErrNotFound", err)
 	}
 }
+
+// A PDF prints the people beside what an archive takes; an MCP tool that
+// only names a recipe asks for its id.
+func TestPrintByIDAddsThePeopleAndIDOfResolves(t *testing.T) {
+	k := newKitchen(t)
+	ctx := context.Background()
+	full := mustRead(t, k.svc, k.tarte.ID)
+	sheet, err := k.svc.PrintByID(ctx, k.tarte.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sheet.CreatedBy != full.CreatedBy || sheet.UpdatedBy != full.UpdatedBy || sheet.CreatedBy.DisplayName == "" ||
+		!slices.Equal(linkedIDs(sheet), linkedIDs(full)) || sheet.LinkedRecipes[0].IngredientGroups != nil {
+		t.Fatalf("print load = %+v, want the people and links of %+v without the linked content", sheet, full)
+	}
+	for _, by := range [][2]string{{k.tarte.ID, ""}, {"", k.tarte.Slug}} {
+		if id, err := k.svc.IDOf(ctx, by[0], by[1]); err != nil || id != k.tarte.ID {
+			t.Errorf("IDOf(%q, %q) = %q, %v; want %q", by[0], by[1], id, err, k.tarte.ID)
+		}
+	}
+	for _, by := range [][2]string{{"missing", ""}, {"", "missing"}} {
+		if _, err := k.svc.IDOf(ctx, by[0], by[1]); !errors.Is(err, recipe.ErrNotFound) {
+			t.Errorf("IDOf(%q, %q): %v, want ErrNotFound", by[0], by[1], err)
+		}
+	}
+}

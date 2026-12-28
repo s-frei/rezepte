@@ -47,3 +47,12 @@ func TestKeyFoldsAccentsButKeepsUmlauts(t *testing.T) {
 		t.Error("umlauts must stay")
 	}
 }
+
+func TestKeyerAnswersAsKey(t *testing.T) {
+	keyOf := ingredient.Keyer()
+	for _, name := range []string{"Zwiebeln", " zwiebeln ", "Zwiebeln", "Crème fraîche", ""} {
+		if got, want := keyOf(name), ingredient.Key(name); got != want {
+			t.Errorf("Keyer()(%q) = %q, want %q", name, got, want)
+		}
+	}
+}

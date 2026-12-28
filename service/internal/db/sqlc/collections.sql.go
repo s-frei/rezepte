@@ -432,6 +432,35 @@ func (q *Queries) ListCollectionRecipes(ctx context.Context, collectionID string
 	return items, nil
 }
 
+const listCollectionSlugsNumberedFrom = `-- name: ListCollectionSlugsNumberedFrom :many
+SELECT slug FROM collections
+WHERE slug >= CAST(?1 AS TEXT) AND slug < CAST(?1 AS TEXT) || '-:'
+`
+
+// As ListSlugsNumberedFrom, for collections.
+func (q *Queries) ListCollectionSlugsNumberedFrom(ctx context.Context, base string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listCollectionSlugsNumberedFrom, base)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			return nil, err
+		}
+		items = append(items, slug)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCollections = `-- name: ListCollections :many
 SELECT c.id, c.slug, c.title, c.description, c.edit_policy,
        c.picture_id, c.picture_width, c.picture_height, c.picture_focus_x, c.picture_focus_y,

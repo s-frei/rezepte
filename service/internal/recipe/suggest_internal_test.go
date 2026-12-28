@@ -1,8 +1,10 @@
 package recipe
 
 import (
+	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -42,8 +44,8 @@ func TestSuggestions(t *testing.T) {
 		{"rote zw", 50, []IngredientSuggestion{rote}},
 		{"xx", 50, []IngredientSuggestion{}},
 	} {
-		if got := suggestions(rows, tc.q, tc.limit); !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("suggestions(%q, %d) =\n%+v, want\n%+v", tc.q, tc.limit, got, tc.want)
+		if got := countNames(rows).starting(tc.q, tc.limit); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("starting(%q, %d) =\n%+v, want\n%+v", tc.q, tc.limit, got, tc.want)
 		}
 	}
 }
@@ -66,7 +68,7 @@ func manyNames(n int) []sqlc.ListIngredientNamesRow {
 func TestSuggestionsManyNames(t *testing.T) {
 	rows := manyNames(10_000)
 	start := time.Now()
-	suggestions(rows, "", 50)
+	countNames(rows).starting("", 50)
 	if took := time.Since(start); took > 10*time.Second {
 		t.Errorf("took %v", took)
 	}
@@ -78,9 +80,59 @@ func BenchmarkSuggestions(b *testing.B) {
 		for _, q := range []string{"", "k"} {
 			b.Run(fmt.Sprintf("%d/%q", n, q), func(b *testing.B) {
 				for b.Loop() {
-					suggestions(rows, q, 50)
+					countNames(rows).starting(q, 50)
 				}
 			})
 		}
 	}
+}
+
+// A typed letter asks for ingredient names; that costs a statement only
+// after a recipe changed.
+func TestSuggestionsReadTheNamesOncePerChange(t *testing.T) {
+	ctx := context.Background()
+	svc, admin, stock, dish, _ := linking(t, 1)
+	c := &counted{DBTX: svc.conn}
+	svc.q = sqlc.New(c)
+	names := func(want int, q string, has ...string) {
+		t.Helper()
+		before := c.all
+		got, err := svc.IngredientSuggestions(ctx, q, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found []string
+		for _, g := range got {
+			found = append(found, g.Name)
+		}
+		if !slices.Equal(found, has) || c.all-before != want {
+			t.Fatalf("%q suggests %v in %d statements, want %v in %d", q, found, c.all-before, has, want)
+		}
+	}
+	names(1, "wat", "Water")
+	names(0, "but", "Butter")
+	names(0, "wat", "Water")
+	in := stock.Input
+	in.IngredientGroups = []IngredientGroup{{Ingredients: []Ingredient{{Name: "Watercress"}}}}
+	if _, err := svc.Update(ctx, stock.ID, admin, in); err != nil {
+		t.Fatal(err)
+	}
+	names(1, "wat", "Watercress")
+	in.Title = "Tea"
+	in.IngredientGroups[0].Ingredients[0].Name = "Water"
+	tea, err := svc.Create(ctx, admin.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names(1, "wat", "Water", "Watercress")
+	names(0, "wat", "Water", "Watercress")
+	if err := svc.Delete(ctx, tea.ID, admin); err != nil {
+		t.Fatal(err)
+	}
+	names(1, "wat", "Watercress")
+	// Deleting a linked recipe renames the lines that link it.
+	if err := svc.Delete(ctx, dish.LinkedRecipes[0].ID, admin); err != nil {
+		t.Fatal(err)
+	}
+	names(1, "sau", "Sauce 0")
 }

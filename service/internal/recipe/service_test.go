@@ -819,18 +819,25 @@ func TestCountsAndLastTitleByCreator(t *testing.T) {
 	svc, uid := setup(t)
 	ctx := context.Background()
 	in := loadFixtures(t)[0]
-	for _, title := range []string{"First", "Second"} {
-		in.Title = title
+	// Two updated in the same second, then one stored after them but updated
+	// an hour earlier: the last stored of the newest second counts.
+	at := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+	for _, r := range []struct {
+		title string
+		at    time.Time
+	}{{"First", at}, {"Second", at}, {"Earlier", at.Add(-time.Hour)}} {
+		svc.SetClock(func() time.Time { return r.at })
+		in.Title = r.title
 		if _, err := svc.Create(ctx, uid, in); err != nil {
 			t.Fatal(err)
 		}
 	}
 	counts, err := svc.CountsByCreator(ctx)
-	if err != nil || counts[uid] != 2 {
+	if err != nil || counts[uid] != 3 {
 		t.Fatalf("counts = %v, %v", counts, err)
 	}
 	titles, err := svc.LastTitlesByCreator(ctx)
-	if err != nil || titles[uid] != "Second" {
+	if err != nil || len(titles) != 1 || titles[uid] != "Second" {
 		t.Fatalf("titles = %v, %v", titles, err)
 	}
 }

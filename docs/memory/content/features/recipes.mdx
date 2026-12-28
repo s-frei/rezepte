@@ -41,7 +41,7 @@ A recipe is a document, not a row: one `recipes` row plus ordered ingredient gro
 
 ### Slugs
 
-**A slug is assigned once in `Create` and never changes.** `Slugify` (`service/internal/recipe/slug.go`) spells umlauts out, drops other diacritics and caps at 80 characters. Then `UniqueSlug` appends `-2`, `-3` … past whatever the caller's `taken` answers true for: for recipes a stored slug (`SlugExists`) or a reserved one. `new` is reserved because `/recipes/new` is the editor's route; a title that slugifies to nothing ("🎄") gets the base `recipe`.
+**A slug is assigned once in `Create` and never changes.** `Slugify` (`service/internal/recipe/slug.go`) spells umlauts out, drops other diacritics and caps at 80 characters. Then `UniqueSlug` takes the first of base, `-2`, `-3` … that is not `taken`: the stored slugs from the base on, read in one statement (`ListSlugsNumberedFrom`), and the reserved one. `new` is reserved because `/recipes/new` is the editor's route; a title that slugifies to nothing ("🎄") gets the base `recipe`.
 
 ### Tags
 

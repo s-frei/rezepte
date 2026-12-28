@@ -82,37 +82,32 @@ func NormalizeTags(tags []string) []string {
 	return out
 }
 
-// reservedSlugs are slugs no recipe may take because the frontend routes
-// them itself: /recipes/new is the editor, so a recipe reachable at
-// /recipes/new would be shadowed by it.
-var reservedSlugs = map[string]struct{}{
-	"new": {},
-}
+// reservedSlug is a slug no recipe may take because the frontend routes it
+// itself: /recipes/new is the editor, so a recipe reachable at /recipes/new
+// would be shadowed by it.
+const reservedSlug = "new"
 
-// UniqueSlug returns the first of base, base-2, base-3, ... for which taken
-// answers false. The caller's taken also answers true for its reserved names.
-func UniqueSlug(base string, taken func(slug string) (bool, error)) (string, error) {
+// UniqueSlug returns the first of base, base-2, base-3, ... that is not in
+// taken, which holds the stored slugs from base on and the caller's reserved
+// names.
+func UniqueSlug(base string, taken []string) string {
+	used := make(map[string]bool, len(taken))
+	for _, s := range taken {
+		used[s] = true
+	}
 	slug := base
-	for i := 2; ; i++ {
-		t, err := taken(slug)
-		if err != nil {
-			return "", err
-		}
-		if !t {
-			return slug, nil
-		}
+	for i := 2; used[slug]; i++ {
 		slug = fmt.Sprintf("%s-%d", base, i)
 	}
+	return slug
 }
 
-// slugTaken reports whether slug is reserved or already stored.
-func slugTaken(ctx context.Context, q *sqlc.Queries, slug string) (bool, error) {
-	if _, reserved := reservedSlugs[slug]; reserved {
-		return true, nil
-	}
-	exists, err := q.SlugExists(ctx, slug)
+// freeSlug is the slug of a new recipe titled base, found in one statement
+// however many recipes share the title.
+func freeSlug(ctx context.Context, q *sqlc.Queries, base string) (string, error) {
+	taken, err := q.ListSlugsNumberedFrom(ctx, base)
 	if err != nil {
-		return false, fmt.Errorf("check slug %q: %w", slug, err)
+		return "", fmt.Errorf("list slugs from %q: %w", base, err)
 	}
-	return exists, nil
+	return UniqueSlug(base, append(taken, reservedSlug)), nil
 }

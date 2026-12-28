@@ -93,11 +93,12 @@ func (s *Service) listPantry(ctx context.Context, p ListParams, chips []PantryIt
 		missing int // after the ticks
 	}
 	var rs []ranked
+	keyOf := ingredient.Keyer()
 	for _, r := range all {
 		cp := &CardPantry{Used: []string{}, Missing: []PantryItem{}}
 		seen := map[string]bool{}
 		for _, name := range names[r.ID] {
-			key := ingredient.Key(name)
+			key := keyOf(name)
 			if key == "" || seen[key] {
 				continue
 			}
@@ -109,7 +110,7 @@ func (s *Service) listPantry(ctx context.Context, p ListParams, chips []PantryIt
 			}
 		}
 		for _, c := range chips {
-			if slices.ContainsFunc(cp.Used, func(name string) bool { return ingredient.Covers(c.Key, ingredient.Key(name)) }) {
+			if slices.ContainsFunc(cp.Used, func(name string) bool { return ingredient.Covers(c.Key, keyOf(name)) }) {
 				cp.Chips++
 			}
 		}

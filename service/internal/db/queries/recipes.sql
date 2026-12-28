@@ -27,8 +27,12 @@ SELECT * FROM recipes WHERE slug = ?;
 -- pseudo-column, and ListRecipes, CountRecipes and ListTagCounts
 -- (recipe_list.go), because their conditions and order depend on the request.
 
--- name: SlugExists :one
-SELECT EXISTS(SELECT 1 FROM recipes WHERE slug = ?);
+-- The slugs a new recipe titled base could collide with: base itself and
+-- every base-<digit>..., read once through the slug index. ':' is the
+-- character behind '9', so the range ends behind the numbered ones.
+-- name: ListSlugsNumberedFrom :many
+SELECT slug FROM recipes
+WHERE slug >= CAST(sqlc.arg(base) AS TEXT) AND slug < CAST(sqlc.arg(base) AS TEXT) || '-:';
 
 -- name: InsertIngredientGroup :exec
 INSERT INTO ingredient_groups (id, recipe_id, name, position) VALUES (?, ?, ?, ?);
@@ -175,11 +179,14 @@ ORDER BY recipe_count DESC, u.username COLLATE unicode;
 -- name: CountRecipesByCreator :many
 SELECT created_by, COUNT(*) AS recipes FROM recipes GROUP BY created_by;
 
--- The title of each person's most recently updated recipe.
+-- The title of each person's most recently updated recipe; of several
+-- updated in the same second, the one stored last.
 -- name: LastRecipeTitleByCreator :many
-SELECT r.created_by, r.title FROM recipes r
-WHERE r.updated_at = (SELECT MAX(updated_at) FROM recipes WHERE created_by = r.created_by)
-ORDER BY r.rowid;
+SELECT created_by, title FROM (
+    SELECT created_by, title,
+        ROW_NUMBER() OVER (PARTITION BY created_by ORDER BY updated_at DESC, rowid DESC) AS pos
+    FROM recipes
+) WHERE pos = 1;
 
 -- Each person's newest four created recipes, newest first, for the people
 -- list's cover strip: one statement for every person, not one per card.
