@@ -31,6 +31,10 @@ run = "bun run brand:export"
 description = "Audit the logo masters and the committed icon exports"
 run = "bun test scripts/brand.test.ts"
 
+[tasks."e2e-gate:test"]
+description = "Test the e2e lint rules, and guard their baseline and disable comments"
+run = "bun test scripts/e2e-gate.test.ts"
+
 [tasks."slow-tests:test"]
 description = "Test the report of e2e tests that come near their budget"
 run = "bun test scripts/slow-tests.test.ts"

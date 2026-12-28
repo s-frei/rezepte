@@ -1,10 +1,12 @@
 ---
 title: E2E gate
+description: What check refuses in a Playwright spec and how a hit is exempted
 ---
 
 <Callout type="warn" title="Traps">
 
 - A green gate does not prove a test independent of load; it only refuses the known shapes ([What it cannot see](#what-it-cannot-see)).
+- ESLint's `--suppress-all` would hide new hits; the gate's test fails on the file it writes ([Exemptions](#exemptions)).
 
 </Callout>
 
@@ -23,8 +25,11 @@ title: E2E gate
 | `e2e/no-skip` | `fixme`, `fail`, `only`, `skip` without a condition, `retries` (in `playwright.config.ts` too) | `test.skip(condition, why)` |
 | `e2e/to-pass` | every `toPass` | one whose comment says why it only goes from false to true |
 | `e2e/own-test` | `test` or `expect` from `@playwright/test` | types and `devices` |
+| `e2e/own-account` | `admin` or `demo` by name | `me`, a `createUser(owner)`, `test.use({ account: 'owner' })` |
 | `e2e/exact-name` | a written-out name looked up on `page` or its `main` without `exact: true`, or a RegExp without `^` | a name from a variable, which carries the test's token; a lookup inside a dialog or a card; roles the app names itself, such as `dialog` |
+| `e2e/whole-name` | `exact: true` on a name that is only ever asserted absent and is no message of the catalogs: a part of a name is never found, so the check would pass forever | a whole message, its placeholders filled in; a name written elsewhere in the file, where it shows or is typed; an anchored RegExp |
 
+**`mise exec -- bunx eslint --fix e2e/<file>.test.ts`, in `frontend/`, writes `exact: true` where it is missing**. A lookup that finds something then fails where the name was only a part; one asserted absent passes either way, which `e2e/whole-name` catches.
 
 The `no-restricted-syntax` block of `frontend/eslint.config.js` adds `networkidle`, `is*()` branches, one-shot reads and `force` clicks.
 
@@ -39,6 +44,8 @@ await expect(everyRowShows).toPass();
 
 **A new budget name or a helper that may wait for frames is a change to the gate**, made in `e2e-gate.js` where a review sees it.
 
+**No hit is tolerated beside those comments.** ESLint can keep a list of them in a suppressions file; `e2e-gate.test.ts` fails when one exists.
 
 ## What it cannot see
 
+**The gate knows shapes, not races.** A web-first assertion on a toast that leaves by itself, an `expect.poll` for a state that comes and goes, a drag that must land inside a debounce and a test too big for its budget all pass it. So do an absent name built from a variable and a whole message that the app shows only inside a longer text. So do a loose `filter({ hasText })`, a page kept in a variable not named `…page`, and a recipe typed into the editor without a token. Review holds those against the rule, and the [duration report](/howtos/run-e2e#find-what-is-slow) shows the last kind.

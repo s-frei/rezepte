@@ -5,6 +5,7 @@ import svelte from 'eslint-plugin-svelte';
 import { defineConfig, includeIgnoreFile } from 'eslint/config';
 import ts from 'typescript-eslint';
 import designGate from './eslint/design-gate.js';
+import e2eGate from './eslint/e2e-gate.js';
 
 const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 
@@ -34,30 +35,22 @@ export default defineConfig(
 	},
 	{
 		// An e2e test waits on a signal, never on the clock, and awaits every
-		// promise (Playwright's own advice).
+		// promise (Playwright's own advice). A no-restricted-syntax hit that is
+		// right carries a disable comment with its reason, as does to-pass; the
+		// other e2e rules take none (scripts/e2e-gate.test.ts).
 		files: ['e2e/**/*.ts'],
+		plugins: { e2e: e2eGate },
 		languageOptions: { parserOptions: { projectService: true } },
 		rules: {
+			'e2e/no-sleep': 'error',
+			'e2e/no-frames': 'error',
+			'e2e/no-stopwatch': 'error',
+			'e2e/budgets': 'error',
+			'e2e/no-skip': 'error',
+			'e2e/to-pass': 'error',
 			'@typescript-eslint/no-floating-promises': 'error',
 			'no-restricted-syntax': [
 				'error',
-				{
-					selector: "CallExpression[callee.property.name='waitForTimeout']",
-					message:
-						'Wait on a signal: a web-first assertion, expect.poll, or frames() after a handled signal.'
-				},
-				{
-					selector: "CallExpression[callee.object.name='test'][callee.property.name='setTimeout']",
-					message: 'Split the test instead of giving it more time.'
-				},
-				{
-					selector: "CallExpression[callee.object.name='test'][callee.property.name='slow']",
-					message: 'Split the test instead of giving it more time.'
-				},
-				{
-					selector: "NewExpression[callee.name='Promise'] CallExpression[callee.name='setTimeout']",
-					message: 'Hold the answer on a promise the test releases; never sleep.'
-				},
 				{
 					selector: "Literal[value='networkidle']",
 					message: 'Wait for the response or the state, not for silence.'
@@ -74,15 +67,39 @@ export default defineConfig(
 					message: 'A value read once: expect.poll or toPass toward it.'
 				},
 				{
-					selector: "Property[key.name='timeout'] > Literal",
-					message: 'Name what is slow with a constant from helpers.ts; never tighten a budget.'
-				},
-				{
 					selector: "Property[key.name='force'][value.value=true]",
 					message: 'Say why the actionability check is skipped.'
 				}
 			]
 		}
+	},
+	{
+		// Every test owns its data.
+		files: ['e2e/**/*.ts'],
+		ignores: ['e2e/field-gallery.ts'],
+		plugins: { e2e: e2eGate },
+		rules: {
+			'e2e/own-test': 'error',
+			'e2e/own-account': 'error',
+			'e2e/exact-name': 'error',
+			'e2e/whole-name': 'error'
+		}
+	},
+	{
+		// Where that `test` and the owner's session are made.
+		files: ['e2e/helpers.ts'],
+		rules: { 'e2e/own-test': 'off', 'e2e/own-account': 'off' }
+	},
+	{
+		// A photo tool, not a test: one area walks every field for minutes.
+		files: ['e2e/field-gallery.ts'],
+		rules: { 'e2e/budgets': 'off' }
+	},
+	{
+		// No retry for the whole suite either.
+		files: ['playwright.config.ts'],
+		plugins: { e2e: e2eGate },
+		rules: { 'e2e/no-skip': 'error' }
 	},
 	{
 		// The design language's mechanical rules; ui/ is where the language is defined.
