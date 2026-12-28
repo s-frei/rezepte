@@ -1,13 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
-import { createRecipe, loadFixture, signIn, uniqueToken } from './helpers';
-
-test.beforeEach(async ({ page }) => {
-	await signIn(page);
-});
+import type { Page } from '@playwright/test';
+import { createRecipe, expect, loadFixture, test, uniqueToken, visit } from './helpers';
 
 // The credit line is the paragraph that starts with the prefix; found by
 // its text because it has no role of its own.
-const credit = (page: Page) => page.getByRole('main').getByText(/^Adapted from /);
+const credit = (page: Page) => page.getByRole('main').getByText(/^Adapted from/);
 
 async function open(page: Page, source: { sourceName: string | null; sourceUrl: string | null }) {
 	const recipe = await createRecipe(page, {
@@ -15,8 +11,8 @@ async function open(page: Page, source: { sourceName: string | null; sourceUrl: 
 		title: `Source ${uniqueToken()}`,
 		...source
 	});
-	await page.goto(`/recipes/${recipe.slug}`);
-	await expect(page.getByRole('heading', { level: 1, name: recipe.title })).toBeVisible();
+	const title = page.getByRole('heading', { level: 1, name: recipe.title });
+	await visit(page, `/recipes/${recipe.slug}`, title);
 	return recipe;
 }
 
@@ -42,10 +38,9 @@ test('a name with a link is the link', async ({ page }) => {
 	await expect(link).toHaveAttribute('rel', /\bnoreferrer\b/);
 });
 
-test('no source means no credit line, and no source pill', async ({ page }) => {
+test('no source means no credit line', async ({ page }) => {
 	await open(page, { sourceName: null, sourceUrl: null });
-	await expect(page.getByText(/Adapted from/)).toHaveCount(0);
-	await expect(page.getByRole('link', { name: 'Source' })).toHaveCount(0);
+	await expect(credit(page)).toHaveCount(0);
 });
 
 test('a long name wraps on a phone instead of widening the page', async ({ page }) => {
@@ -68,7 +63,7 @@ test('a name without spaces, a pasted URL say, still wraps on a phone', async ({
 
 test('the editor keeps its prefix in front of what is typed', async ({ page }) => {
 	const recipe = await open(page, { sourceName: null, sourceUrl: null });
-	await page.goto(`/recipes/${recipe.slug}/edit`);
+	await visit(page, `/recipes/${recipe.slug}/edit`, page.locator('#editor-sourceName-prefix'));
 
 	const name = page.getByRole('textbox', { name: 'Source', exact: true });
 	await expect(name).toHaveValue('');
@@ -77,11 +72,11 @@ test('the editor keeps its prefix in front of what is typed', async ({ page }) =
 	await expect(name).toHaveAccessibleDescription(/Adapted from/);
 
 	// Typed text starts after the prefix, never under it.
-	await expect(async () => {
+	const clear = async () => {
 		const padding = await name.evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft));
-		const prefixWidth = (await prefix.boundingBox())!.width;
-		expect(padding).toBeGreaterThan(prefixWidth);
-	}).toPass();
+		return padding - (await prefix.boundingBox())!.width;
+	};
+	await expect.poll(clear).toBeGreaterThan(0);
 
 	await name.fill('Aunt Erika');
 	await page

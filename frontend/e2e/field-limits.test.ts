@@ -1,18 +1,19 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
+	type Caller,
 	createRecipe,
-	createFreshUser,
 	createUser,
+	expect,
 	frames,
 	loadFixture,
-	login,
 	openDialog,
-	openNewRecipe,
 	personalPlanId,
+	type Refusal,
 	searchField,
-	signIn,
+	signInAs,
+	test,
 	uniqueToken,
-	type Refusal
+	visit
 } from './helpers';
 import { stubAi } from './scan-helpers';
 
@@ -36,8 +37,7 @@ const overlap = (
 ) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 
 async function editor(page: Page) {
-	await login(page);
-	await openNewRecipe(page);
+	await visit(page, '/recipes/new', page.locator('#editor-title'));
 }
 
 // The count's levels (idle, neutral from two thirds, warn from 90%) are
@@ -87,12 +87,12 @@ test('a paste far over the limit keeps the count inside the field', async ({ pag
 	const pill = pillOf(description);
 	await expect(pill).toHaveAttribute('data-state', 'over');
 	await expect(pill).toHaveText(/^−/);
-	await expect(async () => {
+	const inside = async () => {
 		const box = await rect(boxOf(description));
 		const p = await rect(pill);
-		expect(p.x).toBeGreaterThanOrEqual(box.x);
-		expect(p.x + p.width).toBeLessThanOrEqual(box.x + box.width);
-	}).toPass();
+		return p.x >= box.x && p.x + p.width <= box.x + box.width;
+	};
+	await expect.poll(inside).toBe(true);
 
 	// The bubble says why, and the field points at it.
 	const bubble = page.locator('#editor-description-error');
@@ -119,11 +119,12 @@ test(
 			)
 			.toBe(true);
 
-		await expect(async () => {
+		const onScrollbar = async () => {
 			const area = await rect(description);
 			const gutter = { x: area.x + area.width - 12, y: area.y, width: 12, height: area.height };
-			expect(overlap(await rect(pillOf(description)), gutter)).toBe(false);
-		}).toPass();
+			return overlap(await rect(pillOf(description)), gutter);
+		};
+		await expect.poll(onScrollbar).toBe(false);
 	}
 );
 
@@ -131,7 +132,7 @@ test(
 	'a bottom sheet hands its own ground to the count',
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
-		await login(page);
+		await visit(page, '/?q=no-such-recipe', page.getByRole('main'));
 		await page.getByRole('button', { name: 'New', exact: true }).click();
 		const sheet = page.getByRole('dialog');
 		await expect(sheet).toBeVisible();
@@ -154,34 +155,39 @@ test(
 
 test.describe('lists and plans', { tag: '@desktop-only' }, () => {
 	/** A person of the test's own with a fresh list, its page open: the projects run at once. */
-	async function ownList(page: Page) {
+	async function ownList(page: Page, owner: Caller) {
 		const username = `lim${uniqueToken()}`.slice(0, 20);
 		// The list import's submit follows the instance's AI model, which
 		// ai-settings.test.ts sets while this file runs: pinned to none.
 		await stubAi(page, { text: null, image: null });
-		await signIn(page);
-		await createUser(page, { username, role: 'user' });
-		await page.context().clearCookies();
-		await signIn(page, username);
+		await createUser(owner, { username });
+		await signInAs(page, username);
 		const made = await page.request.post('/api/v1/shopping-lists', { data: { name: 'Market' } });
 		expect(made.ok()).toBe(true);
 		const { id } = (await made.json()) as { id: string };
-		await page.goto(`/lists/${id}`);
-		await expect(page.getByRole('heading', { level: 1, name: 'Market' })).toBeVisible();
+		await visit(
+			page,
+			`/lists/${id}`,
+			page.getByRole('heading', { level: 1, name: 'Market', exact: true })
+		);
 		return id;
 	}
 
-	async function ownPlan(page: Page) {
-		await ownList(page);
+	async function ownPlan(page: Page, owner: Caller) {
+		await ownList(page, owner);
 		const id = await personalPlanId(page);
 		await page.goto(`/plans/${id}`);
 		return id;
 	}
 
-	const menu = (page: Page) => page.getByRole('main').getByRole('button', { name: 'More actions' });
+	const menu = (page: Page) =>
+		page.getByRole('main').getByRole('button', { name: 'More actions', exact: true });
 
-	test('a list name over the limit keeps the rename open and sends nothing', async ({ page }) => {
-		await ownList(page);
+	test('a list name over the limit keeps the rename open and sends nothing', async ({
+		page,
+		owner
+	}) => {
+		await ownList(page, owner);
 		const sent: string[] = [];
 		page.on('request', (r) => r.method() === 'PATCH' && sent.push(r.url()));
 		await menu(page).click();
@@ -223,11 +229,11 @@ test.describe('lists and plans', { tag: '@desktop-only' }, () => {
 		});
 	});
 
-	test('an item too long is not added', async ({ page }) => {
-		await ownList(page);
+	test('an item too long is not added', async ({ page, owner }) => {
+		await ownList(page, owner);
 		const posts: string[] = [];
 		page.on('request', (r) => r.method() === 'POST' && posts.push(r.url()));
-		const text = page.getByLabel('What do you need?');
+		const text = page.getByLabel('What do you need?', { exact: true });
 		await text.fill('a'.repeat(210));
 		await expect(pillOf(text)).toHaveText('−10');
 		const bubble = page.locator('#list-add-name-error');
@@ -264,12 +270,12 @@ test.describe('lists and plans', { tag: '@desktop-only' }, () => {
 		// A short item after it lands: only its request was ever sent.
 		await text.fill('Eggs');
 		await add.click();
-		await expect(page.getByRole('button', { name: 'Check off Eggs' })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Check off Eggs', exact: true })).toBeVisible();
 		expect(posts.filter((u) => u.endsWith('/items'))).toHaveLength(1);
 	});
 
-	test('a note over 120 is shown whole and not planned', async ({ page }) => {
-		await ownPlan(page);
+	test('a note over 120 is shown whole and not planned', async ({ page, owner }) => {
+		await ownPlan(page, owner);
 		const sheet = page.getByRole('dialog', { name: 'Plan a meal' });
 		const open = page
 			.getByRole('button', { name: 'Plan a meal', exact: true })
@@ -308,8 +314,8 @@ test.describe('lists and plans', { tag: '@desktop-only' }, () => {
 		});
 	});
 
-	test('a staple name over the limit is refused on the field', async ({ page }) => {
-		await ownPlan(page);
+	test('a staple name over the limit is refused on the field', async ({ page, owner }) => {
+		await ownPlan(page, owner);
 		await menu(page).click();
 		await page.getByRole('menuitem', { name: 'We always have it' }).click();
 		const dialog = page.getByRole('dialog', { name: 'We always have it' });
@@ -332,8 +338,8 @@ test.describe('lists and plans', { tag: '@desktop-only' }, () => {
 		});
 	});
 
-	test('a pasted list too long says to split it', async ({ page }) => {
-		await ownList(page);
+	test('a pasted list too long says to split it', async ({ page, owner }) => {
+		await ownList(page, owner);
 		await page.getByRole('button', { name: /^Add several/ }).click();
 		const dialog = page.getByRole('dialog');
 		const field = dialog.getByRole('textbox', { name: 'Shopping list as text' });
@@ -348,13 +354,11 @@ test.describe('lists and plans', { tag: '@desktop-only' }, () => {
 
 test.describe('recipe editor', () => {
 	// In German, the copy the owner approved: a throwaway account of its
-	// own speaks it, as `admin` keeps its stored English.
-	test.beforeEach(async ({ page }) => {
+	// own speaks it; `me` keeps the default, English.
+	test.beforeEach(async ({ page, owner }) => {
 		const username = `limits${uniqueToken()}`;
-		await signIn(page);
-		await createUser(page, { username, role: 'user', locale: 'de' });
-		await page.context().clearCookies();
-		await signIn(page, username);
+		await createUser(owner, { username, locale: 'de' });
+		await signInAs(page, username);
 	});
 
 	const plain = (title: string) => ({
@@ -401,7 +405,7 @@ test.describe('recipe editor', () => {
 		async ({ page }) => {
 			// No intercept: the browser parses a stray % that the server's parser refuses.
 			const recipe = await createRecipe(page, plain('Quelle'));
-			await page.goto(`/recipes/${recipe.slug}/edit`);
+			await visit(page, `/recipes/${recipe.slug}/edit`, page.locator('#editor-title'));
 			const link = page.locator('#editor-sourceUrl');
 			await link.fill('https://example.com/50%');
 			await link.blur();
@@ -451,7 +455,7 @@ test.describe('recipe editor', () => {
 						})
 					: route.fallback()
 			);
-			await page.goto(`/recipes/${recipe.slug}/edit`);
+			await visit(page, `/recipes/${recipe.slug}/edit`, page.locator('#editor-title'));
 			await save(page);
 
 			const unit = page.getByRole('combobox', { name: 'Einheit' }).nth(1);
@@ -460,9 +464,9 @@ test.describe('recipe editor', () => {
 			const bubble = page.locator(`#ingredient-unit-error-${id}`);
 			await expect(bubble).toBeVisible();
 			await expect(unit).toHaveAccessibleDescription(/Einheit/);
-			await expect(async () =>
-				expect((await rect(bubble)).y).toBeGreaterThan((await rect(unit)).y)
-			).toPass();
+			await expect
+				.poll(async () => (await rect(bubble)).y - (await rect(unit)).y)
+				.toBeGreaterThan(0);
 			await expect(page.locator('[data-problem-bar]')).toContainText('1 Stelle offen');
 			// The field's name leads, a space after its colon.
 			await expect(bubble.locator('p').first()).toHaveText('Einheit: Höchstens 30 Zeichen');
@@ -471,16 +475,16 @@ test.describe('recipe editor', () => {
 			await frames(page);
 			await expect(page.locator(`#ingredient-unit-${id}-listbox`)).toHaveCount(0);
 			// The arrow points at the unit, not at the start of the row.
-			await expect(async () => {
+			const atUnit = async () => {
 				const field = await rect(unit);
 				const tip = await bubble.evaluate(
 					(el) =>
 						el.getBoundingClientRect().left +
 						parseFloat(getComputedStyle(el).getPropertyValue('--arrow'))
 				);
-				expect(tip).toBeGreaterThanOrEqual(field.x - 4);
-				expect(tip).toBeLessThanOrEqual(field.x + field.width);
-			}).toPass();
+				return tip >= field.x - 4 && tip <= field.x + field.width;
+			};
+			await expect.poll(atUnit).toBe(true);
 		}
 	);
 
@@ -504,8 +508,8 @@ test.describe('recipe editor', () => {
 				tags,
 				steps
 			});
-			await page.goto(`/recipes/${recipe.slug}/edit`);
-			const add = page.getByRole('button', { name: 'Gruppe hinzufügen' });
+			await visit(page, `/recipes/${recipe.slug}/edit`, page.locator('#editor-title'));
+			const add = page.getByRole('button', { name: 'Gruppe hinzufügen', exact: true });
 			await expect(add).toBeDisabled();
 			const bubble = page.locator('#ingredient-group-add-error');
 			await expect(bubble).toHaveAttribute('data-severity', 'info');
@@ -513,7 +517,7 @@ test.describe('recipe editor', () => {
 			await expect(add).toHaveAccessibleDescription(/Höchstens 20 Gruppen/);
 
 			await test.step('a full list of steps keeps its add button, disabled, and says why', async () => {
-				const add = page.getByRole('button', { name: 'Schritt hinzufügen' });
+				const add = page.getByRole('button', { name: 'Schritt hinzufügen', exact: true });
 				await expect(add).toBeDisabled();
 				const bubble = page.locator('#step-add-error');
 				await expect(bubble).toHaveAttribute('data-severity', 'info');
@@ -586,13 +590,15 @@ test.describe('recipe editor', () => {
 				.getByRole('button')
 				.filter({ visible: true });
 			await expect(controls.first()).toBeVisible();
-			await expect(async () => {
+			// Names the controls the count lies on.
+			const covered = async () => {
 				const p = await rect(pill);
-				for (const control of await controls.all()) {
-					const label = (await control.getAttribute('aria-label')) ?? undefined;
-					expect(overlap(p, await rect(control)), label).toBe(false);
-				}
-			}).toPass();
+				const names: (string | null)[] = [];
+				for (const control of await controls.all())
+					if (overlap(p, await rect(control))) names.push(await control.getAttribute('aria-label'));
+				return names;
+			};
+			await expect.poll(covered).toEqual([]);
 		}
 	);
 
@@ -619,10 +625,10 @@ test.describe('recipe editor', () => {
 					}
 				]
 			});
-			await page.goto(`/recipes/${recipe.slug}/edit`);
+			await visit(page, `/recipes/${recipe.slug}/edit`, page.locator('#editor-title'));
 			const marked = page.locator('[data-ref-word="Saft"]');
 			await expect(marked).toHaveClass('ref-confirmed');
-			await page.getByRole('button', { name: 'Zutat entfernen' }).first().click();
+			await page.getByRole('button', { name: 'Zutat entfernen', exact: true }).first().click();
 			await expect(marked).toHaveClass('ref-broken');
 			// Before a save shows the step's own bubble, the links line says it.
 			await expect(page.locator('[id^="step-broken-"]')).toContainText('Saft: Zutat fehlt');
@@ -633,7 +639,7 @@ test.describe('recipe editor', () => {
 			await expect(bubble).toContainText('Entferne die Verknüpfung oder verknüpfe das Wort neu.');
 			// Said once: the links line lists the link but does not repeat the warning.
 			await expect(page.locator('[id^="step-broken-"]')).toHaveCount(0);
-			await expect(page.getByText('Zutat fehlt')).toHaveCount(0);
+			await expect(page.locator('body')).not.toContainText('Zutat fehlt');
 			await bubble.getByRole('button', { name: 'Verknüpfung entfernen' }).click();
 			await expect(bubble).toHaveCount(0);
 			await expect(page.getByRole('textbox', { name: 'Schritt 1', exact: true })).toBeFocused();
@@ -662,7 +668,7 @@ test.describe('recipe editor', () => {
 		{ tag: '@desktop-only' },
 		async ({ page }) => {
 			const recipe = await createRecipe(page, twoRows('Leise'));
-			await page.goto(`/recipes/${recipe.slug}/edit`);
+			await visit(page, `/recipes/${recipe.slug}/edit`, page.locator('#editor-title'));
 			const name = page.getByRole('textbox', { name: 'Zutat', exact: true }).first();
 			const line = boxOf(name).locator('[data-limit-line]');
 			const pill = pillOf(name);
@@ -685,6 +691,7 @@ test.describe('recipe editor', () => {
 
 			const nextRow = page.getByRole('textbox', { name: 'Zutat', exact: true }).nth(1);
 			const below = async () => (await rect(nextRow)).y - (await rect(name)).y;
+			await page.evaluate(() => document.fonts.ready);
 			const restingAt = await below();
 			await name.focus();
 			await expect.poll(() => opacity(line)).toBeGreaterThan(0);
@@ -714,14 +721,16 @@ test.describe('recipe editor', () => {
 
 	/** Room above and below a bubble alike, once it has come in. */
 	const evenly = (bubble: Locator, above: Locator, next: Locator) =>
-		expect(async () => {
-			const g = await gaps(bubble, above, next);
-			expect(Math.abs(g.above - g.below), JSON.stringify(g)).toBeLessThanOrEqual(2);
-		}).toPass();
+		expect
+			.poll(async () => {
+				const g = await gaps(bubble, above, next);
+				return Math.abs(g.above - g.below);
+			})
+			.toBeLessThanOrEqual(2);
 
 	test('a bubble keeps as much room below as above', async ({ page, isMobile }) => {
 		const recipe = await createRecipe(page, twoRows('Abstand'));
-		await page.goto(`/recipes/${recipe.slug}/edit`);
+		await visit(page, `/recipes/${recipe.slug}/edit`, page.locator('#editor-title'));
 		const names = page.getByRole('textbox', { name: 'Zutat', exact: true });
 		const amount = page.getByRole('textbox', { name: 'Menge', exact: true }).first();
 		const fieldOf = (l: Locator) => l.locator('xpath=ancestor::fieldset[1]');
@@ -774,10 +783,9 @@ test.describe('recipe editor', () => {
 	const roomAbove = async (bubble: Locator, above: Locator) =>
 		(await rect(bubble)).y - ((await rect(above)).y + (await rect(above)).height);
 	const evenStep = (bubble: Locator, above: Locator) =>
-		expect(async () => {
-			const g = { above: await roomAbove(bubble, above), below: await roomBelow(bubble) };
-			expect(Math.abs(g.above - g.below), JSON.stringify(g)).toBeLessThanOrEqual(2);
-		}).toPass();
+		expect
+			.poll(async () => Math.abs((await roomAbove(bubble, above)) - (await roomBelow(bubble))))
+			.toBeLessThanOrEqual(2);
 
 	test(
 		'a step’s bubble keeps as much room below as above in every state',
@@ -804,7 +812,7 @@ test.describe('recipe editor', () => {
 					{ text: 'Abkühlen lassen.', references: [], times: [] }
 				]
 			});
-			await page.goto(`/recipes/${recipe.slug}/edit`);
+			await visit(page, `/recipes/${recipe.slug}/edit`, page.locator('#editor-title'));
 			const title = page.getByRole('textbox', { name: 'Titel', exact: true });
 
 			// Over its limit, left, without links: the next step follows the bubble.
@@ -818,7 +826,7 @@ test.describe('recipe editor', () => {
 			await evenStep(firstBubble, boxOf(first));
 
 			// A link to a deleted ingredient: the links line's own bubble under its list.
-			await page.getByRole('button', { name: 'Zutat entfernen' }).first().click();
+			await page.getByRole('button', { name: 'Zutat entfernen', exact: true }).first().click();
 			const broken = page.locator('[id^="step-broken-"]');
 			await expect(broken).toBeVisible();
 			await evenStep(broken, broken.locator('xpath=../preceding-sibling::ul[1]'));
@@ -842,16 +850,19 @@ test.describe('recipe editor', () => {
 		const id = (await name.getAttribute('id'))!.replace('ingredient-group-name-', '');
 		const shown = page.locator(`#ingredient-group-error-${id}`);
 		await expect(shown).toBeVisible();
-		await expect(async () => {
+		const placed = async () => {
 			const bubble = await rect(shown);
 			const tab = await rect(boxOf(name));
 			const row = await rect(page.getByRole('textbox', { name: 'Zutat', exact: true }).first());
-			// Clear of the card's border, as far in as the rows' content goes…
-			expect(bubble.x).toBeGreaterThan(tab.x + 4);
-			expect(bubble.x).toBeLessThanOrEqual(row.x);
-			// …and never past the tab.
-			expect(bubble.x + bubble.width).toBeLessThanOrEqual(tab.x + tab.width + 0.5);
-		}).toPass();
+			return {
+				// Clear of the card's border, as far in as the rows' content goes…
+				clearOfBorder: bubble.x > tab.x + 4,
+				withRows: bubble.x <= row.x,
+				// …and never past the tab.
+				withinTab: bubble.x + bubble.width <= tab.x + tab.width + 0.5
+			};
+		};
+		await expect.poll(placed).toEqual({ clearOfBorder: true, withRows: true, withinTab: true });
 	});
 
 	test(
@@ -887,7 +898,7 @@ test.describe('recipe editor', () => {
 			);
 			for (const width of [320, 1280]) {
 				await page.setViewportSize({ width, height: 900 });
-				await page.goto(`/recipes/${recipe.slug}/edit`);
+				await visit(page, `/recipes/${recipe.slug}/edit`, page.locator('#editor-title'));
 				await save(page);
 				const bubble = page.locator('[id^="ingredient-group-error-"]');
 				await expect(bubble).toBeVisible();
@@ -919,7 +930,7 @@ test.describe('recipe editor', () => {
 		// One line at 1280, two lines on the phone.
 		if (!isMobile) await page.setViewportSize({ width: 1280, height: 900 });
 		const recipe = await createRecipe(page, twoRows('Breite'));
-		await page.goto(`/recipes/${recipe.slug}/edit`);
+		await visit(page, `/recipes/${recipe.slug}/edit`, page.locator('#editor-title'));
 		const name = page.getByRole('textbox', { name: 'Zutat', exact: true }).first();
 		await name.fill('Mehl '.repeat(26));
 		const amount = page.getByRole('textbox', { name: 'Menge', exact: true }).first();
@@ -929,7 +940,8 @@ test.describe('recipe editor', () => {
 		for (const which of ['name', 'quantity']) {
 			const shown = page.locator(`#ingredient-${which}-error-${id}`);
 			await expect(shown).toBeVisible();
-			await expect(async () => {
+			// How far the bubble's two edges are from the fields'.
+			const off = async () => {
 				const field = await rect(boxOf(name));
 				// The fields end with the note on one line; on two lines with the row,
 				// where the note field on line 3 and the × column end.
@@ -939,11 +951,12 @@ test.describe('recipe editor', () => {
 						: boxOf(page.locator(`#ingredient-note-${id}`))
 				);
 				const bubble = await rect(shown);
-				expect(Math.abs(bubble.x - field.x), which).toBeLessThanOrEqual(1);
-				expect(Math.abs(bubble.x + bubble.width - (end.x + end.width)), which).toBeLessThanOrEqual(
-					1
+				return Math.max(
+					Math.abs(bubble.x - field.x),
+					Math.abs(bubble.x + bubble.width - (end.x + end.width))
 				);
-			}).toPass();
+			};
+			await expect.poll(off, { message: which }).toBeLessThanOrEqual(1);
 		}
 	});
 
@@ -952,7 +965,7 @@ test.describe('recipe editor', () => {
 		{ tag: '@mobile-only' },
 		async ({ page }) => {
 			const recipe = await createRecipe(page, twoRows('Sprung'));
-			await page.goto(`/recipes/${recipe.slug}/edit`);
+			await visit(page, `/recipes/${recipe.slug}/edit`, page.locator('#editor-title'));
 			const step = page.getByRole('textbox', { name: 'Schritt 1', exact: true });
 			await step.focus();
 			await page.keyboard.insertText('Gut rühren, dann ruhen lassen. '.repeat(70));
@@ -976,12 +989,12 @@ test.describe('recipe editor', () => {
 				`#${(await step.getAttribute('id'))!.replace('step-', 'step-error-')}`
 			);
 			const bar = page.locator('[data-problem-bar]');
-			await expect(async () => {
+			const between = async () => {
 				const top = await rect(page.locator('[data-editor-bar]'));
 				const b = await rect(bubble);
-				expect(b.y).toBeGreaterThanOrEqual(top.y + top.height);
-				expect(b.y + b.height).toBeLessThanOrEqual((await rect(bar)).y);
-			}).toPass();
+				return b.y >= top.y + top.height && b.y + b.height <= (await rect(bar)).y;
+			};
+			await expect.poll(between).toBe(true);
 		}
 	);
 });
@@ -992,11 +1005,10 @@ test.describe('diary, settings and sign-in', () => {
 	test('a diary entry over its limit shows the count and the bubble and cannot be sent', async ({
 		page
 	}) => {
-		await signIn(page);
 		const recipe = await createRecipe(page, { ...loadFixture(1), title: `Diary ${uniqueToken()}` });
 		await page.goto(`/recipes/${recipe.slug}`);
 		await page.getByRole('tab', { name: /^Comments/ }).click();
-		const field = page.getByPlaceholder('What did you notice?');
+		const field = page.getByPlaceholder('What did you notice?', { exact: true });
 		await field.fill('a'.repeat(2012));
 
 		const pill = fieldBox(field).locator('[data-limit-pill]');
@@ -1007,48 +1019,54 @@ test.describe('diary, settings and sign-in', () => {
 		await expect(page.locator('[data-field-bubble]')).toContainText('12 characters too long');
 		await expect(page.locator('[data-field-bubble]')).toContainText('Shorten the marked part');
 		await expect(fieldBox(field).locator('mark.limit-excess')).toHaveText('a'.repeat(12));
-		await expect(page.getByRole('button', { name: 'Send' })).toBeDisabled();
+		await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
 
 		// The count stops short of Send, round on a phone or with its word.
-		await expect(async () => {
+		const room = async () => {
 			const p = await rect(pill);
-			const send = await rect(page.getByRole('button', { name: 'Send' }));
-			expect(p.x + p.width).toBeLessThanOrEqual(send.x);
-		}).toPass();
+			return (
+				(await rect(page.getByRole('button', { name: 'Send', exact: true }))).x - (p.x + p.width)
+			);
+		};
+		await expect.poll(room).toBeGreaterThanOrEqual(0);
 	});
 
-	test(
-		'a taken username lands on the username field',
-		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			await signIn(page);
-			await page.goto('/settings/users');
-			const dialog = await openDialog(page, page.getByRole('button', { name: 'Add account' }));
-			const username = dialog.getByLabel('Username');
-			await username.fill('admin');
-			await dialog.getByRole('button', { name: 'Add', exact: true }).click();
-			const bubble = dialog.locator('#new-user-name-error');
-			await expect(bubble).toContainText('That username is taken');
-			await expect(bubble).toContainText('Choose another, for example with a last name.');
-			await expect(username).toHaveAttribute('aria-invalid', 'true');
-			await username.fill('admin2');
-			await expect(bubble).toHaveCount(0);
-		}
-	);
+	test.describe('an admin', () => {
+		test.use({ account: 'admin' });
+
+		test(
+			'a taken username lands on the username field',
+			{ tag: '@desktop-only' },
+			async ({ page, me }) => {
+				await page.goto('/settings/users');
+				const dialog = await openDialog(
+					page,
+					page.getByRole('button', { name: 'Add account', exact: true })
+				);
+				const username = dialog.getByLabel('Username');
+				await username.fill(me.username);
+				await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+				const bubble = dialog.locator('#new-user-name-error');
+				await expect(bubble).toContainText('That username is taken');
+				await expect(bubble).toContainText('Choose another, for example with a last name.');
+				await expect(username).toHaveAttribute('aria-invalid', 'true');
+				await username.fill(`${me.username}2`);
+				await expect(bubble).toHaveCount(0);
+			}
+		);
+	});
 
 	test(
 		'a new password over its limit says by how much',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
+		async ({ page, owner }) => {
 			const username = `pwlong${uniqueToken()}`;
-			await signIn(page);
-			await createUser(page, { username, role: 'user', locale: 'de' });
-			await page.context().clearCookies();
-			await signIn(page, username);
+			await createUser(owner, { username, locale: 'de' });
+			await signInAs(page, username);
 			await page.goto('/settings');
 			const dialog = await openDialog(
 				page,
-				page.getByRole('button', { name: 'Passwort ändern' }),
+				page.getByRole('button', { name: 'Passwort ändern', exact: true }),
 				'Passwort ändern'
 			);
 			await dialog.getByLabel('Neues Passwort', { exact: true }).fill('x'.repeat(130));
@@ -1058,159 +1076,175 @@ test.describe('diary, settings and sign-in', () => {
 		}
 	);
 
-	test(
-		'a token name over its limit shows the count and the bubble',
-		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			await signIn(page);
-			await page.goto('/settings/api');
-			const dialog = await openDialog(page, page.getByRole('button', { name: 'Create token' }));
-			const name = dialog.getByLabel('Name');
-			await name.fill('t'.repeat(70));
-			await expect(fieldBox(name).locator('[data-limit-pill]')).toHaveText('−6');
-			await expect(dialog.locator('#new-token-name-error')).toContainText('6 characters too long');
-		}
-	);
+	test.describe('an admin', () => {
+		test.use({ account: 'admin' });
 
-	test(
-		'a refused from address lands under From, not in the test box',
-		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			await page.route('**/api/v1/settings/mail', (route) =>
-				route.request().method() === 'GET'
-					? route.fulfill({
-							json: {
-								source: 'settings',
-								host: 'mail.example.org',
-								port: 587,
-								security: 'starttls',
-								username: 'rezepte',
-								passwordSet: true,
-								from: 'rezepte@example.org',
-								fromName: '',
-								publicUrlMissing: false
-							}
-						})
-					: route.fulfill({
-							status: 422,
-							contentType: 'application/problem+json',
-							json: {
-								title: 'Unprocessable Entity',
-								status: 422,
-								detail: 'validation failed',
-								errors: [
-									{
-										location: 'body.from',
-										code: 'not_email'
-									}
-								] satisfies Refusal[]
-							}
-						})
-			);
-			await signIn(page);
-			await page.goto('/settings/mail');
-			await page
-				.getByRole('region', { name: 'Email' })
-				.getByRole('button', { name: 'Edit' })
-				.click();
-			const dialog = page.getByRole('dialog', { name: 'Set up mail' });
-			await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-			await expect(dialog.locator('#mail-from-error')).toContainText(
-				'Enter just the address, like rezepte@example.org, with no name, quotes or brackets.'
-			);
-			await expect(dialog.getByLabel('From address')).toHaveAttribute('aria-invalid', 'true');
-			await expect(dialog.locator('[data-problem-bar]')).toContainText('1 thing to fix');
-		}
-	);
-
-	test('the jump bar in a dialog never scrolls the page under it', async ({ page }) => {
-		await page.route('**/api/v1/settings/mail', (route) =>
-			route.fulfill({
-				json: {
-					source: 'settings',
-					host: 'mail.example.org',
-					port: 587,
-					security: 'starttls',
-					username: 'rezepte',
-					passwordSet: true,
-					from: 'rezepte@example.org',
-					fromName: '',
-					publicUrlMissing: false
-				}
-			})
-		);
-		await signIn(page);
-		const scrollY = () => page.evaluate(() => window.scrollY);
-		// Tall enough that the dialog's own body does not scroll: the case
-		// where the nearest scroller would otherwise be the page.
-		const scrolled = async () => {
-			// The web fonts first: a face landing after the scroll reflows the
-			// card, and Chromium's scroll anchoring moves the page 29px.
-			await page.evaluate(() => document.fonts.ready);
-			// Room to scroll whatever the page's length at this width.
-			await page.evaluate(() => {
-				document.body.style.paddingBottom = '1500px';
-				window.scrollTo(0, 150);
-			});
-			await expect.poll(scrollY).toBeGreaterThan(0);
-			return scrollY();
-		};
-		// The scroll lock may hold the page in place its own way while open;
-		// the jumps leave that alone, and closing gives back where it stood.
-		const next = async (dialog: Locator, y: number) => {
-			await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-			const bar = dialog.locator('[data-problem-bar]');
-			await expect(bar).toBeVisible();
-			// A jump has landed: a field of the dialog has the focus and its
-			// reveal has rested.
-			const landed = async () => {
-				await expect(dialog.locator('input:focus, textarea:focus')).toHaveCount(1);
-				await expect(page.locator('[data-revealing]')).toHaveCount(0);
-				await frames(page);
-			};
-			// The save keeps the focus on Save and marks the fields.
-			await expect(dialog.locator('[aria-invalid="true"]').first()).toBeVisible();
-			await frames(page);
-			const open = await scrollY();
-			for (let i = 0; i < 2; i++) {
-				await bar.getByRole('button').click();
-				await landed();
-				expect(await scrollY()).toBe(open);
+		test(
+			'a token name over its limit shows the count and the bubble',
+			{ tag: '@desktop-only' },
+			async ({ page }) => {
+				await page.goto('/settings/api');
+				const dialog = await openDialog(
+					page,
+					page.getByRole('button', { name: 'Create token', exact: true })
+				);
+				const name = dialog.getByLabel('Name');
+				await name.fill('t'.repeat(70));
+				await expect(fieldBox(name).locator('[data-limit-pill]')).toHaveText('−6');
+				await expect(dialog.locator('#new-token-name-error')).toContainText(
+					'6 characters too long'
+				);
 			}
-			await dialog.getByRole('button', { name: 'Cancel' }).click();
-			await expect(dialog).toBeHidden();
-			await expect.poll(scrollY).toBe(y);
-		};
+		);
+	});
 
-		await page.goto('/settings');
-		await expect(page.getByRole('button', { name: 'Change password' }).first()).toBeVisible();
-		const y = await scrolled();
-		await page.getByRole('button', { name: 'Change password' }).first().dispatchEvent('click');
-		const password = page.getByRole('dialog', { name: 'Change password' });
-		await expect(password).toBeVisible();
-		await next(password, y);
+	test.describe('the mail settings', () => {
+		test.use({ account: 'owner' });
 
-		await page.goto('/settings/mail');
-		const edit = page.getByRole('region', { name: 'Email' }).getByRole('button', { name: 'Edit' });
-		await expect(edit).toBeVisible();
-		const y2 = await scrolled();
-		await edit.dispatchEvent('click');
-		const mail = page.getByRole('dialog', { name: 'Set up mail' });
-		await expect(mail).toBeVisible();
-		await mail.getByLabel('Server', { exact: true }).fill('');
-		await mail.getByLabel('From address').fill('');
-		await next(mail, y2);
+		test(
+			'a refused from address lands under From, not in the test box',
+			{ tag: '@desktop-only' },
+			async ({ page }) => {
+				await page.route('**/api/v1/settings/mail', (route) =>
+					route.request().method() === 'GET'
+						? route.fulfill({
+								json: {
+									source: 'settings',
+									host: 'mail.example.org',
+									port: 587,
+									security: 'starttls',
+									username: 'rezepte',
+									passwordSet: true,
+									from: 'rezepte@example.org',
+									fromName: '',
+									publicUrlMissing: false
+								}
+							})
+						: route.fulfill({
+								status: 422,
+								contentType: 'application/problem+json',
+								json: {
+									title: 'Unprocessable Entity',
+									status: 422,
+									detail: 'validation failed',
+									errors: [
+										{
+											location: 'body.from',
+											code: 'not_email'
+										}
+									] satisfies Refusal[]
+								}
+							})
+				);
+				await page.goto('/settings/mail');
+				await page
+					.getByRole('region', { name: 'Email', exact: true })
+					.getByRole('button', { name: 'Edit' })
+					.click();
+				const dialog = page.getByRole('dialog', { name: 'Set up mail' });
+				await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+				await expect(dialog.locator('#mail-from-error')).toContainText(
+					'Enter just the address, like rezepte@example.org, with no name, quotes or brackets.'
+				);
+				await expect(dialog.getByLabel('From address')).toHaveAttribute('aria-invalid', 'true');
+				await expect(dialog.locator('[data-problem-bar]')).toContainText('1 thing to fix');
+			}
+		);
+
+		test('the jump bar in a dialog never scrolls the page under it', async ({ page }) => {
+			await page.route('**/api/v1/settings/mail', (route) =>
+				route.fulfill({
+					json: {
+						source: 'settings',
+						host: 'mail.example.org',
+						port: 587,
+						security: 'starttls',
+						username: 'rezepte',
+						passwordSet: true,
+						from: 'rezepte@example.org',
+						fromName: '',
+						publicUrlMissing: false
+					}
+				})
+			);
+			const scrollY = () => page.evaluate(() => window.scrollY);
+			// Tall enough that the dialog's own body does not scroll: the case
+			// where the nearest scroller would otherwise be the page.
+			const scrolled = async () => {
+				// The web fonts first: a face landing after the scroll reflows the
+				// card, and Chromium's scroll anchoring moves the page 29px.
+				await page.evaluate(() => document.fonts.ready);
+				// Room to scroll whatever the page's length at this width.
+				await page.evaluate(() => {
+					document.body.style.paddingBottom = '1500px';
+					window.scrollTo(0, 150);
+				});
+				await expect.poll(scrollY).toBeGreaterThan(0);
+				return scrollY();
+			};
+			// The scroll lock may hold the page in place its own way while open;
+			// the jumps leave that alone, and closing gives back where it stood.
+			const next = async (dialog: Locator, y: number) => {
+				await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+				const bar = dialog.locator('[data-problem-bar]');
+				await expect(bar).toBeVisible();
+				// A jump has landed: a field of the dialog has the focus and its
+				// reveal has rested.
+				const landed = async () => {
+					await expect(dialog.locator('input:focus, textarea:focus')).toHaveCount(1);
+					await expect(page.locator('[data-revealing]')).toHaveCount(0);
+					await frames(page);
+				};
+				// The save keeps the focus on Save and marks the fields.
+				await expect(dialog.locator('[aria-invalid="true"]').first()).toBeVisible();
+				await frames(page);
+				const open = await scrollY();
+				for (let i = 0; i < 2; i++) {
+					await bar.getByRole('button').click();
+					await landed();
+					expect(await scrollY()).toBe(open);
+				}
+				await dialog.getByRole('button', { name: 'Cancel' }).click();
+				await expect(dialog).toBeHidden();
+				await expect.poll(scrollY).toBe(y);
+			};
+
+			await visit(
+				page,
+				'/settings',
+				page.getByRole('button', { name: 'Change password', exact: true }).first()
+			);
+			const y = await scrolled();
+			await page
+				.getByRole('button', { name: 'Change password', exact: true })
+				.first()
+				.dispatchEvent('click');
+			const password = page.getByRole('dialog', { name: 'Change password' });
+			await expect(password).toBeVisible();
+			await next(password, y);
+
+			await page.goto('/settings/mail');
+			const edit = page
+				.getByRole('region', { name: 'Email', exact: true })
+				.getByRole('button', { name: 'Edit' });
+			await expect(edit).toBeVisible();
+			const y2 = await scrolled();
+			await edit.dispatchEvent('click');
+			const mail = page.getByRole('dialog', { name: 'Set up mail' });
+			await expect(mail).toBeVisible();
+			await mail.getByLabel('Server', { exact: true }).fill('');
+			await mail.getByLabel('From address').fill('');
+			await next(mail, y2);
+		});
 	});
 
 	test(
 		'a display name over its limit keeps the field open on Enter',
 		{ tag: '@desktop-only' },
 		async ({ page }) => {
-			// A person of its own: a slip here would rename the shared `admin`.
-			await signIn(page, await createFreshUser(page));
 			await page.goto('/settings');
-			await page.getByRole('button', { name: 'Change name' }).click();
-			const name = page.getByLabel('Display name');
+			await page.getByRole('button', { name: 'Change name', exact: true }).click();
+			const name = page.getByLabel('Display name', { exact: true });
 			await name.fill('n'.repeat(70));
 			await expect(fieldBox(name).locator('[data-limit-pill]')).toHaveText('−6');
 			let saved = false;
@@ -1233,7 +1267,7 @@ test.describe('diary, settings and sign-in', () => {
 		'a long search is capped quietly at the server’s limit',
 		{ tag: '@desktop-only' },
 		async ({ page }) => {
-			await login(page);
+			await visit(page, '/');
 			// Every query sent, in code points: none may pass the cap.
 			const sent: number[] = [];
 			page.on('request', (r) => {

@@ -1,9 +1,11 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import {
 	createRecipe,
+	expect,
 	frames,
+	holdToasts,
 	loadFixture,
-	signIn,
+	test,
 	tiles,
 	tinyPng,
 	uniqueToken,
@@ -15,7 +17,7 @@ import type { Recipe } from '../src/lib/api/recipes';
 // still moving in. Reduced motion (the config's default) places it at once.
 
 test.beforeEach(async ({ page }) => {
-	await signIn(page);
+	await holdToasts(page);
 });
 
 const stage = (page: Page) => page.getByRole('application');
@@ -67,13 +69,14 @@ async function editorWith(page: Page, count: number) {
 		ids.push((await uploadImage(page, recipe.id, portrait([60 * i, 120, 200]))).id);
 	}
 	await page.goto(`/recipes/${recipe.slug}/edit`);
+	await page.locator('#editor-section-images').waitFor();
 	await expect(tiles(page)).toHaveCount(count);
 	return { recipe, ids };
 }
 
 test('the item sits between View and Make cover', { tag: '@desktop-only' }, async ({ page }) => {
 	await editorWith(page, 1);
-	await page.getByRole('button', { name: 'Photo 1 options' }).click();
+	await page.getByRole('button', { name: 'Photo 1 options', exact: true }).click();
 	await expect(page.getByRole('menuitem')).toHaveText([
 		'View',
 		'Photo focus',
@@ -98,6 +101,7 @@ test('sets a photo’s focus from the editor', { tag: '@desktop-only' }, async (
 	await expect.poll(() => objectY(page, 0)).toBeGreaterThan(50);
 
 	await page.reload();
+	await tiles(page).first().waitFor();
 	await expect(tiles(page)).toHaveCount(1);
 	await expect.poll(() => objectY(page, 0)).toBeGreaterThan(50);
 	const [image] = (await recipeBySlug(page, recipe.slug)).images;
@@ -126,7 +130,9 @@ test('a refused focus keeps the dialog open', { tag: '@desktop-only' }, async ({
 	await openFocus(page, 1);
 	await clickStage(page, 0.85);
 	await saveButton(page).click();
-	await expect(page.getByText('The photo focus could not be saved.')).toBeVisible();
+	await expect(
+		page.getByText('The photo focus could not be saved.', { exact: true })
+	).toBeVisible();
 	await expect(stage(page)).toBeVisible();
 	await expect(position(page)).not.toHaveText(/50% from the top/);
 });
@@ -137,7 +143,7 @@ test('keeps the focus of a photo on a new recipe', { tag: '@desktop-only' }, asy
 	await page.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
 	await page.getByRole('textbox', { name: 'Ingredient', exact: true }).fill('Flour');
 	await page
-		.getByLabel('Choose photos')
+		.getByLabel('Choose photos', { exact: true })
 		.setInputFiles([{ name: 'tall.png', mimeType: 'image/png', buffer: portrait() }]);
 	await expect(tiles(page)).toHaveCount(1);
 	await openFocus(page, 1);
@@ -166,7 +172,7 @@ test(
 			await route.continue();
 		});
 		await page
-			.getByLabel('Choose photos')
+			.getByLabel('Choose photos', { exact: true })
 			.setInputFiles([{ name: 'tall.png', mimeType: 'image/png', buffer: portrait() }]);
 		await expect(tiles(page).locator('img[src^="blob:"]')).toHaveCount(1);
 		await openFocus(page, 1);
@@ -201,7 +207,7 @@ test(
 		);
 
 		await clickStage(page, 0.85);
-		await page.getByRole('button', { name: 'Next photo' }).click();
+		await page.getByRole('button', { name: 'Next photo', exact: true }).click();
 		await expect(strip.getByRole('button', { name: 'Show photo 2' })).toHaveAttribute(
 			'aria-current',
 			'true'
@@ -216,12 +222,12 @@ test(
 		await page.getByRole('dialog').getByRole('button', { name: 'Save 2 photos' }).click();
 		await expect(stage(page)).toBeHidden();
 		await expect.poll(() => [...sent].sort()).toEqual([ids[0], ids[2]].sort());
-		await expect(async () => {
-			const { images } = await recipeBySlug(page, recipe.slug);
-			expect(images[0].focus.y).toBeGreaterThan(0.5);
-			expect(images[1].focus).toEqual({ x: 0.5, y: 0.5 });
-			expect(images[2].focus.y).toBeLessThan(0.5);
-		}).toPass();
+		// Below the middle, untouched, above it.
+		await expect
+			.poll(async () =>
+				(await recipeBySlug(page, recipe.slug)).images.map(({ focus }) => Math.sign(focus.y - 0.5))
+			)
+			.toEqual([1, 0, -1]);
 	}
 );
 
@@ -289,12 +295,16 @@ test('focus stays with its photo after reorder', { tag: '@desktop-only' }, async
 	await saved;
 	await expect(stage(page)).toBeHidden();
 
-	await page.getByRole('button', { name: 'Photo 2 options' }).click();
+	await page.getByRole('button', { name: 'Photo 2 options', exact: true }).click();
+	const moved = page.waitForResponse((r) => r.url().endsWith('/images/order'));
 	await page.getByRole('menuitem', { name: 'Make cover' }).click();
 	await expect.poll(() => objectY(page, 0)).toBeGreaterThan(50);
 	expect(await objectY(page, 1)).toBe(50);
 
+	// The photo moves at once: a reload before the answer would abort the save.
+	expect((await moved).ok()).toBe(true);
 	await page.reload();
+	await tiles(page).first().waitFor();
 	await expect(tiles(page)).toHaveCount(2);
 	await expect.poll(() => objectY(page, 0)).toBeGreaterThan(50);
 	const { images } = await recipeBySlug(page, recipe.slug);
@@ -315,7 +325,7 @@ test(
 		// Opened by keyboard, as the menu's focus return must not take the
 		// focus back behind the dialog. A Bits menu focuses its first item twice
 		// (a tick, then a frame), so the pick waits for both.
-		await page.getByRole('button', { name: 'Photo 1 options' }).focus();
+		await page.getByRole('button', { name: 'Photo 1 options', exact: true }).focus();
 		await page.keyboard.press('Enter');
 		await expect
 			.poll(() => page.evaluate(() => document.activeElement?.getAttribute('role')))
@@ -331,7 +341,7 @@ test(
 		await expect(position(page)).toHaveText('50% from the left, 66% from the top');
 
 		await page.keyboard.press('Tab');
-		await expect(page.getByRole('button', { name: 'Center' })).toBeFocused();
+		await expect(page.getByRole('button', { name: 'Center', exact: true })).toBeFocused();
 		await page.keyboard.press('Enter');
 		await expect(stage(page)).toBeFocused();
 		await expect(position(page)).toHaveText('50% from the left, 50% from the top');
@@ -341,6 +351,45 @@ test(
 		await expect(stage(page)).toBeHidden();
 		await frames(page);
 		expect(sent).toBe(0);
+	}
+);
+
+test(
+	'the press that opens a photo’s menu picks nothing in it',
+	{ tag: '@mobile-only' },
+	async ({ page }) => {
+		// Too short for the menu above or below ⋯: it lands under the pointer.
+		await page.setViewportSize({ width: 320, height: 568 });
+		await editorWith(page, 3);
+		const options = page.getByRole('button', { name: 'Photo 1 options', exact: true });
+		await options.hover();
+		const { x, y, width, height } = (await options.boundingBox())!;
+		await page.mouse.down();
+		const view = page.getByRole('menuitem', { name: 'View' });
+		await expect(view).toBeVisible();
+		await expect
+			.poll(() =>
+				page.evaluate(
+					([x, y]) => document.elementFromPoint(x, y)?.closest('[role="menuitem"]')?.textContent,
+					[x + width / 2, y + height / 2]
+				)
+			)
+			.toContain('Remove');
+		// A hand moves a little between press and release.
+		await page.mouse.move(x + width / 2 + 2, y + height / 2);
+		await page.mouse.up();
+		await frames(page);
+		await expect(view).toBeVisible();
+		await expect(tiles(page)).toHaveCount(3);
+
+		// Pressing, moving to an item and letting go picks it.
+		await page.keyboard.press('Escape');
+		await expect(view).toBeHidden();
+		await options.hover();
+		await page.mouse.down();
+		await page.getByRole('menuitem', { name: 'Photo focus' }).hover();
+		await page.mouse.up();
+		await expect(stage(page)).toBeVisible();
 	}
 );
 

@@ -1,19 +1,19 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import {
 	createRecipe,
 	createUser,
+	expect,
 	frames,
 	historyLength,
 	loadFixture,
-	login,
-	loginFresh,
 	openDialog,
 	personalPlanId,
-	signIn,
-	switchTo,
+	signInAs,
+	test,
 	tinyPng,
 	uniqueToken,
-	uploadImage
+	uploadImage,
+	visit
 } from './helpers';
 import {
 	answerFor,
@@ -92,15 +92,11 @@ test.beforeEach(async ({ page }) => {
 	await page.addInitScript(recordWatchers);
 });
 
-// The AI stub awaits `route.fetch()`; it must not outlive the page.
-test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
-
 /** The meal plan's calendar dialog with the replace confirm over it. */
 async function openStackedConfirm(page: Page) {
-	await loginFresh(page);
 	await page.goto(`/plans/${await personalPlanId(page)}`);
 	const open = async () => {
-		await page.getByRole('main').getByRole('button', { name: 'More actions' }).click();
+		await page.getByRole('main').getByRole('button', { name: 'More actions', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Subscribe in calendar' }).click();
 		const dialog = page.getByRole('dialog', { name: 'Subscribe in calendar' });
 		await expect(dialog).toBeVisible();
@@ -118,8 +114,8 @@ async function openStackedConfirm(page: Page) {
 	return { dialog, confirm };
 }
 
-test('back closes the open sheet and stays on the page', async ({ page, isMobile }) => {
-	await login(page);
+test('back closes the open sheet and stays on the page', async ({ page, isMobile, me }) => {
+	await visit(page, '/');
 	await expect(page).toHaveURL('/');
 	let sheet;
 	if (isMobile) {
@@ -127,9 +123,9 @@ test('back closes the open sheet and stays on the page', async ({ page, isMobile
 			.getByRole('navigation', { name: 'Main' })
 			.getByRole('button', { name: 'You' })
 			.click();
-		sheet = page.getByRole('dialog', { name: 'admin' });
+		sheet = page.getByRole('dialog', { name: me.username });
 	} else {
-		await page.getByRole('button', { name: 'Filters' }).click();
+		await page.getByRole('button', { name: 'Filters', exact: true }).click();
 		sheet = page.getByRole('dialog', { name: 'Filters' });
 	}
 	await expect(sheet).toBeVisible();
@@ -160,9 +156,9 @@ test(
 	'closing a sheet through its own button leaves no watcher',
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
-		await login(page);
+		await visit(page, '/');
 		await expect(page).toHaveURL('/');
-		await page.getByRole('button', { name: 'Filters' }).click();
+		await page.getByRole('button', { name: 'Filters', exact: true }).click();
 		const panel = page.getByRole('dialog', { name: 'Filters' });
 		await expect(panel).toBeVisible();
 		await expect.poll(() => watchers(page)).toBe(1);
@@ -177,12 +173,11 @@ test(
 	'back closes the lightbox and stays on the recipe',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		await login(page);
 		const recipe = await createRecipe(page, { ...loadFixture(1), title: `Back ${uniqueToken()}` });
 		await uploadImage(page, recipe.id, tinyPng([200, 120, 40]));
 		await uploadImage(page, recipe.id, tinyPng([40, 120, 200]));
 		await page.goto(`/recipes/${recipe.slug}`);
-		await page.getByRole('button', { name: 'Open photo 1 of 2' }).click();
+		await page.getByRole('button', { name: 'Open photo 1 of 2', exact: true }).click();
 		const lightbox = page.getByRole('dialog');
 		await expect(lightbox.getByText('1 / 2')).toBeVisible();
 		await expect.poll(() => watchers(page)).toBe(1);
@@ -199,7 +194,6 @@ test(
 	'back closes the ingredient sheet in cooking mode before leaving it',
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
-		await login(page);
 		const recipe = await createRecipe(page, { ...loadFixture(0), title: `Cook ${uniqueToken()}` });
 		await page.goto(`/recipes/${recipe.slug}/cook`);
 		await page.getByRole('button', { name: /^Ingredients · / }).click();
@@ -216,16 +210,14 @@ test(
 
 // It refuses Back rather than having no watcher, or Back would leave the
 // page and the secret with it; each refusal arms a fresh watcher.
-test('the token reveal ignores back', { tag: '@desktop-only' }, async ({ page }) => {
+test('the token reveal ignores back', { tag: '@desktop-only' }, async ({ page, owner }) => {
 	// An admin of their own (only admins issue tokens): the token is never
 	// revoked and dies with them.
 	const issuer = `back${uniqueToken()}`.slice(0, 20);
-	await signIn(page);
-	await createUser(page, { username: issuer, role: 'admin' });
-	await switchTo(page, issuer);
-	await expect(page).toHaveURL('/');
+	await createUser(owner, { username: issuer, role: 'admin' });
+	await signInAs(page, issuer);
 	await page.goto('/settings/api');
-	await page.getByRole('button', { name: 'Create token' }).click();
+	await page.getByRole('button', { name: 'Create token', exact: true }).click();
 	const create = page.getByRole('dialog');
 	await create.getByLabel('Name').fill(`back-${uniqueToken()}`);
 	await create.getByRole('button', { name: 'Create', exact: true }).click();
@@ -239,7 +231,7 @@ test('the token reveal ignores back', { tag: '@desktop-only' }, async ({ page })
 	}
 	await expect(secret).toBeVisible();
 	await expect(page).toHaveURL('/settings/api');
-	await page.getByRole('button', { name: 'I have saved it' }).click();
+	await page.getByRole('button', { name: 'I have saved it', exact: true }).click();
 	await expect(secret).toBeHidden();
 });
 
@@ -258,7 +250,6 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
-		await loginFresh(page);
 		const pie = await createRecipe(page, { ...loadFixture(0), title: `Pie ${uniqueToken()}` });
 		const id = await personalPlanId(page);
 		const made = await page.request.post(`/api/v1/meal-plans/${id}/entries`, {
@@ -287,7 +278,6 @@ test.describe('the refine review', () => {
 		'back steps to the wait, then closes, and keeps the choices',
 		{ tag: '@desktop-only' },
 		async ({ page }) => {
-			await login(page);
 			await stubAi(page, { text: qwen, image: gemma });
 			const recipe = await createRecipeFromFixture(page);
 			const seen = await stubRefine(page, () => answerFor(sse('happy'), recipe));
@@ -321,7 +311,6 @@ test.describe('the refine review', () => {
 	);
 
 	test('back on a reopened review steps to the wait', { tag: '@mobile-only' }, async ({ page }) => {
-		await login(page);
 		await stubAi(page, { text: qwen, image: gemma });
 		const recipe = await createRecipeFromFixture(page);
 		await stubRefine(page, () => answerFor(sse('happy'), recipe));
@@ -351,7 +340,6 @@ test.describe('the refine review', () => {
 		'back with an edit row open closes only the edit',
 		{ tag: '@desktop-only' },
 		async ({ page }) => {
-			await login(page);
 			await stubAi(page, { text: qwen, image: gemma });
 			const recipe = await createRecipeFromFixture(page);
 			await stubRefine(page, () => answerFor(sse('happy'), recipe));

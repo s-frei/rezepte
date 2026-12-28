@@ -1,8 +1,10 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import {
 	createRecipe,
+	expect,
 	expectSpotlight,
-	signIn,
+	expectStepWhole,
+	test,
 	tinyPng,
 	uniqueToken,
 	uploadImage
@@ -12,10 +14,6 @@ import {
 // phone (the mobile project), in the detail page and cook mode; the public
 // link's photo is in public-shares.test.ts, beside the other tests that flip
 // the instance-wide switch.
-
-test.beforeEach(async ({ page }) => {
-	await signIn(page);
-});
 
 const PHRASE = 'vom Brett ins kochende Salzwasser schaben';
 
@@ -99,9 +97,9 @@ test('the detail page opens the linked photo, large too', async ({ page, isMobil
 	}
 
 	await preview.getByRole('button', { name: 'View large' }).click();
-	await expect(page.getByText('3 / 3')).toBeVisible();
+	await expect(page.getByText('3 / 3', { exact: true })).toBeVisible();
 	await page.keyboard.press('Escape');
-	await expect(page.getByText('3 / 3')).toHaveCount(0);
+	await expect(page.getByText('3 / 3', { exact: true })).toHaveCount(0);
 });
 
 test(
@@ -131,7 +129,7 @@ test(
 		await expect(page.getByRole('dialog')).toHaveCount(0);
 		await page.keyboard.up(' ');
 		await expect(page.getByRole('dialog')).toBeVisible();
-		await expect(page.getByText('3 / 3')).toHaveCount(0);
+		await expect(page.getByText('3 / 3', { exact: true })).toHaveCount(0);
 	}
 );
 
@@ -172,6 +170,7 @@ test(
 				const other = (await covered.boundingBox())!;
 				expect(box.y + box.height <= other.y || other.y + other.height <= box.y).toBe(true);
 			}
+			// eslint-disable-next-line e2e/to-pass -- one-way: the panel is laid out once, then stands
 		}).toPass();
 
 		await close.click();
@@ -191,7 +190,7 @@ test(
 
 		await trigger(page).click();
 		await panel.getByRole('button', { name: 'View large' }).click();
-		await expect(page.getByText('3 / 3')).toBeVisible();
+		await expect(page.getByText('3 / 3', { exact: true })).toBeVisible();
 		await page.keyboard.press('Escape');
 
 		// A window narrowed past the rule closes it rather than squeezing the text.
@@ -238,7 +237,7 @@ test(
 		const title = page.getByRole('heading', { name: recipe.title });
 		await expect(trigger(page)).toBeVisible();
 		await expect(title).toBeVisible();
-		await expect(page.locator('[data-whole-step]')).toHaveCount(0);
+		await expectStepWhole(page);
 
 		await trigger(page).click();
 		await expect(page.getByRole('dialog')).toBeVisible();
@@ -254,7 +253,7 @@ test(
 		await expect(page.getByRole('dialog')).toHaveCount(0);
 		// ...but the title steps back only for a step that is long on its own.
 		await expect(title).toBeVisible();
-		await expect(page.locator('[data-whole-step]')).toHaveCount(0);
+		await expectStepWhole(page);
 	}
 );
 
@@ -273,9 +272,9 @@ test(
 		await trigger(page).click();
 		await expect(panel).toBeVisible();
 		// Beside the photo the text is narrow enough to scroll.
-		await page.getByRole('button', { name: 'Whole step' }).click();
+		await page.getByRole('button', { name: 'Whole step', exact: true }).click();
 		await expect(panel).toHaveCount(0);
-		await page.getByRole('button', { name: 'Close the whole step' }).click();
+		await page.getByRole('button', { name: 'Close the whole step', exact: true }).click();
 		await expect(title).toBeVisible();
 	}
 );
@@ -292,7 +291,7 @@ test('cook mode opens it, and the time chip still starts its timer', async ({ pa
 	// Escape closed the preview only, not cook mode.
 	await expect(page).toHaveURL(/\/cook\?step=1/);
 
-	await page.getByRole('button', { name: /Start timer: 15 minutes/ }).click();
+	await page.getByRole('button', { name: /^Start timer: 15 minutes/ }).click();
 	await expect(page.locator('[data-timer-dock], [data-timer-indicator]').first()).toBeVisible();
 });
 
@@ -336,7 +335,7 @@ test(
 		const { recipe } = await recipeWithPhotos(page, 'Spätzleteigportionen vom Brett schaben');
 		await page.setViewportSize({ width: 360, height: 740 });
 		await page.goto(`/recipes/${recipe.slug}/cook?step=1`);
-		await page.getByRole('button', { name: 'Type size' }).click();
+		await page.getByRole('button', { name: 'Type size', exact: true }).click();
 		await page.getByRole('radio', { name: 'Double Pica' }).click();
 		await page.keyboard.press('Escape');
 		await expect(trigger(page)).toBeVisible();
@@ -354,6 +353,7 @@ test(
 				node.closest('p')!.getBoundingClientRect().right
 			]);
 			expect(right).toBeLessThanOrEqual(column + 0.5);
+			// eslint-disable-next-line e2e/to-pass -- one-way: the step wraps once its type size is in
 		}).toPass();
 	}
 );

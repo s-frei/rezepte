@@ -1,40 +1,68 @@
 import { readFile } from 'node:fs/promises';
-import {
-	expect,
-	test,
-	type Download,
-	type Locator,
-	type Page,
-	type TestInfo
-} from '@playwright/test';
+import type { Download, Locator, Page, TestInfo } from '@playwright/test';
 import {
 	addDiaryEntry,
 	createRecipe,
+	DRAW,
+	expect,
+	focusInside,
 	frames,
+	isPhone,
 	loadFixture,
-	login,
+	noShareSheet,
 	openLinkTab,
 	openRecipeMenu,
+	test,
 	tinyPng,
 	uniqueToken,
-	uploadImage,
-	isPhone,
-	noShareSheet,
-	DRAW
+	uploadImage
 } from './helpers';
 import { create, createDough, createTart, line } from './linked-helpers';
 import { MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE } from '../src/lib/recipe/share-image';
-
-// Stubs that await `route.fetch()` must not outlive the page.
-test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
 // The browsers under test may or may not offer a share sheet for files, and
 // a headless one cannot show it. Each test pins the behavior it needs:
 // `noShareSheet` takes the share sheet away, so the phone's primary turns into
 // what the browser can do instead (Copy image, Copy link) and Save is the download.
+
+/**
+ * Hands the page a blank picture in place of the card's drawing, for every test
+ * that is not about the pixels: the app runs its whole path to a PNG, only the
+ * browser paints one pixel instead of the card. A Linux WebKit paints on the CPU, and
+ * a card took it up to ten seconds in which the page answered nothing.
+ */
+async function blankDrawing(page: Page) {
+	await page.addInitScript(() => {
+		const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!;
+		Object.defineProperty(HTMLImageElement.prototype, 'src', {
+			...src,
+			set(value: string) {
+				// The library hands its copy of the card to an <img> as an SVG.
+				const drawing = value.startsWith('data:image/svg+xml');
+				if (drawing) (window as unknown as { drawing: string }).drawing = decodeURIComponent(value);
+				src.set!.call(
+					this,
+					drawing
+						? 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'
+						: value
+				);
+			}
+		});
+	});
+}
+
+/** A recipe of one line and one step: enough for every test not about a long one. */
+const small = {
+	...loadFixture(0),
+	ingredientGroups: [{ name: null, ingredients: [line('Salt', 1)] }],
+	steps: [{ text: 'Stir it.', references: [], times: [] }]
+};
+
 /** Opens the pass-on sheet the way each viewport offers it first. */
 async function openSheet(page: Page, testInfo: TestInfo): Promise<Locator> {
-	await page.getByRole('button', { name: isPhone(testInfo) ? 'Share' : 'Pass on' }).click();
+	await page
+		.getByRole('button', { name: isPhone(testInfo) ? 'Share' : 'Pass on', exact: true })
+		.click();
 	const sheet = page.getByRole('dialog', { name: 'Pass on recipe' });
 	await expect(sheet).toBeVisible();
 	return sheet;
@@ -61,8 +89,7 @@ async function saveCard(page: Page, sheet: Locator): Promise<Download> {
 
 test('passes a recipe on as a card PNG', { tag: '@webkit-phone' }, async ({ page }, testInfo) => {
 	await noShareSheet(page);
-	await login(page);
-	const recipe = await createRecipe(page, { ...loadFixture(0), title: `Card ${uniqueToken()}` });
+	const recipe = await createRecipe(page, { ...small, title: `Card ${uniqueToken()}` });
 	await uploadImage(page, recipe.id, tinyPng([60, 140, 70], 320, 240));
 	await page.goto(`/recipes/${recipe.slug}`);
 
@@ -81,8 +108,8 @@ test(
 	{ tag: '@webkit-phone' },
 	async ({ page }, testInfo) => {
 		await noShareSheet(page);
-		await login(page);
-		const recipe = await createRecipe(page, { ...loadFixture(0), title: `Plain ${uniqueToken()}` });
+		await blankDrawing(page);
+		const recipe = await createRecipe(page, { ...small, title: `Plain ${uniqueToken()}` });
 		await addDiaryEntry(page, recipe.id, 'Only for the members.');
 		const chosen = recipe.servings + 1;
 		// The stepper persists its choice per recipe; the card reads it on opening.
@@ -106,7 +133,7 @@ test(
 	{ tag: '@webkit-phone' },
 	async ({ page }, testInfo) => {
 		await noShareSheet(page);
-		await login(page);
+		await blankDrawing(page);
 		const token = uniqueToken();
 		const dough = await createDough(page, token);
 		const tart = await createTart(page, token, dough);
@@ -133,7 +160,6 @@ test('a card with three linked recipes stays under the canvas limits', async ({
 	page
 }, testInfo) => {
 	await noShareSheet(page);
-	await login(page);
 	const token = uniqueToken();
 	const parts = [];
 	for (const name of ['Dough', 'Sauce', 'Spice']) {
@@ -176,38 +202,57 @@ test('a card with three linked recipes stays under the canvas limits', async ({
 	expect(width * height).toBeLessThanOrEqual(MAX_CANVAS_PIXELS);
 });
 
+/** What a sparse recipe's card leaves out. It is `aria-hidden` (an offscreen drawing), so not by role. */
+const cardParts = (page: Page) => {
+	const card = page.locator('[data-testid="share-card"]');
+	return {
+		card,
+		pills: card.locator('[data-facts]'),
+		sections: card.locator('h2', { hasText: /^\s*(Ingredients|Method)\s*$/ }),
+		servings: card.getByText(/\d\sservings/)
+	};
+};
+
+test(
+	'a full recipe’s card has its sections and servings',
+	{ tag: '@webkit-phone' },
+	async ({ page }, testInfo) => {
+		await noShareSheet(page);
+		await blankDrawing(page);
+		const full = await createRecipe(page, {
+			...small,
+			title: `Full ${uniqueToken()}`
+		});
+		await page.goto(`/recipes/${full.slug}`);
+		await openSheet(page, testInfo);
+		const { sections, servings, pills } = cardParts(page);
+		await expect(sections).toHaveCount(2);
+		await expect(servings).toHaveCount(1);
+		await expect(pills.first()).toContainText(/\d\sservings/);
+	}
+);
+
 // The card leaves out what the page leaves out: no empty sections, no servings.
 test(
 	'a sparse recipe’s card has no empty sections',
 	{ tag: '@webkit-phone' },
 	async ({ page }, testInfo) => {
 		await noShareSheet(page);
-		await login(page);
-		const full = await createRecipe(page, { ...loadFixture(0), title: `Full ${uniqueToken()}` });
+		await blankDrawing(page);
 		const sparse = await createRecipe(page, {
-			...loadFixture(0),
+			...small,
 			title: `Sparse ${uniqueToken()}`,
 			prepMinutes: null,
 			cookMinutes: null,
 			ingredientGroups: [{ name: null, ingredients: [] }],
 			steps: []
 		});
-		const card = page.locator('[data-testid="share-card"]');
-		const pills = card.locator('[data-facts]');
-		// The card is `aria-hidden` (an offscreen drawing), so not by role.
-		const sections = card.locator('h2', { hasText: /^\s*(Ingredients|Method)\s*$/ });
-
-		await page.goto(`/recipes/${full.slug}`);
-		await openPassOn(page, testInfo);
-		await expect(sections).toHaveCount(2);
-		await expect(card.getByText(/\d\sservings/)).toHaveCount(1);
-		await expect(pills.first()).toContainText(/\d\sservings/);
-
 		await page.goto(`/recipes/${sparse.slug}`);
-		const sheet = await openPassOn(page, testInfo);
+		const sheet = await openSheet(page, testInfo);
+		const { card, sections, servings, pills } = cardParts(page);
 		await expect(card.locator('h1')).toHaveText(sparse.title);
 		await expect(sections).toHaveCount(0);
-		await expect(card.getByText(/\d\sservings/)).toHaveCount(0);
+		await expect(servings).toHaveCount(0);
 		// No servings and no times: no row at all, not an empty one keeping its margin.
 		await expect(pills).toHaveCount(0);
 
@@ -237,8 +282,8 @@ test(
 				}
 			});
 		});
-		await login(page);
-		const recipe = await createRecipe(page, { ...loadFixture(0), title: `Abort ${uniqueToken()}` });
+		await blankDrawing(page);
+		const recipe = await createRecipe(page, { ...small, title: `Abort ${uniqueToken()}` });
 		await page.goto(`/recipes/${recipe.slug}`);
 
 		const sheet = await openPassOn(page, testInfo);
@@ -256,7 +301,7 @@ test(
 		await expect(share).toBeEnabled();
 		await frames(page);
 		await expect(sheet).toBeVisible();
-		await expect(page.getByText('Image saved')).toHaveCount(0);
+		await expect(page.getByText('Image saved', { exact: true })).toHaveCount(0);
 		expect(downloaded).toBe(false);
 	}
 );
@@ -271,9 +316,9 @@ test(
 				value: () => Promise.reject(new DOMException('refused', 'NotAllowedError'))
 			});
 		});
-		await login(page);
+		await blankDrawing(page);
 		const recipe = await createRecipe(page, {
-			...loadFixture(0),
+			...small,
 			title: `Refused ${uniqueToken()}`
 		});
 		await page.goto(`/recipes/${recipe.slug}`);
@@ -308,8 +353,8 @@ test(
 				}
 			});
 		});
-		await login(page);
-		const recipe = await createRecipe(page, { ...loadFixture(0), title: `Twice ${uniqueToken()}` });
+		await blankDrawing(page);
+		const recipe = await createRecipe(page, { ...small, title: `Twice ${uniqueToken()}` });
 		await page.goto(`/recipes/${recipe.slug}`);
 
 		const sheet = await openPassOn(page, testInfo);
@@ -335,8 +380,8 @@ test(
 
 test('the menu offers passing on too', { tag: '@webkit-phone' }, async ({ page }) => {
 	await noShareSheet(page);
-	await login(page);
-	const recipe = await createRecipe(page, { ...loadFixture(0), title: `Menu ${uniqueToken()}` });
+	await blankDrawing(page);
+	const recipe = await createRecipe(page, { ...small, title: `Menu ${uniqueToken()}` });
 	await page.goto(`/recipes/${recipe.slug}`);
 	await openRecipeMenu(page);
 	await page.getByRole('menuitem', { name: 'Pass on' }).click();
@@ -348,8 +393,8 @@ test(
 	{ tag: '@webkit-phone' },
 	async ({ page }, testInfo) => {
 		await noShareSheet(page);
-		await login(page);
-		const recipe = await createRecipe(page, { ...loadFixture(0), title: `Gone ${uniqueToken()}` });
+		await blankDrawing(page);
+		const recipe = await createRecipe(page, { ...small, title: `Gone ${uniqueToken()}` });
 		await uploadImage(page, recipe.id, tinyPng([140, 60, 70], 320, 240));
 		await page.route('**/images/**/detail.jpg', (route) => route.fulfill({ status: 404 }));
 		await page.goto(`/recipes/${recipe.slug}`);
@@ -390,13 +435,13 @@ test(
 	{ tag: ['@mobile-only', '@webkit-phone'] },
 	async ({ page }) => {
 		await insecure(page);
-		await login(page);
-		const recipe = await createRecipe(page, { ...loadFixture(0), title: `Http ${uniqueToken()}` });
+		await blankDrawing(page);
+		const recipe = await createRecipe(page, { ...small, title: `Http ${uniqueToken()}` });
 		await page.goto(`/recipes/${recipe.slug}`);
 
 		const sheet = await openLinkTab(page);
 		await sheet.getByRole('button', { name: 'Copy link', exact: true }).click();
-		await expect(page.getByText('Link copied')).toBeVisible();
+		await expect(page.getByText('Link copied', { exact: true })).toBeVisible();
 		await expect
 			.poll(() => page.evaluate(() => (window as unknown as { copied?: string }).copied))
 			.toContain(`/recipes/${recipe.slug}`);
@@ -411,8 +456,8 @@ test(
 	},
 	async ({ page }, testInfo) => {
 		await insecure(page);
-		await login(page);
-		const recipe = await createRecipe(page, { ...loadFixture(0), title: `Hint ${uniqueToken()}` });
+		await blankDrawing(page);
+		const recipe = await createRecipe(page, { ...small, title: `Hint ${uniqueToken()}` });
 		await page.goto(`/recipes/${recipe.slug}`);
 
 		const sheet = await openPassOn(page, testInfo);
@@ -429,8 +474,8 @@ test(
 	async ({ page }) => {
 		await insecure(page);
 		await page.setViewportSize({ width: 360, height: 780 });
-		await login(page);
-		const recipe = await createRecipe(page, { ...loadFixture(0), title: `Mouse ${uniqueToken()}` });
+		await blankDrawing(page);
+		const recipe = await createRecipe(page, { ...small, title: `Mouse ${uniqueToken()}` });
 		await page.goto(`/recipes/${recipe.slug}`);
 
 		// The narrow window gets the phone's sheet.
@@ -446,8 +491,8 @@ test(
 	{ tag: ['@mobile-only', '@webkit-phone'] },
 	async ({ page }) => {
 		await insecure(page, { copyWorks: false });
-		await login(page);
-		const recipe = await createRecipe(page, { ...loadFixture(0), title: `Show ${uniqueToken()}` });
+		await blankDrawing(page);
+		const recipe = await createRecipe(page, { ...small, title: `Show ${uniqueToken()}` });
 		await page.goto(`/recipes/${recipe.slug}`);
 
 		const sheet = await openLinkTab(page);
@@ -472,13 +517,13 @@ test(
 				})
 			});
 		});
-		await login(page);
-		const recipe = await createRecipe(page, { ...loadFixture(0), title: `Copy ${uniqueToken()}` });
+		await blankDrawing(page);
+		const recipe = await createRecipe(page, { ...small, title: `Copy ${uniqueToken()}` });
 		await page.goto(`/recipes/${recipe.slug}`);
 
 		const sheet = await openPassOn(page, testInfo);
 		await sheet.getByRole('button', { name: 'Copy image' }).click();
-		await expect(page.getByText('The image could not be copied.')).toBeVisible();
+		await expect(page.getByText('The image could not be copied.', { exact: true })).toBeVisible();
 	}
 );
 
@@ -489,11 +534,12 @@ test(
 	'the tab switch keeps focus across tabs',
 	{ tag: '@desktop-only' },
 	async ({ page }, testInfo) => {
-		await login(page);
-		const recipe = await createRecipe(page, { ...loadFixture(0), title: `Keys ${uniqueToken()}` });
+		await blankDrawing(page);
+		const recipe = await createRecipe(page, { ...small, title: `Keys ${uniqueToken()}` });
 		await page.goto(`/recipes/${recipe.slug}`);
 
 		const sheet = await openSheet(page, testInfo);
+		await focusInside(sheet);
 		await sheet.getByRole('radio', { name: 'Image', exact: true }).focus();
 		const switcher = await sheet.getByRole('radiogroup').elementHandle();
 		await page.keyboard.press('ArrowRight');
@@ -504,10 +550,11 @@ test(
 	}
 );
 
-test('the sheet remembers the last tab', { tag: '@webkit-phone' }, async ({ page }, testInfo) => {
+// Two page loads, and nothing in it is the browser's own: no WebKit run.
+test('the sheet remembers the last tab', async ({ page }, testInfo) => {
 	await noShareSheet(page);
-	await login(page);
-	const recipe = await createRecipe(page, { ...loadFixture(0), title: `Tab ${uniqueToken()}` });
+	await blankDrawing(page);
+	const recipe = await createRecipe(page, { ...small, title: `Tab ${uniqueToken()}` });
 	await page.goto(`/recipes/${recipe.slug}`);
 
 	let sheet = await openSheet(page, testInfo);
@@ -535,8 +582,8 @@ test(
 			await route.fulfill({ response, json: { ...(await response.json()), publicShares: false } });
 		});
 		await noShareSheet(page);
-		await login(page);
-		const recipe = await createRecipe(page, { ...loadFixture(0), title: `House ${uniqueToken()}` });
+		await blankDrawing(page);
+		const recipe = await createRecipe(page, { ...small, title: `House ${uniqueToken()}` });
 		await page.goto(`/recipes/${recipe.slug}`);
 
 		const sheet = await openLinkTab(page);
@@ -565,9 +612,9 @@ test(
 	},
 	async ({ page }, testInfo) => {
 		await noShareSheet(page);
-		await login(page);
+		await blankDrawing(page);
 		const recipe = await createRecipe(page, {
-			...loadFixture(0),
+			...small,
 			title: `Honest ${uniqueToken()}`
 		});
 		await page.goto(`/recipes/${recipe.slug}`);

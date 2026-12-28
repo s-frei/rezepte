@@ -1,11 +1,12 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import type { Recipe, RecipeInput } from '#lib/api/recipes.js';
 import {
 	createRecipe,
+	expect,
 	expectSpotlight,
-	frames,
-	signIn,
 	selectInStep,
+	stopClock,
+	test,
 	tinyPng,
 	uniqueToken,
 	uploadImage
@@ -15,10 +16,6 @@ import {
 // recipe (desktop, and the mobile project through the sheet), a new one whose
 // photos are only queued, and the cases where the photo is gone or still
 // uploading when the save goes out.
-
-test.beforeEach(async ({ page }) => {
-	await signIn(page);
-});
 
 const SCRAPE = 'Scrape the dough from the board into the boiling water.';
 const REST = 'Rest the dough for 10 minutes.';
@@ -179,7 +176,7 @@ test(
 		await page.goto('/recipes/new');
 		await page.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
 		await page.getByRole('textbox', { name: 'Ingredient', exact: true }).fill('Flour');
-		await page.getByLabel('Choose photos').setInputFiles([
+		await page.getByLabel('Choose photos', { exact: true }).setInputFiles([
 			{ name: 'one.png', mimeType: 'image/png', buffer: tinyPng([200, 120, 40]) },
 			{ name: 'two.png', mimeType: 'image/png', buffer: tinyPng([40, 120, 200]) }
 		]);
@@ -217,7 +214,7 @@ test(
 		await page.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
 		await page.getByRole('textbox', { name: 'Ingredient', exact: true }).fill('Flour');
 		await page
-			.getByLabel('Choose photos')
+			.getByLabel('Choose photos', { exact: true })
 			.setInputFiles([{ name: 'one.png', mimeType: 'image/png', buffer: tinyPng() }]);
 		await step(page, 1).click();
 		await page.keyboard.type(SCRAPE);
@@ -229,7 +226,10 @@ test(
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 
 		await expect(
-			page.getByText('Saved, but the photo links in the steps could not be set.', { exact: false })
+			page.getByText(
+				'Saved, but the photo links in the steps could not be set. Link them again in the editor.',
+				{ exact: true }
+			)
 		).toBeVisible();
 		const recipe = await stored(page, ((await (await created).json()) as Recipe).id);
 		// Its editor, where the author links again and saves.
@@ -254,7 +254,7 @@ test(
 			.fill(`Upload failed ${uniqueToken()}`);
 		await page.getByRole('textbox', { name: 'Ingredient', exact: true }).fill('Flour');
 		await page
-			.getByLabel('Choose photos')
+			.getByLabel('Choose photos', { exact: true })
 			.setInputFiles([{ name: 'one.png', mimeType: 'image/png', buffer: tinyPng() }]);
 		await step(page, 1).click();
 		await page.keyboard.type(SCRAPE);
@@ -262,7 +262,10 @@ test(
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 
 		await expect(
-			page.getByText('Saved, but the photo links in the steps could not be set.', { exact: false })
+			page.getByText(
+				'Saved, but the photo links in the steps could not be set. Link them again in the editor.',
+				{ exact: true }
+			)
 		).toBeVisible();
 		await expect(page).toHaveURL(/\/recipes\/[^/]+\/edit$/);
 	}
@@ -279,12 +282,14 @@ test(
 				? route.fulfill({ status: 500, json: { title: 'Internal Server Error', status: 500 } })
 				: route.continue()
 		);
-		await page.getByRole('button', { name: 'Photo 3 options' }).click();
+		await page.getByRole('button', { name: 'Photo 3 options', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Remove' }).click();
 		await save(page);
 
 		await expect(
-			page.getByText('its link in the steps was removed', { exact: false })
+			page.getByText(
+				/^The photo could not be deleted, so it stays, but its link in the steps was removed\./
+			)
 		).toBeVisible();
 		const after = await stored(page, recipe.id);
 		expect(after.images.map((image) => image.id)).toEqual(ids);
@@ -301,11 +306,11 @@ test(
 		await linkPhoto(page, 1, 'Scrape', 'caret', 3, 3);
 
 		// Paused from the removal to its Undo: the 7 s toast waits for a slow run.
-		await page.clock.pauseAt(Date.now() + 1000);
-		await page.getByRole('button', { name: 'Photo 3 options' }).click();
+		await stopClock(page);
+		await page.getByRole('button', { name: 'Photo 3 options', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Remove' }).click();
 		await expect(step(page, 1).locator('.photo-link')).toHaveCount(0);
-		await page.getByRole('button', { name: 'Undo' }).click();
+		await page.getByRole('button', { name: 'Undo', exact: true }).click();
 		await expect(step(page, 1).locator('.photo-link')).toHaveCount(1);
 		// The save's way to the recipe is a client navigation, which a paused clock stalls.
 		await page.clock.resume();
@@ -316,7 +321,7 @@ test(
 
 		await page.goto(`/recipes/${recipe.slug}/edit`);
 		await expect(step(page, 1).locator('.photo-link')).toHaveCount(1);
-		await page.getByRole('button', { name: 'Photo 3 options' }).click();
+		await page.getByRole('button', { name: 'Photo 3 options', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Remove' }).click();
 		await expect(step(page, 1).locator('.photo-link')).toHaveCount(0);
 		const put = page.waitForResponse(
@@ -337,7 +342,7 @@ test(
 		await page.clock.install();
 		const { recipe, ids } = await editRecipeWithPhotos(page);
 		// Paused: the removal's 7 s toast outlasts the failed save however slow the run.
-		await page.clock.pauseAt(Date.now() + 1000);
+		await stopClock(page);
 		await page.route(`**/api/v1/recipes/${recipe.id}`, (route) =>
 			route.request().method() === 'PUT'
 				? route.fulfill({ status: 500, json: { title: 'Internal Server Error', status: 500 } })
@@ -347,16 +352,16 @@ test(
 		page.on('request', (request) => {
 			if (request.method() === 'DELETE') deletes++;
 		});
-		await page.getByRole('button', { name: 'Photo 3 options' }).click();
+		await page.getByRole('button', { name: 'Photo 3 options', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Remove' }).click();
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
-		await expect(page.getByText('could not be saved', { exact: false }).first()).toBeVisible();
+		await expect(page.getByText(/^The recipe could not be saved\./).first()).toBeVisible();
 		await expect(page).toHaveURL(`/recipes/${recipe.slug}/edit`);
 
 		// The error stacks over the removal's toast; a hover spreads the stack.
 		await page.locator('[data-sonner-toast]').first().hover();
-		await page.getByRole('button', { name: 'Undo' }).click();
-		await expect(page.getByRole('button', { name: 'Photo 3 options' })).toBeVisible();
+		await page.getByRole('button', { name: 'Undo', exact: true }).click();
+		await expect(page.getByRole('button', { name: 'Photo 3 options', exact: true })).toBeVisible();
 		// Frames wait on the paused clock: running it renders them.
 		await page.clock.runFor(100);
 		expect(deletes).toBe(0);
@@ -387,7 +392,6 @@ async function saveWhileHeld(page: Page, reached: Promise<void>, puts: () => num
 	await reached;
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(page.getByRole('button', { name: 'Saving…', exact: true })).toBeVisible();
-	await frames(page);
 	expect(puts()).toBe(0);
 }
 
@@ -402,17 +406,21 @@ test(
 			if (request.method() === 'PUT' && request.url().endsWith(recipe.id)) puts++;
 		});
 		await page
-			.getByLabel('Choose photos')
+			.getByLabel('Choose photos', { exact: true })
 			.setInputFiles([{ name: 'late.png', mimeType: 'image/png', buffer: tinyPng([10, 200, 90]) }]);
 		await linkPhoto(page, 1, 'Scrape', 'caret', 3, 3);
 		await saveWhileHeld(page, upload.reached, () => puts);
 		upload.release();
 
 		await expect(
-			page.getByText('The linked photo could not be uploaded. Retry it under Photos or remove it.')
+			page.getByText(
+				'The linked photo could not be uploaded. Retry it under Photos or remove it.',
+				{ exact: true }
+			)
 		).toBeVisible();
+		// "Save" is back: the save has ended, and it sent nothing.
+		await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
 		await expect(page).toHaveURL(`/recipes/${recipe.slug}/edit`);
-		await frames(page);
 		expect(puts).toBe(0);
 	}
 );
@@ -428,7 +436,7 @@ test(
 			if (request.method() === 'PUT' && request.url().endsWith(recipe.id)) puts++;
 		});
 		await page
-			.getByLabel('Choose photos')
+			.getByLabel('Choose photos', { exact: true })
 			.setInputFiles([{ name: 'late.png', mimeType: 'image/png', buffer: tinyPng([10, 200, 90]) }]);
 		await linkPhoto(page, 1, 'Scrape', 'caret', 3, 3);
 		await saveWhileHeld(page, upload.reached, () => puts);
@@ -446,7 +454,13 @@ test('refuses a phrase overlapping a time', { tag: '@desktop-only' }, async ({ p
 	// The caret in "minutes": the word around it is part of the stored time.
 	await selectInStep(step(page, 2), 'minutes', 'caret');
 	await page.getByRole('button', { name: 'Link photo', exact: true }).click();
-	await expect(page.getByText('This phrase overlaps a time').first()).toBeVisible();
+	await expect(
+		page
+			.getByText('This phrase overlaps a time. Pick words next to the time, not across it.', {
+				exact: true
+			})
+			.first()
+	).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Link photo 1', exact: true })).toHaveCount(0);
 	await expect(step(page, 2).locator('.photo-link')).toHaveCount(0);
 });
@@ -468,7 +482,7 @@ test(
 
 		await step(page, 1).focus();
 		await selectInStep(step(page, 1), '5 minutes', 'word');
-		await page.getByRole('button', { name: 'Mark as time' }).click();
+		await page.getByRole('button', { name: 'Mark as time', exact: true }).click();
 		await expect(
 			page.getByRole('status').filter({ hasText: 'This part of the step is already marked' })
 		).toHaveCount(1);

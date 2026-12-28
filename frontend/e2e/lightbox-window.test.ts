@@ -1,9 +1,9 @@
-import { expect, test } from '@playwright/test';
 import {
 	createRecipe,
+	expect,
 	frames,
 	loadFixture,
-	login,
+	test,
 	tinyPng,
 	uniqueToken,
 	uploadImage
@@ -17,7 +17,6 @@ test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 // Desktop only (the mobile project ignores this file): the desktop viewport
 // is the one that keeps a scrollbar gutter.
 test('the lightbox covers the whole window and the page stays put', async ({ page }) => {
-	await login(page);
 	await page.setViewportSize({ width: 1280, height: 900 });
 	const recipe = await createRecipe(page, { ...loadFixture(1), title: `Cover ${uniqueToken()}` });
 	await uploadImage(page, recipe.id, tinyPng([200, 120, 40]));
@@ -28,7 +27,7 @@ test('the lightbox covers the whole window and the page stays put', async ({ pag
 	const mainLeft = () => page.locator('main').evaluate((el) => el.getBoundingClientRect().left);
 	const before = await mainLeft();
 
-	await page.getByRole('button', { name: 'Open photo 1 of 1' }).click();
+	await page.getByRole('button', { name: 'Open photo 1 of 1', exact: true }).click();
 	const dialog = page.getByRole('dialog');
 	await expect(dialog).toBeVisible();
 	// The scroll lock lands with the dialog: settled, the page has not moved.

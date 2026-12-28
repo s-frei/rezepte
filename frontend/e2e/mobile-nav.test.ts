@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { createRecipe, frames, loadFixture, login, uniqueToken } from './helpers';
+import type { Page } from '@playwright/test';
+import { createRecipe, expect, frames, loadFixture, test, uniqueToken, visit } from './helpers';
 
 // The phone's bottom nav: one bar of icons - Recipes, Search, You - with New
 // at its end, a "You" sheet, and the command palette as its search. It
@@ -29,7 +29,7 @@ test(
 	'the bar shows icons only and marks the current place',
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
-		await login(page);
+		await visit(page, '/');
 		const nav = bottomNav(page);
 		// No word in the bar: nothing a longer language could squeeze.
 		await expect(nav).toHaveText('');
@@ -40,16 +40,19 @@ test(
 
 		await page.goto('/settings');
 		// You opens a sheet rather than being the page, so it is current, not the page.
+		await nav.getByRole('button', { name: 'You' }).waitFor();
 		await expect(nav.getByRole('button', { name: 'You' })).toHaveAttribute('aria-current', 'true');
 		await expect(nav.getByRole('link', { name: 'Recipes' })).not.toHaveAttribute('aria-current');
 	}
 );
 
 test('the bar stays whole while reading', { tag: '@mobile-only' }, async ({ page }) => {
-	await login(page);
+	await visit(page, '/');
 	// The address changes before the sign-in's transition swaps the page in,
 	// so the login's <main> is still there for a moment.
-	await expect(page.getByRole('heading', { name: 'What are we cooking today?' })).toBeVisible();
+	await expect(
+		page.getByRole('heading', { name: 'What are we cooking today?', exact: true })
+	).toBeVisible();
 	await makeTall(page);
 	await expect(bar(page)).not.toHaveAttribute('data-docked');
 
@@ -66,7 +69,7 @@ test('the bar stays whole while reading', { tag: '@mobile-only' }, async ({ page
 });
 
 test('the pill follows an open sheet and returns', { tag: '@mobile-only' }, async ({ page }) => {
-	await login(page);
+	await visit(page, '/');
 	const nav = bottomNav(page);
 	await nav.getByRole('button', { name: 'Search' }).click();
 	await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
@@ -79,10 +82,9 @@ test('the pill follows an open sheet and returns', { tag: '@mobile-only' }, asyn
 });
 
 test('the bar steps aside while a field has focus', { tag: '@mobile-only' }, async ({ page }) => {
-	await login(page);
 	await page.goto('/settings');
-	await page.getByRole('button', { name: 'Change name' }).click();
-	const field = page.getByLabel('Display name');
+	await page.getByRole('button', { name: 'Change name', exact: true }).click();
+	const field = page.getByLabel('Display name', { exact: true });
 	// The software keyboard comes up with the field; the bar would cover it.
 	await expect(field).toBeFocused();
 	await expect(bottomNav(page)).toBeHidden();
@@ -94,10 +96,9 @@ test('the bar steps aside while a field has focus', { tag: '@mobile-only' }, asy
 });
 
 test('a page restored below the fold starts docked', { tag: '@mobile-only' }, async ({ page }) => {
-	await login(page);
 	await page.goto('/settings');
 	// The page has to be long enough to scroll before the scroll can land.
-	await expect(page.getByRole('radiogroup', { name: 'Color', exact: true })).toBeVisible();
+	await page.getByRole('radiogroup', { name: 'Color', exact: true }).waitFor();
 	await page.evaluate(() => window.scrollTo(0, 900));
 	await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(120);
 	await expect(bar(page)).toHaveAttribute('data-docked', '');
@@ -134,11 +135,10 @@ test(
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
 		const token = uniqueToken();
-		await login(page);
 		await createRecipe(page, { ...loadFixture(0), title: `Filter ${token}` });
 		await page.goto(`/?q=${token}`);
 		// The list first: a scroll before it arrives is undone when it does.
-		await expect(page.getByRole('heading', { name: `Filter ${token}` })).toBeVisible();
+		await page.getByRole('heading', { name: `Filter ${token}` }).waitFor();
 		await makeTall(page);
 		await page.mouse.wheel(0, 800);
 		await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(120);
@@ -154,56 +154,56 @@ test(
 	}
 );
 
-test(
-	'You shows who is signed in and reaches the settings pages',
-	{ tag: '@mobile-only' },
-	async ({ page }) => {
-		await login(page);
+test.describe('the owner', () => {
+	// The one account that lists every settings page.
+	test.use({ account: 'owner' });
 
-		await bottomNav(page).getByRole('button', { name: 'You' }).click();
-		// The `admin` the e2e task seeds is the owner, and its display name is
-		// its login name.
-		const sheet = page.getByRole('dialog', { name: 'admin' });
-		await expect(sheet).toBeVisible();
-		await expect(sheet.getByText('Owner, signed in as admin')).toBeVisible();
-		await expect(sheet.getByRole('link')).toHaveText([
-			// Nobody else on this device yet, so the switch row offers adding.
-			'Sign in another person',
-			'Profile',
-			'Notifications',
-			'Shared links',
-			'API',
-			'People',
-			'Email',
-			'Sign-in',
-			'AI',
-			'Import & export'
-		]);
-		// The pages for everyone stand apart from the account's own.
-		await expect(sheet.getByRole('group', { name: 'For everyone' }).getByRole('link')).toHaveText([
-			'People',
-			'Email',
-			'Sign-in',
-			'AI',
-			'Import & export'
-		]);
+	test(
+		'You shows who is signed in and reaches the settings pages',
+		{ tag: '@mobile-only' },
+		async ({ page, me }) => {
+			await visit(page, '/');
 
-		await sheet.getByRole('link', { name: 'People' }).click();
-		await expect(page).toHaveURL('/settings/users');
-		await expect(sheet).toHaveCount(0);
-	}
-);
+			await bottomNav(page).getByRole('button', { name: 'You' }).click();
+			// The owner the e2e task seeds: its display name is its login name.
+			const sheet = page.getByRole('dialog', { name: me.username });
+			await expect(sheet).toBeVisible();
+			await expect(sheet.getByText(`Owner, signed in as ${me.username}`)).toBeVisible();
+			await expect(sheet.getByRole('link')).toHaveText([
+				// Nobody else on this device yet, so the switch row offers adding.
+				'Sign in another person',
+				'Profile',
+				'Notifications',
+				'Shared links',
+				'API',
+				'People',
+				'Email',
+				'Sign-in',
+				'AI',
+				'Import & export'
+			]);
+			// The pages for everyone stand apart from the account's own.
+			await expect(sheet.getByRole('group', { name: 'For everyone' }).getByRole('link')).toHaveText(
+				['People', 'Email', 'Sign-in', 'AI', 'Import & export']
+			);
+
+			await sheet.getByRole('link', { name: 'People' }).click();
+			await expect(page).toHaveURL('/settings/users');
+			await expect(sheet).toHaveCount(0);
+		}
+	);
+});
 
 test(
 	'Search opens the command palette, which hands a query to the overview',
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
 		const token = uniqueToken();
-		await login(page);
 		await createRecipe(page, { ...loadFixture(0), title: `Palette ${token}` });
 		await page.goto('/settings');
 
 		const search = bottomNav(page).getByRole('button', { name: 'Search' });
+		await search.waitFor();
 		await expect(search).toHaveAttribute('aria-expanded', 'false');
 		await search.click();
 		const palette = page.getByRole('dialog', { name: 'Command palette' });
@@ -232,7 +232,7 @@ test(
 	'the palette sheet ends on the keyboard, not above or below it',
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
-		await login(page);
+		await visit(page, '/');
 		await bottomNav(page).getByRole('button', { name: 'Search' }).click();
 		const palette = page.getByRole('dialog', { name: 'Command palette' });
 		await expect(palette).toBeVisible();
@@ -258,11 +258,11 @@ test(
 test(
 	'You switches the theme without leaving the sheet',
 	{ tag: '@mobile-only' },
-	async ({ page }) => {
-		await login(page);
+	async ({ page, me }) => {
+		await visit(page, '/');
 
 		await bottomNav(page).getByRole('button', { name: 'You' }).click();
-		const sheet = page.getByRole('dialog', { name: 'admin' });
+		const sheet = page.getByRole('dialog', { name: me.username });
 		const theme = sheet.getByRole('radiogroup', { name: 'Color scheme' });
 		await theme.getByRole('radio', { name: 'Dark' }).click();
 		await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -273,13 +273,15 @@ test(
 	}
 );
 
-test('the page stays put under an open sheet', { tag: '@mobile-only' }, async ({ page }) => {
-	await login(page);
-	await expect(page.getByRole('heading', { name: 'What are we cooking today?' })).toBeVisible();
+test('the page stays put under an open sheet', { tag: '@mobile-only' }, async ({ page, me }) => {
+	await visit(page, '/');
+	await expect(
+		page.getByRole('heading', { name: 'What are we cooking today?', exact: true })
+	).toBeVisible();
 	await makeTall(page);
 
 	await bottomNav(page).getByRole('button', { name: 'You' }).click();
-	await expect(page.getByRole('dialog', { name: 'admin' })).toBeVisible();
+	await expect(page.getByRole('dialog', { name: me.username })).toBeVisible();
 	// Every wheel the page hears, so the check waits until this one landed.
 	await page.evaluate(() => {
 		const w = window as unknown as { wheels: number };
@@ -324,13 +326,12 @@ async function pullHandle(page: Page, dy: number) {
 
 test('a long sheet grows to just under the top', { tag: '@mobile-only' }, async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 664 });
-	await login(page);
 	const recipe = await createRecipe(page, {
 		...loadFixture(0, 'de'),
 		title: `Hoch ${uniqueToken()}`
 	});
 	await page.goto(`/recipes/${recipe.slug}`);
-	await page.getByRole('button', { name: 'Add to shopping list' }).click();
+	await page.getByRole('button', { name: 'Add to shopping list', exact: true }).click();
 	const sheet = page.getByRole('dialog');
 	await expect(sheet.getByText('Ingredients · 14 of 14')).toBeVisible();
 	// Fourteen ingredients outgrow the screen: the sheet stops a strip
@@ -344,7 +345,7 @@ test('a long sheet grows to just under the top', { tag: '@mobile-only' }, async 
 });
 
 test('a quick tap beside a sheet closes it', { tag: '@mobile-only' }, async ({ page }) => {
-	await login(page);
+	await visit(page, '/');
 	await page.getByRole('button', { name: 'New', exact: true }).click();
 	const sheet = page.getByRole('dialog');
 	await expect(sheet).toBeVisible();
@@ -354,35 +355,41 @@ test('a quick tap beside a sheet closes it', { tag: '@mobile-only' }, async ({ p
 	await expect(sheet).toHaveCount(0);
 });
 
-test('a sheet closes when its handle is pulled down', { tag: '@mobile-only' }, async ({ page }) => {
-	await login(page);
-	await expect(page.getByRole('heading', { name: 'What are we cooking today?' })).toBeVisible();
-	await bottomNav(page).getByRole('button', { name: 'You' }).click();
-	const sheet = page.getByRole('dialog', { name: 'admin' });
-	await expect(sheet).toBeVisible();
+test(
+	'a sheet closes when its handle is pulled down',
+	{ tag: '@mobile-only' },
+	async ({ page, me }) => {
+		await visit(page, '/');
+		await expect(
+			page.getByRole('heading', { name: 'What are we cooking today?', exact: true })
+		).toBeVisible();
+		await bottomNav(page).getByRole('button', { name: 'You' }).click();
+		const sheet = page.getByRole('dialog', { name: me.username });
+		await expect(sheet).toBeVisible();
 
-	// A short pull springs back, and the click it ends in does not close.
-	await pullHandle(page, 20);
-	await expect(sheet).not.toHaveAttribute('style', /translateY\(\d/);
-	await frames(page);
-	await expect(sheet).toBeVisible();
+		// A short pull springs back, and the click it ends in does not close.
+		await pullHandle(page, 20);
+		await expect(sheet).not.toHaveAttribute('style', /translateY\(\d/);
+		await frames(page);
+		await expect(sheet).toBeVisible();
 
-	await pullHandle(page, 300);
-	await expect(page.getByRole('dialog')).toHaveCount(0);
+		await pullHandle(page, 300);
+		await expect(page.getByRole('dialog')).toHaveCount(0);
 
-	// A tap still closes.
-	await bottomNav(page).getByRole('button', { name: 'You' }).click();
-	await expect(sheet).toBeVisible();
-	await sheet.getByRole('button', { name: 'Close' }).click();
-	await expect(page.getByRole('dialog')).toHaveCount(0);
-});
+		// A tap still closes.
+		await bottomNav(page).getByRole('button', { name: 'You' }).click();
+		await expect(sheet).toBeVisible();
+		await sheet.getByRole('button', { name: 'Close' }).click();
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+	}
+);
 
 test(
 	'the filter sheet closes when its handle is pulled down',
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
-		await login(page);
-		await page.getByRole('button', { name: 'Filters' }).click();
+		await visit(page, '/');
+		await page.getByRole('button', { name: 'Filters', exact: true }).click();
 		await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
 		await pullHandle(page, 300);
 		await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -390,18 +397,19 @@ test(
 );
 
 test('no bar on a page that does not exist', { tag: '@mobile-only' }, async ({ page }) => {
-	await login(page);
 	await page.goto('/gibt-es-nicht');
 	// Nothing would be current there, so the bar stays away and the page
 	// offers its own way back.
+	const back = page.getByRole('link', { name: 'Back to recipes', exact: true });
+	await back.waitFor();
 	await expect(bottomNav(page)).toHaveCount(0);
-	await page.getByRole('link', { name: 'Back to recipes' }).click();
+	await back.click();
 	await expect(page).toHaveURL('/');
 	await expect(bottomNav(page)).toBeVisible();
 });
 
 test('New closes with the back button', { tag: '@mobile-only' }, async ({ page }) => {
-	await login(page);
+	await visit(page, '/');
 	await bottomNav(page).getByRole('button', { name: 'You' }).click();
 	await page.getByRole('dialog').getByRole('link', { name: 'People' }).click();
 	await expect(page).toHaveURL('/settings/users');

@@ -1,24 +1,20 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import {
 	cards,
 	createRecipe,
+	expect,
 	historyLength,
 	loadFixture,
-	login,
 	openNewRecipe,
 	openRecipeMenu,
+	test,
 	uniqueToken
 } from './helpers';
 
 // A finished page (saved, canceled, discarded, deleted, gone) leaves no
 // history entry behind: Back never lands on it again.
 
-// The overview the sign-in opens is the first entry: a Back that skips a
-// finished page lands there.
-test.beforeEach(async ({ page }) => {
-	await login(page);
-});
-
+// Each test opens the page a Back that skips the finished one lands on.
 const title = (page: Page) => page.getByRole('textbox', { name: 'Title', exact: true });
 const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click();
 
@@ -161,7 +157,7 @@ test(
 			title: `Direct ${uniqueToken()}`
 		});
 		await page.goto(`/recipes/${recipe.slug}/edit`);
-		await expect(title(page)).toBeVisible();
+		await title(page).waitFor();
 		const before = await historyLength(page);
 
 		await save(page);
@@ -177,7 +173,7 @@ test(
 		const { slug, token } = await openFromOverview(page);
 		await openEditor(page, slug);
 		await page.reload();
-		await expect(title(page)).toBeVisible();
+		await title(page).waitFor();
 		await save(page);
 		await expect(page).toHaveURL(`/recipes/${slug}`);
 
@@ -187,12 +183,13 @@ test(
 );
 
 test('back after deleting a recipe skips it', { tag: '@desktop-only' }, async ({ page }) => {
+	await page.goto('/');
 	const { token } = await openFromOverview(page);
 	await openRecipeMenu(page);
 	await page.getByRole('menuitem', { name: 'Delete' }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
 	await expect(page).toHaveURL(`/?q=${token}`);
-	await expect(page.getByRole('heading', { name: 'Nothing found' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Nothing found', exact: true })).toBeVisible();
 
 	await page.goBack();
 	await expect(page).toHaveURL('/');
@@ -204,6 +201,7 @@ test('back after deleting a list skips it', async ({ page, isMobile }) => {
 	expect(created.ok()).toBeTruthy();
 	const { id } = (await created.json()) as { id: string };
 
+	await page.goto('/');
 	await page.goto('/lists');
 	await page.getByRole('link', { name: new RegExp(name) }).click();
 	await expect(page).toHaveURL(`/lists/${id}`);
@@ -217,7 +215,7 @@ test('back after deleting a list skips it', async ({ page, isMobile }) => {
 			.dispatchEvent('mouseover');
 	}
 
-	await page.getByRole('button', { name: 'More actions' }).click();
+	await page.getByRole('button', { name: 'More actions', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Delete list' }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
 	await expect(page).toHaveURL('/lists');
@@ -228,6 +226,7 @@ test('back after deleting a list skips it', async ({ page, isMobile }) => {
 });
 
 test('canceling a new list goes back to the lists', async ({ page, isMobile }) => {
+	await page.goto('/');
 	await page.goto('/lists');
 	if (isMobile) {
 		await page.getByRole('button', { name: 'New list', exact: true }).click();
@@ -255,7 +254,7 @@ test('finishing cooking returns to the recipe', { tag: '@desktop-only' }, async 
 		.first()
 		.click();
 	await expect(page).toHaveURL(/\/cook\?step=1$/);
-	await page.getByRole('button', { name: 'Back to the recipe' }).click();
+	await page.getByRole('button', { name: 'Back to the recipe', exact: true }).click();
 	await expect(page).toHaveURL(`/recipes/${slug}`);
 
 	await page.goBack();
@@ -278,6 +277,7 @@ test(
 	"the plan's back arrow returns to the plans overview",
 	{ tag: '@mobile-only' },
 	async ({ page }) => {
+		await page.goto('/');
 		await page.goto('/plans');
 		await page.getByRole('article').getByRole('link', { name: 'My plan', exact: true }).click();
 		await expect(page).toHaveURL(/\/plans\/[^/]+$/);

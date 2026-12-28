@@ -1,14 +1,16 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import type { Page, TestInfo } from '@playwright/test';
 import type { RecipeInput } from '../src/lib/api/recipes';
 import {
 	createRecipe,
+	expect,
 	frames,
-	login,
+	holdToasts,
+	isPhone,
 	observePrints,
 	openRecipeMenu,
 	prints,
-	uniqueToken,
-	isPhone
+	test,
+	uniqueToken
 } from './helpers';
 
 // Print on the recipe page is the server's PDF: the menu's Print and Ctrl+P
@@ -21,6 +23,8 @@ import {
 
 // The full Chromium: the default headless shell has no PDF viewer.
 test.use({ channel: 'chromium' });
+
+test.beforeEach(({ page }) => holdToasts(page));
 
 function bread(title: string): RecipeInput {
 	return {
@@ -49,10 +53,10 @@ function pdfRequests(page: Page) {
 }
 
 async function openRecipe(page: Page) {
-	await login(page);
 	const created = await createRecipe(page, bread(`Print bread ${uniqueToken()}`));
 	await page.goto(`/recipes/${created.slug}`);
-	await expect(page.getByRole('heading', { level: 1, name: created.title })).toBeVisible();
+	// The app starts cold: this wait has the test's budget, not one assertion's.
+	await page.getByRole('heading', { level: 1, name: created.title }).waitFor();
 	return created;
 }
 
@@ -83,8 +87,8 @@ test('the menu prints the PDF with the remembered options at the page servings',
 	);
 	const bodies = pdfRequests(page);
 	await openRecipe(page);
-	await page.getByRole('button', { name: 'Fewer servings' }).click();
-	await page.getByRole('button', { name: 'Fewer servings' }).click();
+	await page.getByRole('button', { name: 'Fewer servings', exact: true }).click();
+	await page.getByRole('button', { name: 'Fewer servings', exact: true }).click();
 	await openRecipeMenu(page);
 	const item = page.getByRole('menuitem', { name: /^Print/ });
 	// The shortcut hint shows on desktop only, as the platform spells it
@@ -143,7 +147,7 @@ test('a failed render says so and prints nothing', async ({ page }, testInfo) =>
 	const popup = isPhone(testInfo) ? page.waitForEvent('popup') : null;
 	await openRecipeMenu(page);
 	await page.getByRole('menuitem', { name: /^Print/ }).click();
-	await expect(page.getByText('The PDF could not be created.')).toBeVisible();
+	await expect(page.getByText('The PDF could not be created.', { exact: true })).toBeVisible();
 	// The tab opened for it closes again.
 	if (popup) await expect.poll(async () => (await popup).isClosed()).toBe(true);
 	await frames(page);
@@ -184,16 +188,15 @@ test('a second print while one renders joins it', { tag: '@desktop-only' }, asyn
 // Browser print of a sparse recipe (the share page's only print) leaves out
 // the empty lists, their headings with them, and every way into the editor.
 test('a sparse recipe prints without placeholders', { tag: '@desktop-only' }, async ({ page }) => {
-	await login(page);
 	const created = await createRecipe(page, {
 		...bread(`Print sparse ${uniqueToken()}`),
 		ingredientGroups: [{ name: null, ingredients: [] }],
 		steps: []
 	});
 	await page.goto(`/recipes/${created.slug}`);
-	await expect(page.locator('[data-empty-list="note"]')).toBeVisible();
+	await page.locator('[data-empty-list="note"]').waitFor();
 	// The author may edit: the way to the editor is on screen until printed.
-	const addPhoto = page.getByRole('link', { name: 'Add a photo' });
+	const addPhoto = page.getByRole('link', { name: 'Add a photo', exact: true });
 	await expect(addPhoto).toHaveCount(1);
 	const sections = page.locator('main section:has([data-empty-list])');
 	await expect(sections).toHaveCount(2);

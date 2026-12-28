@@ -1,11 +1,11 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import {
 	createRecipe,
-	createUser,
+	expect,
 	loadFixture,
-	signIn,
 	personalPlanId,
 	search,
+	test,
 	tinyPng,
 	uniqueToken,
 	uploadImage
@@ -21,7 +21,7 @@ const position = (page: Page, id: string) =>
 /** The crop is pushed to the photo's bottom edge: the focus at y 0.9 of a tall photo. */
 async function expectBottomCrop(page: Page, id: string) {
 	const img = photo(page, id);
-	await expect(img).toBeVisible();
+	await img.waitFor();
 	await expect
 		.poll(() => img.evaluate((el) => getComputedStyle(el).objectPosition))
 		.toMatch(/^50% 100%$/);
@@ -34,7 +34,7 @@ async function expectBottomCrop(page: Page, id: string) {
  */
 async function expectFocusInCard(page: Page, id: string, y: number) {
 	const img = photo(page, id);
-	await expect(img).toBeVisible();
+	await img.waitFor();
 	await expect
 		.poll(() =>
 			img.evaluate((el: HTMLImageElement, fy) => {
@@ -52,64 +52,84 @@ async function expectFocusInCard(page: Page, id: string, y: number) {
 		.toBe(true);
 }
 
-test('every place keeps the focus in view', { tag: '@desktop-only' }, async ({ page }) => {
-	// The plan's today is the page's: pinned, and the entry's day built from it.
-	const now = new Date();
-	await page.clock.setFixedTime(now);
-	const username = `focus${uniqueToken()}`.slice(0, 20);
-	await signIn(page);
-	await createUser(page, { username, role: 'user' });
-	await page.context().clearCookies();
-	await signIn(page, username);
-
+/** A recipe whose one tall photo has its focus near the bottom. */
+async function tallRecipe(page: Page, height = 160) {
 	const title = `Tall ${uniqueToken()}`;
 	const recipe = await createRecipe(page, { ...loadFixture(0), title });
-	const image = await uploadImage(page, recipe.id, tinyPng([90, 140, 60], 90, 160));
+	const image = await uploadImage(page, recipe.id, tinyPng([90, 140, 60], 90, height));
 	const focused = await page.request.patch(`/api/v1/recipes/${recipe.id}/images/${image.id}`, {
 		data: { focus: { x: 0.5, y: 0.9 } }
 	});
 	expect(focused.ok(), await focused.text()).toBe(true);
+	return { recipe, image: image.id };
+}
 
-	for (const width of [1280, 360]) {
-		await page.setViewportSize({ width, height: 800 });
-		await page.goto('/');
-		await search(page, title);
-		await expectFocusInCard(page, image.id, 0.9);
+// The recipe page: the desktop cover at 1280, the phone carousel at 360.
+for (const width of [1280, 360]) {
+	test(
+		`the overview card keeps the focus in view, ${width} px wide`,
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			// So tall that the middle, which a card without a focus shows, ends above it.
+			const { recipe, image } = await tallRecipe(page, 480);
+			await page.setViewportSize({ width, height: 800 });
+			await page.goto('/');
+			await search(page, recipe.title);
+			await expectFocusInCard(page, image, 0.9);
+		}
+	);
 
-		// The desktop cover at 1280, the phone carousel at 360.
-		await page.goto(`/recipes/${recipe.slug}`);
-		await expectBottomCrop(page, image.id);
-	}
+	test(
+		`the recipe page keeps the focus in view, ${width} px wide`,
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			const { recipe, image } = await tallRecipe(page);
+			await page.setViewportSize({ width, height: 800 });
+			await page.goto(`/recipes/${recipe.slug}`);
+			await expectBottomCrop(page, image);
+		}
+	);
+}
 
-	// A meal on today's plan.
+test('the plan keeps the focus in view', { tag: '@desktop-only' }, async ({ page }) => {
+	// The plan's today is the page's: pinned, and the entry's day built from it.
+	const now = new Date();
+	await page.clock.setFixedTime(now);
+	// The own plan: a person of the test's own.
+	const { recipe, image } = await tallRecipe(page);
 	const planId = await personalPlanId(page);
 	// The page runs in UTC (the config's timezoneId).
-	const today = now.toISOString().slice(0, 10);
 	const planned = await page.request.post(`/api/v1/meal-plans/${planId}/entries`, {
-		data: { day: today, recipeId: recipe.id }
+		data: { day: now.toISOString().slice(0, 10), recipeId: recipe.id }
 	});
 	expect(planned.ok(), await planned.text()).toBe(true);
-	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto(`/plans/${planId}`);
-	await expectBottomCrop(page, image.id);
+	await expectBottomCrop(page, image);
+});
 
-	// The "Add to plan" dialog's picture of the recipe.
-	await page.goto(`/recipes/${recipe.slug}`);
-	await page.getByRole('button', { name: 'Add to plan' }).first().click();
-	const dialog = page.getByRole('dialog');
-	await expect(dialog).toBeVisible();
-	await expect
-		.poll(() =>
-			dialog
-				.locator(`img[src*="/${image.id}/detail"]`)
-				.first()
-				.evaluate((el) => getComputedStyle(el).objectPosition)
-		)
-		.toMatch(/^50% 100%$/);
-	await page.keyboard.press('Escape');
+test(
+	'the "Add to plan" dialog keeps the focus in view',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		const { recipe, image } = await tallRecipe(page);
+		await page.goto(`/recipes/${recipe.slug}`);
+		await page.getByRole('button', { name: 'Add to plan', exact: true }).first().click();
+		const dialog = page.getByRole('dialog');
+		await expect(dialog).toBeVisible();
+		await expect
+			.poll(() =>
+				dialog
+					.locator(`img[src*="/${image}/detail"]`)
+					.first()
+					.evaluate((el) => getComputedStyle(el).objectPosition)
+			)
+			.toMatch(/^50% 100%$/);
+	}
+);
 
-	// The recipe on a shopping list.
-	const list = await page.request.post('/api/v1/shopping-lists', { data: { name: title } });
+test('the shopping list keeps the focus in view', { tag: '@desktop-only' }, async ({ page }) => {
+	const { recipe, image } = await tallRecipe(page);
+	const list = await page.request.post('/api/v1/shopping-lists', { data: { name: recipe.title } });
 	expect(list.ok(), await list.text()).toBe(true);
 	const listId = ((await list.json()) as { id: string }).id;
 	const added = await page.request.post(`/api/v1/shopping-lists/${listId}/recipes`, {
@@ -117,14 +137,13 @@ test('every place keeps the focus in view', { tag: '@desktop-only' }, async ({ p
 	});
 	expect(added.ok(), await added.text()).toBe(true);
 	await page.goto(`/lists/${listId}`);
-	await expectBottomCrop(page, image.id);
+	await expectBottomCrop(page, image);
 });
 
 test(
 	'each photo keeps its own focus, not the cover focus',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		await signIn(page);
 		const recipe = await createRecipe(page, { ...loadFixture(0), title: `Two ${uniqueToken()}` });
 		const cover = await uploadImage(page, recipe.id, tinyPng([200, 120, 40], 90, 160));
 		const second = await uploadImage(page, recipe.id, tinyPng([40, 120, 200], 90, 160));
@@ -136,12 +155,14 @@ test(
 		// Desktop: the cover and its thumbnail stay centered, the second thumbnail follows its point.
 		await page.setViewportSize({ width: 1280, height: 800 });
 		await page.goto(`/recipes/${recipe.slug}`);
+		await photo(page, second.id).waitFor();
 		await expect.poll(() => position(page, second.id)).toBe('50% 100%');
 		await expect.poll(() => position(page, cover.id)).toBe('50% 50%');
 
 		// Phone: the carousel's second photo, off screen until swiped to, has its own point too.
 		await page.setViewportSize({ width: 360, height: 800 });
 		await page.goto(`/recipes/${recipe.slug}`);
+		await photo(page, second.id).waitFor();
 		await expect.poll(() => position(page, second.id)).toBe('50% 100%');
 		await expect.poll(() => position(page, cover.id)).toBe('50% 50%');
 	}

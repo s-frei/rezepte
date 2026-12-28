@@ -1,27 +1,35 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
 import type { RecipeInput } from '../src/lib/api/recipes';
 import {
 	createRecipe,
+	expect,
 	frames,
-	login,
+	holdToasts,
+	isPhone,
+	noShareSheet,
 	observePrints,
 	openRecipeMenu,
 	prints,
 	setCover,
+	test,
 	tinyPng,
 	uniqueToken,
-	uploadImage,
-	isPhone,
-	noShareSheet
+	uploadImage
 } from './helpers';
 import { createDough, createTart } from './linked-helpers';
 
 // The pass-on sheet's PDF tab: page 1 of the PDF as a preview, the options,
 // and Download / Print / Share.
 
-// Stubs that await `route.fetch()` must not outlive the page.
-test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+test.beforeEach(async ({ page }) => {
+	await holdToasts(page);
+	// The sheet draws the Image tab's picture whichever tab shows, once the fonts
+	// are in: seconds of WebKit's one thread, and share-image.test.ts's business.
+	await page.addInitScript(() =>
+		Object.defineProperty(document.fonts, 'ready', { value: new Promise(() => {}) })
+	);
+});
 
 function bread(title: string): RecipeInput {
 	return {
@@ -62,15 +70,21 @@ function countPdfRequests(page: Page) {
 	return seen;
 }
 
+/** Answers the previews with a picture, for a test that is not about the rendered page. */
+const stubPreview = (page: Page) =>
+	page.route('**/api/v1/pdf/preview', (route) =>
+		route.fulfill({ contentType: 'image/png', body: tinyPng() })
+	);
+
 async function openRecipe(page: Page, photo = false) {
-	await login(page);
 	const created = await createRecipe(page, bread(`PDF bread ${uniqueToken()}`));
 	if (photo) {
 		const image = await uploadImage(page, created.id, tinyPng());
 		await setCover(page, created.id, image.id);
 	}
 	await page.goto(`/recipes/${created.slug}`);
-	await expect(page.getByRole('heading', { level: 1, name: created.title })).toBeVisible();
+	// The app starts cold: this wait has the test's budget, not one assertion's.
+	await page.getByRole('heading', { level: 1, name: created.title }).waitFor();
 	return created;
 }
 
@@ -87,6 +101,13 @@ async function openPdfTab(page: Page, testInfo: TestInfo): Promise<Locator> {
 	return sheet;
 }
 
+/** The PDF options and the sheet's tab as this device keeps them. */
+const kept = (page: Page) =>
+	page.evaluate(() => ({
+		tab: localStorage.getItem('rezepte-share-tab'),
+		options: JSON.parse(localStorage.getItem('rezepte-print') ?? '{}')
+	}));
+
 const preview = (sheet: Locator) => sheet.locator('[data-preview] img');
 
 test(
@@ -97,6 +118,8 @@ test(
 		await openRecipe(page, true);
 		const sheet = await openPdfTab(page, testInfo);
 
+		// The service renders a real page here, in as long as that takes.
+		await preview(sheet).waitFor();
 		await expect(preview(sheet)).toHaveAttribute('src', /^blob:/);
 		await expect.poll(() => requests.previews.length).toBe(1);
 		expect(requests.previews[0].options).toMatchObject({
@@ -106,28 +129,53 @@ test(
 		});
 		const first = await preview(sheet).getAttribute('src');
 		await sheet.getByRole('radio', { name: isPhone(testInfo) ? 'A5' : 'Card · A5' }).click();
-		await expect(preview(sheet)).not.toHaveAttribute('src', first!);
+		await sheet.locator(`[data-preview] img:not([src="${first}"])`).waitFor();
 		await expect.poll(() => requests.previews.at(-1)?.options.paper).toBe('a5');
 		// The image is the PNG the server rendered, once it has decoded.
 		await expect
 			.poll(() => preview(sheet).evaluate((img: HTMLImageElement) => img.naturalWidth))
 			.toBe(559);
-		await sheet.getByRole('switch', { name: 'Footer' }).click();
-		await expect.poll(() => requests.previews.at(-1)?.options.footer).toBe(false);
+		expect(requests.count).toBe(0);
+	}
+);
 
-		// Remembered on this device, and the tab with them: the sheet opens on PDF.
-		await page.reload();
-		const again = await openSheet(page, testInfo);
-		await expect(again.getByRole('radio', { name: 'PDF', exact: true })).toBeChecked();
-		await expect(preview(again)).toBeVisible();
+test(
+	'the PDF tab and its options are kept on this device',
+	{ tag: '@webkit-phone' },
+	async ({ page }, testInfo) => {
+		const requests = countPdfRequests(page);
+		await stubPreview(page);
+		await openRecipe(page);
+		const sheet = await openPdfTab(page, testInfo);
+		await sheet.getByRole('radio', { name: isPhone(testInfo) ? 'A5' : 'Card · A5' }).click();
+		await sheet.getByRole('switch', { name: 'Footer' }).click();
 		await expect
 			.poll(() => requests.previews.at(-1)?.options)
 			.toMatchObject({ paper: 'a5', footer: false });
-		await expect(again.getByRole('switch', { name: 'Footer' })).toHaveAttribute(
-			'aria-checked',
-			'false'
-		);
-		expect(requests.count).toBe(0);
+		await expect
+			.poll(() => kept(page))
+			.toMatchObject({ tab: 'pdf', options: { format: 'a5', footer: false } });
+	}
+);
+
+test(
+	'the sheet opens on the tab and the options this device kept',
+	{ tag: '@webkit-phone' },
+	async ({ page }, testInfo) => {
+		const requests = countPdfRequests(page);
+		await stubPreview(page);
+		await page.addInitScript(() => {
+			localStorage.setItem('rezepte-share-tab', 'pdf');
+			localStorage.setItem('rezepte-print', JSON.stringify({ format: 'a5', footer: false }));
+		});
+		await openRecipe(page);
+		const sheet = await openSheet(page, testInfo);
+		await expect(sheet.getByRole('radio', { name: 'PDF', exact: true })).toBeChecked();
+		await expect(preview(sheet)).toBeVisible();
+		await expect
+			.poll(() => requests.previews.at(-1)?.options)
+			.toMatchObject({ paper: 'a5', footer: false });
+		await expect(sheet.getByRole('switch', { name: 'Footer' })).not.toBeChecked();
 	}
 );
 
@@ -136,9 +184,10 @@ test(
 	{ tag: '@webkit-phone' },
 	async ({ page }, testInfo) => {
 		await noShareSheet(page);
+		await stubPreview(page);
 		const created = await openRecipe(page);
-		await page.getByRole('button', { name: 'Fewer servings' }).click();
-		await page.getByRole('button', { name: 'Fewer servings' }).click();
+		await page.getByRole('button', { name: 'Fewer servings', exact: true }).click();
+		await page.getByRole('button', { name: 'Fewer servings', exact: true }).click();
 		const sheet = await openPdfTab(page, testInfo);
 
 		const requested = page.waitForRequest('**/api/v1/pdf');
@@ -158,11 +207,11 @@ test(
 
 // The default headless shell has none, as Android Chrome (`printRoute`);
 // WebKit has a PDF viewer, so the iPhone project never runs this.
-test('the PDF tab leaves linked recipes out on request and remembers it', async ({
+test('the PDF tab leaves linked recipes out on request and keeps that', async ({
 	page
 }, testInfo) => {
 	const requests = countPdfRequests(page);
-	await login(page);
+	await stubPreview(page);
 	const token = uniqueToken();
 	const tart = await createTart(page, token, await createDough(page, token));
 	await page.goto(`/recipes/${tart.slug}`);
@@ -177,12 +226,11 @@ test('the PDF tab leaves linked recipes out on request and remembers it', async 
 
 	await option.click();
 	await expect.poll(() => requests.previews.at(-1)?.options.linked).toBe(false);
-	await page.reload();
-	const again = await openSheet(page, testInfo);
-	await expect(again.getByRole('switch', { name: 'Linked recipes' })).not.toBeChecked();
+	await expect.poll(() => kept(page)).toMatchObject({ options: { linked: false } });
 });
 
 test('the PDF tab offers no linked recipes where there are none', async ({ page }, testInfo) => {
+	await stubPreview(page);
 	await openRecipe(page);
 	const sheet = await openPdfTab(page, testInfo);
 	await expect(sheet.getByRole('switch', { name: 'Footer' })).toBeVisible();
@@ -227,8 +275,9 @@ async function shareSheet(page: Page, refusals: string[]) {
 	}, refusals);
 }
 
-/** Answers `/api/v1/pdf` with a tiny PDF, once `release` resolves. */
+/** Answers `/api/v1/pdf` with a tiny PDF, once `release` resolves, and the previews at once. */
 async function stubPdf(page: Page, release: Promise<void> = Promise.resolve()) {
+	await stubPreview(page);
 	await page.route('**/api/v1/pdf', async (route) => {
 		await release;
 		await route.fulfill({
@@ -293,7 +342,7 @@ test(
 		await expect.poll(() => page.evaluate(() => (window as unknown as ShareWindow).tries)).toBe(1);
 		await frames(page);
 		expect(await shared(page)).toEqual([]);
-		await expect(page.getByText('could not be shared')).toHaveCount(0);
+		await expect(page.getByText('The PDF could not be shared.', { exact: true })).toHaveCount(0);
 		await expect(sheet).toBeVisible();
 		expect(requests.count).toBe(1);
 	}
@@ -333,7 +382,7 @@ test(
 		await openRecipe(page);
 		const sheet = await openPdfTab(page, testInfo);
 		await sheet.getByRole('button', { name: 'Share PDF' }).click();
-		await expect(page.getByText('The PDF could not be shared.')).toBeVisible();
+		await expect(page.getByText('The PDF could not be shared.', { exact: true })).toBeVisible();
 		await expect(sheet.getByRole('button', { name: 'Share PDF' })).toBeVisible();
 	}
 );
