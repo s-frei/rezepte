@@ -12,9 +12,9 @@
 	import LibraryBig from '@lucide/svelte/icons/library-big';
 	import Square from '@lucide/svelte/icons/square';
 	import { toast } from 'svelte-sonner';
-	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto, type NavigationType } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { navigating, page } from '$app/state';
+	import { navigating, page, type ReadonlyURL } from '$app/state';
 	import {
 		listAuthors,
 		listRecipes,
@@ -84,7 +84,8 @@
 		serverSort,
 		shownSort,
 		type Scope,
-		type Sort
+		type Sort,
+		type ListQuery
 	} from '#lib/recipe/query.js';
 	import { applyRememberedSort, readSort, writeSort } from '#lib/recipe/sort-preference.js';
 	import { openImport } from '#lib/import.svelte.js';
@@ -307,6 +308,9 @@
 	export const snapshot: Snapshot<number> = {
 		capture: () => window.scrollY,
 		restore: (y) => {
+			// The page starts at the top: going there once the first list is in
+			// would take a visitor back who is at the search by then.
+			if (!listed && !y) return;
 			restoreY = y;
 			returning = !listed && y > 0;
 		}
@@ -405,10 +409,31 @@
 	const leaving = () =>
 		page.route.id !== '/' || (!!navigating.to && navigating.to.route.id !== '/');
 
+	/** The list a navigation to `url` asks for; null where the page has it, or
+	 * asked for it itself. A link also takes back what the address does not
+	 * say yet: a search still on its way, a page "Load more" just brought. */
+	function askedBy(type: NavigationType | null, url: ReadonlyURL): ListQuery | null {
+		const parsed = parseListQuery(url);
+		const ahead = type === 'link' && currentQuery() !== lastQuery;
+		// The page's own write first: `syncUrl` leaves the default order out,
+		// so a view in it, even one an unknown `?sort=` asked for, writes a
+		// bare `/` that would otherwise take the remembered order below.
+		if (!ahead && buildListQuery(parsed) === lastQuery) return null;
+		// The same remembered order `load` applies, or arriving at a bare `/`
+		// - the shell's "Recipes" link - would read as a change of order.
+		const next = applyRememberedSort(parsed, url, readSort());
+		return ahead || buildListQuery(next) !== lastQuery ? next : null;
+	}
+	/** Whether a navigation under way asks this page for another list. */
+	const turning = () => !!navigating.to && !!askedBy(navigating.type, navigating.to.url);
+
 	function syncUrl() {
 		// A list that answers after the visitor has moved on (an import that
-		// finished first) must not pull them back with its replaceState.
-		if (leaving()) return;
+		// finished first) must not pull them back with its replaceState. Nor
+		// may one that lands while a link or Back is still on its way to
+		// another list: the write would end that navigation, and the click
+		// would do nothing.
+		if (leaving() || turning()) return;
 		const qs = currentQuery();
 		lastQuery = qs;
 		void goto(resolve(qs ? `?${qs}` : '/'), {
@@ -1019,6 +1044,7 @@
 	}
 
 	function handleSearch(value: string) {
+		searchBar?.forget();
 		q = value;
 		pageNum = 1;
 		focusedId = null;
@@ -1369,6 +1395,7 @@
 	// The chips stay too: they narrow the list as well, but they are the
 	// search itself, not a filter on it.
 	function resetFilters() {
+		searchBar?.forget();
 		q = '';
 		clearFilters();
 	}
@@ -1905,40 +1932,30 @@
 		fromPlate = !!(plateBox?.contains(activeElement) || tickRow?.contains(activeElement));
 	});
 
-	function followUrl() {
-		const parsed = parseListQuery(page.url);
-		// The page's own write first: `syncUrl` leaves the default order out,
-		// so a view in it, even one an unknown `?sort=` asked for, writes a
-		// bare `/` that would otherwise take the remembered order below.
-		if (buildListQuery(parsed) === lastQuery) {
-			return;
-		}
-		// The same remembered order `load` applies, or arriving at a bare `/`
-		// - the shell's "Recipes" link - would read as a change of order.
-		const next = applyRememberedSort(parsed, page.url, readSort());
-		const query = buildListQuery(next);
-		if (query !== lastQuery) {
-			// From here on, not once the list answers: Back and Forward before
-			// that would read as no change, and the late list would replace
-			// the entry returned to.
-			lastQuery = query;
-			// Back drops the focus, and the tools it may have been on fold away
-			// with a turn of the scope.
-			toScope = next.scope !== scope && fromPlate;
-			turnTo(next.scope);
-			q = next.q;
-			tags = next.tags;
-			ingredients = next.ingredients;
-			have = ticksNamed(next.have);
-			maxMinutes = next.maxMinutes;
-			favoritesOnly = next.favorites;
-			author = next.author;
-			sort = next.sort;
-			pageNum = next.page;
-			// The same page the URL names, so arriving here matches arriving
-			// by reload.
-			void fetchPage(next.page, false);
-		}
+	function followUrl({ type }: { type: NavigationType }) {
+		const next = askedBy(type, page.url);
+		if (!next) return;
+		// From here on, not once the list answers: Back and Forward before
+		// that would read as no change, and the late list would replace
+		// the entry returned to.
+		lastQuery = buildListQuery(next);
+		// Back drops the focus, and the tools it may have been on fold away
+		// with a turn of the scope.
+		toScope = next.scope !== scope && fromPlate;
+		turnTo(next.scope);
+		searchBar?.forget();
+		q = next.q;
+		tags = next.tags;
+		ingredients = next.ingredients;
+		have = ticksNamed(next.have);
+		maxMinutes = next.maxMinutes;
+		favoritesOnly = next.favorites;
+		author = next.author;
+		sort = next.sort;
+		pageNum = next.page;
+		// The same page the URL names, so arriving here matches arriving
+		// by reload.
+		void fetchPage(next.page, false);
 	}
 
 	afterNavigate(followUrl);

@@ -406,6 +406,12 @@
 		quietFocus = false;
 	}
 
+	/** Drops the search still to come from the last key: the page has put a
+	 * text of its own here, and asks for its list itself. */
+	export function forget() {
+		clearTimeout(debounceTimer);
+	}
+
 	// A chip's ✕ takes itself away: the field it stood in takes the focus,
 	// except where that raises a keyboard and folds the plate over the list
 	// the ✕ just changed.

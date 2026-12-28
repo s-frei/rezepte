@@ -665,6 +665,62 @@ export async function holdToasts(page: Page) {
 }
 
 /**
+ * The app's timers of `ms` wait for `comeDue` in the pages opened from here on.
+ * What the app does once an answer took that long (the skeleton, a toast's
+ * end) is another test's matter, and on a busy machine any answer may.
+ */
+export const holdTimer = (page: Page, ms: number) =>
+	page.addInitScript((ms) => {
+		const w = window as unknown as { held?: Map<number, { ms: number; run: () => void }> };
+		const held = (w.held ??= new Map());
+		const [wait, clear] = [window.setTimeout.bind(window), window.clearTimeout.bind(window)];
+		window.setTimeout = ((run: () => void, at = 0, ...args: unknown[]) => {
+			if (at !== ms) return wait(run, at, ...args);
+			// An id of its own, which never comes due by itself.
+			const id = wait(() => {}, 600_000);
+			held.set(id, { ms, run });
+			return id;
+		}) as typeof window.setTimeout;
+		window.clearTimeout = (id) => {
+			held.delete(id as number);
+			clear(id);
+		};
+	}, ms);
+
+/** Returns once the app has started a timer of `ms`, held by `holdTimer`. Needs `installUntil`. */
+export const timerHeld = (page: Page, ms: number) =>
+	page.evaluate(
+		(ms) =>
+			window.until(() => {
+				const { held } = window as unknown as { held: Map<number, { ms: number }> };
+				return [...held.values()].some((timer) => timer.ms === ms);
+			}, `a timer of ${ms} ms`),
+		ms
+	);
+
+/**
+ * Lets the held timers of `ms` come due, once the app has started one. Needs
+ * `installUntil`. `dropped`: the app may have cleared its timer since
+ * (`timerHeld` saw it start), so none left is fine.
+ */
+export const comeDue = (page: Page, ms: number, { dropped = false } = {}) =>
+	page.evaluate(
+		([ms, dropped]) =>
+			window.until(() => {
+				const { held } = window as unknown as {
+					held: Map<number, { ms: number; run: () => void }>;
+				};
+				const due = [...held].filter(([, timer]) => timer.ms === ms);
+				for (const [id, timer] of due) {
+					// One that came due before it may have cleared it.
+					if (held.delete(id)) timer.run();
+				}
+				return dropped || due.length > 0;
+			}, `a timer of ${ms} ms`),
+		[ms, dropped] as const
+	);
+
+/**
  * Answers whether single sign-on is on, so /login renders the same on a
  * laptop as on CI, where Dex runs and `oidc.test.ts` switches it while other
  * workers render the page: without `name` there is no "Continue with" button.

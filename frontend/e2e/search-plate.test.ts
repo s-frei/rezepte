@@ -730,6 +730,34 @@ test(
 	}
 );
 
+// A reload remembers the place it left, the top. The first list does not go
+// back there under a reader who is at the search by then.
+test(
+	'a plate lifted before the first list stays up as it arrives',
+	{ tag: '@mobile-only' },
+	async ({ page }) => {
+		const title = `Lifted ${uniqueToken()}`;
+		await createRecipe(page, { ...loadFixture(1), title });
+		await page.setViewportSize({ width: 850, height: 640 });
+		await page.goto('/');
+		const card = page.getByRole('article').filter({ hasText: title });
+		await expect(card).toBeVisible();
+
+		let release = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		await page.route('**/api/v1/recipes?*', async (route) => {
+			await held;
+			await route.continue();
+		});
+		await page.reload();
+		await searchField(page).click();
+		await expect.poll(async () => (await plate(page).boundingBox())!.y).toBeLessThanOrEqual(24);
+		release();
+		await expect(card).toBeVisible();
+		await expect.poll(async () => (await plate(page).boundingBox())!.y).toBeLessThanOrEqual(24);
+	}
+);
+
 test(
 	'removing a chip or picking a tag leaves the keyboard down',
 	{ tag: '@mobile-only' },

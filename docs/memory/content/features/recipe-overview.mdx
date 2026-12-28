@@ -9,7 +9,7 @@ The overview at `/` shows the recipe list as a grid and keeps the search, the fi
 
 - The hover tilt inflates `getBoundingClientRect`, so the masonry measures computed heights ([The grid](#the-grid)).
 - The router restores the scroll before the list is fetched, and the browser clamps it ([Back lands where the reader left](#back-lands-where-the-reader-left)).
-- `syncUrl` must not write while another route loads ([The URL is the state](#the-url-is-the-state)).
+- `syncUrl` must not write while another route or list is on its way ([The URL is the state](#the-url-is-the-state)).
 - Offset paging can repeat a recipe, and a repeated key breaks a keyed `{#each}` ([Paging](#paging)).
 
 </Callout>
@@ -30,15 +30,15 @@ The overview at `/` shows the recipe list as a grid and keeps the search, the fi
 
 **`syncUrl` writes the page's state into the address by a replacing `goto`, and `followUrl` reads an address the page did not write.** The shell's links to `/`, the command palette's `?q=`, Back and a shared link all change the URL from outside, and `followUrl` reseeds the filter state from it.
 
-**`followUrl` first lets the page's own writes through untouched.** It compares the address with `lastQuery`, the string `syncUrl` last wrote. `syncUrl` leaves the default order out, so a link with an unknown `?sort=` is written back as a bare `/`. Without the comparison that bare `/` would pick up the remembered order and fetch again.
+**`followUrl` lets the page's own writes through.** It compares the address with `lastQuery`, the string `syncUrl` last wrote. `syncUrl` leaves the default order out, so a link with an unknown `?sort=` is written back as a bare `/`. Without the comparison that bare `/` would pick up the remembered order and fetch again.
 
 **`?scope=collections` lists collections instead**: [The overview's collections](/features/collections-overview).
 
-**`syncUrl` writes nothing while the reader is on, or on the way to, another route.** A list request can answer after the reader has moved on, for example when an import finished first, and its `goto` would pull them back to the overview.
+**`syncUrl` writes nothing while the reader is on, or on the way to, another route or another list.** A late list's `goto` would end that navigation. A pressed link drops a loading search and a page landing meanwhile; a later one is appended (`askedBy`).
 
 ### Paging
 
-**The browser's `?page=N` means pages 1 to N.** A reload or a shared link after "Load more" fetches page 1 first, and its total caps N at the last page there is, so `?page=9999` costs one request (`fetchPage`).
+**The browser's `?page=N` means pages 1 to N.** A reload or a shared link after "Load more" fetches page 1 first, and its total caps N at the last page, so `?page=9999` costs one request (`fetchPage`).
 
 **The overview drops a recipe it already shows.** Pages are cut by offset, so a recipe saved between two pages repeats on the second, and a repeated key breaks a keyed `{#each}`. The list is then a card short of the total, so `lastPage`, not the count, takes "Load more" away.
 
@@ -62,7 +62,7 @@ The overview at `/` shows the recipe list as a grid and keeps the search, the fi
 
 **The search field waits 250ms before it queries (`SearchBar.svelte`), and the page shows a skeleton only after 300ms of loading** (`skeletonTimer`), so a quick answer never flashes one. **A filter has one home**: the tags are not in the filter panel, and what the panel sets stands on the page as chips (`ActiveFilters`) that only open the panel or drop their filter.
 
-**`clearFilters` ("Remove all", named "Clear filters and tags") leaves the order and search text, which the chips do not show; the panel's `resetFilters` clears the text too.** They are two functions because an `onclick` handler receives the event as its first argument. A control that removes itself hands focus to what took its place; the last hands it to `focusfallback`, never the search field, whose focus opens suggestions.
+**`clearFilters` ("Remove all", named "Clear filters and tags") leaves the order and search text, which the chips do not show; the panel's `resetFilters` clears the text too.** A control that removes itself hands focus to what took its place; the last hands it to `focusfallback`, never the search field, whose focus opens suggestions.
 
 **`AuthorBand` heads the overview while `?author=` names a known person.** On a phone it replaces the person's chip and carries its ×; from `md` the chip keeps the ×, so each screen has one way to drop a filter. Wherever `softKeyboard` holds, the suggestions end above the keyboard (`fitAboveKeyboard`, shared with `TagInput`); the lift is the [plate's](/features/search-plate#typing-on-a-phone).
 
@@ -76,7 +76,7 @@ The overview at `/` shows the recipe list as a grid and keeps the search, the fi
 
 ### Back lands where the reader left
 
-**The overview restores its own scroll position.** The router restores it before the entry's list is there, and the browser clamps it. The page's `snapshot` therefore keeps `scrollY` with the history entry, and `showAtOnce` scrolls back to it (`restoreY`) once that list is laid out. The page's top stays unseen meanwhile (`returning`), or it flashes on a phone. The masonry moves cards for one more frame, in which the results take no scroll anchoring (`placing`). Any later request drops it, or "Load more" would jump there.
+**The overview restores its own scroll position.** The router comes before the entry's list, and the browser clamps it. The page's `snapshot` therefore keeps `scrollY` with the history entry, and `showAtOnce` scrolls back to it (`restoreY`) once that list is laid out. The page's top stays unseen meanwhile (`returning`), or it flashes on a phone. The masonry moves cards for one more frame, in which the results take no scroll anchoring (`placing`). Any later request drops it, or "Load more" would jump there. A first visit restores nothing, so a search a phone lifted by then stays up.
 
 **The recipe's back button steps back to the overview, collection or recipe it came from, never to a fresh `/`**, which would drop the filters; that is `leaveTo` ([Interaction rules](/architecture/design-app-shell#leaving-a-finished-page)).
 

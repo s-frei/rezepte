@@ -370,6 +370,7 @@ async function hold(page: Page, url: string | RegExp) {
 	return { release, asked, done: () => Promise.all(handled) };
 }
 const RECIPES = /\/api\/v1\/recipes\?/;
+const COLLECTIONS = /\/api\/v1\/collections\?/;
 const radio = (page: Page, name: 'Recipes' | 'Collections') =>
 	scopeSwitch(page).getByRole('radio', { name });
 
@@ -440,6 +441,226 @@ test('a link whose list failed loads it when pressed again', async ({ page }) =>
 	await page.unroute(RECIPES);
 	await link.click();
 	await expect(recipeCards(page).first()).toBeVisible();
+});
+
+/** Holds the lists whose request holds `part` until the link pressed next is
+ * on its way: they land in the middle of its navigation. */
+async function landMidway(page: Page, part: string) {
+	await page.addInitScript((part) => {
+		const { promise: pressed, resolve: press } = Promise.withResolvers<void>();
+		const real = window.fetch;
+		window.fetch = async (input, init) => {
+			const response = await real(input, init);
+			if (!response.url.includes(part)) return response;
+			const text = await response.text();
+			response.text = () => pressed.then(() => text);
+			document.documentElement.dataset.held = '';
+			return response;
+		};
+		// Going to a bare address reads the remembered order.
+		addEventListener('click', (event) => {
+			if (!(event.target as Element).closest('nav')) return;
+			const read = Storage.prototype.getItem;
+			Storage.prototype.getItem = function (key) {
+				if (key === 'rezepte-sort') press();
+				return read.call(this, key);
+			};
+		});
+	}, part);
+	return () => expect(page.locator('html[data-held]')).toBeAttached();
+}
+
+/** "Recipes" pressed at the top, where a phone's leads to `/` too. Clicked in
+ * the page: a pointer over the link would load its page ahead. */
+const pressRecipes = (page: Page) =>
+	page
+		.getByRole('navigation')
+		.getByRole('link', { name: 'Recipes', exact: true })
+		.evaluate((el: HTMLElement) => {
+			scrollTo(0, 0);
+			el.click();
+		});
+
+test('a link pressed as the list lands still leads to the recipes', async ({ page }) => {
+	const held = await landMidway(page, '/api/v1/collections?');
+	await page.goto('/?scope=collections');
+	await held();
+	await pressRecipes(page);
+	await expect(radio(page, 'Recipes')).toBeChecked();
+	await expect(recipeCards(page).first()).toBeVisible();
+	await expect(page).not.toHaveURL(/scope=/);
+});
+
+for (const order of ['remembered', 'default']) {
+	const remember = async (page: Page) => {
+		if (order === 'remembered')
+			await page.addInitScript(() => localStorage.setItem('rezepte-sort', 'title'));
+	};
+
+	test(`"Recipes" pressed as a search lands leaves the search: ${order} order`, async ({
+		page
+	}) => {
+		await remember(page);
+		const token = uniqueToken();
+		await createRecipe(page, { ...loadFixture(1), title: `${token} Da` });
+		const held = await landMidway(page, `/api/v1/recipes?q=${token}`);
+		await page.goto('/');
+		await expect(recipeCards(page).first()).toBeVisible();
+		await search(page, token);
+		await held();
+		const fresh = page.waitForResponse((r) => RECIPES.test(r.url()) && !r.url().includes('q='));
+		await pressRecipes(page);
+		await fresh;
+		await expect(searchField(page)).toHaveValue('');
+		await expect(page).not.toHaveURL(/q=/);
+	});
+
+	test(`"Recipes" pressed as "Load more" lands starts over: ${order} order`, async ({ page }) => {
+		await remember(page);
+		await manyRecipes(page, 26);
+		const held = await landMidway(page, 'page=2');
+		await page.goto('/');
+		await expect(recipeCards(page)).toHaveCount(24);
+		await loadMore(page).click();
+		await held();
+		const fresh = page.waitForResponse((r) => RECIPES.test(r.url()) && !r.url().includes('page=2'));
+		await pressRecipes(page);
+		await fresh;
+		await expect(recipeCards(page)).toHaveCount(24);
+		await expect(page).not.toHaveURL(/page=/);
+	});
+}
+
+test('"Recipes" pressed while a search loads gives the search up', async ({ page }) => {
+	const token = uniqueToken();
+	await createRecipe(page, { ...loadFixture(1), title: `${token} Da` });
+	await page.goto('/');
+	await expect(recipeCards(page).first()).toBeVisible();
+	const searched = await hold(page, `**/api/v1/recipes?q=${token}*`);
+	await search(page, token);
+	await searched.asked;
+	await pressRecipes(page);
+	await expect(searchField(page)).toHaveValue('');
+	searched.release();
+	await searched.done();
+	await frames(page, 4);
+	await expect(searchField(page)).toHaveValue('');
+	await expect(page).not.toHaveURL(/q=/);
+});
+
+/** The field searches this long after the last key. */
+const DEBOUNCE = 250;
+
+/** Types `text` without Enter; its search waits for `comeDue(page, DEBOUNCE)`. */
+async function typeOnly(page: Page, text: string, field = searchField(page)) {
+	// The root layout starts a timer of that length too: only the field's is left to see.
+	await comeDue(page, DEBOUNCE, { dropped: true });
+	await field.fill(text);
+	await expect(field).toHaveValue(text);
+	await timerHeld(page, DEBOUNCE);
+}
+
+/** The lists the page asks for from here on, of recipes unless told otherwise. */
+function listsAsked(page: Page, of = RECIPES) {
+	const lists: string[] = [];
+	page.on('request', (r) => {
+		if (of.test(r.url())) lists.push(r.url());
+	});
+	return lists;
+}
+
+// Emptied, the field already holds the text that "Recipes" and the button put there.
+for (const [how, text] of [
+	['typing', uniqueToken()],
+	['emptying the field', '']
+] as const) {
+	// Desktop: over a phone's keyboard there is neither of the two to press.
+	test(
+		`"Recipes" pressed right after ${how} asks for the list once`,
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			await installUntil(page);
+			await holdTimer(page, DEBOUNCE);
+			const token = await manyRecipes(page, 1);
+			await page.goto(`/?q=${token}`);
+			await expect(recipeCards(page)).toHaveCount(1);
+			const lists = listsAsked(page);
+			await typeOnly(page, text);
+			const fresh = page.waitForResponse((r) => RECIPES.test(r.url()));
+			await pressRecipes(page);
+			await fresh;
+			await expect(searchField(page)).toHaveValue('');
+			await comeDue(page, DEBOUNCE, { dropped: true });
+			await frames(page);
+			expect(lists).toHaveLength(1);
+		}
+	);
+
+	test(
+		`"Clear search" pressed right after ${how} asks for the list once`,
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			await installUntil(page);
+			await holdTimer(page, DEBOUNCE);
+			await page.goto(`/?q=${uniqueToken()}`);
+			const button = page.getByRole('button', { name: 'Clear search', exact: true });
+			await expect(button).toBeVisible();
+			const lists = listsAsked(page);
+			await typeOnly(page, text);
+			const fresh = page.waitForResponse((r) => RECIPES.test(r.url()));
+			// By key: the suggestions under the field may lie over it.
+			await button.press('Enter');
+			await fresh;
+			await expect(searchField(page)).toHaveValue('');
+			await comeDue(page, DEBOUNCE, { dropped: true });
+			await frames(page);
+			expect(lists).toHaveLength(1);
+		}
+	);
+}
+
+test(
+	'"Clear search" pressed right after typing asks for the collections once',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		await installUntil(page);
+		await holdTimer(page, DEBOUNCE);
+		await page.goto(`/?scope=collections&q=${uniqueToken()}`);
+		const button = page.getByRole('button', { name: 'Clear search', exact: true });
+		await expect(button).toBeVisible();
+		const lists = listsAsked(page, COLLECTIONS);
+		await typeOnly(page, uniqueToken(), collectionsField(page));
+		const fresh = page.waitForResponse((r) => COLLECTIONS.test(r.url()));
+		// By key: the suggestions under the field may lie over it.
+		await button.press('Enter');
+		await fresh;
+		await expect(collectionsField(page)).toHaveValue('');
+		await comeDue(page, DEBOUNCE, { dropped: true });
+		await frames(page);
+		expect(lists).toHaveLength(1);
+	}
+);
+
+test('Back right after typing keeps the pages it returns to', async ({ page }) => {
+	await installUntil(page);
+	await holdTimer(page, DEBOUNCE);
+	const token = await manyRecipes(page, 26);
+	await page.goto(`/?q=${token}&page=2`);
+	await expect(recipeCards(page)).toHaveCount(26);
+	await pressRecipes(page);
+	await expect(searchField(page)).toHaveValue('');
+	await expect(page).not.toHaveURL(/q=/);
+	// The new list is in: 26 cards below can only be the ones returned to.
+	await expect(recipeCards(page)).toHaveCount(24);
+	await typeOnly(page, uniqueToken());
+	await page.goBack();
+	await expect(searchField(page)).toHaveValue(token);
+	await expect(recipeCards(page)).toHaveCount(26);
+	const lists = listsAsked(page);
+	await comeDue(page, DEBOUNCE, { dropped: true });
+	await frames(page);
+	expect(lists).toEqual([]);
+	await expect(page).toHaveURL(/page=2/);
 });
 
 test('a filter panel left open is closed on the way back to the recipes', async ({ page }) => {
