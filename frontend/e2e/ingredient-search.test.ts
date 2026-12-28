@@ -101,6 +101,60 @@ test.describe('ingredient search', () => {
 		await expect(add).toHaveText([/Karotte/, /Karamell/]);
 	});
 
+	// Every key asked the server: "karotte" was seven requests for one list.
+	test('a run of keys asks for the text it ends on', async ({ page }) => {
+		const asked: string[] = [];
+		await page.route('**/api/v1/ingredients?*', (route) => {
+			const q = new URL(route.request().url()).searchParams.get('q')!;
+			if (q) asked.push(q);
+			const items = [{ name: 'Karotte', key: 'karotte', count: 1, also: [] }];
+			return route.fulfill({ json: { items } });
+		});
+		await openField(page);
+		const field = searchField(page);
+		await field.click();
+		// The page's clock stands still, so the keys are one run under any load.
+		await page.clock.install();
+		await stopClock(page);
+		await field.pressSequentially('karotte');
+		await page.clock.runFor(150);
+		await expect.poll(() => asked).toEqual(['karotte']);
+		// After a pause the next text is asked at once.
+		await page.clock.runFor(1000);
+		await field.press('n');
+		await page.clock.runFor(10);
+		await expect.poll(() => asked).toEqual(['karotte', 'karotten']);
+	});
+
+	// A reload asked once per chip for what the most used names already say.
+	test(
+		'chips among the most used names ask for nothing of their own',
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			const asked: string[] = [];
+			await page.route('**/api/v1/ingredients?*', (route) => {
+				asked.push(new URL(route.request().url()).searchParams.get('q')!);
+				return route.fulfill({
+					json: {
+						items: [
+							{ name: 'Zwiebel', key: 'zwiebel', count: 7, also: ['Frühlingszwiebeln'] },
+							{ name: 'Gurke', key: 'gurke', count: 5, also: ['Salatgurke'] }
+						]
+					}
+				});
+			});
+			await openField(page, 'ingredients=Zwiebel&ingredients=Gurke');
+			for (const [name, also] of [
+				['Zwiebel', 'Frühlingszwiebeln'],
+				['Gurke', 'Salatgurke']
+			])
+				await expect(
+					page.getByRole('button', { name: `Remove ${name}` })
+				).toHaveAccessibleDescription(`Also covers: ${also}`);
+			expect(asked).toEqual(['']);
+		}
+	);
+
 	// The empty text's names cost the server the most, and the overview needs
 	// them on every visit.
 	test('the most used names are asked for once', async ({ page }) => {

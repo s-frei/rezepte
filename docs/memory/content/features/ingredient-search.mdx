@@ -3,7 +3,7 @@ title: Ingredient search
 description: Ingredient chips in the overview search, the matching rule, best-match ranking with sections, per-card pantry and the tick row
 ---
 
-A reader picks the ingredients they have as chips in the overview's search field, sees which recipes use most of them and what each still needs, and ticks off what is at home. Nothing is stored: chips and ticks live in the URL. The rule is `service/internal/ingredient` (`Key`, `Covers`, `IsWater`), the ranking `service/internal/recipe/pantry.go`, the suggestions `service/internal/recipe/suggest.go`. The frontend is `frontend/src/routes/+page.svelte` with `SearchBar.svelte`, `PantryStamp.svelte`, `PantryFinds.svelte` and `TickRow.svelte` under `frontend/src/lib/components/recipe/`. [Recipe search](/features/recipe-search) owns the list query the chips run on.
+A reader picks the ingredients they have as chips in the overview's search field, sees which recipes use most of them and what each still needs, and ticks off what is at home. Nothing is stored: chips and ticks live in the URL. The rule is `service/internal/ingredient` (`Key`, `Covers`, `IsWater`), the ranking `service/internal/recipe/pantry.go`, the suggestions are on [Ingredient suggestions](/features/ingredient-suggestions). The frontend is `frontend/src/routes/+page.svelte` with `SearchBar.svelte`, `PantryStamp.svelte`, `PantryFinds.svelte` and `TickRow.svelte` under `frontend/src/lib/components/recipe/`. [Recipe search](/features/recipe-search) owns the list query the chips run on.
 
 <Callout type="warn" title="Traps">
 
@@ -36,9 +36,6 @@ A reader picks the ingredients they have as chips in the overview's search field
 **Ticks lower the rank, never the section.** A card's `missing` ignores ticks; the client subtracts them (`missingAfterTicks` in `frontend/src/lib/recipe/finds.ts`), so a tick shows on every card without a request. `PagePantry.row` is every ranked card's missing items, once per key: the tick row.
 
 **The client keeps chips as the server does: one per key, at most `MAX_CHIPS`.** `parseListQuery` drops repeats by key, or "1 of 2" would read wrong. At the cap `addIngredient` refuses and the search says why (`search_chip_limit`), which also keeps the suggestions' `limit` under the API's 50.
-
-**A suggestion leaves the list only when it is a chip itself** (`notChips` in `frontend/src/lib/recipe/ticks.ts`). It reads "ticked" when a tick covers its key (`tickCovers`), compared by key, never by the lower-cased name, which is not the key of a plural.
-
 
 **An empty result says what emptied it** (`empty_pantry_text`, `empty_pantry`, `empty_pantry_none`). Its buttons hand the focus to the search field through `SearchBar`'s exported `focus`, since the button unmounts with the empty state.
 

@@ -328,7 +328,10 @@ test('filters by maximum time from the panel', { tag: '@desktop-only' }, async (
 	await page.goto(`/?q=${token}`);
 	await expect(cards(page)).toHaveCount(2);
 
+	await page.getByRole('button', { name: 'Filters', exact: true }).click();
 
+	// The scale is a list of stops, and the slider commits once the keys
+	// rest, so Home is one step to the tightest of them: 15 minutes, which
 	// is exactly the quick recipe's total and well under the slow one's.
 	// Driving it by keyboard rather than by a synthesized drag is also the
 	// path a reader without a pointer takes, so the test covers that too.
@@ -346,6 +349,78 @@ test('filters by maximum time from the panel', { tag: '@desktop-only' }, async (
 	await expect(page).not.toHaveURL(/maxMinutes/);
 	await expect(cards(page)).toHaveCount(2);
 });
+
+// Every arrow key was a letting go, and each read the tags and the list:
+// six keys, twelve requests, ten of them for stops passed on the way.
+test(
+	'a run of keys on the time slider filters once',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		await page.goto('/');
+		await page.getByRole('button', { name: 'Filters', exact: true }).click();
+		const slider = page.getByRole('slider', { name: 'Maximum time' });
+		await slider.focus();
+		const asked: string[] = [];
+		page.on('request', (r) => {
+			const { pathname, searchParams } = new URL(r.url());
+			if (pathname === '/api/v1/recipes' || pathname === '/api/v1/tags')
+				asked.push(`${pathname.slice('/api/v1/'.length)} ${searchParams.get('maxMinutes')}`);
+		});
+		// The page's clock stands still, so the keys are one run under any load.
+		await page.clock.install();
+		await stopClock(page);
+		for (let i = 0; i < 6; i++) await slider.press('ArrowLeft');
+		// The thumb and its words follow every key at once; the grid waits.
+		await expect(slider).toHaveAttribute('aria-valuetext', 'up to 45 min');
+		expect(asked).toEqual([]);
+		await page.clock.runFor(250);
+		await page.clock.resume();
+		await expect(page).toHaveURL(/maxMinutes=45/);
+		expect(asked.toSorted()).toEqual(['recipes 45', 'tags 45']);
+
+		// A drag is one letting go, and filters as the pointer lifts.
+		const box = (await slider.boundingBox())!;
+		await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(box.x + 400, box.y + box.height / 2, { steps: 8 });
+		await expect(slider).toHaveAttribute('aria-valuetext', 'Any');
+		expect(asked).toHaveLength(2);
+		await page.mouse.up();
+		await expect(page).not.toHaveURL(/maxMinutes/);
+		expect(asked.toSorted()).toEqual(['recipes 45', 'recipes null', 'tags 45', 'tags null']);
+	}
+);
+
+test(
+	'a filter reset right after a key on the time slider stays reset',
+	{ tag: '@desktop-only' },
+	async ({ page }) => {
+		await page.goto('/?maxMinutes=45');
+		// Not "Reset filters", which stands there when no recipe is that quick.
+		await page.getByRole('button', { name: /^Filters/ }).click();
+		const slider = page.getByRole('slider', { name: 'Maximum time' });
+		await slider.focus();
+		await page.clock.install();
+		await stopClock(page);
+		await slider.press('ArrowLeft');
+		await expect(slider).toHaveAttribute('aria-valuetext', 'up to 30 min');
+		// The clock stands still: the key is still waiting for its run to end.
+		await page
+			.getByRole('button', { name: 'Reset all filters', exact: true })
+			.dispatchEvent('click');
+		await expect(slider).toHaveAttribute('aria-valuetext', 'Any');
+		await page.clock.runFor(1_000);
+		await expect(slider).toHaveAttribute('aria-valuetext', 'Any');
+		await expect(page).not.toHaveURL(/maxMinutes/);
+
+		// A panel closed within the wait still filters by what its thumb showed.
+		await slider.press('Home');
+		await expect(slider).toHaveAttribute('aria-valuetext', 'up to 15 min');
+		await page.keyboard.press('Escape');
+		await page.clock.resume();
+		await expect(page).toHaveURL(/maxMinutes=15/);
+	}
+);
 
 // Bits UI positions the thumb and the ticks with an inline `left` and an
 // inline `translate` and nothing else - no `top` - so their vertical place

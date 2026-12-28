@@ -31,7 +31,7 @@ This page owns the controls that pick a value or flip a setting. Buttons, hover,
 
 **`Select`'s list is never narrower than its trigger**, and the caller sets its background one step above its ground. `variant` is the shape (`field` or `pill`), and `align="end"` is for a trigger at a `SettingsRow`'s end. A value that cannot change gets no pill.
 
-**`Slider` has two kinds of scale.** With `ticks`, `value` is a position on fixed stops and the caller maps it; without, it is the quantity. A filter refetches from `oncommit`, and `role="slider"` sits on the thumb, so `aria-label` and `aria-valuetext` go there. A step button at an end is `aria-disabled`, never `disabled`, which would drop the focus of whoever pressed up to it.
+**`Slider` has two kinds of scale.** With `ticks`, `value` is a position on fixed stops and the caller maps it; without, it is the quantity. A filter refetches from `oncommit`: as a drag lets go, 250 ms after the last key of a run, and at once when the slider unmounts within that wait. `role="slider"` sits on the thumb, so `aria-label` and `aria-valuetext` go there. A step button at an end is `aria-disabled`, never `disabled`, which would drop the focus of whoever pressed up to it.
 
 **`AccessLadder` is for levels where each includes the ones below** (a token's access), with a sentence under it that says what the chosen step allows. It and the other hand-made radio groups (`CardSizeControl`, `ViewSwitch`) take their keys from `rovingRadio` (`#lib/ui/roving-radio.ts`): the arrows step and wrap, Home and End jump.
 

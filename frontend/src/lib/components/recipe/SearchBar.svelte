@@ -126,19 +126,23 @@
 			if (untrack(() => name in alsoOf)) continue;
 			alsoOf[name] = [];
 			const key = ingredientKey(name);
-			// The most the server gives: the answer ranks names by use, so a
-			// rare chip sits behind the common names its word starts.
+			const also = (items: IngredientSuggestion[]) => items.find((i) => i.key === key)?.also;
+			// Most chips are among the most used names, which the overview
+			// asks for anyway. A rarer one asks for its own, the most the
+			// server gives: the answer ranks names by use, so it sits behind
+			// the common names its word starts.
 			// ponytail: misses a chip behind 50 more-used names with its
 			// first word; an exact-key lookup if that ever happens.
-			listIngredients(name.toLocaleLowerCase(), 50).then(
-				(items) => {
-					const item = items.find((i) => i.key === key);
-					if (item && item.also.length > 0) alsoOf[name] = item.also;
-				},
-				() => {
-					// Without it the chip has no tooltip, as before the fetch.
-				}
-			);
+			mostUsedIngredients()
+				.then((items) => also(items) ?? listIngredients(name.toLocaleLowerCase(), 50).then(also))
+				.then(
+					(found) => {
+						if (found?.length) alsoOf[name] = found;
+					},
+					() => {
+						// Without it the chip has no tooltip, as before the fetch.
+					}
+				);
 		}
 	});
 
@@ -162,6 +166,9 @@
 	/** At the server's cap a chip more would not count, so none is offered. */
 	const atCap = $derived(ingredients.length >= MAX_CHIPS);
 
+	/** Keys closer together than this are one run: `LiveSearch`'s wait. */
+	const KEY_RUN = 150;
+
 	function ask(q: string) {
 		// The most the server gives, for the letters to come and past the chips.
 		(q ? listIngredients(q, 50) : mostUsedIngredients())
@@ -182,9 +189,16 @@
 	$effect(() => {
 		if (suggest && !atCap) ask('');
 	});
+	// A text after a pause is asked at once, so its names stand in for the
+	// letters to come; within a run of keys only the text it ends on is asked.
+	let keyAt = 0;
 	$effect(() => {
-		if (suggest && !atCap && query) ask(query);
-		else letHeightGo();
+		if (!suggest || atCap || !query) return letHeightGo();
+		const q = query;
+		const now = Date.now();
+		const timer = setTimeout(() => ask(q), now - keyAt < KEY_RUN ? KEY_RUN : 0);
+		keyAt = now;
+		return () => clearTimeout(timer);
 	});
 
 	/** The names a word of which starts with the text, those that start with

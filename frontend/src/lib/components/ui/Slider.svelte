@@ -53,11 +53,35 @@
 		 * anything at all, so a scale resting at a stop that means "off" stays
 		 * quiet instead of reading as a control turned all the way up. */
 		muted?: boolean;
-		/** Fires when the user lets go - after a drag, not during it. Filters
-		 * that refetch belong here: dragging across eight stops would
-		 * otherwise be eight round trips for seven results nobody read. */
+		/** Fires when the user lets go - after a drag, not during it, and
+		 * once after a run of keys. Filters that refetch belong here:
+		 * dragging or stepping across eight stops would otherwise be eight
+		 * round trips for seven results nobody read. */
 		oncommit?: (value: number) => void;
 	} = $props();
+
+	/** As long as the search field waits after its last key. */
+	const KEY_RUN = 250;
+	/** Whether the thumb last moved by a key: to the library every key is a
+	 * letting go. */
+	let keyed = false;
+	/** The value a run of keys has reached, until it is committed. */
+	let held: { value: number; timer: ReturnType<typeof setTimeout> } | undefined;
+	function letGo() {
+		if (!held) return;
+		clearTimeout(held.timer);
+		const reached = held.value;
+		held = undefined;
+		// Moved from outside meanwhile (all filters reset): that value stands.
+		if (reached === value) oncommit?.(reached);
+	}
+	function commit(next: number) {
+		clearTimeout(held?.timer);
+		held = { value: next, timer: setTimeout(letGo, KEY_RUN) };
+		if (!keyed) letGo();
+	}
+	// A panel closed within the wait still gets what its thumb showed.
+	$effect(() => letGo);
 
 	function nudge(by: number) {
 		const next = Math.min(max, Math.max(min, value + by));
@@ -65,7 +89,9 @@
 		// still lands here and must change nothing.
 		if (next === value) return;
 		value = next;
-		oncommit?.(value);
+		// At once, and in place of what a run of keys still holds.
+		keyed = false;
+		commit(value);
 	}
 </script>
 
@@ -103,7 +129,9 @@
 		{min}
 		{max}
 		{step}
-		onValueCommit={(next) => oncommit?.(next)}
+		onValueCommit={commit}
+		onkeydowncapture={() => (keyed = true)}
+		onpointerdowncapture={() => (keyed = false)}
 		class="relative flex w-full min-w-0 touch-none items-center py-2.5 select-none"
 	>
 		{#snippet children({ tickItems })}

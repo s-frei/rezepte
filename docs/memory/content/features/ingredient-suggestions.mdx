@@ -1,0 +1,28 @@
+---
+title: Ingredient suggestions
+description: The names the overview's search field offers as chips, and when it asks for them
+---
+
+The search field on the overview suggests ingredient names as the reader types; a picked one becomes a chip of the [ingredient search](/features/ingredient-search). The service side is `service/internal/recipe/suggest.go`, the field `frontend/src/lib/components/recipe/SearchBar.svelte`.
+
+## How it works
+
+**The suggestions are the names in use.** `GET /api/v1/ingredients?q=` (`list-ingredients`, `recipes:read`) groups names by key, names a group by its most frequent spelling, counts distinct recipes and lists up to three other covered names as `also`. It matches `q` at the start of any folded word, first-word matches first. `ingredient.Index` pairs the keys, never each with each: that took seconds at 2,000 recipes. The overview needs the empty text's names on every visit: `mostUsedIngredients` asks once per page load, and after this browser wrote a recipe. `recipe.Service` keeps the counted names until a recipe is written (`namesChanged`); a new writer of ingredient lines must call it.
+
+**`SearchBar` asks for a text typed after a pause at once, and within a run of keys (under 150 ms apart) only for the text it ends on.** Until its answer arrives the closest earlier one stands in, filtered to the text. A chip from the URL reads its `also` from the most used names and asks for its own only when it is not among them.
+
+**A suggestion leaves the list only when it is a chip itself** (`notChips` in `frontend/src/lib/recipe/ticks.ts`). It reads "ticked" when a tick covers its key (`tickCovers`), compared by key, never by the lower-cased name, which is not the key of a plural.
+
+## Why it is this way
+
+**The first key asks at once**, so a name shows after one letter; the end of the run brings the rest.
+
+## Rejected
+
+- **A debounce with an abort.** On a slow connection no name arrived while the reader kept typing.
+- **Counting the names in SQL.** `ingredient.Key` and `Covers` are Go, so a prefix filter in SQL would miss what they join.
+
+## Limits
+
+- Only names of recipes on this instance are offered.
+- The kept names live in one process: a second one writing the database is seen only after the next save here.
