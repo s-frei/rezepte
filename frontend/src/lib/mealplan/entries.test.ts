@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PlanEntry } from '#lib/api/mealplan.js';
+import { keep } from '#lib/keep.js';
+import { random } from '#lib/random.test-helper.js';
 import { addRows, byZone, countUnlisted, listsOf, placeEntry, shownEntries, TRAY } from './entries';
 
 const entry = (id: string, day: string | null, position: number): PlanEntry => ({
@@ -132,5 +134,44 @@ describe('the days in view', () => {
 		expect(listsOf(lists, shownEntries(all, '2026-11-22', '2026-11-28'))).toEqual([
 			{ id: 'week', name: 'week', openCount: 3, entries: 1 }
 		]);
+	});
+});
+
+describe('zones kept from one answer to the next', () => {
+	const week = [...days, '2026-11-18'];
+	const many = () =>
+		Array.from({ length: 24 }, (_, i) => entry(`e${i}`, [...week, null][i % 4], Math.floor(i / 4)));
+
+	it('keeps the array of a day whose entries are the same', () => {
+		const before = { entries: many() };
+		const zones = byZone(before.entries, week);
+		const answer = structuredClone(before);
+		answer.entries[0].servings = 6;
+		const after = byZone(keep(before, answer).entries, week, zones);
+		expect(Object.keys(after).filter((key) => after[key] !== zones[key])).toEqual([week[0]]);
+		expect(after[week[0]].filter((e) => !zones[week[0]].includes(e))).toEqual([answer.entries[0]]);
+	});
+
+	it('shows what a fresh build shows, whatever changes', () => {
+		const { int, pick } = random(7);
+		let shown = { entries: many() };
+		let zones = byZone(shown.entries, week);
+		for (let step = 0; step < 400; step++) {
+			let { entries } = structuredClone(shown);
+			const some = pick(entries);
+			const change = int(7);
+			if (change === 0) some.servings = int(9);
+			if (change === 1) some.title = `t${int(5)}`;
+			if (change === 2) entries = placeEntry(entries, some.id, pick([...week, null]), int(6));
+			if (change === 3 && entries.length > 5) entries = entries.filter((e) => e !== some);
+			if (change === 4) entries.push(entry(`n${step}`, pick([...week, null]), 99));
+			if (change === 5) some.lists = [{ id: 'l', name: `L${int(3)}`, openCount: int(4) }];
+			if (change === 6) some.photoFocus = { x: int(9), y: int(9) } as PlanEntry['photoFocus'];
+			// Sometimes the page's own optimistic step, sometimes an answer.
+			shown = int(3) === 0 ? { entries } : keep(shown, { entries });
+			const range = int(5) === 0 ? week.slice(1) : week;
+			zones = byZone(shown.entries, range, zones);
+			expect(zones).toEqual(byZone(structuredClone(entries), range));
+		}
 	});
 });

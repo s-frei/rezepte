@@ -23,6 +23,8 @@ A reader drags a planned meal to another day or to the tray, by mouse or by fing
 
 **The keyboard moves an entry with `plan_entry_move`, not with a drag.** Cards are no Tab stops (`zoneItemTabIndex: -1`) and the library's drag hints are off (`autoAriaDisabled`), since they would announce a keyboard drag the page does not offer. `MoveSheet` also reaches other weeks.
 
+**`WeekView` holds the drag's zones in `$state.raw` and writes a copy.** A deep `$state` hands every card a new proxy, so picking up one card and dropping it each redrew the whole week.
+
 **The zone under the finger takes the drop** (`useCursorForDetection`). While a card is dragged, an empty `DayRow`'s list therefore covers the whole row. A list sized to its "+" alone makes the slot flicker in and out as the row changes layout under the finger. A strip's column is its drop zone down to the strip's foot.
 
 ### Loads wait for the drop

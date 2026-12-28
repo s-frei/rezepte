@@ -4,12 +4,24 @@ import type { LinkedList, PlanEntry } from '#lib/api/mealplan.js';
 /** The tray's key among the days: an entry with no day. */
 export const TRAY = 'tray';
 
-/** The entries of each day of `days` and of the tray, in their order. */
-export function byZone(entries: PlanEntry[], days: string[]): Record<string, PlanEntry[]> {
+/**
+ * The entries of each day of `days` and of the tray, in their order. A zone
+ * that holds the same entries as in `before` keeps its array, so its list
+ * is not drawn again.
+ */
+export function byZone(
+	entries: PlanEntry[],
+	days: string[],
+	before: Record<string, PlanEntry[]> = {}
+): Record<string, PlanEntry[]> {
 	const zones: Record<string, PlanEntry[]> = { [TRAY]: [] };
 	for (const day of days) zones[day] = [];
 	for (const entry of [...entries].sort((a, b) => a.position - b.position))
 		zones[entry.day ?? TRAY]?.push(entry);
+	for (const [key, zone] of Object.entries(zones)) {
+		const was = before[key];
+		if (was?.length === zone.length && zone.every((e, i) => e === was[i])) zones[key] = was;
+	}
 	return zones;
 }
 

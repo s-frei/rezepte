@@ -85,12 +85,18 @@
 	const days = $derived(narrow.current ? weekDays(monday) : daysFrom(plan.from, plan.to));
 	/** The days in view: a phone's week, the strip's window. */
 	const shown = $derived(narrow.current ? days : daysFrom(start, shiftDay(start, count - 1)));
-	const zones = $derived(byZone(plan.entries, days));
+	/** The zones as last built: an unchanged day keeps its array. */
+	let built: Record<string, PlanEntry[]> = {};
+	const zones = $derived.by(() => (built = byZone(plan.entries, days, built)));
 	const past = $derived(narrow.current ? pastDays(monday, today) : []);
 	const pastCount = $derived(past.reduce((n, day) => n + zones[day].length, 0));
 
-	/** While a card is dragged, the zones as the drag shows them. */
-	let dragged = $state<Record<string, PlanEntry[]> | null>(null);
+	/**
+	 * While a card is dragged, the zones as the drag shows them. Raw, every
+	 * write a copy: a deep proxy makes each entry a new object to its card, so
+	 * picking up one card and dropping it would each draw the whole week again.
+	 */
+	let dragged = $state.raw<Record<string, PlanEntry[]> | null>(null);
 	const items = (key: string) => dragged?.[key] ?? zones[key];
 
 	function failed(error: unknown) {
@@ -104,7 +110,7 @@
 		if (event.detail.info.trigger === TRIGGERS.DRAG_STARTED) navigator.vibrate?.(10);
 		dragged ??= { ...zones };
 		applyDrag(event, items(key), (next) => {
-			if (dragged) dragged[key] = next;
+			if (dragged) dragged = { ...dragged, [key]: next };
 		});
 	}
 
@@ -114,7 +120,7 @@
 	 */
 	function finalize(key: string, event: CustomEvent<DndEvent<PlanEntry>>) {
 		applyDrag(event, items(key), (next) => {
-			if (dragged) dragged[key] = next;
+			if (dragged) dragged = { ...dragged, [key]: next };
 		});
 		const { id } = event.detail.info;
 		const index = event.detail.items.findIndex((item) => item.id === id);
