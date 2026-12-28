@@ -10,6 +10,8 @@ import (
 	_ "image/png" // registers the PNG decoder
 	"os"
 	"path/filepath"
+	"runtime/debug"
+	"sync"
 
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp" // registers the WebP decoder
@@ -143,35 +145,44 @@ func writeVariants(recipeDir, id string, src stdimage.Image) (written, error) {
 	if err := os.MkdirAll(recipeDir, 0o700); err != nil {
 		return written{}, fmt.Errorf("create image dir: %w", err)
 	}
-	var out written
-	var finals []string
-	cleanup := func() {
-		for _, p := range finals {
-			_ = os.Remove(p)
-		}
-	}
+	w, h := fit(src.Bounds().Dx(), src.Bounds().Dy(), variants[0].maxSide)
+	src = resize(src, w, h) // detail and thumb scale from the ≤ 2400 px original
+	// The variants are rendered side by side: encoding them is most of what an
+	// upload costs, and none needs another.
+	sizes, errs := make([]int64, len(variants)), make([]error, len(variants))
+	var wg sync.WaitGroup
 	for i, v := range variants {
-		w, h := fit(src.Bounds().Dx(), src.Bounds().Dy(), v.maxSide)
-		img := resize(src, w, h)
-		if i == 0 {
-			out.Width, out.Height = w, h
-			src = img // detail and thumb scale from the ≤ 2400 px original
-		}
-		final := filepath.Join(recipeDir, id+v.suffix+".jpg")
-		tmp := final + ".tmp"
-		n, err := writeJPEG(tmp, img, v.quality)
+		wg.Go(func() {
+			final := filepath.Join(recipeDir, id+v.suffix+".jpg")
+			tmp := final + ".tmp"
+			// Outside net/http's recover, a panic here would end the process.
+			defer func() {
+				if p := recover(); p != nil {
+					_ = os.Remove(tmp)
+					errs[i] = fmt.Errorf("render variant %q: panic: %v\n%s", v.suffix, p, debug.Stack())
+				}
+			}()
+			img := src
+			if i > 0 {
+				w, h := fit(src.Bounds().Dx(), src.Bounds().Dy(), v.maxSide)
+				img = resize(src, w, h)
+			}
+			if sizes[i], errs[i] = writeJPEG(tmp, img, v.quality); errs[i] != nil {
+				_ = os.Remove(tmp)
+			} else if err := os.Rename(tmp, final); err != nil {
+				_ = os.Remove(tmp)
+				errs[i] = fmt.Errorf("rename %s: %w", final, err)
+			}
+		})
+	}
+	wg.Wait()
+	out := written{Width: w, Height: h}
+	for i, err := range errs {
 		if err != nil {
-			_ = os.Remove(tmp)
-			cleanup()
+			RemoveRendered(recipeDir, id)
 			return written{}, err
 		}
-		if err := os.Rename(tmp, final); err != nil {
-			_ = os.Remove(tmp)
-			cleanup()
-			return written{}, fmt.Errorf("rename %s: %w", final, err)
-		}
-		finals = append(finals, final)
-		out.Size += n
+		out.Size += sizes[i]
 	}
 	return out, nil
 }

@@ -173,6 +173,24 @@ func TestWriteVariantsCleansUpOnError(t *testing.T) {
 	})
 }
 
+// panicking is a picture whose pixels cannot be read.
+type panicking struct{ stdimage.Image }
+
+func (panicking) At(int, int) color.Color { panic("no pixel") }
+
+// The variants render outside the request's own recover: a panic there must
+// come back as an error and not end the process.
+func TestWriteVariantsReturnsAPanicAsAnError(t *testing.T) {
+	recipeDir := filepath.Join(t.TempDir(), "r1")
+	src := panicking{stdimage.NewGray(stdimage.Rect(0, 0, 64, 64))}
+	if _, err := writeVariants(recipeDir, "img1", src); err == nil || !strings.Contains(err.Error(), "no pixel") {
+		t.Fatalf("err = %v, want the panic", err)
+	}
+	if left, err := os.ReadDir(recipeDir); err != nil || len(left) != 0 {
+		t.Fatalf("left behind: %v (%v)", left, err)
+	}
+}
+
 func TestResizeFlattensTransparencyOntoWhite(t *testing.T) {
 	src := stdimage.NewNRGBA(stdimage.Rect(0, 0, 100, 100)) // fully transparent
 	out := resize(src, 50, 50)

@@ -95,6 +95,7 @@ func (s *Service) RunRecipeDigest(ctx context.Context, now time.Time) error {
 	ctx = context.WithoutCancel(ctx)
 	recipes := make([]mail.DigestRecipe, len(due))
 	creators := map[string]user.User{}
+	pictures := map[string][]byte{}
 	for i, r := range due {
 		c, ok := creators[r.CreatedBy]
 		if !ok {
@@ -106,6 +107,9 @@ func (s *Service) RunRecipeDigest(ctx context.Context, now time.Time) error {
 				c = user.User{ID: r.CreatedBy} // no name: the mail names a former member
 			}
 			creators[r.CreatedBy] = c
+			if mailOn {
+				pictures[r.CreatedBy] = s.picture(ctx, c)
+			}
 		}
 		created, err := db.ParseTime(r.CreatedAt)
 		if err != nil {
@@ -113,17 +117,24 @@ func (s *Service) RunRecipeDigest(ctx context.Context, now time.Time) error {
 		}
 		recipes[i] = mail.DigestRecipe{
 			Title: r.Title, URLPath: "/recipes/" + url.PathEscape(r.Slug),
-			CreatorName: c.DisplayName, CreatorColor: c.Color, CreatorAvatar: s.picture(ctx, c),
-			Photo: s.coverPhoto(ctx, r), Servings: int(r.Servings), Minutes: int(recipe.Deref(r.PrepMinutes) + recipe.Deref(r.CookMinutes)),
+			CreatorName: c.DisplayName, CreatorColor: c.Color, CreatorAvatar: pictures[r.CreatedBy],
+			Servings: int(r.Servings), Minutes: int(recipe.Deref(r.PrepMinutes) + recipe.Deref(r.CookMinutes)),
 			CreatedAt: created,
 		}
 	}
+	// A mail shows photos on its first mail.DigestCards recipes only, so a
+	// photo is rendered when the first mail needs it, once for all of them.
+	rendered := make([]bool, len(due))
 	for i, to := range recipients {
 		var theirs []mail.DigestRecipe
 		for i, r := range due {
-			if r.CreatedBy != to.ID {
-				theirs = append(theirs, recipes[i])
+			if r.CreatedBy == to.ID {
+				continue
 			}
+			if len(theirs) < mail.DigestCards && !rendered[i] {
+				recipes[i].Photo, rendered[i] = s.coverPhoto(ctx, r), true
+			}
+			theirs = append(theirs, recipes[i])
 		}
 		if len(theirs) == 0 {
 			continue

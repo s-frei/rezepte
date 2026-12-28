@@ -7,6 +7,7 @@ import (
 	"image/jpeg"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -238,6 +239,42 @@ func TestDigestMissingPhoto(t *testing.T) {
 	rs := f.mailer.digests[0].Recipes
 	if len(rs) != 2 || len(rs[0].Photo) == 0 || rs[1].Photo != nil {
 		t.Errorf("photos: Dal %d bytes, Pho %d bytes", len(rs[0].Photo), len(rs[1].Photo))
+	}
+}
+
+// A mail shows photos on its first six recipes, so only those are rendered,
+// each once: a recipient who skips their own recipes gets the next ones.
+func TestDigestRendersOnlyThePhotosAMailShows(t *testing.T) {
+	f := newFanout(t)
+	mila, jonas := f.members(t)
+	for i := range 9 {
+		by := mila
+		if i == 0 {
+			by = jonas
+		}
+		f.cover(t, f.added(t, by, "Dal "+string(rune('A'+i)), at(0, 10, i)), by)
+	}
+	f.run(t, at(0, 17, 0))
+	photos := map[string][]int{}
+	rendered := map[string]bool{}
+	for _, d := range f.mailer.digests {
+		for i, r := range d.Recipes {
+			if len(r.Photo) > 0 {
+				photos[d.To] = append(photos[d.To], i)
+				rendered[r.Title] = true
+			}
+		}
+	}
+	// Jonas skips his own "Dal A" and reads B to I: B to G on cards. Mila
+	// reads A alone, which is rendered for her.
+	if got := photos[jonas.Email]; !slices.Equal(got, []int{0, 1, 2, 3, 4, 5}) {
+		t.Errorf("Jonas' photos at %v, want the first six", got)
+	}
+	if got := photos[mila.Email]; !slices.Equal(got, []int{0}) {
+		t.Errorf("Mila's photos at %v, want her one recipe", got)
+	}
+	if len(rendered) != 7 {
+		t.Errorf("%d photos rendered, want 7 of 9", len(rendered))
 	}
 }
 

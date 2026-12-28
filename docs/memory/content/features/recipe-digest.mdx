@@ -23,7 +23,7 @@ Once a day at the owner's hour, everyone on the instance hears of the recipes ot
 
 **Recipients are read before the claim.** `ListRecipeDigestRecipients(channel)` returns accounts that switched neither `recipe` nor `household` off on that channel; mail keeps only confirmed addresses. Both channels are read before the claim, so a failed read leaves the day unclaimed. Each recipient gets the recipes others created, in creation order; one left with none gets nothing. Mails go first, then pushes; mail switched off mid-run ends the mails, not the pushes. With mail off the run only pushes, so the day is claimed whether or not anyone has a device.
 
-**A broken creator or photo never ends the run.** Each recipe carries its cover from `_thumb.jpg` through `image.MailPhoto` (unreadable: a card without photo) and its creator's name, color and picture. A creator that cannot be read, or whose account is gone, is named `mail_recipe_digest_former_member`.
+**A broken creator or photo never ends the run.** A recipe gets its cover from `_thumb.jpg` through `image.MailPhoto` (unreadable: a card without photo) only when it is among the first `mail.DigestCards` of some recipient, once for all of them (`TestDigestRendersOnlyThePhotosAMailShows`). It carries its creator's name, color and picture. A creator that cannot be read, or whose account is gone, is named `mail_recipe_digest_former_member`.
 
 **A shutdown waits for the run.** After the commit the run detaches from its context (`context.WithoutCancel`); it only renders and queues, and `main.go` waits for it inside the shared stop deadline ([Overview](/architecture/overview#runtime)).
 
@@ -33,7 +33,7 @@ Once a day at the owner's hour, everyone on the instance hears of the recipes ot
 
 ### The letter
 
-**The digest stays small however many recipes there are.** `BuildRecipeDigest` takes `RecipeDigest.Recipes` in creation order. The first few are cards with cover and creator, the next a plain list of links, and the rest one "and N more" line to `/recipes`; the counts are `digestCards` and `digestRows` in `notifications.go`. The subject names the title for one recipe and the count for more. An empty digest is an error: the caller skips a recipient with nothing to read.
+**The digest stays small however many recipes there are.** `BuildRecipeDigest` takes `RecipeDigest.Recipes` in creation order. The first few are cards with cover and creator, the next a plain list of links, and the rest one "and N more" line to `/recipes`; the counts are `DigestCards` and `digestRows` in `notifications.go`. The subject names the title for one recipe and the count for more. An empty digest is an error: the caller skips a recipient with nothing to read.
 
 **Each card photo is its own inline part.** Each photo and each distinct creator picture (by bytes) gets a numbered Content-ID ([Mail templates](/features/email-templates#inline-pictures)); the list carries none. `image.MailPhoto` scales the thumb down, never up, so six cards stay well under a megabyte. The footer unsubscribes kind `recipe` in group `household`, with `List-Unsubscribe`.
 

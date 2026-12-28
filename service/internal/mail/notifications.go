@@ -246,11 +246,11 @@ type RecipeDigest struct {
 	Locale      user.Locale
 }
 
-// The digest shows the first digestCards recipes as cards with photo and
+// The digest shows the first DigestCards recipes as cards with photo and
 // button, the next digestRows as a plain list, and counts the rest, so a
 // script creating 80 recipes still yields a small mail.
 const (
-	digestCards = 6
+	DigestCards = 6
 	digestRows  = 30
 )
 
@@ -283,8 +283,8 @@ func BuildRecipeDigest(cfg Config, in RecipeDigest, publicURL string, now time.T
 			r.CreatorName = former
 		}
 		url := publicURL + r.URLPath
-		if i >= digestCards {
-			if i < digestCards+digestRows {
+		if i >= DigestCards {
+			if i < DigestCards+digestRows {
 				rows = append(rows, digestRow{r.Title, url, r.CreatorName})
 			}
 			continue
@@ -323,7 +323,7 @@ func BuildRecipeDigest(cfg Config, in RecipeDigest, publicURL string, now time.T
 		return Envelope{}, err
 	}
 	more := ""
-	if n := len(in.Recipes) - digestCards - digestRows; n > 0 {
+	if n := len(in.Recipes) - DigestCards - digestRows; n > 0 {
 		more = strconv.Itoa(n)
 	}
 	return build(cfg, in.To, letter{
