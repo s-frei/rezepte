@@ -53,7 +53,7 @@ The add counts after inserting and rolls back past the cap, so a member added ag
 
 **The collections that hold the recipe lead the picker, sorted once per opening**: a tick moves no row, and a search keeps the order within its hits. While a new title is typed, "Cancel" and Escape lead back to the list, and "Done" or "Close" waits there. "New collection …" makes one that holds the recipe; a search without a hit becomes its title. Its Undo deletes it, or only takes the recipe out once someone worked on it (`untouched`).
 
-**A tick sends the one-recipe `PUT` or `DELETE` at once**, puts the box back to what the service holds on a refusal (`locked`, `404`, a full collection) and offers Undo, which sends the opposite write. For a recipe taken out it names the place it stood at (`position`), read from the row's `recipeIds` before the `DELETE`. Undo may come after the page is left, when `recipe` is gone, so a write uses the id it started with. Once the last of a row of quick ticks is answered, the recipe reloads, so the pill follows. A write that lands while the list loads reloads the list.
+**A tick sends the one-recipe `PUT` or `DELETE` at once**, puts the box back to what the service holds on a refusal (`locked`, `404`, a full collection) and offers Undo, which sends the opposite write. For a recipe taken out it names the place it stood at (`position`), read from the row's `recipeIds` before the `DELETE`. Undo may come after the page is left, when `recipe` is gone, so a write uses the id it started with. Once the last of a row of quick ticks is answered, the recipe reloads, so the pill follows. A write or an Undo that lands while the list loads reloads the list, since the one on its way may be older.
 
 ### The picture
 

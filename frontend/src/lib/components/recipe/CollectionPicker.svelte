@@ -90,8 +90,10 @@
 	// while someone else changed them still shows what the service holds.
 	let loads = 0;
 	async function load() {
+		// Undo may ask once the page is gone, and `recipe` with it (`write`).
+		const id = (recipe as typeof recipe | undefined)?.id;
+		if (!id) return;
 		const run = ++loads;
-		const id = recipe.id;
 		failure = null;
 		loading = true;
 		try {
@@ -268,6 +270,8 @@
 			if (!untouched(c, now)) {
 				const row = offered?.find((o) => o.id === c.id);
 				if (row) Object.assign(row, now, { recipeIds: now.recipes.map((r) => r.id) });
+				// A list still loading may have been read before the others' change.
+				if (open && loading) void load();
 				if (await write(now, false, recipeId, {}))
 					toast(m.recipe_collections_kept({ title: shortTitle(now.title, 24) }));
 				return;
@@ -282,6 +286,8 @@
 		}
 		offered = offered?.filter((o) => o.id !== c.id) ?? null;
 		ticked.delete(c.id);
+		// Or before the collection went: it would bring the row back.
+		if (open && loading) void load();
 		onchange();
 	}
 

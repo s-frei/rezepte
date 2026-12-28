@@ -673,6 +673,92 @@ test('Undo of a new collection others filled only takes the recipe out', async (
 	await expect(liveToasts(page, 'stays because it changed in the meantime')).toBeVisible();
 });
 
+/** Creates a collection while the list loads: every list asked for by now is
+ * read at once and lands on `release`, the later ones as they come. */
+async function createOverHeldList(page: Page, token: string) {
+	const recipe = await ownRecipe(page, token);
+	const shelf = await createCollection(page, { title: `Shelf ${token}` });
+	await open(page, recipe);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	let read = 0;
+	await page.route('**/api/v1/collections?*', async (route) => {
+		const response = await route.fetch();
+		if (++read <= 2) await held;
+		await route.fulfill({ response }).catch(() => {});
+	});
+	const dialog = await openPicker(page);
+	await expect.poll(() => read).toBe(1);
+	const box = await createInPicker(dialog, `Grill ${token}`);
+	// Read anew, with the collection just made.
+	await expect.poll(() => read).toBe(2);
+	return { release, dialog, box, shelf: dialog.getByRole('checkbox', { name: shelf.title }) };
+}
+
+test('a list read before Undo does not bring the new collection back', async ({ page }) => {
+	const token = uniqueToken();
+	const { release, box, shelf } = await createOverHeldList(page, token);
+	await undoOf(page, `Collection “Grill ${token}” created`).click();
+	await expect(box).toHaveCount(0);
+	release();
+	await expect(shelf).toBeVisible();
+	await expect(box).toHaveCount(0);
+});
+
+test('Undo works after the page is left while its list still loads', async ({ page }) => {
+	const token = uniqueToken();
+	const errors: Error[] = [];
+	page.on('pageerror', (error) => errors.push(error));
+	const { release, box } = await createOverHeldList(page, token);
+	await expect(box).toBeChecked();
+	const { id } = (
+		(await (
+			await page.request.get(`/api/v1/collections?q=${token}+Grill`)
+		).json()) as CollectionPage
+	).items[0];
+	// In the page: the open picker covers the button.
+	await page
+		.getByRole('button', { name: 'Back', exact: true, includeHidden: true })
+		.first()
+		.evaluate((el: HTMLElement) => el.click());
+	await expect(page).toHaveURL(/\/$/);
+	await expect(cards(page).first()).toBeVisible();
+	const deleted = page.waitForResponse(
+		(r) => r.request().method() === 'DELETE' && r.url().endsWith(`/api/v1/collections/${id}`)
+	);
+	await undoOf(page, `Collection “Grill ${token}” created`).click();
+	expect((await deleted).status()).toBe(204);
+	// The page has the answer, and would have asked for the list again by now.
+	await frames(page);
+	release();
+	expect(errors).toEqual([]);
+});
+
+test('a list read before others filled the collection keeps no count', async ({ page }) => {
+	const token = uniqueToken();
+	const { release, dialog, box, shelf } = await createOverHeldList(page, token);
+	const other = await createRecipe(page, { ...loadFixture(1), title: `Tart ${token}` });
+	const found = await page.request.get(`/api/v1/collections?q=${token}+Grill`);
+	const { id } = ((await found.json()) as CollectionPage).items[0];
+	const added = await page.request.put(`/api/v1/collections/${id}/recipes/${other.id}`);
+	expect(added.ok(), await added.text()).toBeTruthy();
+	// The list lands while the recipe is on its way out.
+	let letGo = () => {};
+	const leaving = new Promise<void>((resolve) => (letGo = resolve));
+	await page.route(`**/api/v1/collections/${id}/recipes/*`, async (route) => {
+		await leaving;
+		await route.continue();
+	});
+	const asked = page.waitForRequest((r) => r.method() === 'DELETE');
+	await undoOf(page, `Collection “Grill ${token}” created`).click();
+	await asked;
+	release();
+	await expect(shelf).toBeVisible();
+	letGo();
+	await expect(box).not.toBeChecked();
+	await expect(dialog.locator(`[data-collection="${id}"]`)).toContainText('1 recipe');
+});
+
 test('Undo of a new collection leaves what others wrote into it', async ({ page }) => {
 	const token = uniqueToken();
 	const recipe = await ownRecipe(page, token);
