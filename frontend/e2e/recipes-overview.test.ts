@@ -1,58 +1,75 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { coverMotifs } from '../src/lib/recipe/motif';
 import {
 	cards,
 	columnCount,
 	createRecipe,
 	createUser,
+	expect,
 	frames,
 	holdFonts,
 	installUntil,
 	loadFixture,
-	login,
 	near,
+	openList,
 	plate,
-	search,
+	SIGNED_OUT,
+	signIn,
+	signInAs,
 	starRecipe,
+	test,
 	tinyPng,
 	uniqueToken,
 	uploadImage
 } from './helpers';
 
-test.beforeEach(async ({ page }) => {
-	await login(page);
-});
+/** Makes a test's recipes one after the other. SQLite lets one writer in at a
+ * time: every worker's list at once left some waiting past its five seconds. */
+async function inTurn<T>(all: Iterable<T>, make: (item: T) => Promise<unknown>) {
+	for (const item of all) await make(item);
+}
 
-// Several stubs below await `route.fetch()`: one still running at the end
-// would fail the teardown.
-test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+/** Answers the list with `n` cards made of the recipes it finds. */
+const repeated = (page: Page, n: number) =>
+	page.route('**/api/v1/recipes?*', async (route) => {
+		const body = await (await route.fetch()).json();
+		const items = Array.from({ length: n }, (_, i) => {
+			const source = body.items[i % body.items.length];
+			return {
+				...source,
+				id: `${source.id.slice(0, -4)}${String(i).padStart(4, '0')}`,
+				slug: `${source.slug}-${i}`,
+				title: `${source.title} ${i}`
+			};
+		});
+		await route.fulfill({ json: { ...body, items, total: n, limit: n } });
+	});
 
 // From `md` up a card carries its corner marks over its photo, and the
 // grid, not the card, owns the room they need: four fixed columns squeezed
 // a card to 160px at 768px, where two marks in the top corners hid the
 // dish. So at every card size and every width of the desktop layout a
 // column stays at 220px or more, which the widest content fits five of.
-test(
-	'overview columns leave a card room for its corner marks',
-	{ tag: ['@desktop-only', '@webkit-desktop'] },
-	async ({ page }) => {
-		const token = uniqueToken();
-		await createRecipe(page, { ...loadFixture(2), title: `Columns ${token}` });
-		await page.goto(`/?q=${token}`);
-		await expect(cards(page)).toHaveText([`Columns ${token}`]);
+for (const [size, value] of [
+	['Small cards', 'small'],
+	['Medium cards', 'medium'],
+	['Large cards', 'large']
+] as const)
+	test(
+		`overview columns leave a card room for its corner marks: ${size}`,
+		{ tag: ['@desktop-only', '@webkit-desktop'] },
+		async ({ page }) => {
+			const token = uniqueToken();
+			await createRecipe(page, { ...loadFixture(2), title: `Columns ${token}` });
+			await openList(page, token);
+			await expect(cards(page)).toHaveText([`Columns ${token}`]);
 
-		const grid = page.getByRole('main').locator('[data-size]');
-		for (const [size, value] of [
-			['Small cards', 'small'],
-			['Medium cards', 'medium'],
-			['Large cards', 'large']
-		] as const) {
-			await page.setViewportSize({ width: 1280, height: 900 });
+			const grid = page.getByRole('main').locator('[data-size]');
 			await page.getByRole('radio', { name: size }).click();
 			await expect(page.getByRole('radio', { name: size })).toBeChecked();
 			await expect(grid).toHaveAttribute('data-size', value);
 			for (const width of [768, 820, 900, 1000, 1023, 1024, 1100, 1280, 1440, 1920]) {
-				await page.setViewportSize({ width, height: 900 });
+				await page.setViewportSize({ width, height: 500 });
 				await expect
 					.poll(
 						() =>
@@ -68,21 +85,18 @@ test(
 					.toMatchObject({ fits: true });
 			}
 		}
-	}
-);
+	);
 
 test(
 	'the card size sets how many cards share a row, and stays',
 	{ tag: ['@desktop-only', '@webkit-desktop'] },
 	async ({ page }) => {
 		const token = uniqueToken();
-		await Promise.all(
-			[1, 2, 3, 4, 5, 6].map((i) =>
-				createRecipe(page, { ...loadFixture(i), title: `Size ${i} ${token}` })
-			)
+		await inTurn([1, 2, 3, 4, 5, 6], (i) =>
+			createRecipe(page, { ...loadFixture(i), title: `Size ${i} ${token}` })
 		);
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto(`/?q=${token}`);
+		await page.setViewportSize({ width: 1440, height: 500 });
+		await openList(page, token);
 		await expect(cards(page)).toHaveCount(6);
 
 		// The default is today's grid: four at the page's widest.
@@ -120,17 +134,19 @@ test(
 		// the results at their old height.
 		await page.emulateMedia({ reducedMotion: 'no-preference' });
 		const token = uniqueToken();
-		// Twelve cards fill over a screen in every size, yet keep a desktop's
+		// Nine cards fill over a screen in every size, yet keep a desktop's
 		// list under the height where the page glides the whole document
 		// anyway: only there would a glide scoped to the results show.
-		await Promise.all(
-			Array.from({ length: 12 }, (_, i) =>
-				createRecipe(page, { ...loadFixture((i % 5) + 1), title: `Anchor ${i} ${token}` })
-			)
+		await inTurn(Array(9).keys(), (i) =>
+			createRecipe(page, {
+				...loadFixture((i % 5) + 1),
+				title: `Anchor ${i} ${token}`,
+				tags: [token]
+			})
 		);
-		if (!isMobile) await page.setViewportSize({ width: 1280, height: 700 });
-		await page.goto(`/?q=${token}`);
-		await expect(cards(page)).toHaveCount(12);
+		if (!isMobile) await page.setViewportSize({ width: 1024, height: 600 });
+		await openList(page, token);
+		await expect(cards(page)).toHaveCount(9);
 		// Late web fonts re-wrap every title and move the cards under `before`.
 		await page.evaluate(() => document.fonts.ready);
 		// The plate's tray folds open as the tags arrive, and a glide waits for it.
@@ -199,21 +215,21 @@ test(
 test(
 	'one card per row on a phone shows the desktop card, and stays',
 	{ tag: ['@webkit-phone', '@mobile-only'] },
-	async ({ page, browser }) => {
+	async ({ page, browser, owner }) => {
 		const token = uniqueToken();
 		// Somebody else's recipe, which a member could mark tasty.
 		const ola = `ola${token}`.slice(0, 20);
-		await createUser(page, { username: ola, role: 'user' });
-		const other = await browser.newContext();
+		await createUser(owner, { username: ola });
+		const other = await browser.newContext({ storageState: SIGNED_OUT });
 		const olaPage = await other.newPage();
-		await login(olaPage, ola);
+		await signIn(olaPage, ola);
 		const recipe = await createRecipe(olaPage, { ...loadFixture(3), title: `Wide ${token}` });
 		await uploadImage(olaPage, recipe.id, tinyPng([200, 120, 40], 400, 300));
 		await other.close();
 		const plain = await createRecipe(page, { ...loadFixture(2), title: `Wide plain ${token}` });
 		await starRecipe(page, recipe.id);
 		await starRecipe(page, plain.id);
-		await page.goto(`/?q=${token}`);
+		await openList(page, token);
 		await expect(cards(page)).toHaveCount(2);
 		await expect.poll(() => columnCount(page)).toBe(2);
 
@@ -233,7 +249,7 @@ test(
 		// shows none.
 		const photoCard = card(page, `Wide ${token}`);
 		await expect(photoCard.getByRole('button', { name: /tasty/i })).toHaveCount(0);
-		await expect(page.getByRole('main').getByRole('button', { name: 'Favorite' })).toHaveCount(0);
+		await expect(page.getByRole('main').getByRole('button', { name: /^Favorite/ })).toHaveCount(0);
 
 		await page.reload();
 		await expect(page.getByRole('radio', { name: 'One per row' })).toBeChecked();
@@ -247,48 +263,49 @@ test(
 // The card kept in place was picked among cards still on their way, and the
 // page scrolled to where that one flew by. Chromium alone: a Linux WebKit
 // takes seconds for each picture of a glide.
-test(
-	'a card size taken back mid-glide keeps the place far down the list',
-	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		await page.emulateMedia({ reducedMotion: 'no-preference' });
-		const token = uniqueToken();
-		await Promise.all(
-			Array.from({ length: 36 }, (_, i) =>
-				createRecipe(page, { ...loadFixture((i % 5) + 1), title: `Place ${i} ${token}` })
-			)
-		);
-		await page.setViewportSize({ width: 1280, height: 800 });
-		await page.goto(`/?q=${token}&sort=title&page=2`);
-		await expect(cards(page)).toHaveCount(36);
-		await page.evaluate(() => document.fonts.ready);
-		await expect(page.locator('[data-tray]')).toBeVisible();
-		await expect
-			.poll(() => plate(page).evaluate((el) => el.getAnimations({ subtree: true }).length))
-			.toBe(0);
-		// Long enough to be taken back on the way.
-		await page.addStyleTag({
-			content: '::view-transition-group(.card) { animation-duration: 60s !important; }'
-		});
-		/** Presses a size as a key does, with no pointer that ends the glide. */
-		const press = (name: string) =>
-			page.getByRole('radio', { name }).evaluate((el: HTMLElement) => el.click());
-		/** Sets the glide well on its way, once it plays. */
-		const onItsWay = () =>
-			expect
-				.poll(() =>
-					page.evaluate(() => {
-						const way = document
-							.getAnimations()
-							.filter((a) => (a.effect as KeyframeEffect).pseudoElement?.includes('group(card-'));
-						for (const a of way) a.currentTime = 40_000;
-						return way.length;
-					})
-				)
-				.toBeGreaterThan(0);
-		const places = () =>
-			cards(page).evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().top)));
-		for (const down of [500, 900, 1500]) {
+for (const down of [500, 900, 1500])
+	test(
+		`a card size taken back mid-glide keeps the place ${down}px down the list`,
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			await page.emulateMedia({ reducedMotion: 'no-preference' });
+			const token = uniqueToken();
+			await inTurn([1, 2, 3, 4, 5], (i) =>
+				createRecipe(page, { ...loadFixture(i), title: `Place ${i} ${token}`, tags: [token] })
+			);
+			await repeated(page, 36);
+			await page.setViewportSize({ width: 1280, height: 800 });
+			await openList(page, token);
+			await expect(cards(page)).toHaveCount(36);
+			await page.evaluate(() => document.fonts.ready);
+			await expect(page.locator('[data-tray]')).toBeVisible();
+			await expect
+				.poll(() => plate(page).evaluate((el) => el.getAnimations({ subtree: true }).length))
+				.toBe(0);
+			// Long enough to be taken back on the way.
+			await page.addStyleTag({
+				content: '::view-transition-group(.card) { animation-duration: 60s !important; }'
+			});
+			/** Presses a size as a key does, with no pointer that ends the glide. */
+			const press = (name: string) =>
+				page.getByRole('radio', { name }).evaluate((el: HTMLElement) => el.click());
+			/** Sets the glide well on its way, once it plays. */
+			const onItsWay = () =>
+				expect
+					.poll(() =>
+						page.evaluate(() => {
+							const way = document
+								.getAnimations()
+								.filter((a) => (a.effect as KeyframeEffect).pseudoElement?.includes('group(card-'));
+							for (const a of way) a.currentTime = 40_000;
+							return way.length;
+						})
+					)
+					.toBeGreaterThan(0);
+			const places = () =>
+				cards(page).evaluateAll((all) =>
+					all.map((el) => Math.round(el.getBoundingClientRect().top))
+				);
 			await page.evaluate((y) => window.scrollTo(0, y), down);
 			const before = await places();
 			await press('Large cards');
@@ -298,23 +315,20 @@ test(
 			await onItsWay();
 			await page.evaluate(() => document.activeViewTransition?.skipTransition());
 			await expect(page.locator('html')).not.toHaveAttribute('data-card-transition');
-			expect(await places(), `${down}px down`).toEqual(before);
+			expect(await places()).toEqual(before);
 		}
-	}
-);
+	);
 
 test(
 	'the card size takes clicks in quick succession',
 	{ tag: ['@desktop-only', '@webkit-desktop'] },
 	async ({ page }) => {
 		const token = uniqueToken();
-		await Promise.all(
-			[1, 2, 3, 4, 5, 6].map((i) =>
-				createRecipe(page, { ...loadFixture(i), title: `Quick ${i} ${token}` })
-			)
+		await inTurn([1, 2, 3, 4, 5, 6], (i) =>
+			createRecipe(page, { ...loadFixture(i), title: `Quick ${i} ${token}` })
 		);
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto(`/?q=${token}`);
+		await page.setViewportSize({ width: 1440, height: 500 });
+		await openList(page, token);
 		await expect(cards(page)).toHaveCount(6);
 		await columnCount(page);
 
@@ -331,7 +345,7 @@ test(
 test('the card size answers to the arrow keys', { tag: '@desktop-only' }, async ({ page }) => {
 	const token = uniqueToken();
 	await createRecipe(page, { ...loadFixture(1), title: `Keys ${token}` });
-	await page.goto(`/?q=${token}`);
+	await openList(page, token);
 	await expect(cards(page)).toHaveCount(1);
 
 	// One tab stop, on the checked option; the arrows move and check.
@@ -356,7 +370,7 @@ test('a tap on the card size shows no tooltip', { tag: '@mobile-only' }, async (
 	await createRecipe(page, { ...loadFixture(1), title: `Tap ${token}` });
 	const now = new Date('2026-06-01T12:00:00Z');
 	await page.clock.install({ time: now });
-	await page.goto(`/?q=${token}`);
+	await openList(page, token);
 	await expect(cards(page)).toHaveCount(1);
 	await page.clock.pauseAt(new Date(now.getTime() + 60_000));
 
@@ -389,7 +403,7 @@ function cardBoxes(page: Page): Promise<Box[]> {
 	);
 }
 
-// One expect for all pairs: an expect per pair cost the 300-card test 40s.
+// One expect for all pairs: an expect per pair cost a 300-card list 40s.
 function expectNoOverlap(boxes: Box[]) {
 	const overlaps: string[] = [];
 	for (const [i, a] of boxes.entries()) {
@@ -436,7 +450,7 @@ test(
 			title: `Schwarzwälderkirschtorte ${token}`
 		});
 
-		await page.goto(`/?q=${token}`);
+		await openList(page, token);
 		// A 24-letter compound wraps or hyphenates inside the card; the title's
 		// clamp would crop it silently, so the title must not scroll sideways.
 		const title = card(page, long.title).locator('h3');
@@ -481,17 +495,21 @@ test(
 		const word = 'Grundstücksverkehrsgenehmigungszuständigkeitsübertragung';
 		await Promise.all(
 			[words, word].map((title) =>
-				createRecipe(page, {
-					...loadFixture(2),
-					title,
-					tags: [token],
-					description:
-						'Ein langer erster Satz über das Gericht, der beschreibt, wie es schmeckt und wann man es kocht, und noch weiter geht.'
-				})
+				createRecipe(
+					page,
+					{
+						...loadFixture(2),
+						title,
+						tags: [token],
+						description:
+							'Ein langer erster Satz über das Gericht, der beschreibt, wie es schmeckt und wann man es kocht, und noch weiter geht.'
+					},
+					{ verbatim: true }
+				)
 			)
 		);
 		await page.setViewportSize({ width: 320, height: 900 });
-		await page.goto(`/?tags=${token}`);
+		await openList(page, token, `tags=${token}`);
 		await expect(cards(page)).toHaveCount(2);
 		await page.evaluate(() => document.fonts.ready);
 
@@ -555,10 +573,14 @@ test(
 test('photo cards keep their photo’s shape', async ({ page }) => {
 	const token = uniqueToken();
 	// A title of one line: on a phone a card grows for a second one.
-	const recipe = await createRecipe(page, { ...loadFixture(2), title: 'Tall', tags: [token] });
+	const recipe = await createRecipe(
+		page,
+		{ ...loadFixture(2), title: 'Tall', tags: [token] },
+		{ verbatim: true }
+	);
 	await uploadImage(page, recipe.id, tinyPng([40, 120, 200], 1200, 1600));
 
-	await page.goto(`/?tags=${token}`);
+	await openList(page, token, `tags=${token}`);
 	const img = card(page, 'Tall').locator('img[src*="/images/"]');
 	await expect(img).toBeVisible();
 	// 3:4 is taller than the 4:5 a card allows, so the tile stops at 4:5, on
@@ -583,21 +605,19 @@ test(
 			[300, 400],
 			[640, 360]
 		] as const;
-		await Promise.all(
-			Array.from({ length: 30 }, async (_, i) => {
-				const recipe = await createRecipe(page, {
-					...loadFixture(i % 10),
-					title: `Masonry ${i} ${token}`,
-					tags: i % 4 === 0 ? [] : [`${token}${i}`]
-				});
-				if (i % 3 === 0) {
-					const [w, h] = sizes[(i / 3) % 3];
-					await uploadImage(page, recipe.id, tinyPng([200, 120, 40], w, h));
-				}
-			})
-		);
+		await inTurn(Array(26).keys(), async (i) => {
+			const recipe = await createRecipe(page, {
+				...loadFixture(i % 10),
+				title: `Masonry ${i} ${token}`,
+				tags: i % 4 === 0 ? [] : [`${token}${i}`]
+			});
+			if (i % 3 === 0) {
+				const [w, h] = sizes[(i / 3) % 3];
+				await uploadImage(page, recipe.id, tinyPng([200, 120, 40], w, h));
+			}
+		});
 
-		await page.goto(`/?q=${token}`);
+		await openList(page, token);
 		await expect(page.getByRole('main').getByRole('article')).toHaveCount(24);
 		const before = await settledBoxes(page);
 		expectNoOverlap(before);
@@ -609,9 +629,9 @@ test(
 			window.scrollTo(0, document.documentElement.scrollHeight);
 			return scrollY;
 		});
-		await page.getByRole('button', { name: 'Load more' }).click();
-		await expect(page.getByRole('main').getByRole('article')).toHaveCount(30);
-		await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0);
+		await page.getByRole('button', { name: 'Load more', exact: true }).click();
+		await expect(page.getByRole('main').getByRole('article')).toHaveCount(26);
+		await expect(page.getByRole('button', { name: 'Load more', exact: true })).toHaveCount(0);
 		await frames(page);
 		// eslint-disable-next-line no-restricted-syntax -- read once after the new page has laid out: a jump would have happened
 		expect(await page.evaluate(() => scrollY)).toBe(scrolled);
@@ -622,44 +642,40 @@ test(
 			.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
 			.toBe(true);
 
-		// The URL now names page 2; a reload brings back both pages, not page 2 alone.
+		// The URL now names page 2; opened, it shows both pages
+		// ("back from a recipe returns to the same place in the list").
 		await expect(page).toHaveURL(/[?&]page=2/);
-		await page.reload();
-		await expect(page.getByRole('main').getByRole('article')).toHaveCount(30);
 	}
 );
 
 // The Firefox fallback once used 1px grid rows, which Gecko caps at 10 000
 // lines; the list is mocked tall enough to cross that, and nothing may stack.
+// Wide cards with upright photos get there with 72: 300 small ones took a
+// loaded machine longer than a test may wait.
 test(
 	'cards never overlap in a list taller than 10 000px',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		const token = uniqueToken();
+		const photo = tinyPng([200, 120, 40], 300, 400);
 		await Promise.all(
-			[1, 2, 3].map((i) =>
-				createRecipe(page, { ...loadFixture(i), title: `Tall list ${i} ${token}` })
-			)
-		);
-		await page.route(
-			(url) => url.pathname === '/api/v1/recipes',
-			async (route) => {
-				const body = await (await route.fetch()).json();
-				const items = Array.from({ length: 300 }, (_, i) => {
-					const source = body.items[i % body.items.length];
-					return {
-						...source,
-						id: `${source.id.slice(0, -4)}${String(i).padStart(4, '0')}`,
-						slug: `${source.slug}-${i}`,
-						title: `${source.title} ${i}`
-					};
+			[1, 2, 3].map(async (i) => {
+				const recipe = await createRecipe(page, {
+					...loadFixture(i),
+					title: `Tall list ${i} ${token}`
 				});
-				await route.fulfill({ json: { ...body, items, total: 300, limit: 300 } });
-			}
+				if (i > 1) await uploadImage(page, recipe.id, photo);
+			})
 		);
+		// The mocked recipes have none of their own.
+		await page.route('**/images/**', (route) =>
+			route.fulfill({ contentType: 'image/png', body: photo })
+		);
+		await repeated(page, 72);
 
-		await page.goto(`/?q=${token}`);
-		await expect(page.getByRole('main').getByRole('article')).toHaveCount(300);
+		await page.setViewportSize({ width: 768, height: 900 });
+		await openList(page, token);
+		await expect(page.getByRole('main').getByRole('article')).toHaveCount(72);
 		const boxes = await settledBoxes(page);
 		expect(Math.max(...boxes.map((box) => box.y + box.height))).toBeGreaterThan(10_000);
 		expectNoOverlap(boxes);
@@ -678,7 +694,7 @@ test(
 		);
 		await page.route(`**/images/${broken.id}/**`, (route) => route.fulfill({ status: 404 }));
 
-		await page.goto(`/?q=${token}`);
+		await openList(page, token);
 		const text = card(page, `Broken ${token}`);
 		await expect(text.locator('svg[data-motif]')).toBeVisible();
 		await expect(text.locator('img[src*="/images/"]')).toHaveCount(0);
@@ -691,14 +707,12 @@ test(
 	{ tag: ['@desktop-only', '@webkit-desktop'] },
 	async ({ page }) => {
 		const token = uniqueToken();
-		await Promise.all(
-			[1, 2, 3, 4, 5].map((i) =>
-				createRecipe(page, { ...loadFixture(i), title: `Reflow ${i} ${token}` })
-			)
+		await inTurn([1, 2, 3, 4, 5], (i) =>
+			createRecipe(page, { ...loadFixture(i), title: `Reflow ${i} ${token}` })
 		);
 
 		await page.setViewportSize({ width: 1280, height: 900 });
-		await page.goto(`/?q=${token}`);
+		await openList(page, token);
 		await expect(page.getByRole('main').getByRole('article')).toHaveCount(5);
 		expectNoOverlap(await settledBoxes(page));
 
@@ -716,34 +730,29 @@ test(
 	async ({ page }) => {
 		const token = uniqueToken();
 		const tag = `${token}a`;
-		await Promise.all(
-			[1, 2, 3, 4, 5, 6].map((i) =>
-				createRecipe(page, {
-					...loadFixture(i),
-					title: `Shorten ${i} ${token}`,
-					// Every other one keeps the tag, so the survivors start low in
-					// their columns and must move up.
-					tags: i % 2 === 0 ? [tag] : [`${token}b`]
-				})
-			)
+		await inTurn([1, 2, 3, 4, 5, 6], (i) =>
+			createRecipe(page, {
+				...loadFixture(i),
+				title: `Shorten ${i} ${token}`,
+				// Every other one keeps the tag, so the survivors start low in
+				// their columns and must move up.
+				tags: i % 2 === 0 ? [tag] : [`${token}b`]
+			})
 		);
 		// As in "narrows the grid with a tag chip": pinned, so the fresh tag's
 		// chip is not pushed past the fold by the shared database's tags.
-		await page.route(
-			(url) => url.pathname === '/api/v1/tags',
-			(route) =>
-				route.fulfill({
-					json: {
-						items: [
-							{ name: tag, count: 3 },
-							{ name: `${token}b`, count: 3 }
-						]
-					}
-				})
+		await page.route(/\/api\/v1\/tags(\?|$)/, (route) =>
+			route.fulfill({
+				json: {
+					items: [
+						{ name: tag, count: 3 },
+						{ name: `${token}b`, count: 3 }
+					]
+				}
+			})
 		);
 
-		await page.goto('/');
-		await search(page, token);
+		await openList(page, token);
 		await expect(cards(page)).toHaveCount(6);
 		await settledBoxes(page);
 		await page.getByRole('button', { name: tag }).click();
@@ -765,10 +774,18 @@ test('the marks end the facts and the tags show whole', async ({ page, isMobile 
 	const tags = ['soup', 'stew', 'pot', 'veg', 'easy', 'fish'].map(
 		(tag) => `${tag}${token.slice(-4)}`
 	);
-	const photo = await createRecipe(page, { ...loadFixture(3), title: `Gap ${token}`, tags });
+	const photo = await createRecipe(
+		page,
+		{ ...loadFixture(3), title: `Gap ${token}`, tags },
+		{ verbatim: true }
+	);
 	await uploadImage(page, photo.id, tinyPng([200, 120, 40], 400, 300));
-	await createRecipe(page, { ...loadFixture(2), title: `Gap plain ${token}`, tags });
-	await page.goto(`/?q=${token}`);
+	await createRecipe(
+		page,
+		{ ...loadFixture(2), title: `Gap plain ${token}`, tags },
+		{ verbatim: true }
+	);
+	await openList(page, token);
 	await page.evaluate(() => document.fonts.ready);
 
 	for (const title of [`Gap ${token}`, `Gap plain ${token}`]) {
@@ -842,7 +859,7 @@ test(
 		await createRecipe(page, { ...bare, title: long, description: '' });
 		const sub = `Subtitled roast with dumplings and red cabbage ${token}`;
 		await createRecipe(page, { ...bare, title: sub });
-		await page.goto(`/?q=${token}`);
+		await openList(page, token);
 		await page.evaluate(() => document.fonts.ready);
 
 		for (const [title, text] of [
@@ -908,16 +925,13 @@ test(
 		});
 		// One line without the marks, not with them, on the desktop card; the
 		// token the search needs would change the line.
-		await page.route(
-			(url) => url.pathname === '/api/v1/recipes',
-			async (route) => {
-				const body = await (await route.fetch()).json();
-				for (const item of body.items) if (item.title === `Wrap ${token}`) item.title = title;
-				await route.fulfill({ json: body });
-			}
-		);
+		await page.route('**/api/v1/recipes?*', async (route) => {
+			const body = await (await route.fetch()).json();
+			for (const item of body.items) if (item.title === `Wrap ${token}`) item.title = title;
+			await route.fulfill({ json: body });
+		});
 		await page.setViewportSize({ width: 1280, height: 800 });
-		await page.goto(`/?q=${token}`);
+		await openList(page, token);
 		const article = card(page, title);
 		await expect(article.locator('h3')).toBeVisible();
 		await page.evaluate(() => document.fonts.ready);
@@ -963,14 +977,11 @@ test(
 
 /** Shows the recipe called `stored` as `title` in the list. */
 async function retitle(page: Page, stored: string, title: string) {
-	await page.route(
-		(url) => url.pathname === '/api/v1/recipes',
-		async (route) => {
-			const body = await (await route.fetch()).json();
-			for (const item of body.items) if (item.title === stored) item.title = title;
-			await route.fulfill({ json: body });
-		}
-	);
+	await page.route('**/api/v1/recipes?*', async (route) => {
+		const body = await (await route.fetch()).json();
+		for (const item of body.items) if (item.title === stored) item.title = title;
+		await route.fulfill({ json: body });
+	});
 }
 
 /** On how many lines `word` of `text` stands. */
@@ -993,18 +1004,17 @@ test(
 	'a word that fits a line of its card is never split',
 	// Sets its own width; the mobile project would run the same steps again.
 	{ tag: '@desktop-only' },
-	async ({ page }) => {
+	async ({ page, owner }) => {
 		const token = uniqueToken();
 		const title = 'Schwäbischer Wurstsalat mit Knauzenwecken';
 		await createRecipe(page, { ...loadFixture(2), title: `Whole ${token}` });
 		// The German hyphens, which split "Wurst-salat".
 		const username = `whole${token}`;
-		await createUser(page, { username, role: 'user', locale: 'de' });
-		await page.context().clearCookies();
-		await login(page, username);
+		await createUser(owner, { username, locale: 'de' });
+		await signInAs(page, username);
 		await retitle(page, `Whole ${token}`, title);
 		await page.setViewportSize({ width: 390, height: 800 });
-		await page.goto(`/?q=${token}`);
+		await openList(page, token);
 		const heading = card(page, title).locator('h3');
 		await expect(heading).toBeVisible();
 		await page.evaluate(() => document.fonts.ready);
@@ -1023,7 +1033,7 @@ test(
 		const title = `Donaudampfschifffahrtsgesellschaftskapitänsmütze ${token}`;
 		const { slug } = await createRecipe(page, { ...loadFixture(2), title });
 		await page.setViewportSize({ width: 1024, height: 800 });
-		await page.goto(`/?q=${token}`);
+		await openList(page, token);
 		const article = card(page, title);
 		await expect(article.locator('h3')).toHaveText(title);
 		const hyphens = /^Donau\u00AD.*\u00ADmütze /;
@@ -1059,22 +1069,19 @@ test(
 				})
 			)
 		);
-		await page.route(
-			(url) => url.pathname === '/api/v1/recipes',
-			async (route) => {
-				const body = await (await route.fetch()).json();
-				for (const item of body.items) {
-					const i = titles.findIndex((_, n) => item.title === `Word${n} ${token}`);
-					if (i >= 0) item.title = titles[i];
-				}
-				await route.fulfill({ json: body });
+		await page.route('**/api/v1/recipes?*', async (route) => {
+			const body = await (await route.fetch()).json();
+			for (const item of body.items) {
+				const i = titles.findIndex((_, n) => item.title === `Word${n} ${token}`);
+				if (i >= 0) item.title = titles[i];
 			}
-		);
+			await route.fulfill({ json: body });
+		});
 		await page.setViewportSize({ width: 320, height: 800 });
 		// The cards stand in the fallback face first: a face that lands later
 		// breaks the lines elsewhere and leaves a clamped title its size.
 		const release = await holdFonts(page);
-		await page.goto(`/?q=${token}`, { waitUntil: 'commit' });
+		await openList(page, token, `q=${token}`, { waitUntil: 'commit' });
 		await expect(card(page, titles[1]).locator('p[data-cut]')).toBeVisible();
 		release();
 		await page.evaluate(() => document.fonts.ready);
@@ -1138,37 +1145,27 @@ test(
 			'Qwrtzplkxv'.repeat(6),
 			"Grandmother's slow Sunday roast with dumplings and red cabbage and gravy"
 		];
-		await Promise.all(
-			titles.flatMap((title, i) => [
-				createRecipe(page, { ...bare, title: `Loop${i} ${token}`, description: '' }),
-				createRecipe(page, { ...bare, title: `Sub${i} ${token}`, description: title }),
-				createRecipe(page, {
-					...loadFixture(2),
-					title: `Facts${i} ${token}`,
-					tags: [`${token}t`, `${title.slice(0, 8)}${token.slice(-3)}`]
-				}),
-				// A photo card's room above its title grows the card and its
-				// photo's box: portrait and landscape, short and long titles.
-				createRecipe(page, { ...loadFixture(3), title: `${title} ${token}` }).then((recipe) =>
-					uploadImage(
-						page,
-						recipe.id,
-						tinyPng([200, 120, 40], ...(i % 2 ? [300, 400] : [400, 300]))
-					)
-				)
-			])
-		);
-		await page.route(
-			(url) => url.pathname === '/api/v1/recipes',
-			async (route) => {
-				const body = await (await route.fetch()).json();
-				for (const item of body.items) {
-					const match = /^Loop(\d) /.exec(item.title);
-					if (match) item.title = titles[Number(match[1])];
-				}
-				await route.fulfill({ json: body });
+		await inTurn(titles.entries(), async ([i, title]) => {
+			await createRecipe(page, { ...bare, title: `Loop${i} ${token}`, description: '' });
+			await createRecipe(page, { ...bare, title: `Sub${i} ${token}`, description: title });
+			await createRecipe(page, {
+				...loadFixture(2),
+				title: `Facts${i} ${token}`,
+				tags: [`${token}t`, `${title.slice(0, 8)}${token.slice(-3)}`]
+			});
+			// A photo card's room above its title grows the card and its
+			// photo's box: portrait and landscape, short and long titles.
+			const { id } = await createRecipe(page, { ...loadFixture(3), title: `${title} ${token}` });
+			await uploadImage(page, id, tinyPng([200, 120, 40], ...(i % 2 ? [300, 400] : [400, 300])));
+		});
+		await page.route('**/api/v1/recipes?*', async (route) => {
+			const body = await (await route.fetch()).json();
+			for (const item of body.items) {
+				const match = /^Loop(\d) /.exec(item.title);
+				if (match) item.title = titles[Number(match[1])];
 			}
-		);
+			await route.fulfill({ json: body });
+		});
 		await page.addInitScript(() => {
 			const errors: string[] = [];
 			(window as unknown as { roErrors: string[] }).roErrors = errors;
@@ -1179,7 +1176,7 @@ test(
 		const errors = () =>
 			page.evaluate(() => (window as unknown as { roErrors: string[] }).roErrors);
 		await page.setViewportSize({ width: 390, height: 900 });
-		await page.goto(`/?q=${token}`);
+		await openList(page, token);
 		await expect(page.getByRole('article')).toHaveCount(titles.length * 4);
 		await page.evaluate(() => document.fonts.ready);
 		for (const width of [390, 380, 360, 340, 320, 1440, 1280, 390]) {
@@ -1193,6 +1190,39 @@ test(
 	}
 );
 
+// A photo card grows when its title would cover the dish; the cards below make
+// room. That they do so before the frame paints is `layout-pass.test.ts`'s.
+test('a photo card grown for its title lies over no other card', async ({ page }) => {
+	const token = uniqueToken();
+	await inTurn(Array(12).keys(), async (i) => {
+		const title = `${i % 2 ? "Grandmother's slow Sunday roast with dumplings" : 'Roast'} ${token}`;
+		const { id } = await createRecipe(page, { ...loadFixture(i), title });
+		await uploadImage(page, id, tinyPng([200, 120, 40], 400, 300));
+	});
+	// The dish low in the photo, where the title lies.
+	await page.route('**/api/v1/recipes?*', async (route) => {
+		const body = await (await route.fetch()).json();
+		for (const item of body.items) item.coverFocus = { x: 0.5, y: 0.8 };
+		await route.fulfill({ json: body });
+	});
+	await openList(page, token);
+	await expect(cards(page)).toHaveCount(12);
+	await page.evaluate(() => document.fonts.ready);
+	const grown = () =>
+		page
+			.getByRole('main')
+			.locator('[data-card]')
+			.evaluateAll(
+				(all) =>
+					all.filter((el) =>
+						[el, ...el.querySelectorAll<HTMLElement>('*')].some(
+							(e) => parseFloat((e as HTMLElement).style.getPropertyValue('--lift-room')) > 0
+						)
+					).length
+			);
+	await expect.poll(grown, 'cards that grew').toBeGreaterThan(0);
+	expectNoOverlap(await settledBoxes(page));
+});
 // A photo card's near-black ground showed as a line round the corners of the
 // light box that stands in for its photo.
 test(
@@ -1208,7 +1238,7 @@ test(
 			await held;
 			await route.continue();
 		});
-		await page.goto(`/?q=${token}`);
+		await openList(page, token);
 		const tile = page.getByRole('main').getByRole('article');
 		await expect(tile).toHaveCount(1);
 		await expect(tile).toHaveCSS('background-image', 'none');
@@ -1237,7 +1267,7 @@ test(
 				if (event.message.includes('ResizeObserver loop')) w.loops++;
 			});
 		});
-		await page.goto(`/?q=${token}`);
+		await openList(page, token);
 		await expect(cards(page)).toHaveCount(12);
 		await page.evaluate(() => document.fonts.ready);
 		await frames(page, 6);
@@ -1257,37 +1287,34 @@ test(
 		// All eleven drawings, decided rather than left to chance: six named by
 		// their titles, and five neutral ones whose ids are picked so that
 		// `coverMotifs` hands each of them a different one.
-		await page.route(
-			(url) => url.pathname === '/api/v1/recipes',
-			async (route) => {
-				const body = await (await route.fetch()).json();
-				const source = body.items[0];
-				const items: (typeof source)[] = [];
-				const card = (title: string, n: number) => ({
-					...source,
-					id: `${source.id.slice(0, -4)}${String(n).padStart(4, '0')}`,
-					slug: `${source.slug}-${n}`,
-					title: `${title} ${token}`,
-					favorite: true
-				});
-				for (const [i, title] of ['Tea', 'Soup', 'Cake', 'Bread', 'Salad', 'Pasta'].entries()) {
-					items.push(card(title, i));
-				}
-				let n = 10;
-				for (const want of ['plate', 'cloche', 'pot', 'pan', 'whisk']) {
-					for (;;) {
-						const candidate = card(`Dish ${want}`, n++);
-						if (coverMotifs([...items, candidate]).get(candidate.id) === want) {
-							items.push(candidate);
-							break;
-						}
+		await page.route('**/api/v1/recipes?*', async (route) => {
+			const body = await (await route.fetch()).json();
+			const source = body.items[0];
+			const items: (typeof source)[] = [];
+			const card = (title: string, n: number) => ({
+				...source,
+				id: `${source.id.slice(0, -4)}${String(n).padStart(4, '0')}`,
+				slug: `${source.slug}-${n}`,
+				title: `${title} ${token}`,
+				favorite: true
+			});
+			for (const [i, title] of ['Tea', 'Soup', 'Cake', 'Bread', 'Salad', 'Pasta'].entries()) {
+				items.push(card(title, i));
+			}
+			let n = 10;
+			for (const want of ['plate', 'cloche', 'pot', 'pan', 'whisk']) {
+				for (;;) {
+					const candidate = card(`Dish ${want}`, n++);
+					if (coverMotifs([...items, candidate]).get(candidate.id) === want) {
+						items.push(candidate);
+						break;
 					}
 				}
-				await route.fulfill({ json: { ...body, items, total: items.length } });
 			}
-		);
+			await route.fulfill({ json: { ...body, items, total: items.length } });
+		});
 		await page.setViewportSize({ width: 320, height: 900 });
-		await page.goto(`/?q=${token}`);
+		await openList(page, token);
 		await expect(cards(page)).toHaveCount(11);
 		await expect
 			.poll(async () => {
@@ -1336,7 +1363,7 @@ test('the star is a disc on the card corner’s center', async ({ page, isMobile
 	const plain = await createRecipe(page, { ...loadFixture(2), title: `Corner plain ${token}` });
 	await starRecipe(page, recipe.id);
 	await starRecipe(page, plain.id);
-	await page.goto(`/?q=${token}`);
+	await openList(page, token);
 
 	for (const title of [`Corner ${token}`, `Corner plain ${token}`]) {
 		const article = card(page, title);
@@ -1370,22 +1397,20 @@ test('back from a recipe returns to the same place in the list', async ({ page, 
 	const token = uniqueToken();
 	// More than a page of 24, so the list needs "Load more" and the recipe
 	// opened sits far down it.
-	await Promise.all(
-		Array.from({ length: 30 }, (_, i) =>
-			createRecipe(page, {
-				...loadFixture(i % 3),
-				title: `Return ${String(i).padStart(2, '0')} ${token}`,
-				tags: [token]
-			})
-		)
+	await inTurn(Array(30).keys(), (i) =>
+		createRecipe(page, {
+			...loadFixture(i % 3),
+			title: `Return ${String(i).padStart(2, '0')} ${token}`,
+			tags: [token]
+		})
 	);
 
-	await page.goto(`/?tags=${token}`);
-	await page.getByRole('button', { name: 'Load more' }).click();
+	await openList(page, token, `tags=${token}`);
+	await page.getByRole('button', { name: 'Load more', exact: true }).click();
 	await expect(cards(page)).toHaveCount(30);
 	await expect(page).toHaveURL(/page=2/);
 
-	// Created at once, so in no set order: the third to last card on the list.
+	// The third to last card on the list.
 	const target = cards(page).filter({ hasText: (await cards(page).nth(27).textContent())! });
 	await target.scrollIntoViewIfNeeded();
 	const before = await page.evaluate(() => window.scrollY);
@@ -1469,7 +1494,7 @@ test.describe('with motion on', () => {
 					tags: [token]
 				});
 			}
-			await page.goto(`/?tags=${token}`);
+			await openList(page, token, `tags=${token}`);
 			await expect(cards(page)).toHaveCount(3);
 
 			await cards(page)
@@ -1502,14 +1527,16 @@ test(
 	async ({ page }) => {
 		const token = uniqueToken();
 		await createRecipe(page, { ...loadFixture(0), title: `Glide ${token}`, tags: [token] });
-		await page.goto(`/?tags=${token}`);
+		await openList(page, token, `tags=${token}`);
 		await expect(cards(page)).toHaveCount(1);
 
 		await cards(page).click();
 		await expect(page.getByRole('heading', { level: 1, name: `Glide ${token}` })).toBeVisible();
 		await page.getByRole('button', { name: 'Back', exact: true }).click();
 		// The URL changes before the overview has replaced the recipe; its heading has.
-		await expect(page.getByRole('heading', { name: 'What are we cooking today?' })).toBeVisible();
+		await expect(
+			page.getByRole('heading', { name: 'What are we cooking today?', exact: true })
+		).toBeVisible();
 		await expect(page).toHaveURL(new RegExp(`tags=${token}`));
 		await expect(cards(page)).toBeInViewport();
 	}
@@ -1524,7 +1551,7 @@ test(
 		await createRecipe(page, { ...loadFixture(0), title: `Drawn ${token}`, tags: [token] });
 		const card = page.getByRole('main').getByRole('article', { name: `Drawn ${token}` });
 
-		await page.goto(`/?tags=${token}`);
+		await openList(page, token, `tags=${token}`);
 		await expect(card.locator('[data-motif]')).toBeVisible();
 		await card.click();
 		await expect(page.getByRole('heading', { level: 1, name: `Drawn ${token}` })).toBeVisible();
@@ -1552,14 +1579,16 @@ test(
 		const back = page.getByRole('button', { name: 'Back', exact: true });
 
 		for (const y of [0, 100, 600]) {
-			await page.goto(`/?tags=${token}`);
+			await openList(page, token, `tags=${token}`);
 			await cards(page).click();
 			await expect(page.locator('[data-recipe-band] img')).toBeVisible();
 			await page.evaluate((y) => window.scrollTo(0, y), y);
 			await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
 			await back.click();
 			// The URL changes before the overview has replaced the recipe; its heading has.
-			await expect(page.getByRole('heading', { name: 'What are we cooking today?' })).toBeVisible();
+			await expect(
+				page.getByRole('heading', { name: 'What are we cooking today?', exact: true })
+			).toBeVisible();
 			await expect(page).toHaveURL(new RegExp(`tags=${token}`));
 			await expect(cards(page), `scrolled ${y}`).toBeInViewport();
 		}

@@ -1,34 +1,99 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { plateLayout, type PlateWidths } from '../src/lib/recipe/plate-layout';
 import {
 	createRecipe,
 	createUser,
-	frames,
+	expect,
+	holdFonts,
 	isPhone,
 	loadFixture,
-	login,
 	plate,
 	searchField,
 	sideways,
+	signInAs,
+	test,
 	tickRow,
 	uniqueToken
 } from './helpers';
 
 test.beforeEach(async ({ page }) => {
-	await login(page);
 	// The overview shows its plate only once something is stored.
 	await createRecipe(page, loadFixture(0));
-	await page.reload();
-	await expect(plate(page)).toBeVisible();
 });
 
-/** The plate's fold as `data-layout` says it, after the widths settled. */
-async function layoutAt(page: Page, width: number, region = plate(page)) {
-	await page.setViewportSize({ width, height: 900 });
-	await frames(page, 3);
-	return (await region.getAttribute('data-layout')) ?? '';
+/** The room the plate has and the widths its measuring copy has now. */
+async function measures(page: Page, region = plate(page)) {
+	const { room, widths, layout } = await region.evaluate((el) => ({
+		room: el.clientWidth,
+		widths: [...el.querySelector(':scope > [inert][aria-hidden] > div')!.children].map(
+			(cell) => cell.getBoundingClientRect().width
+		),
+		layout: el.getAttribute('data-layout') ?? ''
+	}));
+	const [field, line, t0, t1, t2, t3, size, scope] = widths;
+	const tools: PlateWidths['tools'] = [t0, t1, t2, t3];
+	return { room, widths: { field, line, tools, size, scope }, layout };
 }
 
+/**
+ * The plate's `data-layout` once it answers the widths its measuring copy has
+ * now: the plate reads them from an observer, some time after they change.
+ */
+async function settledLayout(page: Page, region = plate(page)) {
+	let layout = '';
+	await expect(async () => {
+		const now = await measures(page, region);
+		const { fold, lines } = plateLayout(now.room, now.widths);
+		expect(now.layout).toBe(`${lines === 1 ? 'one' : 'two'} fold${fold}`);
+		layout = now.layout;
+		// eslint-disable-next-line e2e/to-pass -- one-way: the observer brings the fold to the width once, and nothing resizes the plate after
+	}).toPass({ intervals: [20, 50, 100] });
+	return layout;
+}
+
+/** The plate's settled layout in a window `width` px wide. */
+async function layoutAt(page: Page, width: number, region = plate(page)) {
+	await page.setViewportSize({ width, height: 900 });
+	return settledLayout(page, region);
+}
+
+/**
+ * The narrowest window whose plate folds no further than `fold`, leaving the
+ * page in it: as much narrower than `from` as the plate has room to spare,
+ * asked again there, as the page's margins may differ.
+ */
+async function narrowest(page: Page, fold: number, from: number, region = plate(page)) {
+	let width = from;
+	for (let tries = 0; tries < 5; tries++) {
+		expect((await layoutAt(page, width, region)).at(-1)).toBe(`${fold}`);
+		const { room, widths: w } = await measures(page, region);
+		const needed = (fold ? w.line : w.field) + w.tools[fold] + w.scope + w.size;
+		const spare = room - Math.ceil(needed);
+		if (!spare) return width;
+		width -= spare;
+	}
+	throw new Error(`no narrowest window for fold ${fold}`);
+}
+
+/** Keeps every animation started in the plate that takes time, for `movesInPlate`. */
+async function recordMoves(page: Page) {
+	await page.addInitScript(() => {
+		const moves: string[] = [];
+		(window as unknown as { plateMoves: string[] }).plateMoves = moves;
+		const animate = Element.prototype.animate;
+		Element.prototype.animate = function (keyframes, options) {
+			const animation = animate.call(this, keyframes, options);
+			if (this.closest('search') && Number(animation.effect?.getComputedTiming().endTime) > 0)
+				moves.push(this.outerHTML.slice(0, 80));
+			return animation;
+		};
+	});
+}
+const movesInPlate = (page: Page) =>
+	page.evaluate(() => (window as unknown as { plateMoves: string[] }).plateMoves);
+
 test('search, filters, sort and card size are one region', async ({ page }, testInfo) => {
+	await page.goto('/');
 	const region = plate(page);
 	await expect(region.getByRole('combobox', { name: 'Search recipes' })).toBeVisible();
 	await expect(region.getByRole('button', { name: /^Filters/ })).toBeVisible();
@@ -47,84 +112,78 @@ test(
 	'the plate folds its tools as the width shrinks',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
-		const seen: string[] = [];
-		const at: Record<string, number> = {};
-		for (let width = 1440; width >= 360; width -= 16) {
-			const fold = /fold\d/.exec(await layoutAt(page, width))?.[0] ?? '';
-			if (seen.at(-1) !== fold) seen.push(fold);
-			at[fold] ??= width;
-		}
-		expect(seen).toEqual(['fold0', 'fold1', 'fold2', 'fold3']);
-
+		await page.goto('/');
 		const region = plate(page);
 		const sort = region.getByRole('button', { name: /^Sort by/ });
 		const filters = region.getByRole('button', { name: /^Filters/ });
 
-		await layoutAt(page, at.fold0);
+		expect(await layoutAt(page, 1440)).toContain('fold0');
 		await expect(sort).toHaveAccessibleName('Sort by: Newest first');
 		await expect(sort).toContainText('Newest first');
 		await expect(filters).toContainText('Filters');
 
-		await layoutAt(page, at.fold1);
+		const fold0 = await narrowest(page, 0, 1440);
+		expect(await layoutAt(page, fold0 - 1)).toContain('fold1');
 		await expect(sort).toHaveAccessibleName('Sort by: Newest first');
 		await expect(sort).not.toContainText('Newest first');
 		await expect(filters).toContainText('Filters');
 
-		await layoutAt(page, at.fold2);
+		const fold1 = await narrowest(page, 1, fold0 - 1);
+		expect(await layoutAt(page, fold1 - 1)).toContain('fold2');
 		await expect(filters).toHaveAccessibleName('Filters');
 		// The funnel alone: the label is folded away.
 		await expect.poll(async () => (await filters.boundingBox())?.width).toBeLessThan(48);
 		await expect(sort).toBeVisible();
 
-		await layoutAt(page, at.fold3);
+		const fold2 = await narrowest(page, 2, fold1 - 1);
+		expect(await layoutAt(page, fold2 - 1)).toContain('fold3');
 		await expect(sort).toHaveCount(0);
 		await filters.click();
 		await expect(page.getByRole('dialog').getByRole('button', { name: /^Sort by/ })).toBeVisible();
 	}
 );
 
-test(
-	'the labels show while the field has room, and nothing overflows',
-	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		const english = await layoutAt(page, 1024);
-		const username = `plate${uniqueToken()}`;
-		await createUser(page, { username, role: 'user', locale: 'de' });
-		await page.context().clearCookies();
-		await login(page, username);
-		await expect(page.getByRole('heading', { name: 'Was kochen wir heute?' })).toBeVisible();
-		const region = page.getByRole('search', { name: 'Suchen und filtern' });
-		await expect(region).toHaveAttribute('data-layout', /fold/);
-		const german = await layoutAt(page, 1024, region);
-		expect(Number(/fold(\d)/.exec(german)?.[1])).toBeGreaterThanOrEqual(
-			Number(/fold(\d)/.exec(english)?.[1])
-		);
-		// Every label at 1024px, and down to the last width that shows them the
-		// field keeps its placeholder: what it is measured with is what it needs.
-		expect(german).toBe('one fold0');
-		const field = region.getByRole('combobox');
-		for (let width = 1024; (await layoutAt(page, width, region)) === 'one fold0'; width -= 2)
-			await expect(field).toHaveAttribute('placeholder', /^Gericht, Zutat oder Tag/);
-		await layoutAt(page, 1024, region);
-		const { overflow, wrapped } = await region.evaluate((search) => {
-			const field = search.querySelector('input')!.getBoundingClientRect();
-			const buttons = [...search.querySelectorAll('button')].filter(
-				(button) => button.offsetParent && !button.closest('[aria-hidden="true"]')
-			);
-			return {
-				overflow: search.scrollWidth - search.clientWidth,
-				wrapped: buttons
-					.filter((button) => button.getBoundingClientRect().height > field.height + 8)
-					.map((button) => button.textContent)
-			};
-		});
-		expect(overflow).toBe(0);
-		expect(wrapped).toEqual([]);
-	}
-);
+for (const { locale, name, placeholder } of [
+	{ locale: 'en', name: 'Search and filter', placeholder: /^Dish, ingredient or tag/ },
+	{ locale: 'de', name: 'Suchen und filtern', placeholder: /^Gericht, Zutat oder Tag/ }
+] as const) {
+	test(
+		`the labels show while the field has room, and nothing overflows (${locale})`,
+		{ tag: '@desktop-only' },
+		async ({ page, owner }) => {
+			const { username } = await createUser(owner, { locale });
+			await signInAs(page, username);
+			await page.setViewportSize({ width: 1024, height: 900 });
+			await page.goto('/');
+			const region = page.getByRole('search', { name });
+			// Every label at 1024px, and at the last width that shows them the
+			// field keeps its placeholder: what it is measured with is what it needs.
+			expect(await layoutAt(page, 1024, region)).toBe('one fold0');
+			const { overflow, wrapped } = await region.evaluate((search) => {
+				const field = search.querySelector('input')!.getBoundingClientRect();
+				const buttons = [...search.querySelectorAll('button')].filter(
+					(button) => button.offsetParent && !button.closest('[aria-hidden="true"]')
+				);
+				return {
+					overflow: search.scrollWidth - search.clientWidth,
+					wrapped: buttons
+						.filter((button) => button.getBoundingClientRect().height > field.height + 8)
+						.map((button) => button.textContent)
+				};
+			});
+			expect(overflow).toBe(0);
+			expect(wrapped).toEqual([]);
+
+			const last = await narrowest(page, 0, 1024, region);
+			expect(await layoutAt(page, last, region)).toBe('one fold0');
+			await expect(region.getByRole('combobox')).toHaveAttribute('placeholder', placeholder);
+		}
+	);
+}
 
 test('the Filters button counts what is on', async ({ page }) => {
 	const filters = plate(page).getByRole('button', { name: /^Filters/ });
+	await page.goto('/');
 	await expect(filters).toHaveAccessibleName('Filters');
 	await page.goto('/?favorites=true&maxMinutes=30');
 	await expect(filters).toHaveAccessibleName('Filters (2 active)');
@@ -134,6 +193,7 @@ test('the Filters button counts what is on', async ({ page }) => {
 test('the scope switch shows its end state at once', async ({ page }) => {
 	const token = uniqueToken();
 	await createRecipe(page, { ...loadFixture(1), tags: [token] });
+	await recordMoves(page);
 	await page.goto(`/?tags=${token}`);
 	const tray = plate(page).locator('[data-tray]');
 	await expect(tray).toBeVisible();
@@ -142,14 +202,14 @@ test('the scope switch shows its end state at once', async ({ page }) => {
 		.getByRole('radio', { name: 'Collections' })
 		.click();
 	await expect(tray).toHaveCount(0);
-	await frames(page);
-	// Settled by the tray's removal above: a fold under way would still run now.
-	const running = await plate(page).evaluate((el) => el.getAnimations({ subtree: true }).length);
-	expect(running, 'animations still running').toBe(0);
+	await expect(plate(page).locator('[data-tools]')).toHaveCount(0);
+	// Whatever had moved on the way here had started before the two were gone.
+	expect(await movesInPlate(page)).toEqual([]);
 });
 
 test('the field is as tall with a chosen ingredient as without', async ({ page }) => {
 	const well = searchField(page).locator("xpath=ancestor::div[contains(@class, 'rounded-2xl')][1]");
+	await page.goto('/');
 	await expect.poll(async () => (await well.boundingBox())?.height).toBe(42);
 	await page.goto('/?ingredients=Zwiebel');
 	await expect(plate(page).getByRole('button', { name: 'Remove Zwiebel' })).toBeVisible();
@@ -169,10 +229,13 @@ test('the fold settles once after the fonts load', async ({ page }) => {
 			}
 		}).observe(document, { attributes: true, subtree: true, attributeFilter: ['data-layout'] });
 	});
-	await page.goto('/');
+	const release = await holdFonts(page);
+	await page.goto('/', { waitUntil: 'commit' });
 	await expect(plate(page)).toHaveAttribute('data-layout', /fold\d/);
+	await settledLayout(page);
+	release();
 	await page.evaluate(() => document.fonts.ready);
-	await frames(page, 3);
+	await settledLayout(page);
 	const changes = await page.evaluate(
 		() => (window as unknown as { layoutChanges: string[] }).layoutChanges
 	);
@@ -205,18 +268,16 @@ test(
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
 		const wide = `very-long-${'x'.repeat(150)}`;
-		await page.route(
-			(url) => url.pathname === '/api/v1/tags',
-			(route) =>
-				route.fulfill({
-					json: {
-						items: [
-							{ name: 'short', count: 3 },
-							{ name: wide, count: 2 },
-							{ name: 'short2', count: 1 }
-						]
-					}
-				})
+		await page.route(/\/api\/v1\/tags(\?|$)/, (route) =>
+			route.fulfill({
+				json: {
+					items: [
+						{ name: 'short', count: 3 },
+						{ name: wide, count: 2 },
+						{ name: 'short2', count: 1 }
+					]
+				}
+			})
 		);
 		await page.setViewportSize({ width: 1024, height: 800 });
 		await page.goto('/');
@@ -276,8 +337,8 @@ test(
 	async ({ page }) => {
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await page.goto(`/?q=${uniqueToken()}&sort=title`);
-		await expect(plate(page)).toHaveAttribute('data-layout', /fold0/);
-		await frames(page);
+		await expect(page.getByRole('heading', { name: 'Nothing found', exact: true })).toBeVisible();
+		expect(await settledLayout(page)).toContain('fold0');
 		await expect(plate(page).locator('[data-deck]')).toHaveCount(0);
 	}
 );
@@ -288,14 +349,12 @@ test(
 	async ({ page }) => {
 		await page.goto('/?sort=tasty');
 		const chip = plate(page).getByRole('button', { name: 'Tastiest', exact: true });
-		const seen: Record<string, number> = {};
-		for (let width = 1440; width >= 360 && !seen.fold1; width -= 16) {
-			const fold = /fold\d/.exec(await layoutAt(page, width))?.[0] ?? '';
-			seen[fold] ??= width;
-		}
-		await layoutAt(page, seen.fold0);
+		const fold0 = await narrowest(page, 0, 1440);
+		expect(await layoutAt(page, fold0 - 1)).toContain('fold1');
+		await expect(chip).toBeVisible();
+		expect(await layoutAt(page, fold0)).toContain('fold0');
 		await expect(chip).toHaveCount(0);
-		await layoutAt(page, seen.fold1);
+		await layoutAt(page, fold0 - 1);
 		await expect(chip).toBeVisible();
 		await plate(page).getByRole('button', { name: 'Back to “Newest first”' }).click();
 		await expect(page).not.toHaveURL(/sort=/);
@@ -303,92 +362,110 @@ test(
 	}
 );
 
-test(
-	'on a phone the chosen filters and tags rest on two lines and open to all',
-	{ tag: '@desktop-only' },
-	async ({ page }) => {
+test.describe('the chosen filters and tags on a phone', { tag: '@desktop-only' }, () => {
+	const deck = (page: Page) => plate(page).locator('[data-deck]');
+	const more = (page: Page) => deck(page).getByRole('button', { name: /^\+\d+ more/ });
+	async function openPhone(page: Page, query: string) {
 		await page.setViewportSize({ width: 360, height: 780 });
-		await page.goto(`/?maxMinutes=90&favorites=true&tags=${longTags(6).join(',')}`);
-		const deck = plate(page).locator('[data-deck]');
-		const more = deck.getByRole('button', { name: /^\+\d+ more/ });
-		await expect(more).toHaveAttribute('aria-expanded', 'false');
-		const folded = await chipTops(page);
-		expect(folded.tops.length).toBeLessThanOrEqual(2);
-		expect(folded.hidden).toBeGreaterThan(0);
-		await expect(more).toHaveText(`+${folded.hidden} more`);
-		const toggleBox = (await more.boundingBox())!;
-		const deckBox = (await deck.boundingBox())!;
-		// The toggle is centered on the second line.
-		const secondLine = await deckChips(page).evaluateAll(
-			(chips, top) =>
-				chips
-					.map((chip) => chip.getBoundingClientRect())
-					.find((box) => Math.round(box.top) === top)!,
-			folded.tops[1]
-		);
-		expect(
-			Math.abs(toggleBox.y + toggleBox.height / 2 - (secondLine.top + secondLine.height / 2))
-		).toBeLessThanOrEqual(1);
-		expect(deckBox.x + deckBox.width - (toggleBox.x + toggleBox.width)).toBeLessThanOrEqual(12);
+		await page.goto(`/?${query}`);
+		await expect(more(page)).toHaveAttribute('aria-expanded', 'false');
+	}
+	const some = () => `maxMinutes=90&favorites=true&tags=${longTags(6).join(',')}`;
 
-		await more.click();
-		const less = deck.getByRole('button', { name: /^Less/ });
+	test('rest on two lines, the toggle at the end of the second', async ({ page }) => {
+		await openPhone(page, some());
+		await expect
+			.poll(async () => `+${(await chipTops(page)).hidden} more` === (await more(page).innerText()))
+			.toBe(true);
+		await expect(async () => {
+			const { tops, hidden } = await chipTops(page);
+			expect(tops).toHaveLength(2);
+			expect(hidden).toBeGreaterThan(0);
+			const [toggle, room, second] = await deck(page).evaluate((el, top) => {
+				const box = (e: Element) => e.getBoundingClientRect();
+				return [
+					box(el.querySelector('button[aria-expanded]')!),
+					box(el),
+					[...el.querySelectorAll('[data-key]')].map(box).find((b) => Math.round(b.top) === top)!
+				].map(({ top, bottom, right }) => ({ middle: (top + bottom) / 2, right }));
+			}, tops[1]);
+			expect(Math.abs(toggle.middle - second.middle)).toBeLessThanOrEqual(1);
+			expect(room.right - toggle.right).toBeLessThanOrEqual(12);
+			// eslint-disable-next-line e2e/to-pass -- one-way: the chips are measured once, then the row stays folded
+		}).toPass();
+	});
+
+	test('open to all, "Less" their last control', async ({ page }) => {
+		await openPhone(page, some());
+		await more(page).click();
+		const less = deck(page).getByRole('button', { name: /^Less/ });
 		await expect(less).toHaveAttribute('aria-expanded', 'true');
 		await expect.poll(async () => (await chipTops(page)).hidden).toBe(0);
-		const clear = deck.getByRole('button', { name: 'Clear filters and tags' });
+		const clear = deck(page).getByRole('button', { name: 'Clear filters and tags' });
 		await expect(clear).toHaveText('Remove all');
-		const clearBox = (await clear.boundingBox())!;
-		const lessBox = (await less.boundingBox())!;
-		expect(clearBox.x + clearBox.width).toBeLessThanOrEqual(lessBox.x);
-		expect(
-			Math.abs(clearBox.y + clearBox.height / 2 - (lessBox.y + lessBox.height / 2))
-		).toBeLessThan(2);
+		await expect(async () => {
+			const clearBox = (await clear.boundingBox())!;
+			const lessBox = (await less.boundingBox())!;
+			expect(clearBox.x + clearBox.width).toBeLessThanOrEqual(lessBox.x);
+			expect(
+				Math.abs(clearBox.y + clearBox.height / 2 - (lessBox.y + lessBox.height / 2))
+			).toBeLessThan(2);
+			// eslint-disable-next-line e2e/to-pass -- one-way: open, the row keeps its layout
+		}).toPass();
 		// "Less" is the open group's bottom-right control.
-		const last = await deck.evaluate((el) => {
-			const buttons = [...el.querySelectorAll('button')].filter((b) => b.checkVisibility());
-			return buttons.at(-1)?.textContent?.trim();
-		});
-		expect(last).toBe('Less');
+		await expect(deck(page).getByRole('button').last()).toHaveText('Less');
 
 		await less.click();
-		await expect(more).toBeVisible();
+		await expect(more(page)).toBeVisible();
 		await expect.poll(async () => (await chipTops(page)).tops.length).toBeLessThanOrEqual(2);
-		// A chip taken away while folded lowers the hidden count.
+	});
+
+	test('count one less hidden when a chip goes', async ({ page }) => {
+		await openPhone(page, some());
+		await expect.poll(async () => (await chipTops(page)).tops.length).toBe(2);
 		const before = (await chipTops(page)).hidden;
-		await deck.getByRole('button', { name: 'Remove filter Favorites' }).click();
+		await deck(page).getByRole('button', { name: 'Remove filter Favorites' }).click();
 		await expect.poll(async () => (await chipTops(page)).hidden).toBeLessThan(before);
+	});
 
-		// Thirty chips: the open group is capped and scrolls, up and down only.
-		await page.goto(`/?tags=${longTags(30).join(',')}`);
-		await more.click();
-		const group = deck.locator('[data-key]').first().locator('xpath=..');
-		const sizes = await group.evaluate((el) => ({
-			sh: el.scrollHeight,
-			ch: el.clientHeight,
-			sw: el.scrollWidth,
-			cw: el.clientWidth
-		}));
-		expect(sizes.sh).toBeGreaterThan(sizes.ch);
-		expect(sizes.sw).toBeLessThanOrEqual(sizes.cw + 1);
-	}
-);
+	test('thirty of them scroll in the open group, up and down only', async ({ page }) => {
+		await openPhone(page, `tags=${longTags(30).join(',')}`);
+		await more(page).click();
+		await expect(deck(page).getByRole('button', { name: /^Less/ })).toBeVisible();
+		const group = deck(page).locator('[data-key]').first().locator('xpath=..');
+		await expect(async () => {
+			const sizes = await group.evaluate((el) => ({
+				sh: el.scrollHeight,
+				ch: el.clientHeight,
+				sw: el.scrollWidth,
+				cw: el.clientWidth
+			}));
+			expect(sizes.sh).toBeGreaterThan(sizes.ch);
+			expect(sizes.sw).toBeLessThanOrEqual(sizes.cw + 1);
+			// eslint-disable-next-line e2e/to-pass -- one-way: open, the row keeps its layout
+		}).toPass();
+	});
+});
 
-test('no row of the plate scrolls sideways', { tag: '@desktop-only' }, async ({ page }) => {
-	const url = `/?maxMinutes=90&favorites=true&tags=${longTags(10).join(',')}`;
-	for (const width of [320, 360]) {
-		await page.setViewportSize({ width, height: 780 });
-		await page.goto(url);
-		const more = plate(page).getByRole('button', { name: /^\+\d+ more/ });
-		await expect(more).toBeVisible();
-		for (const state of ['folded', 'open']) {
-			if (state === 'open') await more.click();
-			await frames(page, 2);
+for (const width of [320, 360]) {
+	test(
+		`no row of the plate scrolls sideways at ${width}px`,
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			await page.setViewportSize({ width, height: 780 });
+			await page.goto(`/?maxMinutes=90&favorites=true&tags=${longTags(10).join(',')}`);
+			const more = plate(page).getByRole('button', { name: /^\+\d+ more/ });
+			await expect(more).toBeVisible();
+			await settledLayout(page);
 			// No scroller runs sideways, and nothing that shows stands past
 			// the plate's edges.
-			await expect.poll(() => sideways(plate(page)), `${width}px ${state}`).toEqual([]);
+			await expect.poll(() => sideways(plate(page)), 'folded').toEqual([]);
+			await more.click();
+			await expect(plate(page).getByRole('button', { name: /^Less/ })).toBeVisible();
+			await expect.poll(() => sideways(plate(page)), 'open').toEqual([]);
 		}
-	}
-});
+	);
+}
 
 /** Seven more recipes with an onion in some, searched for by onion: cards
  * that miss something, and enough of them to scroll. */
@@ -405,7 +482,7 @@ const focusFirst = async (page: Page) => {
 		.first()
 		.getByRole('button', { name: /missing/ })
 		.click();
-	await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeVisible();
 };
 
 test('focusing a card moves its missing items under the plate and back', async ({ page }) => {
@@ -425,7 +502,7 @@ test('focusing a card moves its missing items under the plate and back', async (
 		.toBe(true);
 	await expect(plate(page)).toHaveCSS('border-bottom-left-radius', '0px');
 	await expect(plate(page)).toHaveCSS('border-bottom-right-radius', '0px');
-	await page.getByRole('button', { name: 'Done' }).click();
+	await page.getByRole('button', { name: 'Done', exact: true }).click();
 	await expect(plate(page).locator('[data-slot] [data-tick-row]')).toHaveCount(1);
 	await expect(plate(page)).not.toHaveCSS('border-bottom-left-radius', '0px');
 });
@@ -506,7 +583,8 @@ test(
 // must take no id the real tools hold, or a label points at the wrong one.
 test('no id stands twice in the plate', async ({ page }) => {
 	await page.goto('/?sort=title&maxMinutes=90');
-	await frames(page);
+	await expect(plate(page).locator('[data-deck]')).toBeVisible();
+	await settledLayout(page);
 	const twice = await plate(page).evaluate((root) => {
 		const ids = [...root.querySelectorAll('[id]')].map((el) => el.id);
 		return ids.filter((id, i) => ids.indexOf(id) !== i);
@@ -558,7 +636,8 @@ for (const scrollend of [true, false]) {
 			await searchField(page).fill(uniqueToken());
 			await searchField(page).press('Enter');
 			await expect(searchField(page)).not.toBeFocused();
-			await frames(page, 3);
+			// The short list is in: a plate that lost its room has fallen by now.
+			await expect(page.getByRole('heading', { name: 'Nothing found', exact: true })).toBeVisible();
 			await expect.poll(async () => (await plate(page).boundingBox())!.y).toBeLessThanOrEqual(24);
 			const place = () => page.evaluate(() => scrollY);
 			const before = await place();
@@ -614,10 +693,8 @@ test(
 		await page.goto('/');
 		await searchField(page).click();
 		await expect.poll(async () => (await plate(page).boundingBox())!.y).toBeLessThanOrEqual(24);
-		const answered = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/recipes');
 		await searchField(page).fill(uniqueToken());
-		await answered;
-		await frames(page, 3);
+		await expect(page.getByRole('heading', { name: 'Nothing found', exact: true })).toBeVisible();
 		await expect(searchField(page)).toBeFocused();
 		await expect.poll(async () => (await plate(page).boundingBox())!.y).toBeLessThanOrEqual(24);
 	}
@@ -631,7 +708,7 @@ test(
 		await createRecipe(page, { ...loadFixture(1), tags: [tag] });
 		await page.goto('/?ingredients=onion');
 		const field = searchField(page);
-		await page.getByRole('button', { name: 'Remove onion' }).click();
+		await page.getByRole('button', { name: 'Remove onion', exact: true }).click();
 		await expect(page).not.toHaveURL(/ingredients=/);
 		await expect(field).not.toBeFocused();
 		await field.fill(tag.slice(0, 12));
@@ -648,16 +725,7 @@ test(
 test('the tray is open at once when a tag is picked', async ({ page }) => {
 	const tag = `${uniqueToken()}soup`;
 	await createRecipe(page, { ...loadFixture(1), tags: [tag] });
-	// Every animation the plate's folds start, kept to be read after them.
-	await page.addInitScript(() => {
-		const w = window as unknown as { folds: number };
-		w.folds = 0;
-		const animate = Element.prototype.animate;
-		Element.prototype.animate = function (keyframes, options) {
-			if (this.matches('[data-tray], [data-deck], [data-slot]')) w.folds++;
-			return animate.call(this, keyframes, options);
-		};
-	});
+	await recordMoves(page);
 	// A search nothing matches: no tag row, so no tray.
 	await page.goto(`/?q=${uniqueToken()}`);
 	const tray = plate(page).locator('[data-tray]');
@@ -669,10 +737,7 @@ test('the tray is open at once when a tag is picked', async ({ page }) => {
 		.click();
 	await expect(tray).toBeVisible();
 	await expect(plate(page).locator('[data-deck]')).toBeVisible();
-	await frames(page);
-	await expect
-		.poll(() => page.evaluate(() => (window as unknown as { folds: number }).folds))
-		.toBe(0);
+	expect(await movesInPlate(page)).toEqual([]);
 });
 
 test('nothing of the plate stays inert or clipped after a fold', async ({ page }, testInfo) => {
@@ -745,12 +810,20 @@ test(
 				.getByRole('button', { name: /^Filters/ })
 				.locator('svg')
 				.boundingBox();
+		/** The funnel's place once the plate and its fonts have settled. */
+		const settled = async () => {
+			await page.evaluate(() => document.fonts.ready);
+			await settledLayout(page);
+			return (await funnel())!;
+		};
 		await page.goto('/');
-		const rest = await funnel();
+		await expect(plate(page).getByRole('button', { name: 'Filters', exact: true })).toBeVisible();
+		const rest = await settled();
 		await page.goto('/?maxMinutes=90');
 		await expect(plate(page).getByRole('button', { name: 'Filters (1 active)' })).toBeVisible();
-		expect((await funnel())!.x).toBeCloseTo(rest!.x, 0);
-		expect((await funnel())!.y).toBeCloseTo(rest!.y, 0);
+		const counted = await settled();
+		expect(counted.x).toBeCloseTo(rest.x, 0);
+		expect(counted.y).toBeCloseTo(rest.y, 0);
 	}
 );
 

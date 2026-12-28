@@ -1,16 +1,17 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
 	createCollection,
 	createRecipe,
-	frames,
+	expect,
 	loadFixture,
-	login,
 	setCollectionPicture,
-	uniqueToken
+	test,
+	uniqueToken,
+	visit
 } from './helpers';
 
 test.beforeEach(async ({ page }) => {
-	await login(page);
+	await visit(page, '/');
 });
 
 /** Opens the palette as the device does and types `text`. */
@@ -21,6 +22,15 @@ async function find(page: Page, isMobile: boolean, text: string) {
 	await palette.getByRole('combobox').fill(text);
 	return palette;
 }
+/**
+ * The rows of a group that answer the typed text: their hit is marked. The
+ * newest recipes, a test's own, stand there unmarked until the answer is in.
+ */
+const answers = (palette: Locator, group: string) =>
+	palette
+		.getByRole('group', { name: group })
+		.getByRole('option')
+		.filter({ has: palette.page().locator('b') });
 const RECIPES = '**/api/v1/recipes?*';
 const COLLECTIONS = '**/api/v1/collections?*';
 
@@ -32,7 +42,11 @@ test('the palette finds collections under the recipes', async ({ page, isMobile 
 		recipeIds: [recipe.id]
 	});
 	await setCollectionPicture(page, made.id);
-	await createCollection(page, { title: 'Leer', description: `${token} sonntags am Tisch` });
+	await createCollection(
+		page,
+		{ title: 'Leer', description: `${token} sonntags am Tisch` },
+		{ verbatim: true }
+	);
 
 	const palette = await find(page, isMobile, `${token} sonntag`);
 	const collections = palette.getByRole('group', { name: 'Collections' });
@@ -47,8 +61,8 @@ test('the palette finds collections under the recipes', async ({ page, isMobile 
 		'Actions'
 	]);
 	// The arrows walk from group to group: the recipe, "All results", then here.
-	const recipes = palette.getByRole('group', { name: 'Recipes' }).getByRole('option');
-	await expect(recipes).toHaveCount(2);
+	const recipes = answers(palette, 'Recipes');
+	await expect(recipes).toHaveCount(1);
 	await expect(recipes.first()).toHaveAttribute('aria-selected', 'true');
 	await page.keyboard.press('ArrowDown');
 	await page.keyboard.press('ArrowDown');
@@ -72,10 +86,13 @@ test('a long collection title takes two lines, a recipe without a photo its draw
 		.getByText(/everything for winter/)
 		.first();
 	await expect(title).toBeVisible();
-	const lines = await title.evaluate(
-		(el) => el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)
-	);
-	expect(Math.round(lines)).toBe(2);
+	await expect
+		.poll(() =>
+			title.evaluate((el) =>
+				Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight))
+			)
+		)
+		.toBe(2);
 	const recipe = palette.getByRole('option', { name: `${token} Suppe` });
 	await expect(recipe.locator('[data-motif]')).toBeVisible();
 });
@@ -141,18 +158,22 @@ for (const late of ['collections', 'recipes']) {
 		const palette = await find(page, isMobile, token);
 		const [early, other] =
 			late === 'recipes' ? ['Collections', 'Recipes'] : ['Recipes', 'Collections'];
-		const rows = palette.getByRole('group', { name: early }).getByRole('option');
+		const rows = answers(palette, early);
 		await expect(rows.nth(2)).toBeVisible();
 		const target = rows.filter({ hasText: / 2/ });
-		const chosen = palette.getByRole('option', { selected: true });
-		for (let i = 0; i < 8 && !/ 2/.test(await chosen.innerText()); i++) {
+		// Counted over all rows: "All results" may stand above them.
+		const options = palette.getByRole('option');
+		await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+		const place = await options.evaluateAll((all) =>
+			all.findIndex((row) => row.querySelector('b') && / 2/.test(row.textContent!))
+		);
+		for (let i = 1; i <= place; i++) {
 			await page.keyboard.press('ArrowDown');
+			await expect(options.nth(i)).toHaveAttribute('aria-selected', 'true');
 		}
 		await expect(target).toHaveAttribute('aria-selected', 'true');
 		release();
-		await expect(
-			palette.getByRole('group', { name: other }).getByRole('option').nth(2)
-		).toBeVisible();
+		await expect(answers(palette, other).nth(2)).toBeVisible();
 		await expect(target).toHaveAttribute('aria-selected', 'true');
 		await page.keyboard.press('Enter');
 		await expect(page).toHaveURL(late === 'recipes' ? /\/collections\// : /\/recipes\//);
@@ -174,8 +195,8 @@ test('Enter ahead of the answer opens the first hit of the new text', async ({
 	const release = await hold(page, RECIPES);
 	await palette.getByRole('combobox').fill(`${token} Klopse`);
 	await page.keyboard.press('Enter');
-	// The row of the text before is still the first, and stays closed.
-	await frames(page);
+	// The row of the text before is still the first, and stays closed: opened,
+	// it would be the recipe below.
 	await expect(old).toBeVisible();
 	release();
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${token} Klopse`);
@@ -199,9 +220,11 @@ for (const [what, then] of [
 		await page.keyboard.press('Enter');
 		await then(page);
 		release();
-		await expect(palette.getByRole('option', { name: `${token} Klopse` })).toBeVisible();
-		await frames(page);
+		await expect(answers(palette, 'Recipes').filter({ hasText: `${token} Klopse` })).toBeVisible();
 		await expect(palette).toBeVisible();
+		// Still open to close, over the page it was opened on.
+		await page.keyboard.press('Escape');
+		await expect(palette).toHaveCount(0);
 		await expect(page).toHaveURL('/');
 	});
 }
@@ -220,7 +243,8 @@ test('Enter ahead of an answer that finds nothing opens nothing', async ({ page,
 	await expect(palette).toBeVisible();
 	release();
 	await expect(palette.getByText('No recipes or collections found')).toBeVisible();
-	await frames(page);
+	await page.keyboard.press('Escape');
+	await expect(palette).toHaveCount(0);
 	await expect(page).toHaveURL('/');
 });
 
@@ -247,7 +271,11 @@ test('a collection is in sight under many recipes, its hit marked', async ({ pag
 		await createRecipe(page, { ...loadFixture(1), title: `Suppe ${i} ${token}` });
 	}
 	await createCollection(page, { title: `Suppen ${token}` });
-	await createCollection(page, { title: 'Winter', description: `Heißes ${token}` });
+	await createCollection(
+		page,
+		{ title: 'Winter', description: `Heißes ${token}` },
+		{ verbatim: true }
+	);
 	const palette = await find(page, isMobile, token);
 	const recipes = palette.getByRole('group', { name: 'Recipes' }).getByRole('option');
 	const collections = palette.getByRole('group', { name: 'Collections' }).getByRole('option');
@@ -257,6 +285,7 @@ test('a collection is in sight under many recipes, its hit marked', async ({ pag
 	await expect(described).toBeVisible();
 	await expect(described.locator('b')).toHaveCount(0);
 	// Five recipes and "All results".
+	await expect(answers(palette, 'Recipes')).toHaveCount(5);
 	await expect(recipes).toHaveCount(6);
 	await expect(collections.first()).toBeInViewport({ ratio: 1 });
 	// Clear of the fade at the list's foot too.
@@ -276,8 +305,8 @@ test('without a collection the palette shows eight recipes', async ({ page, isMo
 		await createRecipe(page, { ...loadFixture(1), title: `Suppe ${i} ${token}` });
 	}
 	const palette = await find(page, isMobile, token);
-	const recipes = palette.getByRole('group', { name: 'Recipes' }).getByRole('option');
-	await expect(recipes).toHaveCount(9);
+	await expect(answers(palette, 'Recipes')).toHaveCount(8);
+	await expect(palette.getByRole('option', { name: /^All results/ })).toBeVisible();
 });
 
 test('a recipe the reader went to stays as the collections arrive', async ({ page, isMobile }) => {
@@ -288,8 +317,9 @@ test('a recipe the reader went to stays as the collections arrive', async ({ pag
 	await createCollection(page, { title: `Suppen ${token}` });
 	const release = await hold(page, COLLECTIONS);
 	const palette = await find(page, isMobile, token);
-	const recipes = palette.getByRole('group', { name: 'Recipes' }).getByRole('option');
-	await expect(recipes).toHaveCount(9);
+	const recipes = answers(palette, 'Recipes');
+	await expect(recipes).toHaveCount(8);
+	await expect(recipes.first()).toHaveAttribute('aria-selected', 'true');
 	for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown');
 	const seventh = recipes.nth(6);
 	await expect(seventh).toHaveAttribute('aria-selected', 'true');
@@ -304,6 +334,7 @@ test('the palette opens on its first row again', async ({ page, isMobile }) => {
 	await expect(palette.getByRole('group', { name: 'Recipes' }).getByRole('option')).not.toHaveCount(
 		0
 	);
+	await expect(first).toHaveAttribute('aria-selected', 'true');
 	await page.keyboard.press('ArrowUp');
 	await expect(palette.getByRole('option', { name: 'Settings' })).toHaveAttribute(
 		'aria-selected',
