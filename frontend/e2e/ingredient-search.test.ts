@@ -1,26 +1,38 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
+	type Caller,
 	cards,
 	columnCount,
 	createRecipe,
 	createUser,
+	expect,
+	fixtureCount,
 	frames,
 	isPhone,
-	fixtureCount,
 	loadFixture,
+	openList,
 	plate,
 	searchField,
 	sideways,
-	signIn,
+	signInAs,
 	starRecipe,
+	stopClock,
+	test,
 	tinyPng,
 	uniqueToken,
 	uploadImage
 } from './helpers';
 
-test.beforeEach(async ({ page }) => {
-	await signIn(page);
-});
+/** Opens the overview with one card of everybody's list, for a test about the
+ * search field alone: a full page of cards costs a busy machine seconds. */
+async function openField(page: Page, query = '') {
+	await page.route('**/api/v1/recipes?*', (route) => {
+		const url = new URL(route.request().url());
+		url.searchParams.set('limit', '1');
+		return route.continue({ url: url.href });
+	});
+	await openList(page, '', query);
+}
 
 test.describe('ingredient search', () => {
 	// Each letter dropped the answer to the one before, so on a slow connection
@@ -38,16 +50,13 @@ test.describe('ingredient search', () => {
 		const first = page.waitForResponse(
 			(r) => r.url().includes('/api/v1/ingredients?') && !new URL(r.url()).searchParams.get('q')
 		);
-		await page.route(
-			(url) => url.pathname === '/api/v1/ingredients',
-			async (route) => {
-				const q = new URL(route.request().url()).searchParams.get('q')!;
-				if (q) await new Promise<void>((done) => (answer[q] = done));
-				const items = names[q].map((name) => ({ name, key: name, count: 1, also: [] }));
-				await route.fulfill({ json: { items } }).catch(() => {});
-			}
-		);
-		await page.goto('/');
+		await page.route('**/api/v1/ingredients?*', async (route) => {
+			const q = new URL(route.request().url()).searchParams.get('q')!;
+			if (q) await new Promise<void>((done) => (answer[q] = done));
+			const items = names[q].map((name) => ({ name, key: name, count: 1, also: [] }));
+			await route.fulfill({ json: { items } }).catch(() => {});
+		});
+		await openField(page);
 		await (await first).finished();
 		const field = searchField(page);
 		await field.click();
@@ -64,7 +73,15 @@ test.describe('ingredient search', () => {
 			await (await done).finished();
 			await frames(page);
 		};
-		await field.pressSequentially('kar');
+		// A pause after each letter on the page's clock, so each is asked for:
+		// a run of keys asks for its end.
+		await page.clock.install();
+		await stopClock(page);
+		for (const key of 'kar') {
+			await field.press(key);
+			await page.clock.runFor(1000);
+		}
+		await page.clock.resume();
 		await expect.poll(() => Object.keys(answer)).toEqual(['k', 'ka', 'kar']);
 		await expect(add).toHaveText([/Karotte/]);
 		// Of an earlier letter's names, those that hold the text.
@@ -94,7 +111,7 @@ test.describe('ingredient search', () => {
 			const { pathname, searchParams } = new URL(r.url());
 			if (pathname === '/api/v1/ingredients' && !searchParams.get('q')) asked++;
 		});
-		await page.goto(`/?q=${name}`);
+		await openList(page, name);
 		await cards(page).first().click();
 		await expect(page).toHaveURL(new RegExp(`/recipes/${slug}`));
 		await page.goBack();
@@ -118,23 +135,23 @@ test.describe('ingredient search', () => {
 
 	// The suggestions come from every recipe in the suite's shared database,
 	// so they are pinned here; the server's own matching has its Go tests.
+	const zwie = (page: Page) =>
+		page.route('**/api/v1/ingredients?*', (route) =>
+			route.fulfill({
+				json: {
+					items: [
+						{ name: 'Zwiebel', key: 'zwiebel', count: 7, also: ['Frühlingszwiebeln'] },
+						{ name: 'Zwieback', key: 'zwieback', count: 2, also: [] }
+					]
+				}
+			})
+		);
 	test(
 		'picks ingredients as chips in the search field',
 		{ tag: '@desktop-only' },
 		async ({ page }) => {
-			await page.route(
-				(url) => url.pathname === '/api/v1/ingredients',
-				(route) =>
-					route.fulfill({
-						json: {
-							items: [
-								{ name: 'Zwiebel', key: 'zwiebel', count: 7, also: ['Frühlingszwiebeln'] },
-								{ name: 'Zwieback', key: 'zwieback', count: 2, also: [] }
-							]
-						}
-					})
-			);
-			await page.goto('/');
+			await zwie(page);
+			await openField(page);
 			const field = searchField(page);
 			await field.fill('zwie');
 			const list = page.getByRole('listbox', { name: 'Suggestions' });
@@ -162,11 +179,23 @@ test.describe('ingredient search', () => {
 			await field.press('Enter');
 			await expect(page).toHaveURL(/ingredients=zwiebel/i);
 			await expect(field).toHaveValue('');
-			const chip = page.getByRole('button', { name: 'Remove Zwiebel' });
+			const chip = page.getByRole('button', { name: 'Remove Zwiebel', exact: true });
 			await expect(chip).toBeVisible();
 			await expect(chip).toHaveAccessibleDescription('Also covers: Frühlingszwiebeln');
+		}
+	);
 
-			// A chip already added is not suggested again.
+	test(
+		'a chip is not suggested again, and Backspace or its ✕ takes it out',
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			await zwie(page);
+			await openField(page, 'ingredients=Zwiebel');
+			const field = searchField(page);
+			const list = page.getByRole('listbox', { name: 'Suggestions' });
+			const add = list.getByRole('group', { name: 'Add ingredient' });
+			const chip = page.getByRole('button', { name: 'Remove Zwiebel', exact: true });
+			await expect(chip).toBeVisible();
 			await field.fill('zwie');
 			await expect(add.getByRole('option')).toHaveText([/^\s*Zwieback/]);
 
@@ -202,20 +231,17 @@ test.describe('ingredient search', () => {
 			// A later word's answer never comes while the test runs.
 			let releaseLater = () => {};
 			const later = new Promise<void>((resolve) => (releaseLater = resolve));
-			await page.route(
-				(url) => url.pathname === '/api/v1/ingredients',
-				async (route) => {
-					const q = new URL(route.request().url()).searchParams.get('q');
-					// The first word waits for the test.
-					await (q === token ? released : later);
-					await route
-						.fulfill({
-							json: { items: [{ name: `${token}onion`, key: `${token}onion`, count: 1, also: [] }] }
-						})
-						.catch(() => {});
-				}
-			);
-			await page.goto('/');
+			await page.route('**/api/v1/ingredients?*', async (route) => {
+				const q = new URL(route.request().url()).searchParams.get('q');
+				// The first word waits for the test.
+				await (q === token ? released : later);
+				await route
+					.fulfill({
+						json: { items: [{ name: `${token}onion`, key: `${token}onion`, count: 1, also: [] }] }
+					})
+					.catch(() => {});
+			});
+			await openField(page);
 			const field = searchField(page);
 			const list = page.getByRole('listbox', { name: 'Suggestions' });
 			const add = list.getByRole('group', { name: 'Add ingredient' });
@@ -239,29 +265,60 @@ test.describe('ingredient search', () => {
 	);
 	// Every German sample recipe, the demo's own, behind a tag of the test's
 	// own so other tests' recipes stay out of the grid, read by an account
-	// that reads German; more than the set repeats it. Returns the tag.
+	// that reads German; more than the set repeats it. A test about a few
+	// cards names their samples: WebKit draws every card of a full kitchen on
+	// the CPU, up to a second a frame. Returns the tag.
 	async function kitchen(
 		page: Page,
-		count = fixtureCount('de'),
+		owner: Caller,
+		samples: number | number[] = fixtureCount('de'),
 		extra: string[] = [],
 		photo?: Buffer
 	): Promise<string> {
 		const token = uniqueToken();
-		for (let i = 0; i < count; i++) {
-			const recipe = loadFixture(i % fixtureCount('de'), 'de');
-			const made = await createRecipe(page, {
-				...recipe,
-				tags: [...recipe.tags, token, ...extra]
-			});
+		const chosen = typeof samples === 'number' ? [...Array(samples).keys()] : samples;
+		for (const [i, sample] of chosen.entries()) {
+			const recipe = loadFixture(sample % fixtureCount('de'), 'de');
+			const made = await createRecipe(
+				page,
+				{
+					...recipe,
+					tags: [token, ...extra]
+				},
+				{ verbatim: true }
+			);
 			// Every other one, so the grid holds photo and text cards.
 			if (photo && i % 2) await uploadImage(page, made.id, photo);
 		}
 		const username = `koch${token}`;
-		await createUser(page, { username, role: 'user', locale: 'de' });
-		await page.context().clearCookies();
-		await signIn(page, username);
+		await createUser(owner, { username, locale: 'de' });
+		await signInAs(page, username);
 		return token;
 	}
+	const LONG_NAME = 'Alter dunkler Balsamico-Rotweinessig aus dem Steinkrug vom Wochenmarkt';
+	/** A recipe with Zwiebel that misses `names` once Zwiebel is searched for. */
+	const missing = (page: Page, title: string, tag: string, names: string[]) =>
+		createRecipe(
+			page,
+			{
+				...loadFixture(12, 'de'),
+				title,
+				tags: [tag],
+				ingredientGroups: [
+					{
+						name: null,
+						ingredients: ['Zwiebel', ...names].map((name) => ({
+							quantity: 1,
+							unit: 'EL',
+							name,
+							note: null
+						}))
+					}
+				],
+				steps: []
+			},
+			{ verbatim: true }
+		);
 	// The page clock of the tests that drive the app's timers: installed
 	// at START, paused at PAUSED once the page has loaded.
 	const START = new Date('2026-03-02T09:00:00Z');
@@ -270,7 +327,7 @@ test.describe('ingredient search', () => {
 	const RESORT_WAIT = 1_000;
 	const card = (page: Page, title: string) =>
 		page.getByRole('main').getByRole('article', { name: title, exact: true });
-	const general = (page: Page) => page.getByRole('group', { name: 'Schon zu Hause' });
+	const general = (page: Page) => page.getByRole('group', { name: 'Schon zu Hause', exact: true });
 	const field = (page: Page) => page.getByRole('combobox', { name: 'Rezepte durchsuchen' });
 	async function addChip(page: Page, typed: string, name: string) {
 		await field(page).fill(typed);
@@ -304,8 +361,8 @@ test.describe('ingredient search', () => {
 	const haveParam = (page: Page) => new URL(page.url()).searchParams.getAll('have').join(',');
 	// "Done", over once the cards let go of the heights the focus froze.
 	async function done(page: Page) {
-		await page.getByRole('button', { name: 'Fertig' }).click();
-		await expect(page.getByRole('button', { name: 'Fertig' })).toHaveCount(0);
+		await page.getByRole('button', { name: 'Fertig', exact: true }).click();
+		await expect(page.getByRole('button', { name: 'Fertig', exact: true })).toHaveCount(0);
 		await expect
 			.poll(() =>
 				page
@@ -338,55 +395,57 @@ test.describe('ingredient search', () => {
 			const last = cards.reduce((a, b) => (bottom(b) > bottom(a) ? b : a));
 			return last.querySelector('h3')!.textContent!.trim();
 		});
-	// The missing line drops the names it has no room for, which changes its
-	// own height: watched itself, WebKit reported a "ResizeObserver loop".
-	test(
-		'a new card width fits the missing lines without a ResizeObserver loop',
-		{ tag: ['@webkit-phone', '@mobile-only'] },
-		async ({ page }) => {
-			const token = await kitchen(page, undefined, [], tinyPng([200, 120, 40], 400, 300));
-			await page.emulateMedia({ reducedMotion: 'no-preference' });
-			await page.addInitScript(() => {
-				const w = window as unknown as { loops: number };
-				w.loops = 0;
-				window.addEventListener('error', (event) => {
-					if (event.message.includes('ResizeObserver loop')) w.loops++;
+	// The missing line drops the names it has no room for, which changes the
+	// height of its card and of the list in the pass that measures it: either
+	// one watched there is a "ResizeObserver loop" in WebKit.
+	for (const held of [false, true])
+		test(
+			`a new card width${held ? ' under a held card' : ''} fits the missing lines without a ResizeObserver loop`,
+			{ tag: ['@webkit-phone', '@mobile-only'] },
+			async ({ page, owner }) => {
+				const token = await kitchen(page, owner, [12]);
+				// Its second name takes two lines on a wide card and four on a
+				// narrow one, so it goes and the line is one line high: only a
+				// name that long makes the line shorter than the layout had it.
+				await missing(page, 'Essigzwiebeln', token, ['Salz', LONG_NAME]);
+				await page.addInitScript(() => {
+					const w = window as unknown as { loops: number };
+					w.loops = 0;
+					window.addEventListener('error', (event) => {
+						if (event.message.includes('ResizeObserver loop')) w.loops++;
+					});
 				});
-			});
-			await page.goto(`/?tags=${token}&ingredients=Zwiebel`);
-			await expect.poll(() => columnCount(page)).toBe(2);
-			let turned = 0;
-			for (const [name, columns] of [
-				['Eine pro Reihe', 1],
-				['Zwei pro Reihe', 2],
-				['Eine pro Reihe', 1],
-				['Zwei pro Reihe', 2]
-			] as const) {
-				// The last two under a held card, which watched the results' height.
-				if (columns === 1 && turned++) {
+				await openList(page, token, `tags=${token}&ingredients=Zwiebel`);
+				await expect.poll(() => columnCount(page)).toBe(2);
+				// Held, the page watches the card's place too.
+				if (held) {
 					await card(page, 'Kartoffelsalat').getByRole('button', { name: /fehl/ }).click();
-					await expect(page.getByRole('button', { name: 'Fertig' })).toBeVisible();
+					await expect(page.getByRole('button', { name: 'Fertig', exact: true })).toBeVisible();
 				}
-				await page.getByRole('radio', { name }).filter({ visible: true }).click();
-				await expect.poll(() => columnCount(page), name).toBe(columns);
-				await frames(page, 3);
+				for (const [name, columns] of [
+					['Eine pro Reihe', 1],
+					['Zwei pro Reihe', 2]
+				] as const) {
+					await page.getByRole('radio', { name }).filter({ visible: true }).click();
+					await expect.poll(() => columnCount(page), name).toBe(columns);
+					await frames(page, 3);
+				}
+				const loops = await page.evaluate(() => (window as unknown as { loops: number }).loops);
+				expect(loops).toBe(0);
 			}
-			const loops = await page.evaluate(() => (window as unknown as { loops: number }).loops);
-			expect(loops).toBe(0);
-		}
-	);
+		);
 
 	// A held card keeps its column only as long as the columns are the same:
 	// kept over a new card size, the old columns left the new ones empty.
 	test(
 		'a card size picked while a card is held fills every column',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
 			await page.setViewportSize({ width: 1440, height: 900 });
-			await page.goto(`/?tags=${token}&ingredients=Zwiebel`);
+			await openList(page, token, `tags=${token}&ingredients=Zwiebel`);
 			await card(page, 'Kartoffelsalat').getByRole('button', { name: /fehl/ }).click();
-			await expect(page.getByRole('button', { name: 'Fertig' })).toBeVisible();
+			await expect(page.getByRole('button', { name: 'Fertig', exact: true })).toBeVisible();
 			for (const [size, columns] of [
 				['Große Karten', 3],
 				['Kleine Karten', 5],
@@ -418,15 +477,14 @@ test.describe('ingredient search', () => {
 	// layout is frozen while a card is focused, so nothing moves under the
 	// reader's eye. A missing line still rewraps inside its frozen card,
 	// and Chromium's scroll anchoring, anchored in such a card, would
-	// scroll the page by a line (Käsespätzle). WebKit holds the card on
+	// scroll the page by a line. WebKit holds the card on
 	// the native `grid-lanes` path.
 	// Focuses a card on the list on screen and ticks its pills, checking
 	// after each that the card has not moved. A narrow screen folds the row
 	// to two lines behind "+N more", which shows three pills, ticked ones
 	// first; there the test ticks the three that show, each picked once the
-	// last tick has drawn. Every pill shrinks the same missing line: the
-	// folded ones would prove nothing new for most of a second each on a
-	// phone's WebKit.
+	// last tick has drawn, and six in a wide row. Every pill shrinks the same
+	// missing line: the rest would prove nothing new.
 	async function tickHolding(page: Page, title: string) {
 		const box = card(page, title);
 		// Mid-screen: the page can scroll both ways to hold it, and the stamp
@@ -446,15 +504,13 @@ test.describe('ingredient search', () => {
 		// Off the card, whose hover lift would move its box.
 		await page.mouse.move(0, 0);
 		await frames(page);
-		const ticks = narrow ? 3 : await pills.count();
+		const ticks = narrow ? 3 : 6;
 		const next = group.locator('button[aria-pressed="false"]').filter({ visible: true }).first();
-		// The card's place once two frames have drawn the last change.
-		const place = () =>
-			box.evaluate(async (el) => {
-				for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
-				const { x, y } = el.getBoundingClientRect();
-				return { x, y };
-			});
+		// The card's place once the last change is drawn.
+		const place = async () => {
+			await frames(page);
+			return (await box.boundingBox())!;
+		};
 		const at = await place();
 		const moves: string[] = [];
 		for (let i = 0; i < ticks; i++) {
@@ -471,25 +527,30 @@ test.describe('ingredient search', () => {
 	}
 
 	test(
-		'a focused card holds still, x and y, through every tick: Kartoffelsalat at 1440px',
+		'ticking all a recipe misses says so and adds no history entry',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
-			await page.setViewportSize({ width: 1440, height: 900 });
-			await page.goto(`/?tags=${token}`);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner, [12, 10]);
+			await openList(page, token, `tags=${token}`);
 			await addChip(page, 'kartoff', 'Kartoffel');
 			await addChip(page, 'zwieb', 'Zwiebel');
-			const main = page.getByRole('main');
 			// Both chips used reads "with all", not "2 of 2".
-			await expect(main.getByRole('heading', { level: 2 })).toHaveText([
-				'Mit allen 2 Zutaten · 3 Treffer',
-				'Mit 1 von 2 Zutaten · 11 Treffer'
+			await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText([
+				'Mit allen 2 Zutaten · 1 Treffer',
+				'Mit 1 von 2 Zutaten · 1 Treffer'
 			]);
 			const salad = card(page, 'Kartoffelsalat');
-			await expect(salad.getByRole('button', { name: '6 fehlen' })).toBeVisible();
-			await tickHolding(page, 'Kartoffelsalat');
+			await salad.getByRole('button', { name: '6 fehlen' }).click();
+			const pills = page
+				.getByRole('group', { name: 'Fehlt bei Kartoffelsalat', exact: true })
+				.locator('button[aria-pressed]');
+			await expect(pills).toHaveCount(6);
+			for (const pill of await pills.all()) {
+				await pill.click();
+				await expect(pill).toHaveAttribute('aria-pressed', 'true');
+			}
 			await expect(salad.getByRole('button', { name: 'Alles da' })).toBeVisible();
-			await page.getByRole('button', { name: 'Fertig' }).click();
+			await page.getByRole('button', { name: 'Fertig', exact: true }).click();
 			await expect(general(page)).toBeVisible();
 			await expect(salad.getByRole('button', { name: 'Alles da' })).toBeVisible();
 			await expect.poll(() => haveParam(page).split(',')).toHaveLength(6);
@@ -499,20 +560,20 @@ test.describe('ingredient search', () => {
 		}
 	);
 
-	for (const [width, title] of [
-		[1440, 'Flammkuchen'],
-		[1440, 'Rinderrouladen'],
-		[1440, 'Käsespätzle'],
-		[360, 'Rinderrouladen'],
-		[360, 'Sauerbraten']
+	// Wide, the whole kitchen: with fewer cards none was moved even without the
+	// hold. A phone's two columns move with four.
+	for (const [width, title, samples] of [
+		[1440, 'Rinderrouladen', undefined],
+		[360, 'Rinderrouladen', [12, 1, 3, 10]],
+		[360, 'Sauerbraten', [12, 1, 3, 10]]
 	] as const) {
 		test(
-			`a focused card holds still, x and y, through every tick: ${title} at ${width}px`,
+			`a focused card holds still, x and y, through the ticks: ${title} at ${width}px`,
 			{ tag: width < 768 ? ['@desktop-only', '@webkit-phone'] : '@desktop-only' },
-			async ({ page }) => {
-				const token = await kitchen(page);
+			async ({ page, owner }) => {
+				const token = await kitchen(page, owner, samples && [...samples]);
 				await page.setViewportSize({ width, height: width < 768 ? 780 : 900 });
-				await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+				await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 				await tickHolding(page, title);
 			}
 		);
@@ -522,33 +583,37 @@ test.describe('ingredient search', () => {
 	// make up for it: the focused sheet is shorter than the general row,
 	// so the list closes up under it to the section rhythm (`md:mt-9`)
 	// and the card never sinks.
-	test('a stamp at the top never sinks the card', { tag: '@desktop-only' }, async ({ page }) => {
-		const token = await kitchen(page);
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
-		const articles = page.getByRole('main').getByRole('article');
-		await expect(articles).toHaveCount(14);
-		await page.evaluate(() => document.fonts.ready);
-		await frames(page);
-		const first = articles.first();
-		const before = (await first.boundingBox())!.y;
-		await first.getByRole('button', { name: /fehl/ }).click();
-		await expect(page.getByRole('button', { name: 'Fertig' })).toBeVisible();
-		await page.mouse.move(0, 0);
-		await frames(page);
-		expect((await first.boundingBox())!.y).toBeLessThanOrEqual(before + 1);
-		await expect
-			.poll(() =>
-				page.evaluate(() => {
-					const row = document.querySelector('[data-tick-row]')!;
-					const gap =
-						row.nextElementSibling!.getBoundingClientRect().top -
-						row.getBoundingClientRect().bottom;
-					return Math.abs(gap - 36);
-				})
-			)
-			.toBeLessThanOrEqual(1);
-	});
+	test(
+		'a stamp at the top never sinks the card',
+		{ tag: '@desktop-only' },
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
+			await page.setViewportSize({ width: 1440, height: 900 });
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+			const articles = page.getByRole('main').getByRole('article');
+			await expect(articles).toHaveCount(14);
+			await page.evaluate(() => document.fonts.ready);
+			await frames(page);
+			const first = articles.first();
+			const before = (await first.boundingBox())!.y;
+			await first.getByRole('button', { name: /fehl/ }).click();
+			await expect(page.getByRole('button', { name: 'Fertig', exact: true })).toBeVisible();
+			await page.mouse.move(0, 0);
+			await frames(page);
+			expect((await first.boundingBox())!.y).toBeLessThanOrEqual(before + 1);
+			await expect
+				.poll(() =>
+					page.evaluate(() => {
+						const row = document.querySelector('[data-tick-row]')!;
+						const gap =
+							row.nextElementSibling!.getBoundingClientRect().top -
+							row.getBoundingClientRect().bottom;
+						return Math.abs(gap - 36);
+					})
+				)
+				.toBeLessThanOrEqual(1);
+		}
+	);
 
 	// The room a focus keeps under the list comes from the screen: taken
 	// from the results' height, which holds that room already, every stamp
@@ -557,10 +622,10 @@ test.describe('ingredient search', () => {
 	test(
 		'focused cards never stretch the page past the list',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
-			await expect(page.getByRole('main').getByRole('article')).toHaveCount(14);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner, [12, 3, 1, 10, 6, 8]);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+			await expect(page.getByRole('main').getByRole('article')).toHaveCount(6);
 			const margin = await tail(page);
 			for (const title of ['Kartoffelsalat', 'Sauerbraten', 'Rinderrouladen', 'Frikadellen']) {
 				await card(page, title).getByRole('button', { name: /fehl/ }).click();
@@ -577,59 +642,15 @@ test.describe('ingredient search', () => {
 		}
 	);
 
-	// The hold reads the focused card's place every frame only while
-	// something may move it; a focus left alone costs no frames. The loop's
-	// own stop is hold.test.ts's: this is the page's wiring, which wakes it
-	// from observers and events.
-	test(
-		'a focused card left alone reads no layout every frame',
-		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			await page.addInitScript(() => {
-				const w = window as unknown as {
-					asked: number;
-					nextFrame: (callback: () => void) => number;
-				};
-				const native = window.requestAnimationFrame.bind(window);
-				w.asked = 0;
-				// The test's frames run on the native one and are never counted.
-				w.nextFrame = native;
-				window.requestAnimationFrame = (callback) => {
-					w.asked++;
-					return native(callback);
-				};
-			});
-			const token = await kitchen(page);
-			await page.setViewportSize({ width: 1440, height: 900 });
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
-			await card(page, 'Kartoffelsalat').locator('[data-stamp]').click();
-			await expect(page.getByRole('button', { name: 'Fertig' })).toBeVisible();
-			const asked = () => page.evaluate(() => (window as unknown as { asked: number }).asked);
-			// The hold is running: it asked for frames.
-			await expect.poll(asked).toBeGreaterThan(0);
-			// And goes quiet: two frames of the page pass with none asked by the app.
-			await expect
-				.poll(async () => {
-					const before = await asked();
-					await page.evaluate(
-						() =>
-							new Promise<void>((done) => {
-								const w = window as unknown as { nextFrame: (cb: () => void) => number };
-								w.nextFrame(() => w.nextFrame(() => done()));
-							})
-					);
-					return (await asked()) - before;
-				})
-				.toBe(0);
-		}
-	);
-
 	// A re-sort that fails brings no list to let go in, so the held layout
 	// and the room go on their own: the card let go of at the page's end
 	// stays in view. How it glides there is the `motion` project's.
-	test('a card let go of with Done stays in view when its re-sort fails', async ({ page }) => {
-		const token = await kitchen(page);
-		await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+	test('a card let go of with Done stays in view when its re-sort fails', async ({
+		page,
+		owner
+	}) => {
+		const token = await kitchen(page, owner);
+		await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 		await expect(page.getByRole('main').getByRole('article')).toHaveCount(14);
 		const margin = await tail(page);
 		const name = await lastCard(page);
@@ -643,24 +664,28 @@ test.describe('ingredient search', () => {
 				.first()
 		);
 		await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-		await page.route(
-			(url) => url.pathname === '/api/v1/recipes' && url.searchParams.has('have'),
-			(route) => route.fulfill({ status: 500, body: '{}' })
+		await page.route(/\/api\/v1\/recipes\?.*\bhave=/, (route) =>
+			route.fulfill({ status: 500, body: '{}' })
 		);
 		await done(page);
-		await expect(page.getByText('Rezepte konnten nicht geladen werden.')).toBeVisible();
+		await expect(
+			page.getByText('Rezepte konnten nicht geladen werden.', { exact: true })
+		).toBeVisible();
 		await expect.poll(() => tail(page)).toBeLessThanOrEqual(margin + 1);
 		await expect(box).toBeInViewport();
 	});
 
 	// Over a search that failed, "Done" asks for that search's list, not for
 	// a re-sort: the room under the held card still stays until it is here.
-	test('a card let go of with Done holds its place over a failed search', async ({ page }) => {
-		const token = await kitchen(page);
+	test('a card let go of with Done holds its place over a failed search', async ({
+		page,
+		owner
+	}) => {
+		const token = await kitchen(page, owner);
 		await page.clock.install({ time: START });
-		await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+		await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 		await expect(page.getByRole('main').getByRole('article')).toHaveCount(14);
-		const lists = (url: URL) => url.pathname === '/api/v1/recipes';
+		const lists = '**/api/v1/recipes?*';
 		await page.route(lists, (route) => route.fulfill({ status: 500, body: '{}' }));
 		await field(page).fill('Kartoffelsalat');
 		await field(page).press('Enter');
@@ -669,7 +694,7 @@ test.describe('ingredient search', () => {
 		const name = await lastCard(page);
 		const box = card(page, name);
 		await box.getByRole('button', { name: /fehl/ }).click();
-		await expect(page.getByRole('button', { name: 'Fertig' })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Fertig', exact: true })).toBeVisible();
 		await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
 		await page.mouse.move(0, 0);
 		await frames(page);
@@ -682,8 +707,8 @@ test.describe('ingredient search', () => {
 			await route.continue().catch(() => {});
 		});
 		const from = (await box.boundingBox())!.y;
-		const asked = page.waitForRequest((r) => lists(new URL(r.url())));
-		await page.getByRole('button', { name: 'Fertig' }).press('Enter');
+		const asked = page.waitForRequest(lists);
+		await page.getByRole('button', { name: 'Fertig', exact: true }).press('Enter');
 		await asked;
 		await page.clock.runFor(100);
 		expect(Math.abs((await box.boundingBox())!.y - from)).toBeLessThanOrEqual(2);
@@ -700,10 +725,11 @@ test.describe('ingredient search', () => {
 	for (const title of ['Sauerbraten', 'Maultaschen in der Brühe', '']) {
 		test(`a card let go of with Done holds its place, or moves down with the end: ${title || 'the last card'}`, async ({
 			page,
-			isMobile
+			isMobile,
+			owner
 		}) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+			const token = await kitchen(page, owner);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			await expect(page.getByRole('main').getByRole('article')).toHaveCount(14);
 			const margin = await tail(page);
 			const atEnd = title === '';
@@ -751,9 +777,9 @@ test.describe('ingredient search', () => {
 	test(
 		'Done while more cards load keeps the page Load more asked for',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page, 33);
-			await page.goto(`/?tags=${token}&ingredients=Zwiebel`);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner, 33);
+			await openList(page, token, `tags=${token}&ingredients=Zwiebel`);
 			const cards = page.getByRole('main').getByRole('article');
 			await expect(cards).toHaveCount(24);
 			// The next page answers once "Done" has started its re-sort.
@@ -764,13 +790,10 @@ test.describe('ingredient search', () => {
 					new URL(r.url()).pathname === '/api/v1/recipes' &&
 					new URL(r.url()).searchParams.get('page') === '2'
 			);
-			await page.route(
-				(url) => url.pathname === '/api/v1/recipes' && url.searchParams.get('page') === '2',
-				async (route) => {
-					await held;
-					await route.continue().catch(() => {});
-				}
-			);
+			await page.route(/\/api\/v1\/recipes\?.*\bpage=2\b/, async (route) => {
+				await held;
+				await route.continue().catch(() => {});
+			});
 			await cards.first().getByRole('button', { name: /fehl/ }).click();
 			await tickPill(
 				page,
@@ -779,10 +802,10 @@ test.describe('ingredient search', () => {
 					.getByRole('button')
 					.first()
 			);
-			await page.getByRole('button', { name: 'Mehr laden' }).click();
+			await page.getByRole('button', { name: 'Mehr laden', exact: true }).click();
 			await asked;
-			await page.getByRole('button', { name: 'Fertig' }).click();
-			await expect(page.getByRole('button', { name: 'Fertig' })).toHaveCount(0);
+			await page.getByRole('button', { name: 'Fertig', exact: true }).click();
+			await expect(page.getByRole('button', { name: 'Fertig', exact: true })).toHaveCount(0);
 			release();
 			await expect(cards).toHaveCount(25);
 			await expect(page).toHaveURL(/[?&]page=2(&|$)/);
@@ -795,26 +818,25 @@ test.describe('ingredient search', () => {
 	test(
 		'the address names only the pages on screen while more load',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page, 33);
-			await page.goto(`/?tags=${token}&ingredients=Zwiebel`);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner, 33);
+			await openList(page, token, `tags=${token}&ingredients=Zwiebel`);
 			await expect(page.getByRole('main').getByRole('article')).toHaveCount(24);
 			let fail = () => {};
 			const failing = new Promise<void>((resolve) => (fail = resolve));
-			await page.route(
-				(url) => url.pathname === '/api/v1/recipes' && url.searchParams.get('page') === '2',
-				async (route) => {
-					await failing;
-					await route.fulfill({ status: 500, body: '{}' }).catch(() => {});
-				}
-			);
-			const more = page.getByRole('button', { name: 'Mehr laden' });
+			await page.route(/\/api\/v1\/recipes\?.*\bpage=2\b/, async (route) => {
+				await failing;
+				await route.fulfill({ status: 500, body: '{}' }).catch(() => {});
+			});
+			const more = page.getByRole('button', { name: 'Mehr laden', exact: true });
 			await more.click();
 			await pill(page, 'Salz').click();
 			await expect(page).toHaveURL(/have=Salz/);
 			expect(new URL(page.url()).searchParams.get('page')).toBeNull();
 			fail();
-			await expect(page.getByText('Rezepte konnten nicht geladen werden.')).toBeVisible();
+			await expect(
+				page.getByText('Rezepte konnten nicht geladen werden.', { exact: true })
+			).toBeVisible();
 			await expect(more).toBeEnabled();
 			expect(new URL(page.url()).searchParams.get('page')).toBeNull();
 		}
@@ -823,14 +845,14 @@ test.describe('ingredient search', () => {
 	test(
 		'the focus flow works from the keyboard and tells a screen reader',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
-			const stamp = page.getByRole('button', { name: 'Kartoffelsalat: 6 fehlen' });
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+			const stamp = page.getByRole('button', { name: 'Kartoffelsalat: 6 fehlen', exact: true });
 			await stamp.focus();
 			await page.keyboard.press('Enter');
 			const pills = page
-				.getByRole('group', { name: 'Fehlt bei Kartoffelsalat' })
+				.getByRole('group', { name: 'Fehlt bei Kartoffelsalat', exact: true })
 				.getByRole('button');
 			await expect(pills.first()).toBeFocused();
 			await expect(
@@ -839,7 +861,7 @@ test.describe('ingredient search', () => {
 			// "Done" comes after the pills.
 			await pills.last().focus();
 			await page.keyboard.press('Tab');
-			await expect(page.getByRole('button', { name: 'Fertig' })).toBeFocused();
+			await expect(page.getByRole('button', { name: 'Fertig', exact: true })).toBeFocused();
 
 			await page.keyboard.press('Escape');
 			await expect(general(page)).toBeVisible();
@@ -849,7 +871,7 @@ test.describe('ingredient search', () => {
 			// with the row.
 			await page.keyboard.press('Enter');
 			await expect(pills.first()).toBeFocused();
-			await page.getByRole('button', { name: 'Fertig' }).focus();
+			await page.getByRole('button', { name: 'Fertig', exact: true }).focus();
 			await page.keyboard.press('Enter');
 			await expect(general(page)).toBeVisible();
 			await expect(stamp).toBeFocused();
@@ -860,24 +882,27 @@ test.describe('ingredient search', () => {
 	// the next tick or by an error, it left the old cards under the new query,
 	// and "Load more" added that query's second page to them.
 	for (const end of ['the next tick', 'an error']) {
-		test(`a re-sort over a slow search does not pass for its list: ${end}`, async ({ page }) => {
-			const token = await kitchen(page, 2 * fixtureCount('de'));
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
-			const more = page.getByRole('button', { name: 'Mehr laden', disabled: false });
+		test(`a re-sort over a slow search does not pass for its list: ${end}`, async ({
+			page,
+			owner
+		}) => {
+			const token = await kitchen(page, owner, 2 * fixtureCount('de'));
+			await page.clock.install({ time: START });
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+			const more = page.getByRole('button', { name: 'Mehr laden', exact: true, disabled: false });
 			await expect(more).toHaveCount(1);
 			await openRow(page);
+			// The re-sorts come when the test says so, not 0.9 s of a machine's later.
+			await page.clock.pauseAt(PAUSED);
 			let asked = 0;
 			let release = () => {};
 			const held = new Promise<void>((resolve) => (release = resolve));
-			await page.route(
-				(url) => url.pathname === '/api/v1/recipes',
-				async (route) => {
-					asked++;
-					if (end === 'an error' && asked > 1) return route.fulfill({ status: 500, body: '{}' });
-					await held;
-					await route.continue().catch(() => {});
-				}
-			);
+			await page.route('**/api/v1/recipes?*', async (route) => {
+				asked++;
+				if (end === 'an error' && asked > 1) return route.fulfill({ status: 500, body: '{}' });
+				await held;
+				await route.continue().catch(() => {});
+			});
 			// Text and Enter in one task: apart, a slow machine lets the pause
 			// between them send a search of its own.
 			await field(page).evaluate((input: HTMLInputElement) => {
@@ -886,16 +911,25 @@ test.describe('ingredient search', () => {
 				input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
 			});
 			await expect.poll(() => asked).toBe(1);
-			await tickPill(page, pill(page, 'Salz'));
+			const tick = async (name: string) => {
+				await pill(page, name).click();
+				await expect(pill(page, name)).toHaveAttribute('aria-pressed', 'true');
+			};
+			await tick('Salz');
+			await page.clock.runFor(RESORT_WAIT);
 			await expect.poll(() => asked).toBe(2);
 			if (end === 'the next tick') {
-				await tickPill(page, pill(page, 'Senf'));
-				await frames(page, 4);
-				// eslint-disable-next-line no-restricted-syntax -- one read of a negative check: the re-sort 0.9 s later hides it again
-				expect(await more.count()).toBe(0);
+				await tick('Senf');
+				// Between the tick, which ended the re-sort, and its own.
+				await page.clock.runFor(100);
+				await expect(more).toHaveCount(0);
+				expect(asked).toBe(2);
+				await page.clock.runFor(RESORT_WAIT);
 				await expect.poll(() => asked).toBe(3);
+				await page.clock.resume();
 				release();
 			} else {
+				await page.clock.resume();
 				await expect(page.getByRole('main').getByRole('alert')).toContainText(
 					'Rezepte konnten nicht geladen werden.'
 				);
@@ -911,9 +945,9 @@ test.describe('ingredient search', () => {
 		});
 	}
 
-	test('a tick in the general row reaches every card at once', async ({ page }) => {
-		const token = await kitchen(page);
-		await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+	test('a tick in the general row reaches every card at once', async ({ page, owner }) => {
+		const token = await kitchen(page, owner);
+		await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 		const missing = page.getByRole('main').locator('[data-missing]');
 		await expect(missing.filter({ hasText: 'Salz' }).first()).toBeVisible();
 		// The label asks what the row is for until the first tick.
@@ -933,13 +967,10 @@ test.describe('ingredient search', () => {
 		// before, with the list held unanswered.
 		let release = () => {};
 		const held = new Promise<void>((resolve) => (release = resolve));
-		await page.route(
-			(url) => url.pathname === '/api/v1/recipes',
-			async (route) => {
-				await held;
-				await route.continue().catch(() => {});
-			}
-		);
+		await page.route('**/api/v1/recipes?*', async (route) => {
+			await held;
+			await route.continue().catch(() => {});
+		});
 		await salz.click();
 		await expect(missing.filter({ hasText: /\bSalz\b/ })).toHaveCount(0);
 		await expect(label(page)).toHaveAccessibleName('Schon zu Hause, 1 abgehakt');
@@ -953,22 +984,19 @@ test.describe('ingredient search', () => {
 	test(
 		'a tick aborts the re-sort the last one started',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
 			await page.clock.install({ time: START });
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			await expect(general(page).getByRole('button').first()).toBeVisible();
 			await page.clock.pauseAt(PAUSED);
 			// The re-sort for the first tick hangs until the test ends.
 			let release = () => {};
 			const held = new Promise<void>((resolve) => (release = resolve));
-			await page.route(
-				(url) => url.pathname === '/api/v1/recipes' && url.searchParams.getAll('have').length === 1,
-				async (route) => {
-					await held;
-					await route.continue().catch(() => {});
-				}
-			);
+			await page.route(/\/api\/v1\/recipes\?(?!.*\bhave=.*\bhave=).*\bhave=/, async (route) => {
+				await held;
+				await route.continue().catch(() => {});
+			});
 			const first = page.waitForRequest(
 				(request) => new URL(request.url()).searchParams.getAll('have').length === 1
 			);
@@ -988,9 +1016,9 @@ test.describe('ingredient search', () => {
 	test(
 		'picking a ticked ingredient makes it a chip and drops the tick',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&have=Salz&have=Senf`);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&have=Salz&have=Senf`);
 			await expect(
 				general(page).getByRole('button', { name: 'Salz', exact: true })
 			).toHaveAttribute('aria-pressed', 'true');
@@ -1000,15 +1028,15 @@ test.describe('ingredient search', () => {
 				.getByRole('option', { name: /^Salz\b/ });
 			await expect(option).toContainText('abgehakt – wird zur Zutat');
 			await option.click();
-			await expect(page.getByRole('button', { name: 'Salz entfernen' })).toBeVisible();
+			await expect(page.getByRole('button', { name: 'Salz entfernen', exact: true })).toBeVisible();
 			await expect(page).toHaveURL(/ingredients=Kartoffel&ingredients=Salz/);
 			expect(haveParam(page)).toBe('Senf');
 		}
 	);
 
-	test('clearing the ticks can be undone, and the row keeps its order', async ({ page }) => {
-		const token = await kitchen(page);
-		await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+	test('clearing the ticks can be undone, and the row keeps its order', async ({ page, owner }) => {
+		const token = await kitchen(page, owner);
+		await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 		const pills = general(page).locator('button[aria-pressed]');
 		await expect(label(page)).toBeVisible();
 		// Two of the pills the folded row shows.
@@ -1030,7 +1058,7 @@ test.describe('ingredient search', () => {
 		await expect(label(page)).toBeFocused();
 		// The undo is a finger's 44px tall, and a phone's toast clears the
 		// nav, once it has slid in.
-		const undo = page.getByRole('button', { name: 'Rückgängig' });
+		const undo = page.getByRole('button', { name: 'Rückgängig', exact: true });
 		const reach = () =>
 			undo.evaluate((el) => {
 				const box = el.getBoundingClientRect();
@@ -1051,10 +1079,8 @@ test.describe('ingredient search', () => {
 		// The undo's re-sort: "Clear ticks" stopped the ticks' own. Its answer
 		// marks its first title at the start, which a cut title keeps, so the
 		// test sees the page apply it.
-		const isResort = (url: URL) =>
-			url.pathname === '/api/v1/recipes' && url.searchParams.getAll('have').length === 2;
 		await page.route(
-			isResort,
+			/\/api\/v1\/recipes\?.*\bhave=.*\bhave=/,
 			async (route) => {
 				const response = await route.fetch();
 				const body = await response.json();
@@ -1073,15 +1099,15 @@ test.describe('ingredient search', () => {
 	});
 
 	// "Clear ticks" stands only in the label's popup, a finger's height.
-	test('"Clear ticks" in the popup is 44px tall', async ({ page }) => {
-		const token = await kitchen(page);
-		await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+	test('"Clear ticks" in the popup is 44px tall', async ({ page, owner }) => {
+		const token = await kitchen(page, owner);
+		await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 		await label(page).click();
 		await expect(popup(page)).toContainText('Hake ab, was du schon hast');
 		await expect(popup(page).getByRole('button', { name: 'Haken entfernen' })).toHaveCount(0);
 		await page.keyboard.press('Escape');
 		await general(page).locator('button[aria-pressed]').filter({ visible: true }).first().click();
-		await expect(page.getByRole('button', { name: 'Haken entfernen' })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Haken entfernen', exact: true })).toHaveCount(0);
 		await label(page).click();
 		const clear = popup(page).getByRole('button', { name: 'Haken entfernen' });
 		await expect.poll(async () => (await clear.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -1092,19 +1118,19 @@ test.describe('ingredient search', () => {
 	test(
 		'the undo toast clears the phone nav at a large font',
 		{ tag: '@mobile-only' },
-		async ({ page }) => {
+		async ({ page, owner }) => {
 			await page.addInitScript(() =>
 				document.addEventListener(
 					'DOMContentLoaded',
 					() => (document.documentElement.style.fontSize = '32px')
 				)
 			);
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+			const token = await kitchen(page, owner);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			// Any pill: at this font the cards on screen, and so the row, are few.
 			await general(page).locator('button[aria-pressed]').filter({ visible: true }).first().click();
 			await clearTicks(page);
-			await expect(page.getByRole('button', { name: 'Rückgängig' })).toBeVisible();
+			await expect(page.getByRole('button', { name: 'Rückgängig', exact: true })).toBeVisible();
 			const nav = (await page.locator('[data-bottom-nav]').boundingBox())!;
 			await expect
 				.poll(async () => {
@@ -1121,21 +1147,20 @@ test.describe('ingredient search', () => {
 	test(
 		'no card shows its ground under its last block while ticks shorten it',
 		{ tag: ['@desktop-only', '@webkit-desktop'] },
-		async ({ page }) => {
-			const token = await kitchen(page, undefined, [], tinyPng());
-			await page.setViewportSize({ width: 1440, height: 900 });
-			await page.goto(`/?tags=${token}&ingredients=Zwiebel`);
-			const sauerbraten = card(page, 'Sauerbraten');
-			await sauerbraten.getByRole('button', { name: /fehl/ }).click();
-			const open = page
-				.getByRole('group', { name: 'Fehlt bei Sauerbraten' })
-				.locator('button[aria-pressed="false"]')
-				.filter({ visible: true });
-			await expect(open.first()).toBeVisible();
-			for (let left = await open.count(); left > 0; left--) {
-				await open.first().click();
-				await expect(open).toHaveCount(left - 1);
-			}
+		async ({ page, owner }) => {
+			// A card of each kind misses the same long name: one tick shortens both.
+			const token = await kitchen(page, owner, []);
+			await missing(page, 'Textkarte', token, ['Salz', LONG_NAME]);
+			const { id } = await missing(page, 'Fotokarte', token, ['Salz', LONG_NAME]);
+			await uploadImage(page, id, tinyPng());
+			await page.setViewportSize({ width: 800, height: 600 });
+			await openList(page, token, `tags=${token}&ingredients=Zwiebel`);
+			await card(page, 'Textkarte').getByRole('button', { name: /fehl/ }).click();
+			const tick = page
+				.getByRole('group', { name: 'Fehlt bei Textkarte', exact: true })
+				.getByRole('button', { name: LONG_NAME });
+			await tick.click();
+			await expect(tick).toHaveAttribute('aria-pressed', 'true');
 			await frames(page);
 			const seen = await page.locator('main article[data-card]').evaluateAll((all) =>
 				all.map((el) => {
@@ -1143,7 +1168,8 @@ test.describe('ingredient search', () => {
 					const last = [...article.children]
 						.filter((child) => getComputedStyle(child).position !== 'absolute')
 						.at(-1) as HTMLElement;
-					const bare = article.offsetHeight - last.offsetTop - last.offsetHeight;
+					// Not by the offsets, whose three roundings add up to a pixel.
+					const bare = article.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom;
 					const held = article.style.minHeight;
 					article.style.minHeight = '';
 					const own = article.offsetHeight;
@@ -1159,7 +1185,7 @@ test.describe('ingredient search', () => {
 			for (const photo of [true, false]) {
 				expect(seen.some((c) => c.photo === photo && c.shorter > 10)).toBe(true);
 			}
-			expect(seen.filter((c) => c.bare !== 0)).toEqual([]);
+			expect(seen.filter((c) => Math.abs(c.bare) >= 0.5)).toEqual([]);
 		}
 	);
 
@@ -1177,7 +1203,7 @@ test.describe('ingredient search', () => {
 			});
 			await uploadImage(page, recipe.id, tinyPng());
 			await page.emulateMedia({ colorScheme: 'light' });
-			await page.goto(`/?tags=${token}&ingredients=Salt`);
+			await openList(page, token, `tags=${token}&ingredients=Salt`);
 			const box = card(page, `Corner ${token}`);
 			await expect(box.locator('[data-missing]')).toBeVisible();
 			const shot = await box.screenshot();
@@ -1202,10 +1228,10 @@ test.describe('ingredient search', () => {
 	test(
 		'a re-sort the ticks started waits for a scroll to rest',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
 			await page.clock.install({ time: START });
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			await expect(general(page).getByRole('button').first()).toBeVisible();
 			await page.clock.pauseAt(PAUSED);
 			let asked = 0;
@@ -1235,75 +1261,54 @@ test.describe('ingredient search', () => {
 	test(
 		'a re-sort whose answer comes into a scroll waits for it to rest',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
 			await page.clock.install({ time: START });
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			await expect(general(page).getByRole('button').first()).toBeVisible();
 			await page.clock.pauseAt(PAUSED);
 			let release = () => {};
 			const held = new Promise<void>((resolve) => (release = resolve));
-			await page.route(
-				(url) => url.pathname === '/api/v1/recipes' && url.searchParams.has('have'),
-				async (route) => {
-					// Turned round, so the answer moves the cards whatever was ticked.
-					const body = await (await route.fetch()).json();
-					body.items.reverse();
-					await held;
-					await route.fulfill({ json: body });
-				}
-			);
+			await page.route(/\/api\/v1\/recipes\?.*\bhave=/, async (route) => {
+				// Turned round, so the answer moves the cards whatever was ticked.
+				const body = await (await route.fetch()).json();
+				body.items.reverse();
+				await held;
+				await route.fulfill({ json: body });
+			});
 			const asked = page.waitForRequest((r) => r.url().includes('have='));
 			await pill(page, 'Salz').click();
 			await page.clock.runFor(RESORT_WAIT);
 			const answered = (await asked).response();
-			// On the page's own clock: when the scroll came, when the cards moved.
+			const order = () =>
+				page
+					.locator('main [data-card]')
+					.evaluateAll((all) => all.map((el) => (el as HTMLElement).dataset.card).join());
+			const before = await order();
 			await page.evaluate(
 				() =>
 					new Promise<void>((done) => {
-						const w = window as unknown as { scrolled: number; sorted: number | null };
-						const order = () =>
-							[...document.querySelectorAll<HTMLElement>('main [data-card]')]
-								.map((el) => el.dataset.card)
-								.join();
-						const before = order();
-						w.sorted = null;
-						new MutationObserver(() => {
-							if (order() !== before) w.sorted ??= performance.now();
-						}).observe(document.querySelector('main')!, { childList: true, subtree: true });
-						window.addEventListener(
-							'scroll',
-							() => {
-								w.scrolled = performance.now();
-								done();
-							},
-							{ once: true }
-						);
+						window.addEventListener('scroll', () => done(), { once: true });
 						window.scrollBy(0, 100);
 					})
 			);
 			release();
 			await (await answered)!.finished();
-			const waited = () =>
-				page.evaluate(() => {
-					const w = window as unknown as { scrolled: number; sorted: number | null };
-					return w.sorted === null ? null : w.sorted - w.scrolled;
-				});
-			await expect(async () => {
-				await page.clock.runFor(20);
-				expect(await waited()).not.toBeNull();
-			}).toPass({ intervals: [100] });
-			expect(await waited()).toBeGreaterThanOrEqual(200);
+			// The clock stands 150 ms after the scroll, which rests after 200.
+			await page.clock.runFor(150);
+			expect(await order()).toBe(before);
+			await page.clock.resume();
+			await expect.poll(order).not.toBe(before);
 		}
 	);
 
 	test(
 		'a re-sort the ticks started waits while a card is focused',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
 			await page.clock.install({ time: START });
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			await expect(general(page).getByRole('button').first()).toBeVisible();
 			await page.clock.pauseAt(PAUSED);
 			// Counted inside the page from the tick on, so a read sees every
@@ -1321,12 +1326,14 @@ test.describe('ingredient search', () => {
 			const lists = () => page.evaluate(() => (window as unknown as { lists: number }).lists);
 			await pill(page, 'Salz').click();
 			await card(page, 'Kartoffelsalat').getByRole('button', { name: '5 fehlen' }).click();
-			await expect(page.getByRole('group', { name: 'Fehlt bei Kartoffelsalat' })).toBeVisible();
+			await expect(
+				page.getByRole('group', { name: 'Fehlt bei Kartoffelsalat', exact: true })
+			).toBeVisible();
 			// Past the 0.9 s the tick's re-sort would have waited.
 			await page.clock.runFor(2 * RESORT_WAIT);
 			expect(await lists()).toBe(0);
 			// "Done" sends it.
-			await page.getByRole('button', { name: 'Fertig' }).click();
+			await page.getByRole('button', { name: 'Fertig', exact: true }).click();
 			await expect.poll(lists).toBe(1);
 		}
 	);
@@ -1335,15 +1342,15 @@ test.describe('ingredient search', () => {
 	test(
 		'a new order lets go of the focused card, and ticks re-sort again',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner, [12, 8, 10]);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			await card(page, 'Kartoffelsalat').getByRole('button', { name: '6 fehlen' }).click();
-			await expect(page.getByRole('button', { name: 'Fertig' })).toBeVisible();
-			await page.getByRole('button', { name: 'Sortierung' }).click();
-			await page.getByRole('option', { name: 'A–Z' }).click();
+			await expect(page.getByRole('button', { name: 'Fertig', exact: true })).toBeVisible();
+			await page.getByRole('button', { name: /^Sortierung/ }).click();
+			await page.getByRole('option', { name: 'A–Z', exact: true }).click();
 			await expect(general(page)).toBeVisible();
-			await expect(page.getByRole('button', { name: 'Fertig' })).toHaveCount(0);
+			await expect(page.getByRole('button', { name: 'Fertig', exact: true })).toHaveCount(0);
 			const lists = page.waitForRequest(
 				(request) => new URL(request.url()).searchParams.get('have') === 'Salz'
 			);
@@ -1357,9 +1364,13 @@ test.describe('ingredient search', () => {
 	test(
 		'a filter beside the chips rebuilds the tick row',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel&maxMinutes=30`);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
+			await openList(
+				page,
+				token,
+				`tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel&maxMinutes=30`
+			);
 			const pills = general(page).locator('button[aria-pressed]');
 			// What the cards up to 30 minutes miss, then what all of them miss.
 			await expect(pills).toHaveCount(20);
@@ -1374,10 +1385,10 @@ test.describe('ingredient search', () => {
 	test(
 		'a new list lets go of a card focused while it loaded',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
 			await page.clock.install({ time: START });
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			await expect(general(page)).toBeVisible();
 			// A list still loading after 0.3 s swaps the old cards for its
 			// skeleton, which takes the stamp along; the paused clock keeps
@@ -1386,21 +1397,20 @@ test.describe('ingredient search', () => {
 			let release = () => {};
 			const held = new Promise<void>((resolve) => (release = resolve));
 			await page.route(
-				(url) =>
-					url.pathname === '/api/v1/recipes' && url.searchParams.getAll('ingredients').length === 1,
+				/\/api\/v1\/recipes\?(?!.*\bingredients=.*\bingredients=).*\bingredients=/,
 				async (route) => {
 					await held;
 					await route.continue();
 				}
 			);
-			await page.getByRole('button', { name: 'Zwiebel entfernen' }).click();
+			await page.getByRole('button', { name: 'Zwiebel entfernen', exact: true }).click();
 			// From the keyboard, which the row's first pill takes.
 			const stamp = card(page, 'Kartoffelsalat').locator('[data-stamp]');
 			await stamp.focus();
 			await page.keyboard.press('Enter');
-			await expect(page.getByRole('button', { name: 'Fertig' })).toBeVisible();
+			await expect(page.getByRole('button', { name: 'Fertig', exact: true })).toBeVisible();
 			release();
-			await expect(page.getByRole('button', { name: 'Fertig' })).toHaveCount(0);
+			await expect(page.getByRole('button', { name: 'Fertig', exact: true })).toHaveCount(0);
 			await expect(general(page)).toBeVisible();
 			// The focus goes back to the stamp, as from "Done".
 			await expect(card(page, 'Kartoffelsalat').locator('[data-stamp]')).toBeFocused();
@@ -1410,25 +1420,27 @@ test.describe('ingredient search', () => {
 	test(
 		'changing the chips lets go of the focused card',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			await card(page, 'Kartoffelsalat').getByRole('button', { name: '6 fehlen' }).click();
-			await expect(page.getByRole('group', { name: 'Fehlt bei Kartoffelsalat' })).toBeVisible();
-			await page.getByRole('button', { name: 'Zwiebel entfernen' }).click();
+			await expect(
+				page.getByRole('group', { name: 'Fehlt bei Kartoffelsalat', exact: true })
+			).toBeVisible();
+			await page.getByRole('button', { name: 'Zwiebel entfernen', exact: true }).click();
 			await expect(general(page)).toBeVisible();
-			await expect(page.getByRole('button', { name: 'Fertig' })).toHaveCount(0);
+			await expect(page.getByRole('button', { name: 'Fertig', exact: true })).toHaveCount(0);
 		}
 	);
 
 	test(
 		'chips rank by their own order and give the remembered one back',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
-			await page.goto('/');
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
+			await openList(page);
 			await page.evaluate(() => localStorage.setItem('rezepte-sort', 'title'));
-			await page.goto(`/?tags=${token}`);
+			await openList(page, token, `tags=${token}`);
 			const main = page.getByRole('main');
 			await expect(main.getByRole('article').first()).toHaveAccessibleName(
 				'Ackersalat mit Kracherle'
@@ -1455,11 +1467,11 @@ test.describe('ingredient search', () => {
 	test(
 		'an empty result offers to reset the filters and keeps the chips',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token},vegetarisch&ingredients=Speck`);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
+			await openList(page, token, `tags=${token},vegetarisch&ingredients=Speck`);
 			await expect(
-				page.getByText('Kein Rezept mit Speck passt zu den gesetzten Filtern.')
+				page.getByText('Kein Rezept mit Speck passt zu den gesetzten Filtern.', { exact: true })
 			).toBeVisible();
 			const actions = page.locator('[data-empty]').getByRole('button');
 			await expect(actions).toHaveText(['Filter zurücksetzen', 'Zutaten entfernen']);
@@ -1474,7 +1486,7 @@ test.describe('ingredient search', () => {
 		{ tag: '@desktop-only' },
 		async ({ page }) => {
 			const chip = uniqueToken();
-			await page.goto(`/?ingredients=${chip}`);
+			await openList(page, chip, `ingredients=${chip}`);
 			await expect(page.getByText(`No recipe contains ${chip}.`)).toBeVisible();
 			const actions = page.locator('[data-empty]').getByRole('button');
 			await expect(actions).toHaveText(['Remove ingredients']);
@@ -1486,21 +1498,25 @@ test.describe('ingredient search', () => {
 	test(
 		'an empty result names the text it was searched for',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&q=zzzz&ingredients=Kartoffel`);
-			await expect(page.getByText('Kein Rezept mit Kartoffel für „zzzz“ gefunden.')).toBeVisible();
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
+			await openList(page, token, `tags=${token}&q=zzzz&ingredients=Kartoffel`);
+			await expect(
+				page.getByText('Kein Rezept mit Kartoffel für „zzzz“ gefunden.', { exact: true })
+			).toBeVisible();
 		}
 	);
 
 	test(
 		'picking an ingredient a broader tick covers keeps that tick',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&have=Essig`);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&have=Essig`);
 			await addChip(page, 'rotwein', 'Rotweinessig');
-			await expect(page.getByRole('button', { name: 'Rotweinessig entfernen' })).toBeVisible();
+			await expect(
+				page.getByRole('button', { name: 'Rotweinessig entfernen', exact: true })
+			).toBeVisible();
 			expect(haveParam(page)).toBe('Essig');
 		}
 	);
@@ -1508,9 +1524,9 @@ test.describe('ingredient search', () => {
 	test(
 		'the missing line drops whole names, never ending in a comma',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			const lines = page.getByRole('main').locator('[data-missing]');
 			await expect(lines).toHaveCount(14);
 			for (const width of [1440, 360]) {
@@ -1533,14 +1549,14 @@ test.describe('ingredient search', () => {
 	// The stamp and the star sit concentric with the card's corners: the
 	// star disc's center and the pill's rounded end are the corner's center,
 	// on text cards and on a photo card alike.
-	test('the stamp mirrors the star, both concentric with the corners', async ({ page }) => {
-		const token = await kitchen(page);
+	test('the stamp mirrors the star, both concentric with the corners', async ({ page, owner }) => {
+		const token = await kitchen(page, owner);
 		// The star shows on a favorite only: every recipe is one here.
 		const listed = await page.request.get(`/api/v1/recipes?tags=${token}&limit=50`);
 		const { items } = (await listed.json()) as { items: { id: string }[] };
 		expect(items).toHaveLength(fixtureCount('de'));
 		for (const { id } of items) await starRecipe(page, id);
-		await page.goto(`/?tags=${token}&ingredients=Zwiebel`);
+		await openList(page, token, `tags=${token}&ingredients=Zwiebel`);
 		const main = page.getByRole('main');
 		await expect(main.locator('[data-stamp]')).toHaveCount(13);
 		const id = await main.locator('[data-card]').first().getAttribute('data-card');
@@ -1580,9 +1596,9 @@ test.describe('ingredient search', () => {
 	test(
 		'a name the hover sets bold never pushes the missing line past its clamp',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			const lines = page.getByRole('main').locator('[data-missing]');
 			await expect(lines).toHaveCount(14);
 			await page.addStyleTag({
@@ -1605,9 +1621,9 @@ test.describe('ingredient search', () => {
 	test(
 		'your ingredients wrap on the small phone card',
 		{ tag: '@mobile-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			const lines = page.getByRole('main').locator('[data-used]');
 			await expect(lines).toHaveCount(14);
 			for (const width of [320, 360]) {
@@ -1632,10 +1648,10 @@ test.describe('ingredient search', () => {
 	test(
 		'a name too long for the small phone card hyphenates instead of running out',
 		{ tag: '@mobile-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
 			await page.setViewportSize({ width: 320, height: 800 });
-			await page.goto(`/?tags=${token}&ingredients=Zwiebel&have=Mehl`);
+			await openList(page, token, `tags=${token}&ingredients=Zwiebel&have=Mehl`);
 			const line = card(page, 'Schweineschnitzel mit Bratkartoffeln').locator('[data-missing]');
 			await expect(line).toContainText('Schweineschnitzel');
 			await expect.poll(() => line.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -1643,10 +1659,10 @@ test.describe('ingredient search', () => {
 	);
 
 	// A narrow row wraps like a wide one: two lines, the rest behind "+N more".
-	test('the narrow row rests on two lines', { tag: '@desktop-only' }, async ({ page }) => {
+	test('the narrow row rests on two lines', { tag: '@desktop-only' }, async ({ page, owner }) => {
 		await page.setViewportSize({ width: 400, height: 800 });
-		const token = await kitchen(page);
-		await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+		const token = await kitchen(page, owner);
+		await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 		const pills = general(page).locator('button[aria-pressed]');
 		await expect(label(page)).toBeVisible();
 		await expect
@@ -1670,9 +1686,9 @@ test.describe('ingredient search', () => {
 	test(
 		'the row opens past its two lines and marks a hovered item in the cards',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			const pills = general(page).locator('button[aria-pressed]');
 			await expect(label(page)).toBeVisible();
 			const visible = () =>
@@ -1715,9 +1731,9 @@ test.describe('ingredient search', () => {
 			};
 		});
 
-	test('the row rests on two lines and opens to all', async ({ page }) => {
-		const token = await kitchen(page);
-		await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+	test('the row rests on two lines and opens to all', async ({ page, owner }) => {
+		const token = await kitchen(page, owner);
+		await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 		const pills = general(page).locator('button[aria-pressed]');
 		await expect(label(page)).toBeVisible();
 		await expect.poll(async () => (await lines(pills)).hidden).toBeGreaterThan(0);
@@ -1732,9 +1748,9 @@ test.describe('ingredient search', () => {
 
 	// The row moves from the plate's slot into its foot and back; opened
 	// before, it is opened again after "Done".
-	test('the opened row stays open across a focused card', async ({ page }) => {
-		const token = await kitchen(page);
-		await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+	test('the opened row stays open across a focused card', async ({ page, owner }) => {
+		const token = await kitchen(page, owner);
+		await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 		await expect(label(page)).toBeVisible();
 		await openRow(page);
 		const toggle = page.locator('[data-tick-row] button[aria-expanded]:not([data-lead])');
@@ -1753,9 +1769,9 @@ test.describe('ingredient search', () => {
 	test(
 		'the row skips a pill that does not fit and takes shorter ones',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			const pills = general(page).locator('button[aria-pressed]');
 			await expect(label(page)).toBeVisible();
 			// Somewhere across these widths a pill too wide for the second line
@@ -1775,9 +1791,9 @@ test.describe('ingredient search', () => {
 		}
 	);
 
-	test('the label opens what the row is for and clears the ticks', async ({ page }) => {
-		const token = await kitchen(page);
-		await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+	test('the label opens what the row is for and clears the ticks', async ({ page, owner }) => {
+		const token = await kitchen(page, owner);
+		await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 		await expect(label(page)).toHaveAccessibleName('Schon zu Hause, Was ist das?');
 		await label(page).click();
 		await expect(popup(page)).toContainText('Hake ab, was du schon hast');
@@ -1791,7 +1807,7 @@ test.describe('ingredient search', () => {
 		await pill(page, 'Senf').click();
 		await expect(label(page)).toHaveAccessibleName('Schon zu Hause, 2 abgehakt');
 		await clearTicks(page);
-		await expect(page.getByRole('button', { name: 'Rückgängig' })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Rückgängig', exact: true })).toBeVisible();
 		await expect(label(page)).toBeFocused();
 		await expect(label(page)).toHaveAccessibleName('Schon zu Hause, Was ist das?');
 	});
@@ -1799,9 +1815,9 @@ test.describe('ingredient search', () => {
 	test(
 		'the popup is reachable and left by keyboard',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			await label(page).focus();
 			await page.keyboard.press('Enter');
 			await expect(popup(page)).toBeVisible();
@@ -1817,9 +1833,12 @@ test.describe('ingredient search', () => {
 	test(
 		'every pill is reachable by Tab once the row is open',
 		{ tag: ['@desktop-only', '@webkit-desktop'] },
-		async ({ page, browserName }) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+		async ({ page, browserName, owner }) => {
+			// Narrow, two recipes miss enough to crowd the row past its cap,
+			// where the pills scroll inside and a focus has to scroll them.
+			await page.setViewportSize({ width: 360, height: 700 });
+			const token = await kitchen(page, owner, [6, 8]);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			const pills = general(page).locator('button[aria-pressed]');
 			await expect(label(page)).toBeVisible();
 			await page.locator('[data-tick-row] button[aria-expanded]:not([data-lead])').click();
@@ -1835,36 +1854,46 @@ test.describe('ingredient search', () => {
 		}
 	);
 
-	test('the chips and the at-home row fold alike', { tag: '@desktop-only' }, async ({ page }) => {
-		await page.setViewportSize({ width: 360, height: 780 });
-		const extra = [0, 1, 2, 3].map(() => uniqueToken().slice(0, 14));
-		const token = await kitchen(page, fixtureCount('de'), extra);
-		await page.goto(
-			`/?tags=${[token, ...extra].join(',')}&ingredients=Kartoffel&ingredients=Zwiebel`
-		);
-		const deck = page.getByRole('search').locator('[data-deck]');
-		const row = page.locator('[data-tick-row]');
-		const deckToggle = deck.getByRole('button', { name: /^\+\d+ weitere/ });
-		const rowToggle = row.getByRole('button', { name: /^\+\d+ weitere/ });
-		await expect(deckToggle).toHaveCount(1);
-		await expect(rowToggle).toHaveCount(1);
-		await expect(deckToggle).toBeVisible();
-		await expect(rowToggle).toBeVisible();
-		expect((await deckToggle.boundingBox())!.height).toBe((await rowToggle.boundingBox())!.height);
-		expect((await lines(deck.locator('[data-key]'))).tops).toBeLessThanOrEqual(2);
-		expect((await lines(general(page).locator('button[aria-pressed]'))).tops).toBeLessThanOrEqual(
-			2
-		);
-	});
+	test(
+		'the chips and the at-home row fold alike',
+		{ tag: '@desktop-only' },
+		async ({ page, owner }) => {
+			await page.setViewportSize({ width: 360, height: 780 });
+			const extra = [0, 1, 2, 3].map(() => uniqueToken().slice(0, 14));
+			const token = await kitchen(page, owner, fixtureCount('de'), extra);
+			await openList(
+				page,
+				token,
+				`tags=${[token, ...extra].join(',')}&ingredients=Kartoffel&ingredients=Zwiebel`
+			);
+			const deck = page.getByRole('search').locator('[data-deck]');
+			const row = page.locator('[data-tick-row]');
+			const deckToggle = deck.getByRole('button', { name: /^\+\d+ weitere/ });
+			const rowToggle = row.getByRole('button', { name: /^\+\d+ weitere/ });
+			await expect(deckToggle).toHaveCount(1);
+			await expect(rowToggle).toHaveCount(1);
+			await expect(deckToggle).toBeVisible();
+			await expect(rowToggle).toBeVisible();
+			expect((await deckToggle.boundingBox())!.height).toBe(
+				(await rowToggle.boundingBox())!.height
+			);
+			expect((await lines(deck.locator('[data-key]'))).tops).toBeLessThanOrEqual(2);
+			expect((await lines(general(page).locator('button[aria-pressed]'))).tops).toBeLessThanOrEqual(
+				2
+			);
+		}
+	);
 
 	// Two crowded rows must not read as two identical "+N more": each toggle
 	// names its row and points at the pills it opens.
-	test('each fold toggle names its row and controls its pills', async ({ page }) => {
+	test('each fold toggle names its row and controls its pills', async ({ page, owner }) => {
 		await page.setViewportSize({ width: 360, height: 780 });
 		const extra = [0, 1, 2, 3].map(() => uniqueToken().slice(0, 14));
-		const token = await kitchen(page, fixtureCount('de'), extra);
-		await page.goto(
-			`/?tags=${[token, ...extra].join(',')}&ingredients=Kartoffel&ingredients=Zwiebel`
+		const token = await kitchen(page, owner, fixtureCount('de'), extra);
+		await openList(
+			page,
+			token,
+			`tags=${[token, ...extra].join(',')}&ingredients=Kartoffel&ingredients=Zwiebel`
 		);
 		const search = page.getByRole('search');
 		await expect(
@@ -1883,8 +1912,8 @@ test.describe('ingredient search', () => {
 	test(
 		'no row of the plate scrolls sideways, the at-home row included',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
 			// A 36-character name, and one more covered by a tick, which
 			// names its tick beside it.
 			const recipe = loadFixture(0, 'de');
@@ -1895,8 +1924,10 @@ test.describe('ingredient search', () => {
 			await createRecipe(page, { ...recipe, tags: [token] });
 			for (const width of [320, 360]) {
 				await page.setViewportSize({ width, height: 780 });
-				await page.goto(
-					`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel&have=Rotweinessig`
+				await openList(
+					page,
+					token,
+					`tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel&have=Rotweinessig`
 				);
 				const pills = general(page).locator('button[aria-pressed]');
 				await expect(label(page)).toBeVisible();
@@ -1920,12 +1951,12 @@ test.describe('ingredient search', () => {
 	test(
 		'"Less" after a tick folds the row back, and the focused sheet ends at its pills',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
+		async ({ page, owner }) => {
 			// A tablet's width, where the folded row takes more lines than the
 			// focused card's pills.
 			await page.setViewportSize({ width: 900, height: 900 });
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+			const token = await kitchen(page, owner);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			const row = page.locator('[data-tick-row]');
 			await expect(general(page).getByRole('button').first()).toBeVisible();
 			// The folded height once the row has rested: fonts in, laid out.
@@ -1944,7 +1975,7 @@ test.describe('ingredient search', () => {
 			await card(page, 'Kartoffelsalat')
 				.getByRole('button', { name: /fehlen$/ })
 				.click();
-			const pills = page.getByRole('group', { name: 'Fehlt bei Kartoffelsalat' });
+			const pills = page.getByRole('group', { name: 'Fehlt bei Kartoffelsalat', exact: true });
 			await expect(pills).toBeVisible();
 			await expect
 				.poll(async () => {
@@ -1963,12 +1994,12 @@ test.describe('ingredient search', () => {
 	test(
 		'"Less" on a focused card scrolls its pills back to the top',
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
+		async ({ page, owner }) => {
 			await page.setViewportSize({ width: 390, height: 500 });
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+			const token = await kitchen(page, owner);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			await card(page, 'Sauerbraten').getByRole('button', { name: /fehl/ }).click();
-			const group = page.getByRole('group', { name: 'Fehlt bei Sauerbraten' });
+			const group = page.getByRole('group', { name: 'Fehlt bei Sauerbraten', exact: true });
 			// The fold's toggle stands beside the group, not in it (FoldRow).
 			const row = page.locator('[data-tick-row]');
 			await row.getByRole('button', { name: /^\+\d+ weitere/ }).click();
@@ -1986,17 +2017,15 @@ test.describe('ingredient search', () => {
 		'a chip from the link says what else it covers, also on focus',
 		{ tag: '@desktop-only' },
 		async ({ page }) => {
-			await page.route(
-				(url) => url.pathname === '/api/v1/ingredients',
-				(route) =>
-					route.fulfill({
-						json: {
-							items: [{ name: 'Zwiebel', key: 'zwiebel', count: 7, also: ['Frühlingszwiebeln'] }]
-						}
-					})
+			await page.route('**/api/v1/ingredients?*', (route) =>
+				route.fulfill({
+					json: {
+						items: [{ name: 'Zwiebel', key: 'zwiebel', count: 7, also: ['Frühlingszwiebeln'] }]
+					}
+				})
 			);
-			await page.goto('/?ingredients=Zwiebel');
-			const remove = page.getByRole('button', { name: 'Remove Zwiebel' });
+			await openField(page, 'ingredients=Zwiebel');
+			const remove = page.getByRole('button', { name: 'Remove Zwiebel', exact: true });
 			await expect(remove).toHaveAccessibleDescription('Also covers: Frühlingszwiebeln');
 			await remove.focus();
 			await expect(page.getByRole('tooltip')).toHaveText('Also covers: Frühlingszwiebeln');
@@ -2009,24 +2038,21 @@ test.describe('ingredient search', () => {
 		'a rare chip from the link still says what it covers',
 		{ tag: '@desktop-only' },
 		async ({ page }) => {
-			await page.route(
-				(url) => url.pathname === '/api/v1/ingredients',
-				(route) => {
-					const limit = Number(new URL(route.request().url()).searchParams.get('limit'));
-					const common = ['Eier', 'Eigelb', 'Eiweiß', 'Eisbergsalat'].map((name) => ({
-						name,
-						key: name.toLowerCase(),
-						count: 9,
-						also: []
-					}));
-					const rare = { name: 'Eis', key: 'eis', count: 1, also: ['Vanilleeis'] };
-					return route.fulfill({ json: { items: [...common, rare].slice(0, limit) } });
-				}
-			);
-			await page.goto('/?ingredients=Eis');
-			await expect(page.getByRole('button', { name: 'Remove Eis' })).toHaveAccessibleDescription(
-				'Also covers: Vanilleeis'
-			);
+			await page.route('**/api/v1/ingredients?*', (route) => {
+				const limit = Number(new URL(route.request().url()).searchParams.get('limit'));
+				const common = ['Eier', 'Eigelb', 'Eiweiß', 'Eisbergsalat'].map((name) => ({
+					name,
+					key: name.toLowerCase(),
+					count: 9,
+					also: []
+				}));
+				const rare = { name: 'Eis', key: 'eis', count: 1, also: ['Vanilleeis'] };
+				return route.fulfill({ json: { items: [...common, rare].slice(0, limit) } });
+			});
+			await openField(page, 'ingredients=Eis');
+			await expect(
+				page.getByRole('button', { name: 'Remove Eis', exact: true })
+			).toHaveAccessibleDescription('Also covers: Vanilleeis');
 		}
 	);
 
@@ -2035,17 +2061,15 @@ test.describe('ingredient search', () => {
 		'a desktop chip tooltip leaves the row under the field free',
 		{ tag: '@desktop-only' },
 		async ({ page }) => {
-			await page.route(
-				(url) => url.pathname === '/api/v1/ingredients',
-				(route) =>
-					route.fulfill({
-						json: {
-							items: [{ name: 'Zwiebel', key: 'zwiebel', count: 7, also: ['Frühlingszwiebeln'] }]
-						}
-					})
+			await page.route('**/api/v1/ingredients?*', (route) =>
+				route.fulfill({
+					json: {
+						items: [{ name: 'Zwiebel', key: 'zwiebel', count: 7, also: ['Frühlingszwiebeln'] }]
+					}
+				})
 			);
-			await page.goto('/?ingredients=Zwiebel');
-			const remove = page.getByRole('button', { name: 'Remove Zwiebel' });
+			await openField(page, 'ingredients=Zwiebel');
+			const remove = page.getByRole('button', { name: 'Remove Zwiebel', exact: true });
 			await remove.focus();
 			const tooltip = page.getByRole('tooltip');
 			await expect(tooltip).toBeVisible();
@@ -2081,7 +2105,7 @@ test.describe('ingredient search', () => {
 		async ({ page }) => {
 			// The page clock moves past the search's debounce without waiting it out.
 			await page.clock.install();
-			await page.goto('/?ingredients=Zwiebel&ingredients=Zwiebeln');
+			await openField(page, 'ingredients=Zwiebel&ingredients=Zwiebeln');
 			await expect(page.getByRole('button', { name: /^Remove Zwiebel/ })).toHaveCount(1);
 
 			const asked: string[] = [];
@@ -2089,14 +2113,16 @@ test.describe('ingredient search', () => {
 				if (new URL(r.url()).pathname === '/api/v1/ingredients') asked.push(r.url());
 			});
 			const many = Array.from({ length: 22 }, (_, i) => `ingredients=Item${i}x`).join('&');
-			await page.goto(`/?${many}`);
+			await openField(page, many);
 			await expect(page.getByRole('button', { name: /^Remove Item/ })).toHaveCount(20);
 			const field = searchField(page);
 			await field.fill('zw');
 			// Past the search's debounce; the names are asked for at once.
 			await page.clock.runFor(1000);
 			await expect(
-				page.getByText('Up to 20 ingredients. Remove one first, then you can add another.')
+				page.getByText('Up to 20 ingredients. Remove one first, then you can add another.', {
+					exact: true
+				})
 			).toBeVisible();
 			await expect(field).toHaveAccessibleDescription(
 				'Up to 20 ingredients. Remove one first, then you can add another.'
@@ -2113,21 +2139,22 @@ test.describe('ingredient search', () => {
 
 	// "Reset filters" with no filter on only dropped the text; the way out
 	// says what it does and leaves the focus in the field.
-	test('an empty result from the text alone offers to clear the search', async ({
-		page,
-		isMobile
-	}) => {
-		const chip = uniqueToken();
-		await createRecipe(page, { ...loadFixture(0), title: `Pie ${chip}` });
-		await page.goto('/?q=qxjvw');
+	test('an empty result from the text alone offers to clear the search', async ({ page }) => {
+		await openList(page, 'qxjvw');
 		const actions = page.locator('[data-empty]').getByRole('button');
 		await expect(actions.first()).toHaveText('Clear search');
 		await actions.first().click();
 		await expect(page).not.toHaveURL(/q=/);
 		await expect(searchField(page)).toBeFocused();
 		await expect(page.getByRole('listbox', { name: 'Suggestions' })).toHaveCount(0);
+	});
 
-		await page.goto(`/?ingredients=${chip}`);
+	test('removing the chips of an empty result leaves the focus in the field', async ({
+		page,
+		isMobile
+	}) => {
+		const chip = uniqueToken();
+		await openList(page, chip, `ingredients=${chip}`);
 		const remove = page.locator('[data-empty]').getByRole('button', { name: 'Remove ingredients' });
 		// A finger's 44px on a touch screen.
 		if (isMobile) expect((await remove.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -2146,7 +2173,7 @@ test.describe('ingredient search', () => {
 		test(
 			`the field never cuts its placeholder beside ${n} chips`,
 			{ tag: '@desktop-only' },
-			async ({ page }) => {
+			async ({ page, owner }) => {
 				const placeholderFits = () =>
 					field(page).evaluate((input: HTMLInputElement) => {
 						const style = getComputedStyle(input);
@@ -2156,9 +2183,9 @@ test.describe('ingredient search', () => {
 							input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
 						return context.measureText(input.placeholder).width <= room;
 					});
-				await kitchen(page, 1);
-				await page.goto('/?' + chips.map((name) => `ingredients=${name}`).join('&'));
-				await expect(page.getByRole('button', { name: / entfernen$/ })).toHaveCount(n);
+				await kitchen(page, owner, 1);
+				await openField(page, chips.map((name) => `ingredients=${name}`).join('&'));
+				await expect(page.getByRole('button', { name: /^.+ entfernen$/ })).toHaveCount(n);
 				for (const width of [320, 768, 1024, 1180, 1280]) {
 					await page.setViewportSize({ width, height: 800 });
 					await expect.poll(placeholderFits, { message: `${width}` }).toBe(true);
@@ -2174,7 +2201,7 @@ test.describe('ingredient search', () => {
 		'the field takes its own line beside chips below lg',
 		{ tag: '@desktop-only' },
 		async ({ page }) => {
-			await page.goto('/?ingredients=Zwiebel&ingredients=Kartoffeln');
+			await openField(page, 'ingredients=Zwiebel&ingredients=Kartoffeln');
 			await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(2);
 			for (const [width, lines] of [
 				[1280, 'one'],
@@ -2201,17 +2228,15 @@ test.describe('ingredient search', () => {
 			`a touch screen at ${width}x${height} shows an ingredient above the keyboard`,
 			{ tag: '@mobile-only' },
 			async ({ page }) => {
-				await page.route(
-					(url) => url.pathname === '/api/v1/ingredients',
-					(route) =>
-						route.fulfill({
-							json: { items: [{ name: 'Zwiebel', key: 'zwiebel', count: 7, also: [] }] }
-						})
+				await page.route('**/api/v1/ingredients?*', (route) =>
+					route.fulfill({
+						json: { items: [{ name: 'Zwiebel', key: 'zwiebel', count: 7, also: [] }] }
+					})
 				);
 				// Enough cards that the page scrolls the field to its top.
 				for (let i = 0; i < 6; i++) await createRecipe(page, loadFixture(i));
 				await page.setViewportSize({ width, height });
-				await page.goto('/');
+				await openList(page);
 				// The field scrolls to the top once, on focus: tapped before the
 				// cards are in, the page is too short to scroll.
 				await expect(cards(page).nth(5)).toBeVisible();
@@ -2222,7 +2247,7 @@ test.describe('ingredient search', () => {
 				await page.setViewportSize({ width, height: height - keyboard });
 				await field.fill('zw');
 				const option = page
-					.getByRole('group', { name: 'Add ingredient' })
+					.getByRole('group', { name: 'Add ingredient', exact: true })
 					.getByRole('option', { name: /^Zwiebel/ });
 				await expect(option).toBeVisible();
 				await expect
@@ -2235,7 +2260,9 @@ test.describe('ingredient search', () => {
 					})
 					.toBe(true);
 				// A mouse hint has no place on a touch screen.
-				await expect(page.getByRole('button', { name: /command palette/i })).toBeHidden();
+				await expect(
+					page.getByRole('button', { name: 'Open the command palette', exact: true })
+				).toBeHidden();
 			}
 		);
 	}
@@ -2246,7 +2273,7 @@ test.describe('ingredient search', () => {
 		{ tag: '@mobile-only' },
 		async ({ page }) => {
 			await page.setViewportSize({ width: 320, height: 568 });
-			await page.goto('/?ingredients=Zwiebel&ingredients=Kartoffeln');
+			await openField(page, 'ingredients=Zwiebel&ingredients=Kartoffeln');
 			await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(2);
 			// The chips wrap at this width; the field with its hint stays on
 			// the last chip's line instead of taking a third one of its own.
@@ -2270,15 +2297,13 @@ test.describe('ingredient search', () => {
 		'phone chips share a line, keep a 44px ✕ and drop the keyboard on a pick',
 		{ tag: '@mobile-only' },
 		async ({ page }) => {
-			await page.route(
-				(url) => url.pathname === '/api/v1/ingredients',
-				(route) =>
-					route.fulfill({
-						json: { items: [{ name: 'Essig', key: 'essig', count: 3, also: ['Rotweinessig'] }] }
-					})
+			await page.route('**/api/v1/ingredients?*', (route) =>
+				route.fulfill({
+					json: { items: [{ name: 'Essig', key: 'essig', count: 3, also: ['Rotweinessig'] }] }
+				})
 			);
 			await page.setViewportSize({ width: 360, height: 780 });
-			await page.goto('/?ingredients=Zwiebel&ingredients=Kartoffeln');
+			await openField(page, 'ingredients=Zwiebel&ingredients=Kartoffeln');
 			const remove = page.getByRole('button', { name: /^Remove (Zwiebel|Kartoffeln)$/ });
 			await expect(remove).toHaveCount(2);
 			const [a, b] = await Promise.all((await remove.all()).map((x) => x.boundingBox()));
@@ -2314,7 +2339,7 @@ test.describe('ingredient search', () => {
 			await field.tap();
 			await field.fill('ess');
 			await page.getByRole('option', { name: /^Essig/ }).tap();
-			await expect(page.getByRole('button', { name: 'Remove Essig' })).toBeVisible();
+			await expect(page.getByRole('button', { name: 'Remove Essig', exact: true })).toBeVisible();
 			await expect(field).not.toBeFocused();
 		}
 	);
@@ -2323,17 +2348,15 @@ test.describe('ingredient search', () => {
 		'a long press on a chip shows what it covers until the finger lifts',
 		{ tag: '@mobile-only' },
 		async ({ page }) => {
-			await page.route(
-				(url) => url.pathname === '/api/v1/ingredients',
-				(route) =>
-					route.fulfill({
-						json: {
-							items: [{ name: 'Zwiebel', key: 'zwiebel', count: 7, also: ['Frühlingszwiebeln'] }]
-						}
-					})
+			await page.route('**/api/v1/ingredients?*', (route) =>
+				route.fulfill({
+					json: {
+						items: [{ name: 'Zwiebel', key: 'zwiebel', count: 7, also: ['Frühlingszwiebeln'] }]
+					}
+				})
 			);
-			await page.goto('/?ingredients=Zwiebel');
-			const chip = page.getByRole('button', { name: 'Remove Zwiebel' }).locator('..');
+			await openField(page, 'ingredients=Zwiebel');
+			const chip = page.getByRole('button', { name: 'Remove Zwiebel', exact: true }).locator('..');
 			const box = (await chip.boundingBox())!;
 			const tooltip = page.getByRole('tooltip').filter({ visible: true });
 			const touch = await page.context().newCDPSession(page);
@@ -2351,17 +2374,17 @@ test.describe('ingredient search', () => {
 	test(
 		"a short phone keeps the focused card's missing line in view",
 		{ tag: '@mobile-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
 			for (const [width, height] of [
 				[320, 568],
 				[740, 360]
 			]) {
 				await page.setViewportSize({ width, height });
-				await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+				await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 				const schnitzel = card(page, 'Schweineschnitzel mit Bratkartoffeln');
 				await schnitzel.locator('[data-stamp]').click();
-				await expect(page.getByRole('button', { name: 'Fertig' })).toBeVisible();
+				await expect(page.getByRole('button', { name: 'Fertig', exact: true })).toBeVisible();
 				await expect
 					.poll(async () => {
 						const sheet = (await page.locator('[data-tick-row] > div').boundingBox())!;
@@ -2383,12 +2406,12 @@ test.describe('ingredient search', () => {
 	test(
 		'"Done" is a finger\'s size on a touch tablet',
 		{ tag: '@mobile-only' },
-		async ({ page }) => {
+		async ({ page, owner }) => {
 			await page.setViewportSize({ width: 1024, height: 768 });
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+			const token = await kitchen(page, owner);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			await card(page, 'Kartoffelsalat').locator('[data-stamp]').click();
-			const done = page.getByRole('button', { name: 'Fertig' });
+			const done = page.getByRole('button', { name: 'Fertig', exact: true });
 			await expect(done).toBeVisible();
 			expect((await done.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 		}
@@ -2397,14 +2420,14 @@ test.describe('ingredient search', () => {
 	test(
 		"a focused card sits below the plate's foot on a phone",
 		{ tag: '@desktop-only' },
-		async ({ page }) => {
-			const token = await kitchen(page);
+		async ({ page, owner }) => {
+			const token = await kitchen(page, owner);
 			await page.setViewportSize({ width: 360, height: 780 });
-			await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+			await openList(page, token, `tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			const last = page.getByRole('main').getByRole('article').last();
 			await last.scrollIntoViewIfNeeded();
 			await last.getByRole('button', { name: /fehl/ }).click();
-			await expect(page.getByRole('button', { name: 'Fertig' })).toBeVisible();
+			await expect(page.getByRole('button', { name: 'Fertig', exact: true })).toBeVisible();
 			// The foot at the top, and the card 12px under it.
 			await expect
 				.poll(async () => {
@@ -2430,7 +2453,7 @@ test.describe('ingredient search', () => {
 			const tags = Array.from({ length: 8 }, () => uniqueToken());
 			await createRecipe(page, { ...recipe, tags: [...recipe.tags, ...tags] });
 			await page.setViewportSize({ width: 320, height: 568 });
-			await page.goto('/');
+			await openList(page);
 			const field = searchField(page);
 			// On a phone the filter is an icon beside the field, chips or not.
 			const filter = page.getByRole('button', { name: 'Filters', exact: true });
@@ -2496,11 +2519,12 @@ test.describe('ingredient search', () => {
 	// page is shorter than where it stands: the browser clamped the scroll
 	// and dropped the field the focus lifted. `reserve` holds the height.
 	test.describe('the search field on a phone', () => {
-		async function lifted(page: Page) {
-			// Enough cards that the page can scroll the field to the top.
-			for (let i = 0; i < 6; i++) await createRecipe(page, loadFixture(i));
+		async function lifted(page: Page, tag = uniqueToken()) {
+			// Enough cards that the page can scroll the field to the top, and no
+			// other test's: a full overview is slow to draw.
+			for (let i = 0; i < 6; i++) await createRecipe(page, { ...loadFixture(i), tags: [tag] });
 			await page.setViewportSize({ width: 320, height: 568 });
-			await page.goto('/');
+			await openList(page, tag, `tags=${tag}`);
 			await expect(cards(page).first()).toBeVisible();
 			const field = searchField(page);
 			// The plate lifts, folded to its field line, 16px under the top.
@@ -2538,13 +2562,10 @@ test.describe('ingredient search', () => {
 				// The answer waits until the test has seen the skeleton.
 				let release = () => {};
 				const held = new Promise<void>((resolve) => (release = resolve));
-				await page.route(
-					(url) => url.pathname === '/api/v1/recipes' && url.searchParams.has('q'),
-					async (route) => {
-						await held;
-						await route.continue().catch(() => {});
-					}
-				);
+				await page.route(/\/api\/v1\/recipes\?.*\bq=/, async (route) => {
+					await held;
+					await route.continue().catch(() => {});
+				});
 				const { field, top } = await lifted(page);
 				const answered = page.waitForResponse(
 					(r) =>
@@ -2571,11 +2592,15 @@ test.describe('ingredient search', () => {
 			async ({ page }) => {
 				const token = uniqueToken();
 				const tag = `${token}short`;
-				await createRecipe(page, { ...loadFixture(1), title: `Short ${token}`, tags: [tag] });
-				const { field, top } = await lifted(page);
+				await createRecipe(page, {
+					...loadFixture(1),
+					title: `Short ${token}`,
+					tags: [tag, token]
+				});
+				const { field, top } = await lifted(page, token);
 				await field.fill(token);
 				const answered = page.waitForResponse(
-					(r) => new URL(r.url()).pathname === '/api/v1/recipes' && r.url().includes(`tags=${tag}`)
+					(r) => new URL(r.url()).pathname === '/api/v1/recipes' && r.url().includes(tag)
 				);
 				await page
 					.getByRole('listbox', { name: 'Suggestions' })

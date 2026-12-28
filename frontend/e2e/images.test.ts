@@ -1,21 +1,21 @@
-import { expect, test, type Locator, type Page, type Request } from '@playwright/test';
+import type { Locator, Page, Request } from '@playwright/test';
 import {
 	createRecipe,
+	expect,
+	focusInside,
 	frames,
+	holdToasts,
 	loadFixture,
-	login,
 	search,
 	setCover,
+	stopClock,
+	test,
 	tiles,
 	tinyPng,
 	uniqueToken,
 	uploadImage
 } from './helpers';
 import type { Recipe } from '../src/lib/api/recipes';
-
-test.beforeEach(async ({ page }) => {
-	await login(page);
-});
 
 test('shows the cover on the card and the detail page', async ({ page }) => {
 	const token = uniqueToken();
@@ -38,6 +38,7 @@ test('shows the cover on the card and the detail page', async ({ page }) => {
 	// The detail page renders both galleries and hides one per viewport, and
 	// `display: none` keeps it out of the accessibility tree - so the cover's
 	// alt text resolves to exactly one image in either project.
+	await page.getByRole('img', { name: `Cover photo of With photo ${token}` }).waitFor();
 	await expect(
 		page.getByRole('img', { name: `Cover photo of With photo ${token}` })
 	).toHaveAttribute('src', `/images/${recipe.id}/${cover.id}/detail.jpg`);
@@ -56,7 +57,7 @@ test(
 		await page.goto(`/recipes/${recipe.slug}`);
 		const cover = page.locator('button[data-cover]');
 		const photo = cover.locator('img');
-		await expect(photo).toBeVisible();
+		await photo.waitFor();
 		// The image is as tall as its 4:3 box, so object-fit crops it around its
 		// center; grown to the photo's own height it showed only the top.
 		await expect
@@ -81,11 +82,12 @@ test(
 		// Only the gallery of the current viewport is displayed, so the name is
 		// unique: mobile labels every slide, desktop only the cover, and both
 		// open on the cover - here the first upload, which the server promoted.
-		await page.getByRole('button', { name: 'Open photo 1 of 2' }).click();
+		await page.getByRole('button', { name: 'Open photo 1 of 2', exact: true }).click();
 
 		const dialog = page.getByRole('dialog');
 		await expect(dialog).toBeVisible();
 		await expect(dialog.getByText('1 / 2')).toBeVisible();
+		await focusInside(dialog);
 
 		await page.keyboard.press('ArrowRight');
 		await expect(dialog.getByText('2 / 2')).toBeVisible();
@@ -105,7 +107,7 @@ test('swipes between the lightbox images', { tag: '@mobile-only' }, async ({ pag
 	await uploadImage(page, recipe.id, tinyPng([40, 120, 200]));
 
 	await page.goto(`/recipes/${recipe.slug}`);
-	await page.getByRole('button', { name: 'Open photo 1 of 2' }).click();
+	await page.getByRole('button', { name: 'Open photo 1 of 2', exact: true }).click();
 	const dialog = page.getByRole('dialog');
 	await expect(dialog.getByText('1 / 2')).toBeVisible();
 
@@ -179,29 +181,22 @@ test(
 				gestureSourceType: 'touch',
 				preventFling: false
 			});
-		// The photo in view once the scroll has ended: `scrollend` comes after
-		// the momentum and the snap, so a flick that carried on is read where it
-		// rests, never on its way past.
-		const swipe = async (distance: number, speed: number) => {
-			await scroller.evaluate((node) => {
-				const w = window as unknown as { ended: Promise<unknown> };
-				w.ended = new Promise((resolve) =>
-					node.addEventListener('scrollend', resolve, { once: true })
-				);
-			});
+		// The photo a swipe comes to rest on: a whole number only once the snap is
+		// done, and each swipe starts from the one before, so a swipe that carried
+		// on or turned a page too many ends on another.
+		const swipe = async (distance: number, speed: number, rests: number) => {
 			await flick(distance, speed);
-			return scroller.evaluate(async (node) => {
-				await (window as unknown as { ended: Promise<unknown> }).ended;
-				return node.scrollLeft / node.clientWidth;
-			});
+			await expect
+				.poll(() => scroller.evaluate((node) => node.scrollLeft / node.clientWidth))
+				.toBe(rests);
 		};
 
-		expect(await swipe(Math.round(box.width * 0.6), 12000)).toBe(1);
-		expect(await swipe(Math.round(box.width * 0.6), 3000)).toBe(2);
+		await swipe(Math.round(box.width * 0.6), 12000, 1);
+		await swipe(Math.round(box.width * 0.6), 3000, 2);
 		// Below the swipe threshold: back onto the same photo. The synthesized
 		// finger travels the touch slop on top of the distance.
-		expect(await swipe(20, 800)).toBe(2);
-		expect(await swipe(-Math.round(box.width * 0.6), 12000)).toBe(1);
+		await swipe(20, 800, 2);
+		await swipe(-Math.round(box.width * 0.6), 12000, 1);
 
 		// A tap still opens the photo in view. Touch events, not CDP's tap
 		// gesture: Linux Chromium turns that gesture into no click.
@@ -221,7 +216,7 @@ test(
 		}
 
 		await page.goto(`/recipes/${recipe.slug}`);
-		await page.getByRole('button', { name: 'Open photo 1 of 10' }).click();
+		await page.getByRole('button', { name: 'Open photo 1 of 10', exact: true }).click();
 		const strip = page.getByRole('dialog').getByRole('group', { name: 'Photo thumbnails' });
 		// A centered row that overflows spills past its left edge, where no
 		// scrolling reaches; the first thumbnail must start inside the strip.
@@ -255,6 +250,7 @@ async function editorWithPhotos(page: Page, count: number) {
 		ids.push((await uploadImage(page, recipe.id, tinyPng([60 * i, 120, 200 - 40 * i]))).id);
 	}
 	await page.goto(`/recipes/${recipe.slug}/edit`);
+	await page.locator('#editor-section-images').waitFor();
 	await expect(tiles(page)).toHaveCount(count);
 	await page.locator('#editor-section-images').scrollIntoViewIfNeeded();
 	return { recipe, ids, title: `Photo grid ${token}` };
@@ -309,10 +305,12 @@ test('reorders photos by dragging and keeps the order after reload', async ({ pa
 	await expect(tiles(page).first().getByText('Cover', { exact: true })).toBeVisible();
 
 	await page.reload();
+	await tiles(page).first().waitFor();
 	await expect(tiles(page)).toHaveCount(4);
 	expect(await order(page)).toEqual([four, one, two, three]);
 
 	await page.goto(`/recipes/${recipe.slug}`);
+	await page.getByRole('img', { name: `Cover photo of ${title}` }).waitFor();
 	await expect(page.getByRole('img', { name: `Cover photo of ${title}` })).toHaveAttribute(
 		'src',
 		new RegExp(`/${four}/`)
@@ -339,6 +337,7 @@ test('dragging the cover at the end of the page keeps the page still', async ({
 	] as const)
 		ids.push((await uploadImage(page, recipe.id, tinyPng([...tint]))).id);
 	await page.goto(`/recipes/${recipe.slug}/edit`);
+	await tiles(page).first().waitFor();
 	await expect(tiles(page)).toHaveCount(3);
 	const height = await page.evaluate(() => document.documentElement.scrollHeight);
 	await page.setViewportSize({ width: page.viewportSize()!.width, height: height - 120 });
@@ -364,7 +363,7 @@ test('makes a photo the cover from its menu', { tag: '@desktop-only' }, async ({
 	const { ids } = await editorWithPhotos(page, 3);
 	const [one, two, three] = ids;
 
-	await page.getByRole('button', { name: 'Photo 3 options' }).click();
+	await page.getByRole('button', { name: 'Photo 3 options', exact: true }).click();
 	const request = page.waitForRequest(isOrderSave);
 	await page.getByRole('menuitem', { name: 'Make cover' }).click();
 	expect((await request).postDataJSON()).toEqual({ imageIds: [three, one, two] });
@@ -372,7 +371,7 @@ test('makes a photo the cover from its menu', { tag: '@desktop-only' }, async ({
 	await expect(tiles(page).first().getByText('Cover', { exact: true })).toBeVisible();
 
 	// Removing the cover hands the badge to the next photo.
-	await page.getByRole('button', { name: 'Photo 1 options' }).click();
+	await page.getByRole('button', { name: 'Photo 1 options', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Remove' }).click();
 	await expect(tiles(page)).toHaveCount(2);
 	expect(await order(page)).toEqual([one, two]);
@@ -388,16 +387,13 @@ test(
 
 		// Keyboard only: focus the menu button, open it, arrow to the item.
 		async function choose(trigger: string, item: string) {
+			// The menu before may still be on its way out.
+			const menu = page.getByRole('menu');
+			await expect(menu).toHaveCount(0);
 			await page.getByRole('button', { name: trigger }).focus();
 			await page.keyboard.press('Enter');
-			const target = page.getByRole('menuitem', { name: item });
-			await expect(page.getByRole('menu')).toBeVisible();
-			// Bits focuses the first item again from a frame after opening
-			// (pickByKey in meal-plan.test.ts): arrows before it would be undone.
-			await expect
-				.poll(() => page.evaluate(() => document.activeElement?.getAttribute('role')))
-				.toBe('menuitem');
-			await frames(page, 1);
+			const target = menu.getByRole('menuitem', { name: item });
+			await focusInside(menu);
 			for (
 				let i = 0;
 				i < 6 && !(await target.evaluate((el) => el === document.activeElement));
@@ -413,11 +409,11 @@ test(
 
 		await choose('Photo 2 options', 'Move earlier');
 		expect(await order(page)).toEqual([two, one, three]);
-		await expect(page.getByText('Photo moved to position 1')).toBeAttached();
+		await expect(page.getByText('Photo moved to position 1', { exact: true })).toBeAttached();
 
 		await choose('Photo 2 options', 'Move later');
 		expect(await order(page)).toEqual([two, three, one]);
-		await expect(page.getByText('Photo moved to position 3')).toBeAttached();
+		await expect(page.getByText('Photo moved to position 3', { exact: true })).toBeAttached();
 	}
 );
 
@@ -439,15 +435,15 @@ test(
 		);
 
 		const saved = page.waitForResponse((response) => isOrderSave(response.request()));
-		await page.getByRole('button', { name: 'Show photo 2' }).focus();
+		await page.getByRole('button', { name: 'Show photo 2', exact: true }).focus();
 		await page.keyboard.press('Alt+ArrowRight');
 		expect((await saved).ok()).toBeTruthy();
 		expect(await order(page)).toEqual([one, three, two]);
 		await expect(page.getByText('Photo moved to position 3', { exact: true })).toBeAttached();
-		await expect(page.getByRole('button', { name: 'Show photo 3' })).toBeFocused();
+		await expect(page.getByRole('button', { name: 'Show photo 3', exact: true })).toBeFocused();
 
 		// The cover is already first: nothing moves, nothing is saved, the page stays.
-		await page.getByRole('button', { name: 'Show photo 1' }).focus();
+		await page.getByRole('button', { name: 'Show photo 1', exact: true }).focus();
 		await page.keyboard.press('Alt+ArrowLeft');
 		await expect(page.locator('body')).toHaveAttribute('data-kept', 'true');
 		await frames(page);
@@ -463,6 +459,7 @@ test(
 		tag: '@desktop-only'
 	},
 	async ({ page }) => {
+		await holdToasts(page);
 		const { recipe, ids } = await editorWithPhotos(page, 3);
 		const [one, two, three] = ids;
 		// Someone else adds a photo meanwhile: the order sent misses it.
@@ -474,7 +471,7 @@ test(
 
 		// What the refusal's code says, not the general failure.
 		await expect(
-			page.getByText('The photos changed in the meantime. Sort them again.')
+			page.getByText('The photos changed in the meantime. Sort them again.', { exact: true })
 		).toBeVisible();
 		await expect(tiles(page)).toHaveCount(4);
 		await expect.poll(() => order(page)).toEqual([one, two, three, added]);
@@ -485,10 +482,11 @@ test(
 	'a photo too small says so, with the size it needs',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
+		await holdToasts(page);
 		// No intercept: the type and byte checks in the browser pass, the server measures.
 		await editorWithPhotos(page, 0);
 		await page
-			.getByLabel('Choose photos')
+			.getByLabel('Choose photos', { exact: true })
 			.setInputFiles([
 				{ name: 'small.png', mimeType: 'image/png', buffer: tinyPng([9, 9, 9], 32, 32) }
 			]);
@@ -509,7 +507,7 @@ test('leaving the editor waits for the photos still going up', async ({ page }) 
 		return route.continue();
 	});
 
-	await page.getByLabel('Choose photos').setInputFiles([
+	await page.getByLabel('Choose photos', { exact: true }).setInputFiles([
 		{ name: 'one.png', mimeType: 'image/png', buffer: tinyPng([10, 200, 90]) },
 		{ name: 'two.png', mimeType: 'image/png', buffer: tinyPng([200, 10, 90]) }
 	]);
@@ -538,7 +536,7 @@ test(
 		const { ids } = await editorWithPhotos(page, 6);
 		// Paused: a slow run must not let the 250 ms press-and-hold lift a photo
 		// between the touch's start and its moves.
-		await page.clock.pauseAt(Date.now() + 1000);
+		await stopClock(page);
 		let saves = 0;
 		page.on('request', (request) => {
 			if (isOrderSave(request)) saves++;
@@ -689,7 +687,7 @@ test(
 		await sent;
 		const uploaded = page.waitForResponse((r) => isUpload(r.request()));
 		await page
-			.getByLabel('Choose photos')
+			.getByLabel('Choose photos', { exact: true })
 			.setInputFiles([{ name: 'late.png', mimeType: 'image/png', buffer: tinyPng([10, 200, 90]) }]);
 		await expect(tiles(page)).toHaveCount(4);
 		await frames(page);
@@ -704,6 +702,7 @@ test(
 		expect(shown.slice(0, 3)).toEqual([one, three, two]);
 
 		await page.reload();
+		await tiles(page).first().waitFor();
 		await expect(tiles(page)).toHaveCount(4);
 		expect(await order(page)).toEqual(shown);
 	}
@@ -729,9 +728,9 @@ test('shows upload progress and retries a failed upload by tapping it', async ({
 	});
 
 	await page
-		.getByLabel('Choose photos')
+		.getByLabel('Choose photos', { exact: true })
 		.setInputFiles([{ name: 'one.png', mimeType: 'image/png', buffer: tinyPng() }]);
-	const retry = page.getByRole('button', { name: 'Upload photo 1 again' });
+	const retry = page.getByRole('button', { name: 'Upload photo 1 again', exact: true });
 	await expect(retry).toBeVisible();
 	const hint = page.getByText(
 		`Photo 1 could not be uploaded. ${isMobile ? 'Tap' : 'Click'} it to try again.`
@@ -751,23 +750,23 @@ test('undoes a removal', { tag: '@desktop-only' }, async ({ page }) => {
 	await page.clock.install();
 	const { ids } = await editorWithPhotos(page, 3);
 	// Paused once the editor stands: the undo toast's 7 s pass only as the test moves the clock.
-	await page.clock.pauseAt(Date.now() + 1000);
+	await stopClock(page);
 	let deletes = 0;
 	page.on('request', (request) => {
 		if (request.method() === 'DELETE') deletes++;
 	});
 
-	await page.getByRole('button', { name: 'Photo 2 options' }).click();
+	await page.getByRole('button', { name: 'Photo 2 options', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Remove' }).click();
 	await expect(tiles(page)).toHaveCount(2);
-	await expect(page.getByText('Photo removed')).toBeVisible();
-	await page.getByRole('button', { name: 'Undo' }).click();
+	await expect(page.getByText('Photo removed', { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Undo', exact: true }).click();
 
 	await expect(tiles(page)).toHaveCount(3);
 	expect(await order(page)).toEqual(ids);
 	// Past the toast's own lifetime, when a removal would go through.
 	await page.clock.runFor(10_000);
-	await expect(page.getByText('Photo removed')).toBeHidden();
+	await expect(page.getByText('Photo removed', { exact: true })).toBeHidden();
 	expect(deletes).toBe(0);
 });
 
@@ -782,9 +781,9 @@ test(
 		const { ids } = await editorWithPhotos(page, 3);
 		const [one, two, three] = ids;
 		// Paused once the editor stands: the undo toast's 7 s pass only as the test moves the clock.
-		await page.clock.pauseAt(Date.now() + 1000);
+		await stopClock(page);
 
-		await page.getByRole('button', { name: 'Photo 2 options' }).click();
+		await page.getByRole('button', { name: 'Photo 2 options', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Remove' }).click();
 		await expect(tiles(page)).toHaveCount(2);
 
@@ -800,6 +799,7 @@ test(
 		expect(deleted.ok()).toBeTruthy();
 
 		await page.reload();
+		await tiles(page).first().waitFor();
 		await expect(tiles(page)).toHaveCount(2);
 		expect(await order(page)).toEqual([three, one]);
 	}
@@ -815,7 +815,7 @@ test(
 		const { ids } = await editorWithPhotos(page, 3);
 		const [one, two, three] = ids;
 		// Paused once the editor stands: the undo toast's 7 s pass only as the test moves the clock.
-		await page.clock.pauseAt(Date.now() + 1000);
+		await stopClock(page);
 		// An upload holds the queue, so the order save and then the delete
 		// line up behind it.
 		let release!: () => void;
@@ -830,14 +830,14 @@ test(
 		});
 
 		await page
-			.getByLabel('Choose photos')
+			.getByLabel('Choose photos', { exact: true })
 			.setInputFiles([{ name: 'late.png', mimeType: 'image/png', buffer: tinyPng([10, 200, 90]) }]);
-		await page.getByRole('button', { name: 'Photo 2 options' }).click();
+		await page.getByRole('button', { name: 'Photo 2 options', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Remove' }).click();
 		await drag(page, false, tiles(page).nth(1), tiles(page).nth(0));
 		// The toast closes: its delete joins the queue behind the order.
 		await page.clock.runFor(10_000);
-		await expect(page.getByText('Photo removed')).toBeHidden();
+		await expect(page.getByText('Photo removed', { exact: true })).toBeHidden();
 
 		const saved = page.waitForRequest(isOrderSave);
 		const deleted = page.waitForResponse((response) => response.request().method() === 'DELETE');
@@ -852,46 +852,46 @@ test(
 		// Frames wait on the paused clock: running it renders them.
 		await page.clock.runFor(100);
 		expect(deletes).toBe(1);
-		await expect(page.getByText('The new order could not be saved.')).toHaveCount(0);
+		await expect(page.getByText('The new order could not be saved.', { exact: true })).toHaveCount(
+			0
+		);
 		await page.reload();
+		await tiles(page).first().waitFor();
 		await expect(tiles(page)).toHaveCount(3);
 		expect((await order(page)).slice(0, 2)).toEqual([three, one]);
 	}
 );
 
-test(
-	'sends a pending removal when leaving the editor',
-	{ tag: '@desktop-only' },
-	async ({ page }) => {
-		const { recipe } = await editorWithPhotos(page, 3);
-		const stored = async () =>
-			((await (await page.request.get(`/api/v1/recipes/${recipe.id}`)).json()) as Recipe).images
-				.length;
-
-		// Leaving inside the app.
-		await page.getByRole('button', { name: 'Photo 2 options' }).click();
-		await page.getByRole('menuitem', { name: 'Remove' }).click();
-		await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-		await expect(page).toHaveURL(`/recipes/${recipe.slug}`);
-		await expect.poll(stored).toBe(2);
-
-		// Leaving the page altogether.
-		await page.goto(`/recipes/${recipe.slug}/edit`);
-		await expect(tiles(page)).toHaveCount(2);
-		await page.getByRole('button', { name: 'Photo 2 options' }).click();
-		await page.getByRole('menuitem', { name: 'Remove' }).click();
-		await page.goto('/');
-		await expect.poll(stored).toBe(1);
-
-		await page.goto(`/recipes/${recipe.slug}/edit`);
-		await expect(tiles(page)).toHaveCount(1);
-	}
-);
+// Inside the app, and leaving the page altogether.
+for (const [how, leave] of [
+	['canceling', (page) => page.getByRole('button', { name: 'Cancel', exact: true }).click()],
+	['loading another page', (page) => page.goto('/')]
+] as [string, (page: Page) => Promise<unknown>][])
+	test(
+		`sends a pending removal when leaving the editor by ${how}`,
+		{ tag: '@desktop-only' },
+		async ({ page }) => {
+			// The toast stays, so nothing but leaving sends the delete.
+			await holdToasts(page);
+			const { recipe, ids } = await editorWithPhotos(page, 3);
+			await page.getByRole('button', { name: 'Photo 2 options', exact: true }).click();
+			await page.getByRole('menuitem', { name: 'Remove' }).click();
+			await expect(tiles(page)).toHaveCount(2);
+			await leave(page);
+			await expect
+				.poll(async () => {
+					const response = await page.request.get(`/api/v1/recipes/${recipe.id}`);
+					return ((await response.json()) as Recipe).images.map((image) => image.id);
+				})
+				.toEqual([ids[0], ids[2]]);
+		}
+	);
 
 test(
 	'pastes photos and refuses what exceeds the limit',
 	{ tag: '@desktop-only' },
 	async ({ page }) => {
+		await holdToasts(page);
 		await editorWithPhotos(page, 19);
 		const png = tinyPng([30, 160, 90]).toString('base64');
 		await page.locator('#editor-section-images').evaluate((section, data) => {
@@ -905,8 +905,8 @@ test(
 		}, png);
 
 		await expect(tiles(page)).toHaveCount(20);
-		await expect(page.getByText('No more than 20 photos.')).toBeVisible();
-		await expect(page.getByLabel('Choose photos')).toHaveCount(0);
+		await expect(page.getByText('No more than 20 photos.', { exact: true })).toBeVisible();
+		await expect(page.getByLabel('Choose photos', { exact: true })).toHaveCount(0);
 		await expect(tiles(page).locator('img[src^="/images/"]')).toHaveCount(20);
 	}
 );
@@ -939,13 +939,13 @@ test(
 		await page.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
 		await page.getByRole('textbox', { name: 'Ingredient', exact: true }).fill('Flour');
 		// Told apart by width: the detail rendition keeps a small photo's size.
-		await page.getByLabel('Choose photos').setInputFiles([
+		await page.getByLabel('Choose photos', { exact: true }).setInputFiles([
 			{ name: 'one.png', mimeType: 'image/png', buffer: tinyPng([200, 120, 40], 64, 64) },
 			{ name: 'two.png', mimeType: 'image/png', buffer: tinyPng([40, 120, 200], 96, 64) }
 		]);
-		await expect(page.getByText('Photos upload when you save')).toBeVisible();
+		await expect(page.getByText('Photos upload when you save', { exact: true })).toBeVisible();
 		await expect(tiles(page)).toHaveCount(2);
-		await page.getByRole('button', { name: 'Photo 2 options' }).click();
+		await page.getByRole('button', { name: 'Photo 2 options', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Make cover' }).click();
 
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -965,6 +965,8 @@ for (const leave of ['Cancel', 'Save']) {
 			tag: '@desktop-only'
 		},
 		async ({ page }) => {
+			// The toast stays, so nothing but leaving sends the delete.
+			await holdToasts(page);
 			const { recipe } = await editorWithPhotos(page, 3);
 			// The delete is held: the recipe page must not load while it is on its way.
 			let release!: () => void;
@@ -974,7 +976,7 @@ for (const leave of ['Cancel', 'Save']) {
 				return route.continue();
 			});
 
-			await page.getByRole('button', { name: 'Photo 2 options' }).click();
+			await page.getByRole('button', { name: 'Photo 2 options', exact: true }).click();
 			await page.getByRole('menuitem', { name: 'Remove' }).click();
 			await expect(tiles(page)).toHaveCount(2);
 			const sent = page.waitForRequest((request) => request.method() === 'DELETE');
@@ -985,7 +987,9 @@ for (const leave of ['Cancel', 'Save']) {
 
 			release();
 			await expect(page).toHaveURL(`/recipes/${recipe.slug}`);
-			await expect(page.getByRole('button', { name: 'Open photo 1 of 2' })).toBeVisible();
+			await expect(
+				page.getByRole('button', { name: 'Open photo 1 of 2', exact: true })
+			).toBeVisible();
 		}
 	);
 }
@@ -996,18 +1000,19 @@ test(
 	async ({ page }) => {
 		await page.clock.install();
 		const { recipe, ids } = await editorWithPhotos(page, 3);
+		await stopClock(page);
 		await page.route('**/api/v1/recipes/*/images/*', (route) =>
 			route.request().method() === 'DELETE'
 				? route.fulfill({ status: 500, json: { title: 'Internal Server Error', status: 500 } })
 				: route.continue()
 		);
 
-		await page.getByRole('button', { name: 'Photo 1 options' }).click();
+		await page.getByRole('button', { name: 'Photo 1 options', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Remove' }).click();
 		await expect(tiles(page)).toHaveCount(2);
 		// The delete goes out when the undo toast closes.
 		await page.clock.runFor(10_000);
-		await expect(page.getByText('Photo could not be removed.')).toBeVisible();
+		await expect(page.getByText('Photo could not be removed.', { exact: true })).toBeVisible();
 
 		await expect(tiles(page)).toHaveCount(3);
 		expect(await order(page)).toEqual(ids);
@@ -1076,7 +1081,7 @@ test('a press on a photo’s menu button never picks the photo up', async ({ pag
 		}).observe(document.body, { subtree: true, attributeFilter: ['data-lifted'] });
 	});
 
-	const a = await center(page.getByRole('button', { name: 'Photo 3 options' }));
+	const a = await center(page.getByRole('button', { name: 'Photo 3 options', exact: true }));
 	const b = await center(tiles(page).nth(1));
 	const steps = 12;
 	const at = (i: number) => ({
@@ -1156,9 +1161,9 @@ test(
 		await uploadImage(page, recipe.id, tinyPng([200, 120, 40]));
 
 		await page.goto(`/recipes/${recipe.slug}`);
-		await expect(page.getByRole('button', { name: 'Open photo 1 of 1' })).toBeVisible();
+		await page.getByRole('button', { name: 'Open photo 1 of 1', exact: true }).waitFor();
 		await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
-		const more = page.getByRole('button', { name: 'More actions' });
+		const more = page.getByRole('button', { name: 'More actions', exact: true });
 		// Squeezed by the large text, the bar's buttons stay circles.
 		await expect
 			.poll(async () => {

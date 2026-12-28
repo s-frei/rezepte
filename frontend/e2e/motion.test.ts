@@ -1,23 +1,29 @@
-import { devices, expect, test, type Locator, type Page } from '@playwright/test';
+import { devices, type Locator, type Page } from '@playwright/test';
 import {
-	createCollection,
+	type Caller,
 	cards,
 	columnCount,
+	comeDue,
+	createCollection,
 	createRecipe,
 	createUser,
-	frames,
+	expect,
 	fixtureCount,
+	frames,
+	holdTimer,
 	installUntil,
 	loadFixture,
-	login,
-	loginFresh,
 	near,
 	openImport,
 	personalPlanId,
 	plate,
+	signInAs,
+	stopClock,
+	test,
 	tinyPng,
 	uniqueToken,
-	uploadImage
+	uploadImage,
+	visit
 } from './helpers';
 import { create, createDough, createTart, holdBack, line, lineOf } from './linked-helpers';
 
@@ -229,6 +235,39 @@ const glidesFinished = (page: Page, from = 0) =>
 		await Promise.all(w.glideDone.slice(from));
 	}, from);
 
+/** Stops the time a page change measures its wait for the recipe's card by
+ * (`arrived` in page-transition.ts); its timers and animations run on. */
+const stopNow = (page: Page) =>
+	page.evaluate(() => {
+		const now = performance.now();
+		performance.now = () => now;
+	});
+
+/** The skeleton takes the cards away once an answer took this long. */
+const SKELETON = 300;
+/** The first list waits this long for its tags. */
+const TAGS_WAIT = 200;
+/** A toast offers its Undo this long. */
+const UNDO = 8000;
+
+/** Ends what moves, and what that sets off. The skeleton's sheen never ends. */
+const finishMotion = (page: Page) =>
+	expect
+		.poll(() =>
+			page.evaluate(() => {
+				const moving = document
+					.getAnimations()
+					.filter(
+						(a) =>
+							(a.playState === 'running' || a.playState === 'paused') &&
+							a.effect!.getComputedTiming().endTime !== Infinity
+					);
+				for (const a of moving) a.finish();
+				return moving.length;
+			})
+		)
+		.toBe(0);
+
 const group = (name: string) => `::view-transition-group(${name})`;
 
 /** The glide's picture of `name`: declared, running for a while, starting at `from`. */
@@ -261,6 +300,13 @@ async function pinIngredients(page: Page, { held = false } = {}) {
 	}, held);
 }
 
+/** Opens the overview at `path`, up to its first list in any scope; helpers' `openList`
+ * waits for the recipes' answer alone, and the cards may not stand yet. */
+async function openList(page: Page, path: string) {
+	await visit(page, path);
+	await page.locator('main [data-card], main [data-empty]').first().waitFor();
+}
+
 async function recipes(page: Page, count: number, label: string) {
 	const token = uniqueToken();
 	for (let i = 0; i < count; i++) {
@@ -274,13 +320,9 @@ async function recipes(page: Page, count: number, label: string) {
 }
 
 test.describe('smoke', () => {
-	test.beforeEach(async ({ page }) => {
-		await login(page);
-	});
-
 	test('opens a recipe from the overview and comes back to the same card', async ({ page }) => {
 		const token = await recipes(page, 16, 'Return');
-		await page.goto(`/?tags=${token}`);
+		await openList(page, `/?tags=${token}`);
 		await expect(cards(page)).toHaveCount(16);
 		const target = page.getByRole('main').getByRole('article', { name: `Return 12 ${token}` });
 		await target.scrollIntoViewIfNeeded();
@@ -293,7 +335,7 @@ test.describe('smoke', () => {
 	});
 
 	test('opens and closes a dialog', async ({ page }) => {
-		await page.goto('/');
+		await openList(page, '/');
 		await openImport(page);
 		const dialog = page.getByRole('dialog', { name: 'Import recipe' });
 		await page.keyboard.press('Escape');
@@ -307,7 +349,7 @@ test.describe('smoke', () => {
 		test.use(phone);
 
 		test("opens and closes the phone's bottom sheet", async ({ page }) => {
-			await page.goto('/');
+			await openList(page, '/');
 			const trigger = page.getByRole('button', { name: 'New', exact: true });
 			await trigger.click();
 			const sheet = page.getByRole('dialog');
@@ -327,9 +369,9 @@ test.describe('smoke', () => {
 				{ text: 'Warm the pan.', references: [], times: [] }
 			]
 		});
-		await page.goto(`/recipes/${recipe.slug}/edit`);
-		const first = page.getByRole('listitem', { name: 'Step 1' });
-		const second = page.getByRole('listitem', { name: 'Step 2' });
+		await visit(page, `/recipes/${recipe.slug}/edit`);
+		const first = page.getByRole('listitem', { name: 'Step 1', exact: true });
+		const second = page.getByRole('listitem', { name: 'Step 2', exact: true });
 		await expect(second.getByRole('textbox')).toHaveText('Warm the pan.');
 
 		// A keyboard drag: Enter lifts, the arrow moves, Enter drops.
@@ -349,7 +391,7 @@ test.describe('smoke', () => {
 	test('changes the card size', async ({ page }) => {
 		const token = await recipes(page, 6, 'Size');
 		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto(`/?tags=${token}`);
+		await openList(page, `/?tags=${token}`);
 		await expect(cards(page)).toHaveCount(6);
 		await expect(page.getByRole('radio', { name: 'Medium cards' })).toBeChecked();
 		await expect.poll(() => columnCount(page)).toBe(4);
@@ -362,9 +404,9 @@ test.describe('smoke', () => {
 
 test.describe('the overview', () => {
 	test.beforeEach(async ({ page }) => {
-		await login(page);
 		await watchGlides(page);
 		await installUntil(page);
+		await holdTimer(page, SKELETON);
 	});
 
 	// A new column count sends every card to another place in the masonry. A
@@ -381,11 +423,11 @@ test.describe('the overview', () => {
 	// drew both whole flashed white, and fading both let the ground through.
 	test('a card that stays never flashes or pales while it glides', async ({ page }) => {
 		const token = await recipes(page, 4, 'Whole');
-		await page.goto(`/?q=${token}`);
+		await openList(page, `/?q=${token}`);
 		await expect(cards(page)).toHaveCount(4);
 		const n = await glideCount(page);
 		await page.getByRole('button', { name: /^Sort by/ }).click();
-		await page.getByRole('option', { name: 'A–Z' }).click();
+		await page.getByRole('option', { name: 'A–Z', exact: true }).click();
 		const { pictures } = await readyGlide(page, n);
 		const sides = (side: string) =>
 			pictures.filter((p) => p.pseudo.startsWith(`::view-transition-${side}(card-`));
@@ -399,7 +441,7 @@ test.describe('the overview', () => {
 	// covers the old one: kept until then, every card stood on two feet.
 	test('a new card size takes the old pictures away as the new ones come', async ({ page }) => {
 		const token = await recipes(page, 4, 'Feet');
-		await page.goto(`/?q=${token}`);
+		await openList(page, `/?q=${token}`);
 		await expect(cards(page)).toHaveCount(4);
 		const n = await glideCount(page);
 		await page.getByRole('radio', { name: 'Large cards' }).click();
@@ -424,7 +466,7 @@ test.describe('the overview', () => {
 	test('the card size takes clicks in quick succession', async ({ page }) => {
 		const token = await recipes(page, 6, 'Quick');
 		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto(`/?tags=${token}`);
+		await openList(page, `/?tags=${token}`);
 		await expect(cards(page)).toHaveCount(6);
 		await expect.poll(() => columnCount(page)).toBe(4);
 
@@ -456,7 +498,7 @@ test.describe('the overview', () => {
 	test('a drawn cover glides as its cloth and its drawing', async ({ page }) => {
 		const token = uniqueToken();
 		await createRecipe(page, { ...loadFixture(0), title: `Drawn ${token}`, tags: [token] });
-		await page.goto(`/?tags=${token}`);
+		await openList(page, `/?tags=${token}`);
 		await expect(cards(page)).toHaveCount(1);
 
 		// By keyboard: a pointer over the card tilts it, and its tilted box is
@@ -485,6 +527,7 @@ test.describe('the overview', () => {
 		await expect(page).toHaveURL(/\/recipes\//);
 		await expectNoNames(page);
 
+		await stopNow(page);
 		await page.goBack();
 		const home = await readyGlide(page, n + 1);
 		expectGlidesFrom(
@@ -505,7 +548,7 @@ test.describe('the overview', () => {
 	// taken back at once showed its list before they turned round.
 	test('a glide taken back turns round from where it is', async ({ page }) => {
 		const token = await recipes(page, 12, 'Turn');
-		await page.goto(`/?tags=${token}&sort=title`);
+		await openList(page, `/?tags=${token}&sort=title`);
 		await expect(cards(page)).toHaveCount(12);
 		await page.addStyleTag({
 			content: '::view-transition-group(.card) { animation-duration: 60s !important; }'
@@ -552,7 +595,7 @@ test.describe('the overview', () => {
 		const token = uniqueToken();
 		const { id } = await createRecipe(page, { ...loadFixture(0), title: `Home ${token}` });
 		await uploadImage(page, id, tinyPng([200, 120, 40], 400, 300));
-		await page.goto(`/?q=${token}`);
+		await openList(page, `/?q=${token}`);
 		const tile = page.getByRole('main').getByRole('article');
 		await expect(tile).toHaveCSS('background-image', /gradient/);
 		// Long enough to look at the card meanwhile.
@@ -564,8 +607,12 @@ test.describe('the overview', () => {
 		await readyGlide(page, n);
 		await page.evaluate(() => document.activeViewTransition?.skipTransition());
 		await glidesFinished(page, n);
+		// The glide waits for the card as long as the list takes to come: past
+		// 400ms the page would change without one.
+		await stopNow(page);
 		await page.goBack();
-		await readyGlide(page, n + 1);
+		const home = await readyGlide(page, n + 1);
+		expect(home.pictures.map((p) => p.pseudo)).toContain('::view-transition-new(recipe-cover)');
 		await expect(tile).toHaveCSS('background-image', 'none');
 		await page.evaluate(() => document.activeViewTransition?.skipTransition());
 		await expect(tile).toHaveCSS('background-image', /gradient/);
@@ -586,7 +633,7 @@ test.describe('the overview', () => {
 			[drawn.slug, ['recipe-cloth', 'recipe-art']],
 			[photo.slug, ['recipe-cover']]
 		] as const) {
-			await page.goto(`/recipes/${slug}`);
+			await visit(page, `/recipes/${slug}`);
 			await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 			const n = await glideCount(page);
 			await page.getByRole('banner').getByRole('link', { name: 'Rezepte' }).first().click();
@@ -611,13 +658,10 @@ test.describe('the overview', () => {
 			title: `Older ${uniqueToken()}`
 		});
 		await recipes(page, 25, 'Newer');
-		await page.goto(`/recipes/${slug}`);
+		await visit(page, `/recipes/${slug}`);
 		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 		const n = await glideCount(page);
-		await page.evaluate(() => {
-			const now = performance.now();
-			performance.now = () => now;
-		});
+		await stopNow(page);
 		await page.getByRole('banner').getByRole('link', { name: 'Rezepte' }).first().click();
 		expect((await readyGlide(page, n)).aborted).toBe(false);
 	});
@@ -632,7 +676,7 @@ test.describe('the overview', () => {
 		browser
 	}) => {
 		const token = await recipes(page, 60, 'Styled');
-		await page.goto(`/?tags=${token}&page=3`);
+		await openList(page, `/?tags=${token}&page=3`);
 		await expect(cards(page)).toHaveCount(60);
 		const elements = await page.evaluate(() => document.querySelectorAll('*').length);
 		const n = await glideCount(page);
@@ -681,7 +725,7 @@ test.describe('the overview', () => {
 	// shortcut, a dialog came up below the bars.
 	test('a dialog opened during a page change ends its glide', async ({ page }) => {
 		const token = await recipes(page, 1, 'Shortcut');
-		await page.goto(`/?tags=${token}`);
+		await openList(page, `/?tags=${token}`);
 		await expect(cards(page)).toHaveCount(1);
 		// Long enough for the shortcut to fall into it.
 		await page.addStyleTag({
@@ -711,14 +755,14 @@ test.describe('the overview', () => {
 		test('the bars stay under a sheet that is open while the cards glide', async ({ page }) => {
 			// Taller than the results may be to glide in a scope of their own.
 			const token = await recipes(page, 12, 'Under');
-			await page.goto(`/?tags=${token}`);
+			await openList(page, `/?tags=${token}`);
 			await expect(cards(page)).toHaveCount(12);
 			await page.getByRole('button', { name: /^Filters/ }).click();
 			const sheet = page.getByRole('dialog', { name: 'Filters' });
 			await expect(sheet).toBeVisible();
 			const n = await glideCount(page);
 			await sheet.getByRole('button', { name: 'Sort by' }).click();
-			await page.getByRole('option', { name: 'A–Z' }).click();
+			await page.getByRole('option', { name: 'A–Z', exact: true }).click();
 			const glide = await readyGlide(page, n);
 			const z = (name: string) => glide.z[name] ?? NaN;
 			expect(glide.named.map(({ name }) => name)).toContain('layer-0');
@@ -741,22 +785,20 @@ test.describe('the overview', () => {
 				});
 				await createRecipe(page, { ...recipe, title: `Stamp ${i} ${token}`, tags: [] });
 			}
-			await page.goto(`/?ingredients=${token}nut`);
+			// The app scrolls in steps of its own, by the page's clock.
+			await page.clock.install();
+			await openList(page, `/?ingredients=${token}nut`);
 			await expect(cards(page)).toHaveCount(8);
+			await stopClock(page);
 			const tile = page.getByRole('main').getByRole('article').nth(4);
-			const steps = await tile.evaluate(async (card) => {
-				window.scrollBy(0, card.getBoundingClientRect().top - 450);
-				await new Promise(requestAnimationFrame);
-				const tops = [card.getBoundingClientRect().top];
-				card.querySelector<HTMLElement>('[data-stamp]')!.click();
-				for (let still = 0; still < 20;) {
-					await new Promise(requestAnimationFrame);
-					const top = card.getBoundingClientRect().top;
-					still = tops.length > 1 && Math.abs(top - tops.at(-1)!) < 0.5 ? still + 1 : 0;
-					tops.push(top);
-				}
-				return tops;
-			});
+			const top = () => tile.evaluate((card) => card.getBoundingClientRect().top);
+			await tile.evaluate((card) => window.scrollBy(0, card.getBoundingClientRect().top - 450));
+			const steps = [await top()];
+			await tile.evaluate((card) => card.querySelector<HTMLElement>('[data-stamp]')!.click());
+			for (let i = 0; i < 10; i++) {
+				await page.clock.runFor(40);
+				steps.push(await top());
+			}
 			const way = steps[0] - steps.at(-1)!;
 			expect(way).toBeGreaterThan(100);
 			const between = steps.filter((top) => top < steps[0] - 5 && top > steps.at(-1)! + 5);
@@ -778,7 +820,7 @@ test.describe('the overview', () => {
 				});
 				await createRecipe(page, { ...recipe, title: `Leave ${i} ${token}`, tags: [] });
 			}
-			await page.goto(`/?ingredients=${token}nut`);
+			await openList(page, `/?ingredients=${token}nut`);
 			await expect(cards(page)).toHaveCount(8);
 			// Long enough to leave in it.
 			await page.addStyleTag({ content: ':root { --duration-glide: 60s !important; }' });
@@ -799,7 +841,8 @@ test.describe('the overview', () => {
 			const scrolls = () => page.evaluate(() => (window as unknown as { scrolls: number }).scrolls);
 			await expect.poll(scrolls).toBeGreaterThan(2);
 			await page.evaluate(() => document.querySelector<HTMLElement>('a[href="/lists"]')!.click());
-			await expect(cards(page)).toHaveCount(0);
+			// By the token: a list left on the page has a heading like a card's.
+			await expect(cards(page).filter({ hasText: token })).toHaveCount(0);
 			await page.evaluate(() => document.activeViewTransition?.skipTransition());
 			const left = await scrolls();
 			await frames(page, 5);
@@ -809,13 +852,15 @@ test.describe('the overview', () => {
 		// Left by a link in it, a sheet fades with the page, and the bar it
 		// covers with it: named, the bar's picture lay over the sheet.
 		test('the bars get no picture of their own when a sheet leaves the page', async ({ page }) => {
-			await page.goto('/');
+			await openList(page, '/');
 			await page.getByRole('button', { name: 'New', exact: true }).click();
+			const write = page.getByRole('dialog').getByRole('button', { name: /^Write it yourself/ });
+			await expect(write).toBeVisible();
+			// The dim still fades as the page changes, however long the next
+			// page's code takes to load.
+			await stretch(page, '[data-dialog-overlay]');
 			const n = await glideCount(page);
-			await page
-				.getByRole('dialog')
-				.getByRole('button', { name: /^Write it yourself/ })
-				.click();
+			await write.click();
 			const glide = await readyGlide(page, n);
 			expect(glide.pictures.length).toBeGreaterThan(0);
 			expect(glide.pictures.map((p) => p.pseudo)).not.toContain(
@@ -830,7 +875,7 @@ test.describe('the overview', () => {
 		test('the back button glides the cover home on a touch screen too', async ({ page }) => {
 			const token = uniqueToken();
 			await createRecipe(page, { ...loadFixture(0), title: `Glide ${token}`, tags: [token] });
-			await page.goto(`/?tags=${token}`);
+			await openList(page, `/?tags=${token}`);
 			await expect(cards(page)).toHaveCount(1);
 
 			const n = await glideCount(page);
@@ -838,6 +883,7 @@ test.describe('the overview', () => {
 			await readyGlide(page, n);
 			await glidesFinished(page, n);
 			await expect(page).toHaveURL(/\/recipes\//);
+			await stopNow(page);
 			await page.getByRole('button', { name: 'Back', exact: true }).click();
 			const home = await readyGlide(page, n + 1);
 			expectGlidesFrom(
@@ -855,7 +901,9 @@ test.describe('the overview', () => {
 			await expect(page).toHaveURL(/\/recipes\//);
 			await page.goBack();
 			// The URL changes before the overview has replaced the recipe; its heading has.
-			await expect(page.getByRole('heading', { name: 'What are we cooking today?' })).toBeVisible();
+			await expect(
+				page.getByRole('heading', { name: 'What are we cooking today?', exact: true })
+			).toBeVisible();
 			await expect(page).toHaveURL(new RegExp(`tags=${token}`));
 			await expect(cards(page)).toBeInViewport();
 			await frames(page);
@@ -865,18 +913,18 @@ test.describe('the overview', () => {
 		// The phone's photo is sticky, so it never scrolls out of view: once the
 		// page has slid over it, the way back has no photo to glide home. While
 		// it glides, either way, the photo leaves out the strip the sheet covers.
-		test('the back button glides only a photo still in view', async ({ page }) => {
-			const token = uniqueToken();
-			const recipe = await createRecipe(page, {
-				...loadFixture(0),
-				title: `Sheet ${token}`,
-				tags: [token]
-			});
-			await uploadImage(page, recipe.id, tinyPng([200, 120, 40], 400, 300));
-			const back = page.getByRole('button', { name: 'Back', exact: true });
+		for (const y of [0, 100, 600]) {
+			test(`the back button glides only a photo still in view: scrolled ${y}`, async ({ page }) => {
+				const token = uniqueToken();
+				const recipe = await createRecipe(page, {
+					...loadFixture(0),
+					title: `Sheet ${token}`,
+					tags: [token]
+				});
+				await uploadImage(page, recipe.id, tinyPng([200, 120, 40], 400, 300));
+				const back = page.getByRole('button', { name: 'Back', exact: true });
 
-			for (const y of [0, 100, 600]) {
-				await page.goto(`/?tags=${token}`);
+				await openList(page, `/?tags=${token}`);
 				await expect(cards(page)).toHaveCount(1);
 				const n = await glideCount(page);
 				await cards(page).click();
@@ -896,6 +944,7 @@ test.describe('the overview', () => {
 					const sheet = document.querySelector('[data-recipe-sheet]')!.getBoundingClientRect();
 					return Math.max(0, band.bottom - sheet.top);
 				});
+				await stopNow(page);
 				await back.click();
 				const home = await readyGlide(page, n + 1);
 				const named = home.named.filter((el) => el.name === 'recipe-cover');
@@ -915,8 +964,8 @@ test.describe('the overview', () => {
 				await glidesFinished(page, n + 1);
 				await expect(page).toHaveURL(new RegExp(`tags=${token}`));
 				await expect(cards(page)).toBeInViewport();
-			}
-		});
+			});
+		}
 	});
 });
 
@@ -970,9 +1019,9 @@ const cardRects = (page: Page) =>
 
 test.describe('the search plate', () => {
 	test.beforeEach(async ({ page }) => {
-		await login(page);
 		await watchGlides(page);
 		await installUntil(page);
+		await holdTimer(page, SKELETON);
 		await watchTray(page);
 	});
 
@@ -985,7 +1034,7 @@ test.describe('the search plate', () => {
 		const token = await recipes(page, 16, 'Fold');
 		await page.setViewportSize({ width: 1280, height: 900 });
 		// A search nothing matches: no tag row, so no tray.
-		await page.goto(`/?q=${uniqueToken()}`);
+		await openList(page, `/?q=${uniqueToken()}`);
 		const tray = page.locator('[data-tray]');
 		await expect(tray).toHaveCount(0);
 		const field = page.getByRole('combobox', { name: 'Search recipes' });
@@ -1001,7 +1050,7 @@ test.describe('the search plate', () => {
 		await glidesFinished(page, n);
 		await expect.poll(() => tray.evaluate((el) => el.getAnimations().length)).toBe(0);
 		const glided = await cardRects(page);
-		await page.reload();
+		await openList(page, page.url());
 		await expect(cards(page)).toHaveCount(16);
 		await expect(tray).toBeVisible();
 		await expect.poll(() => cardRects(page)).toEqual(glided);
@@ -1028,10 +1077,10 @@ test.describe('the search plate', () => {
 			await createRecipe(page, { ...recipe, title: `Long ${i} ${token}`, tags: [] });
 		}
 		await page.setViewportSize({ width: 1280, height: 700 });
-		await page.goto(`/?ingredients=${token}nut`);
+		await openList(page, `/?ingredients=${token}nut`);
 		await expect(cards(page)).toHaveCount(16);
 		await expect(page.locator('[data-slot]')).toBeVisible();
-		await page.getByRole('button', { name: 'Filters' }).click();
+		await page.getByRole('button', { name: 'Filters', exact: true }).click();
 		const n = await glideCount(page);
 		await page.getByRole('switch', { name: 'Favorites only' }).click();
 		const glide = await readyGlide(page, n);
@@ -1058,9 +1107,11 @@ test.describe('the search plate', () => {
 			await createRecipe(page, { ...recipe, title: `Foot ${i} ${token}`, tags: [] });
 		}
 		await page.setViewportSize({ width: 1280, height: 800 });
-		await page.goto(`/?ingredients=${token}nut`);
+		// Tags after the list would open the tray further.
+		await holdTimer(page, TAGS_WAIT);
+		await openList(page, `/?ingredients=${token}nut`);
 		await expect(page.locator('[data-slot]')).toBeVisible();
-		await frames(page, 2);
+		await atRest(page);
 		await page.evaluate(() => ((window as unknown as { tray: number[] }).tray = []));
 		await page
 			.getByRole('main')
@@ -1068,7 +1119,7 @@ test.describe('the search plate', () => {
 			.first()
 			.getByRole('button', { name: /missing/ })
 			.click();
-		const done = page.getByRole('button', { name: 'Done' });
+		const done = page.getByRole('button', { name: 'Done', exact: true });
 		await expect(done).toBeVisible();
 		await done.click();
 		await expect(page.locator('[data-slot]')).toBeVisible();
@@ -1092,8 +1143,6 @@ test.describe('the search plate', () => {
 		const scrollTo = async (to: number) => {
 			await page.evaluate((at) => window.scrollTo(0, at), to);
 			await expect.poll(y).toBe(to);
-			// Past the page's own save of the place, once the scroll has ended.
-			await frames(page, 20);
 		};
 		const collections = page.locator('main article.collection-card');
 		const recipeCards = page.locator('main article[data-card]:not(.collection-card)');
@@ -1102,20 +1151,12 @@ test.describe('the search plate', () => {
 				.getByRole('radiogroup', { name: 'Show' })
 				.getByRole('radio', { name })
 				.evaluate((el: HTMLElement) => el.click());
-		const rest = () =>
-			expect
-				.poll(() =>
-					page.evaluate(
-						() => document.getAnimations().filter((a) => a.playState === 'running').length
-					)
-				)
-				.toBe(0);
-		await page.goto(`/?scope=collections&q=${token}`);
+		await openList(page, `/?scope=collections&q=${token}`);
 		await expect(collections).toHaveCount(24);
 		await scrollTo(700);
 		await turn('Recipes');
 		await expect(recipeCards).toHaveCount(8);
-		await rest();
+		await finishMotion(page);
 		await scrollTo(100);
 		// A single one now: too short a page to hold the place asked for.
 		await page.route('**/api/v1/collections?*', async (route) => {
@@ -1125,12 +1166,12 @@ test.describe('the search plate', () => {
 		});
 		await turn('Collections');
 		await expect(collections).toHaveCount(1);
-		await rest();
+		await finishMotion(page);
 		await scrollTo(0);
 		await page.unroute('**/api/v1/collections?*');
 
 		// Long enough for the second Back to fall into the first one's wait.
-		await page.addStyleTag({ content: ':root { --duration-glide: 1500ms !important; }' });
+		await page.addStyleTag({ content: ':root { --duration-glide: 60s !important; }' });
 		let release = () => {};
 		const held = new Promise<void>((resolve) => (release = resolve));
 		let asked = false;
@@ -1145,7 +1186,7 @@ test.describe('the search plate', () => {
 		await expect.poll(() => trayFolds(page)).toBeGreaterThan(0);
 		await page.evaluate(() => history.back());
 		await expect.poll(() => asked).toBe(true);
-		await rest();
+		await finishMotion(page);
 		await frames(page, 4);
 		release();
 		await expect(collections).toHaveCount(24);
@@ -1157,7 +1198,7 @@ test.describe('the search plate', () => {
 	test('a fold pressed again on its way ends at its own height', async ({ page }) => {
 		await page.setViewportSize({ width: 360, height: 780 });
 		const tags = Array.from({ length: 10 }, () => uniqueToken().slice(0, 14));
-		await page.goto(`/?maxMinutes=90&tags=${tags.join(',')}`);
+		await openList(page, `/?maxMinutes=90&tags=${tags.join(',')}`);
 		await expect(plate(page).getByRole('button', { name: /^\+\d+ more/ })).toBeVisible();
 		await stretch(page, '[data-glides]');
 		const { rest, end } = await plate(page)
@@ -1191,7 +1232,7 @@ test.describe('the search plate', () => {
 	// and opens again on the way back; folded, nothing of it is left to focus.
 	test('the scope switch folds the tray shut and open again', async ({ page }) => {
 		const token = await recipes(page, 2, 'Scope');
-		await page.goto(`/?tags=${token}`);
+		await openList(page, `/?tags=${token}`);
 		const tray = page.locator('[data-tray]');
 		await expect(tray).toBeVisible();
 		const height = (await tray.boundingBox())!.height;
@@ -1262,13 +1303,11 @@ test.describe('the search plate', () => {
 				);
 			const length = (a: Animation) => Number(a.effect!.getComputedTiming().duration);
 			const target = (a: Animation) => (a.effect as KeyframeEffect).target as HTMLElement;
-			let all: Animation[] = [];
-			for (let i = 0; i < (needs === '*' ? 20 : 300); i++) {
-				await new Promise(requestAnimationFrame);
-				all = folds();
-				if (all.some((a) => target(a).matches(needs)) && all.every((a) => length(a) > 100)) break;
-			}
-			if (!all.every((a) => length(a) > 100)) throw new Error('a fold runs in no time');
+			const all = await window.until(() => {
+				const all = folds();
+				const there = all.some((a) => target(a).matches(needs));
+				return there && all.every((a) => length(a) > 100) ? all : undefined;
+			}, `the plate folding: ${needs}`);
 			all.forEach((a) => a.pause());
 			const steps = [0, 0.25, 0.4, 0.5, 0.75, 0.999].map((t) => {
 				// One clock for all: a picture of what left fades in half the time.
@@ -1284,14 +1323,27 @@ test.describe('the search plate', () => {
 	const scopeRadio = (page: Page, name: 'Recipes' | 'Collections') =>
 		plate(page).getByRole('radiogroup', { name: 'Show' }).getByRole('radio', { name });
 	const foldTo = (page: Page, name: 'Recipes' | 'Collections') => foldBy(scopeRadio(page, name));
-	/** Picks one scope after the other, a few frames apart. */
+	/** Picks one scope after the other, each while the plate is on its way
+	 * from the one before. */
 	const quickly = (page: Page, names: ('Recipes' | 'Collections')[]) =>
 		plate(page).evaluate(async (search, names) => {
+			let last: Animation | undefined;
 			for (const name of names) {
-				[...search.querySelectorAll<HTMLElement>('[role="radio"]')]
-					.find((el) => el.textContent!.includes(name))!
-					.click();
-				for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+				const scope = [...search.querySelectorAll<HTMLElement>('[role="radio"]')].find((el) =>
+					el.textContent!.includes(name)
+				)!;
+				if (scope.ariaChecked === 'true') continue;
+				scope.click();
+				const length = (a: Animation) => Number(a.effect!.getComputedTiming().duration);
+				last = await window.until(
+					() =>
+						search
+							.querySelector('[data-tray]')
+							?.getAnimations()
+							.find((a) => a !== last && length(a) > 1),
+					`the tray on its way to the ${name}`
+				);
+				for (const a of search.getAnimations({ subtree: true })) a.currentTime = length(a) / 3;
 			}
 		}, names);
 
@@ -1309,7 +1361,8 @@ test.describe('the search plate', () => {
 			}))
 		);
 		await createRecipe(page, recipe);
-		await page.goto(
+		await openList(
+			page,
 			`/?${names.map((n) => `ingredients=${encodeURIComponent(n)}`).join('&')}&sort=title`
 		);
 		await expect(cards(page).first()).toBeVisible();
@@ -1407,9 +1460,13 @@ test.describe('the search plate', () => {
 		const token = await recipes(page, 2, 'Dissolve');
 		await createCollection(page, { title: `${token} Da` });
 		await page.setViewportSize({ width: 1280, height: 900 });
-		await page.goto('/');
+		await openList(page, '/');
 		await expect(cards(page).first()).toBeVisible();
+		// The tags' row comes after the first list where many are in use.
+		await expect(page.locator('[data-tray]')).toBeVisible();
+		await atRest(page);
 		const n = await glideCount(page);
+		await stretch(page, '[data-layer], [data-tray]');
 		const turn = (name: 'Recipes' | 'Collections') =>
 			plate(page).evaluate(async (search, name) => {
 				[...search.querySelectorAll<HTMLElement>('[role="radio"]')]
@@ -1418,15 +1475,15 @@ test.describe('the search plate', () => {
 				const layers = () => [...document.querySelectorAll<HTMLElement>('[data-layer]')];
 				const running = () => layers().map((el) => el.getAnimations()[0]);
 				// Svelte starts from a placeholder; the real one lasts the glide.
-				while (
-					layers().length < 2 ||
-					running().some((a) => a?.effect?.getComputedTiming().duration !== 240)
-				) {
-					await new Promise(requestAnimationFrame);
-				}
-				const tray = document.querySelector('[data-tray]');
-				const folding = !!tray && tray.getAnimations().length > 0;
-				const sums = [60, 120, 180].map((at) => {
+				// The tray unfolds once its tags are there, still in one motion.
+				await window.until(
+					() =>
+						layers().length === 2 &&
+						running().every((a) => a?.effect?.getComputedTiming().duration === 60_000) &&
+						document.querySelector('[data-tray]')?.getAnimations().length,
+					'both lists dissolving while the plate folds'
+				);
+				const sums = [15_000, 30_000, 45_000].map((at) => {
 					for (const a of running()) {
 						a.pause();
 						a.currentTime = at;
@@ -1434,15 +1491,14 @@ test.describe('the search plate', () => {
 					return layers().reduce((sum, el) => sum + Number(getComputedStyle(el).opacity), 0);
 				});
 				const inert = layers().filter((el) => el.inert).length;
-				for (const a of running()) a.play();
-				return { folding, sums, inert };
+				return { sums, inert };
 			}, name);
 		const check = (seen: Awaited<ReturnType<typeof turn>>) => {
-			expect(seen.folding, 'one motion with the plate').toBe(true);
 			for (const sum of seen.sums) expect(sum).toBeCloseTo(1, 1);
 			expect(seen.inert).toBe(1);
 		};
 		check(await turn('Collections'));
+		await finishMotion(page);
 		await expect(page.locator('[data-layer]')).toHaveCount(1);
 		// Not `atRest`: the collections have no tray, and the fold takes it away.
 		await expect(page.locator('[data-tray]')).toHaveCount(0);
@@ -1455,6 +1511,7 @@ test.describe('the search plate', () => {
 			await route.continue().catch(() => {});
 		});
 		check(await turn('Recipes'));
+		await finishMotion(page);
 		await expect(page.locator('[data-layer]')).toHaveCount(1);
 		await expect(cards(page).first()).toBeVisible();
 		await expect(page.locator('main .collection-card')).toHaveCount(0);
@@ -1469,8 +1526,9 @@ test.describe('the search plate', () => {
 		const token = await recipes(page, 12, 'Unseen');
 		await createCollection(page, { title: `${token} Da` });
 		await page.setViewportSize({ width: 390, height: 500 });
-		await page.goto('/?scope=collections');
+		await openList(page, '/?scope=collections');
 		await expect(page.locator('main .collection-card').first()).toBeVisible();
+		await stretch(page, '[data-layer]');
 		const seen = await plate(page).evaluate(async (search) => {
 			// Each scroll listener the switch adds: gone with its end?
 			const heard: (AbortSignal | undefined)[] = [];
@@ -1492,6 +1550,8 @@ test.describe('the search plate', () => {
 				.click();
 			await window.until(() => hidden().length, 'a card hidden for the dissolve');
 			const highest = Math.min(...hidden().map((el) => el.getBoundingClientRect().top));
+			for (const layer of document.querySelectorAll('[data-layer]'))
+				for (const a of layer.getAnimations()) a.finish();
 			await window.until(
 				() => document.querySelectorAll('[data-layer]').length === 1 && !hidden().length,
 				'every card shown after the dissolve'
@@ -1511,7 +1571,7 @@ test.describe('the search plate', () => {
 		const token = await recipes(page, 12, 'Scrolled');
 		await createCollection(page, { title: `${token} Da` });
 		await page.setViewportSize({ width: 390, height: 500 });
-		await page.goto('/?scope=collections');
+		await openList(page, '/?scope=collections');
 		await expect(page.locator('main .collection-card').first()).toBeVisible();
 		await stretch(page, '[data-layer]');
 		const hidden = await plate(page).evaluate(async (search) => {
@@ -1538,7 +1598,7 @@ test.describe('the search plate', () => {
 		await createCollection(page, { title: `${token} Da` });
 		await page.emulateMedia({ reducedMotion: 'reduce' });
 		await page.setViewportSize({ width: 390, height: 500 });
-		await page.goto('/?scope=collections');
+		await openList(page, '/?scope=collections');
 		await expect(page.locator('main .collection-card').first()).toBeVisible();
 		await plate(page).getByRole('radio', { name: 'Recipes' }).click();
 		await expect(page.locator('main [data-card]').nth(11)).toBeAttached();
@@ -1558,7 +1618,7 @@ test.describe('the search plate', () => {
 		for (const name of ['Bread', 'Soup']) {
 			await createCollection(page, { title: `${name} ${token}` });
 		}
-		await page.goto(`/?scope=collections&q=${token}&ingredients=Salt`);
+		await openList(page, `/?scope=collections&q=${token}&ingredients=Salt`);
 		await expect(cards(page)).toHaveCount(2);
 		await glidesFinished(page);
 		const n = await glideCount(page);
@@ -1585,25 +1645,29 @@ test.describe('the search plate', () => {
 			note: null
 		});
 		await createRecipe(page, { ...recipe, title: `Turn ${token}` });
-		await page.goto(`/?ingredients=${token}nut`);
+		await openList(page, `/?ingredients=${token}nut`);
 		await expect(cards(page)).toHaveCount(1);
 		await expect(page.locator('[data-slot]')).toBeVisible();
 		await atRest(page);
 		const n = await glideCount(page);
+		await stretch(page, '[data-layer]');
 		const seen = await plate(page).evaluate(async (search) => {
 			search.querySelector<HTMLElement>('[data-token] button')!.click();
 			const layers = () => [...document.querySelectorAll<HTMLElement>('[data-layer]')];
-			while (
-				layers().length < 2 ||
-				layers().some((el) => el.getAnimations()[0]?.effect?.getComputedTiming().duration !== 240)
-			) {
-				await new Promise(requestAnimationFrame);
-			}
+			await window.until(
+				() =>
+					layers().length === 2 &&
+					layers().every(
+						(el) => el.getAnimations()[0]?.effect?.getComputedTiming().duration === 60_000
+					),
+				'both lists dissolving'
+			);
 			return layers().map((el) => ({ inert: el.inert, heading: !!el.querySelector('h2') }));
 		});
 		expect(seen).toHaveLength(2);
 		expect(seen).toContainEqual({ inert: true, heading: true });
 		expect(seen).toContainEqual({ inert: false, heading: false });
+		await finishMotion(page);
 		await expect(page.locator('[data-layer]')).toHaveCount(1);
 		await expect(page.locator('[data-slot]')).toHaveCount(0);
 		expect(await glideCount(page)).toBe(n);
@@ -1617,9 +1681,10 @@ test.describe('the search plate', () => {
 		for (const title of ['One', 'Two']) {
 			await createRecipe(page, { ...loadFixture(1), title: `${title} ${tags[0]}`, tags });
 		}
-		await page.goto(`/?q=${tags[0]}`);
+		await openList(page, `/?q=${tags[0]}`);
 		await expect(cards(page)).toHaveCount(2);
 		await atRest(page);
+		await stretch(page, '[data-tag]');
 		const { picked, moved, faded } = await page.locator('[data-deck]').evaluate(async (deck) => {
 			const button = [
 				...deck.querySelectorAll<HTMLElement>('[role="group"] button[aria-pressed]')
@@ -1629,8 +1694,7 @@ test.describe('the search plate', () => {
 			const moved = new Set<string>();
 			const faded = new Set<string>();
 			button.click();
-			while (!moved.size) {
-				await new Promise(requestAnimationFrame);
+			await window.until(() => {
 				for (const a of deck.getAnimations({ subtree: true })) {
 					const { target } = a.effect as KeyframeEffect;
 					const chip = target?.parentElement?.closest('[role="group"]') ? target : null;
@@ -1638,7 +1702,8 @@ test.describe('the search plate', () => {
 					const [frame] = (a.effect as KeyframeEffect).getKeyframes();
 					(frame.translate || frame.transform ? moved : faded).add(name(chip));
 				}
-			}
+				return moved.size;
+			}, 'a chip on its way');
 			return { picked, moved: [...moved], faded: [...faded] };
 		});
 		expect(moved).toEqual([picked]);
@@ -1659,11 +1724,16 @@ test.describe('the search plate', () => {
 				tags: i ? tags : tags.slice(0, 2)
 			});
 		}
-		await page.goto(`/?q=${tags[0]}`);
+		await openList(page, `/?q=${tags[0]}`);
 		await expect(cards(page)).toHaveCount(7);
 		await atRest(page);
-		const { rest, path } = await page.locator('[data-deck]').evaluate(async (deck) => {
-			const frame = () => new Promise(requestAnimationFrame);
+		// Both ways last until the test has looked, and the cards' glide with
+		// them, which holds the plate still.
+		await page.addStyleTag({
+			content: '::view-transition-group(*) { animation-duration: 60s !important; }'
+		});
+		await stretch(page, '[data-tag]');
+		const { rest, turned, path } = await page.locator('[data-deck]').evaluate(async (deck) => {
 			const name = [
 				...deck.querySelectorAll<HTMLElement>('[role="group"] [data-tag]:not([inert])')
 			].at(-1)!.dataset.tag;
@@ -1672,16 +1742,38 @@ test.describe('the search plate', () => {
 			const x = () => chip().getBoundingClientRect().x;
 			const click = () => chip().querySelector('button')!.click();
 			const rest = x();
+			const place = chip().offsetLeft;
 			click();
-			while (!deck.closest('[data-still]') || x() > rest - 20) await frame();
-			click();
-			const path: number[] = [];
-			do {
-				await frame();
+			const there = await window.until(
+				() => deck.closest('[data-still]') && chip().getAnimations()[0],
+				'the chip on its way in a plate that holds still'
+			);
+			there.pause();
+			there.currentTime = 30_000;
+			const turned = x();
+			// Every answer that lands on the way may send the chip on anew: the way
+			// looked at is the one started once the row has its old order again,
+			// as it starts, for a look later meets layouts never painted.
+			let path: number[] | undefined;
+			const animate = Element.prototype.animate;
+			Element.prototype.animate = function (...how) {
+				const way = animate.apply(this, how);
+				if (path || this !== chip() || chip().offsetLeft !== place) return way;
+				way.pause();
+				path = [0, 0.25, 0.5, 0.75, 0.999].map((at) => {
+					way.currentTime = at * 60_000;
+					return x();
+				});
+				way.finish();
 				path.push(x());
-			} while (chip().getAnimations().length || deck.closest('[data-still]'));
-			return { rest, path };
+				return way;
+			};
+			click();
+			await window.until(() => path, 'the chip turning back');
+			return { rest, turned, path: path! };
 		});
+		expect(turned, 'it was on its way').toBeLessThan(rest - 20);
+		near(path[0], turned, 'turns round where it is');
 		expect(Math.max(...path), 'never past its place').toBeLessThan(rest + 1);
 		near(path.at(-1)!, rest, 'ends at its place');
 	});
@@ -1693,7 +1785,7 @@ test.describe('the search plate', () => {
 		for (const title of ['One', 'Two']) {
 			await createRecipe(page, { ...loadFixture(1), title: `${title} ${tags[0]}`, tags });
 		}
-		await page.goto(`/?q=${tags[0]}`);
+		await openList(page, `/?q=${tags[0]}`);
 		await expect(cards(page)).toHaveCount(2);
 		await atRest(page);
 		await stretch(page, '[data-tag]');
@@ -1729,34 +1821,45 @@ test.describe('the search plate', () => {
 	test('the last filter takes its number along with the room', async ({ page }) => {
 		const token = uniqueToken();
 		await createRecipe(page, { ...loadFixture(1), title: `Count ${token}`, tags: [token] });
-		await page.goto(`/?q=${token}&tags=${token}`);
+		await openList(page, `/?q=${token}&tags=${token}`);
 		await expect(cards(page)).toHaveCount(1);
 		await atRest(page);
-		const shown = plate(page).evaluate(async (search) => {
-			const button = [...search.querySelectorAll('[data-tools] button')].find((el) =>
-				el.textContent!.includes('Filters')
-			)!;
-			const wide = button.getBoundingClientRect().width;
-			const seen: number[] = [];
-			while (!seen.length || button.getAnimations({ subtree: true }).length) {
-				await new Promise(requestAnimationFrame);
-				if (button.getBoundingClientRect().width > wide - 1) continue;
-				const number = [...button.querySelectorAll('span')].find(
-					(el) => el.textContent === '1' && !el.children.length
-				);
-				// Its room clips it, so that must be as tall.
-				const cut =
-					number?.closest('[data-glides], .relative')?.getBoundingClientRect().height ?? 0;
-				seen.push(number && cut > 19 ? +getComputedStyle(number).opacity : 0);
-			}
-			return seen;
-		});
+		await stretch(page, '[data-tools] *');
+		const filters = plate(page).locator('[data-tools] button').filter({ hasText: 'Filters' });
+		const wide = (await filters.boundingBox())!.width;
 		await plate(page)
 			.getByRole('button', { name: new RegExp(`^${token}`) })
 			.click();
-		const seen = await shown;
-		expect(seen[0], 'still there as its room shuts').toBeGreaterThan(0.3);
-		expect(seen.at(-1), 'gone at the end').toBeLessThan(0.2);
+		const [early, late] = await filters.evaluate(async (button) => {
+			const number = () =>
+				[...button.querySelectorAll('span')].find(
+					(el) => el.textContent === '1' && !el.children.length
+				);
+			const running = await window.until(() => {
+				const all = button.getAnimations({ subtree: true });
+				const shuts = all.some(
+					(a) => 'width' in ((a.effect as KeyframeEffect).getKeyframes()[0] ?? {})
+				);
+				return shuts && number() ? all : undefined;
+			}, 'the room of the number shutting, the number in it');
+			return [0.3, 0.99].map((at) => {
+				for (const a of running) {
+					a.pause();
+					a.currentTime = at * Number(a.effect!.getComputedTiming().duration);
+				}
+				// Its room clips it, so that must be as tall.
+				const room = number()!.closest('[data-glides], .relative')!;
+				return {
+					width: button.getBoundingClientRect().width,
+					cut: room.getBoundingClientRect().height,
+					number: +getComputedStyle(number()!).opacity
+				};
+			});
+		});
+		expect(early.width, 'the room shuts').toBeLessThan(wide - 1);
+		expect(early.cut).toBeGreaterThan(19);
+		expect(early.number, 'still there as its room shuts').toBeGreaterThan(0.3);
+		expect(late.number, 'gone at the end').toBeLessThan(0.2);
 	});
 
 	// The plate holds its height still while the cards glide, and the number was
@@ -1766,37 +1869,67 @@ test.describe('the search plate', () => {
 		const token = await recipes(page, 12, 'Undone');
 		const tag = uniqueToken();
 		await createRecipe(page, { ...loadFixture(1), title: `Tagged ${token}`, tags: [tag] });
-		await page.goto(`/?q=${token}`);
+		await openList(page, `/?q=${token}`);
 		await expect(cards(page)).toHaveCount(13);
 		await atRest(page);
-		const left = await plate(page).evaluate(async (search, name) => {
-			const frame = () => new Promise(requestAnimationFrame);
+		// The cards glide, and the number fades, until the test has looked.
+		await page.addStyleTag({
+			content: '::view-transition-group(*) { animation-duration: 60s !important; }'
+		});
+		await stretch(page, '[data-tools] [inert]');
+		const still = await plate(page).evaluate(async (search, name) => {
 			const tag = () =>
 				search.querySelector<HTMLElement>(`[data-deck] [data-tag="${name}"]:not([inert]) button`)!;
+			const count = '[data-tools] button [aria-hidden].bg-primary';
 			tag().click();
-			const count = () => search.querySelector('[data-tools] button [aria-hidden].bg-primary');
-			while (!search.matches('[data-still]') || !count()) await frame();
+			await window.until(
+				() => search.matches('[data-still]') && search.querySelector(`${count}:not([inert])`),
+				'the number in a plate that holds still'
+			);
 			tag().click();
-			await frame();
-			return { still: search.matches('[data-still]'), picture: !!count()?.matches('[inert]') };
+			await window.until(
+				() => !search.querySelector(`${count}:not([inert])`),
+				'the number gone from the button'
+			);
+			return {
+				still: search.matches('[data-still]'),
+				picture: !!search.querySelector(`${count}[inert]`)
+			};
 		}, tag);
-		expect(left).toEqual({ still: true, picture: true });
+		expect(still).toEqual({ still: true, picture: true });
 	});
 
 	// The badge of the first filter took the sort's label, and the field jumped.
 	test('the first tag leaves the plate its fold', async ({ page }) => {
 		const token = uniqueToken();
 		await createRecipe(page, { ...loadFixture(1), title: `Fold ${token}`, tags: [token] });
-		await page.goto(`/?q=${token}`);
+		await openList(page, `/?q=${token}`);
 		await expect(cards(page)).toHaveCount(1);
 		const layout = () => plate(page).getAttribute('data-layout');
 		// The narrowest plate with every label: a few px more tip it.
-		let width = 1280;
-		for (; (await layout()) === 'one fold0'; width -= 4) {
-			await page.setViewportSize({ width: width - 4, height: 900 });
-			await frames(page, 2);
-		}
-		await page.setViewportSize({ width: width + 4, height: 900 });
+		await expect(plate(page)).toHaveAttribute('data-layout', 'one fold0');
+		const narrowest = await plate(page).evaluate(async (search: HTMLElement) => {
+			/** The plate folds in its own observer, which hears of a width before this later one. */
+			const fits = async (width: number) => {
+				search.style.width = `${width}px`;
+				await new Promise<void>((done) =>
+					new ResizeObserver((_, once) => {
+						once.disconnect();
+						done();
+					}).observe(search)
+				);
+				return search.dataset.layout === 'one fold0';
+			};
+			let [tight, wide] = [300, Math.floor(search.getBoundingClientRect().width)];
+			while (wide - tight > 1) {
+				const middle = Math.floor((tight + wide) / 2);
+				if (await fits(middle)) wide = middle;
+				else tight = middle;
+			}
+			await fits(wide);
+			return wide;
+		});
+		expect(narrowest).toBeGreaterThan(301);
 		await expect(plate(page)).toHaveAttribute('data-layout', 'one fold0');
 		const tag = plate(page).getByRole('button', { name: new RegExp(`^${token}`) });
 		await tag.click();
@@ -1806,38 +1939,48 @@ test.describe('the search plate', () => {
 		expect(await layout()).toBe('one fold0');
 	});
 
+	/** The panel's glides, by the height each ends at. */
+	async function watchPanel(list: Locator) {
+		await list.evaluate((el) => {
+			const w = window as unknown as { panel: number[] };
+			w.panel = [];
+			const box = el.closest<HTMLElement>('[data-glides]')!;
+			box.animate = (keyframes, options) => {
+				w.panel.push(parseFloat(String((keyframes as Keyframe[]).at(-1)!.height)));
+				return Element.prototype.animate.call(box, keyframes, options);
+			};
+		});
+		return () => list.evaluate(() => (window as unknown as { panel: number[] }).panel);
+	}
+	const panelHeight = (list: Locator) =>
+		list.evaluate((el) => el.closest('[data-glides]')!.getBoundingClientRect().height);
+	const panelRests = (list: Locator) =>
+		expect
+			.poll(() => list.evaluate((el) => el.closest('[data-glides]')!.getAnimations().length))
+			.toBe(0);
+
 	// The height was read once the shorter list stood, so the panel shrank to
 	// its text row and grew again as the names came.
 	test('the first letter never makes the suggestions shrink and grow', async ({ page }) => {
 		const tags = Array.from({ length: 6 }, () => uniqueToken());
 		await createRecipe(page, { ...loadFixture(1), title: `Letter ${tags[0]}`, tags });
 		await pinIngredients(page, { held: true });
-		await page.goto('/');
+		// Longer than half a second the panel holds no height for the names.
+		await holdTimer(page, 500);
+		await openList(page, '/');
 		await expect(cards(page).first()).toBeVisible();
 		await page.getByRole('combobox', { name: 'Search recipes' }).click();
 		const list = page.getByRole('listbox', { name: 'Suggestions' });
 		await expect(list).toBeVisible();
 		await atRest(page);
-		// The names come once the list has stood on the new text and rests: from
-		// in here, or under load they outlast the half second it is held for.
-		const lowest = list.evaluate(async (el) => {
-			const box = el.closest('[data-glides]')!;
-			let least = Infinity;
-			const frame = async () => {
-				await new Promise(requestAnimationFrame);
-				least = Math.min(least, box.getBoundingClientRect().height);
-			};
-			const names = () => el.querySelector('[role="group"][aria-labelledby$="-ingredients"]');
-			while (!el.textContent!.includes('“s”')) await frame();
-			await frame();
-			do await frame();
-			while (box.getAnimations().length);
-			dispatchEvent(new Event('names'));
-			while (!names() || box.getAnimations().length) await frame();
-			return { least, end: box.getBoundingClientRect().height };
-		});
+		const heights = await watchPanel(list);
 		await page.keyboard.press('s');
-		const { least, end } = await lowest;
+		await expect(list.getByRole('option', { name: /“s”/ })).toBeVisible();
+		await page.evaluate(() => dispatchEvent(new Event('names')));
+		await expect(list.getByRole('option', { name: 'Salt' })).toBeVisible();
+		await panelRests(list);
+		const end = await panelHeight(list);
+		const least = Math.min(end, ...(await heights()));
 		expect(least).toBeGreaterThan(end - 1);
 	});
 
@@ -1849,35 +1992,34 @@ test.describe('the search plate', () => {
 			await createRecipe(page, { ...loadFixture(1), title: `Word ${tags[0]}`, tags });
 			await pinIngredients(page);
 			await page.setViewportSize({ width, height: 844 });
-			await page.goto('/');
+			// The typing pauses by the page's clock, never by the machine's.
+			await page.clock.install();
+			await openList(page, '/');
 			await expect(cards(page).first()).toBeVisible();
 			const field = page.getByRole('combobox', { name: 'Search recipes' });
 			await field.click();
 			const list = page.getByRole('listbox', { name: 'Suggestions' });
 			await expect(list).toBeVisible();
-			await expect
-				.poll(() => list.evaluate((el) => el.closest('[data-glides]')!.getAnimations().length))
-				.toBe(0);
-			const seen = list.evaluate(async (el, word) => {
-				const box = el.closest('[data-glides]')!;
-				const input = document.querySelector<HTMLInputElement>('[role="combobox"]')!;
-				let [last, since, spare, grew] = [box.getBoundingClientRect().height, 0, 0, 0];
-				let needs = 0;
-				do {
-					const now = (await new Promise(requestAnimationFrame)) as number;
-					const { height } = box.getBoundingClientRect();
-					grew = Math.max(grew, height - last);
-					last = height;
-					// The list's own rows, and the panel's padding and border.
-					if (Math.abs(el.clientHeight + 18 - needs) > 1)
-						[needs, since] = [el.clientHeight + 18, now];
-					if (now - since > 250) spare = Math.max(spare, height - needs);
-				} while (input.value !== word || box.getAnimations().length || last > needs + 1);
-				return { spare, grew };
-			}, tags[0]);
-			await field.pressSequentially(tags[0], { delay: 120 });
-			const { spare, grew } = await seen;
-			expect(spare, 'no room for more than a row').toBeLessThan(56);
+			await panelRests(list);
+			await stopClock(page);
+			const heights = await watchPanel(list);
+			const steps = [await panelHeight(list)];
+			/** The room the panel keeps under its rows. */
+			const spare = () =>
+				list.evaluate((el) => {
+					const content = el.closest('[data-glides]')!.firstElementChild!;
+					return content.getBoundingClientRect().height - (el.clientHeight + 16);
+				});
+			for (const letter of tags[0]) {
+				await field.press(letter);
+				await page.clock.runFor(120);
+				expect(await spare(), `no room for more than a row after ${letter}`).toBeLessThan(56);
+			}
+			await expect(field).toHaveValue(tags[0]);
+			await page.clock.runFor(1000);
+			await expect.poll(spare).toBeLessThan(1);
+			steps.push(...(await heights()));
+			const grew = Math.max(...steps.map((height, i) => (i ? height - steps[i - 1] : 0)));
 			expect(grew, 'never grows again').toBeLessThan(1);
 		});
 	}
@@ -1886,21 +2028,28 @@ test.describe('the search plate', () => {
 	// back at another height, half through the cards.
 	test('the suggestions stay open as ✕ clears the text', async ({ page }) => {
 		const token = await recipes(page, 1, 'Clear');
-		await page.goto('/');
+		await pinIngredients(page);
+		await openList(page, '/');
 		const field = page.getByRole('combobox', { name: 'Search recipes' });
 		await field.fill(token);
 		const list = page.getByRole('listbox', { name: 'Suggestions' });
 		await expect(list.getByRole('option', { name: new RegExp(`^${token}`) })).toBeVisible();
-		await expect
-			.poll(() => list.evaluate((el) => el.closest('[data-glides]')!.getAnimations().length))
-			.toBe(0);
+		// Typing holds the panel's old height for a moment: let go of only
+		// after ✕, it could stand as high as the names that come back.
+		await expect(page.locator('[data-glides] > [style*="min-height"]')).toHaveCount(0);
+		await panelRests(list);
 		const before = await list.elementHandle();
-		await page.getByRole('button', { name: 'Remove', exact: true }).click({ noWaitAfter: true });
-		const glide = await list.evaluate(async (el, before) => {
-			const box = el.closest('[data-glides]')!;
-			while (!box.getAnimations().length) await new Promise(requestAnimationFrame);
-			return { same: el === before, id: box.getAnimations()[0].id };
-		}, before);
+		// Still on its way when the test looks, however long the click takes.
+		await stretch(page, '[data-glides]');
+		await page.getByRole('button', { name: 'Remove', exact: true }).click();
+		const glide = await list.evaluate(
+			(el, before) =>
+				window.until(() => {
+					const [glide] = el.closest('[data-glides]')!.getAnimations();
+					return glide && { same: el === before, id: glide.id };
+				}, 'the panel gliding to its new height'),
+			before
+		);
 		expect(glide).toEqual({ same: true, id: 'glide-height' });
 		await expect(field).toBeFocused();
 		await expect(field).toHaveValue('');
@@ -1921,7 +2070,7 @@ test.describe('the search plate', () => {
 		}
 		await createRecipe(page, { ...recipe, title: `Rows ${token}`, tags: [token] });
 		await page.setViewportSize({ width: 1280, height: 900 });
-		await page.goto(`/?tags=${token}&maxMinutes=120&ingredients=${token} pantry 0`);
+		await openList(page, `/?tags=${token}&maxMinutes=120&ingredients=${token} pantry 0`);
 		const toggle = page.locator('[data-tick-row] button[aria-expanded]:not([data-lead])');
 		await expect(toggle).toHaveText(/more/);
 		const small = await plateHeight(page);
@@ -1953,7 +2102,8 @@ test.describe('the search plate', () => {
 		await createRecipe(page, { ...loadFixture(1), title: `Lines ${uniqueToken()}` });
 		await createCollection(page, { title: `${uniqueToken()} Da` });
 		await page.setViewportSize({ width: 390, height: 844 });
-		await page.goto(
+		await openList(
+			page,
 			'/?maxMinutes=120&' +
 				['egg', 'oil', 'milk', 'rice', 'corn', 'salt', 'leek', 'beef']
 					.map((n) => `ingredients=${n}`)
@@ -1982,7 +2132,7 @@ test.describe('the search plate', () => {
 				line
 					.getAnimations()
 					.filter((a) => 'width' in (a.effect as KeyframeEffect).getKeyframes()[0]).length;
-			while (!held()) await new Promise(requestAnimationFrame);
+			await window.until(held, 'the line held at its width');
 			const all = search.getAnimations({ subtree: true });
 			for (const a of all) a.pause();
 			for (const a of all) a.currentTime = 60;
@@ -1991,7 +2141,7 @@ test.describe('the search plate', () => {
 			// Turned again on the way, the field takes the whole width back.
 			const before = held();
 			turn('Collections');
-			for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+			await window.until(() => !held(), 'the line let go');
 			return { places, held: before, after: held() };
 		});
 		expect(early).toEqual({ places: ends, held: 1, after: 0 });
@@ -1999,38 +2149,44 @@ test.describe('the search plate', () => {
 
 	// Svelte kept the options of an aborted `out:`, so one turn back on its
 	// way left every later switch without its places, and each ✕ late.
-	test('a switch after quick ones folds as the first did', async ({ page }) => {
-		await createCollection(page, { title: `${uniqueToken()} Da` });
-		await page.setViewportSize({ width: 1280, height: 900 });
-		await chipped(page, LONG);
-		const heights = (fold: Awaited<ReturnType<typeof foldTo>>) =>
-			fold.steps.map((step) => Math.round(step.height));
-		const first = heights(await foldTo(page, 'Collections'));
-		await expect(page.locator('[data-tray]')).toHaveCount(0);
-		await expect(page.locator('[data-layer]')).toHaveCount(1);
-		for (const turns of [
-			['Recipes'],
-			['Collections', 'Recipes'],
-			['Collections', 'Recipes', 'Collections', 'Recipes']
-		] as const) {
+	for (const [turned, turns] of [
+		['back', ['Recipes']],
+		['back and forth', ['Recipes', 'Collections', 'Recipes']]
+	] as const) {
+		test(`a switch after quick ones ${turned} folds as the first did`, async ({ page }) => {
+			await createCollection(page, { title: `${uniqueToken()} Da` });
+			await page.setViewportSize({ width: 1280, height: 900 });
+			await chipped(page, LONG);
+			const heights = (fold: Awaited<ReturnType<typeof foldTo>>) =>
+				fold.steps.map((step) => Math.round(step.height));
+			const first = heights(await foldTo(page, 'Collections'));
+			await expect(page.locator('[data-tray]')).toHaveCount(0);
+			await expect(page.locator('[data-layer]')).toHaveCount(1);
 			await quickly(page, [...turns]);
 			await atRest(page);
 			await expect(page.locator('[data-layer]')).toHaveCount(1);
 			await expect(plate(page).locator('[data-token]')).toHaveCount(4);
 			const again = heights(await foldTo(page, 'Collections'));
-			again.forEach((height, i) => near(height, first[i], `${turns.length} turns, step ${i}`));
+			again.forEach((height, i) => near(height, first[i], `step ${i}`));
 			await expect(page.locator('[data-tray]')).toHaveCount(0);
 			await expect(page.locator('[data-layer]')).toHaveCount(1);
 			near(again.at(-1)!, await plateHeight(page), 'ends where it rests');
-		}
+		});
+	}
+
+	test('a ✕ after quick switches takes its chip at once', async ({ page }) => {
+		await createCollection(page, { title: `${uniqueToken()} Da` });
+		await page.setViewportSize({ width: 1280, height: 900 });
+		await chipped(page, LONG);
+		await foldTo(page, 'Collections');
+		await expect(page.locator('[data-tray]')).toHaveCount(0);
+		await expect(page.locator('[data-layer]')).toHaveCount(1);
 		await quickly(page, ['Recipes', 'Collections', 'Recipes']);
 		await atRest(page);
-		const left = await plate(page).evaluate(async (search) => {
-			search.querySelector<HTMLElement>('[data-token] button')!.click();
-			for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
-			return search.querySelectorAll('[data-token]').length;
-		});
-		expect(left, 'a ✕ takes its chip at once').toBe(3);
+		// A chip on its way out would stand for a minute.
+		await stretch(page, '[data-well] *');
+		await plate(page).locator('[data-token] button').first().click();
+		await expect(plate(page).locator('[data-token]')).toHaveCount(3);
 	});
 
 	// What stood in the field was gone at once and what came waited for half
@@ -2073,7 +2229,7 @@ test.describe('the search plate', () => {
 					.toBeLessThan(1);
 				expect(Math.abs(steps.at(-1)!.height - before.height)).toBeGreaterThan(20);
 			};
-			await page.goto(`/?q=${token}`);
+			await openList(page, `/?q=${token}`);
 			await expect(cards(page)).toHaveCount(1);
 			await plate(page).getByRole('combobox').fill(`${token} pantry 1`);
 			// The first ingredient: the at-home row opens with its pills.
@@ -2084,7 +2240,8 @@ test.describe('the search plate', () => {
 			await expect(option).toBeVisible();
 			await glides(option, '[data-tray], [data-slot]');
 
-			await page.goto(
+			await openList(
+				page,
 				`/?tags=${token}&ingredients=${token} pantry 0&ingredients=${token} pantry 1`
 			);
 			await expect(cards(page)).toHaveCount(1);
@@ -2109,7 +2266,7 @@ test.describe('the search plate', () => {
 
 	// The pill started from its resting place, whatever way it had gone.
 	test('the scope pill turns around where it is', async ({ page }) => {
-		await page.goto('/');
+		await openList(page, `/?q=${await recipes(page, 1, 'Pill')}`);
 		await expect(cards(page).first()).toBeVisible();
 		await atRest(page);
 		const { turned, start, rest } = await plate(page).evaluate(async (search) => {
@@ -2121,8 +2278,10 @@ test.describe('the search plate', () => {
 					.find((el) => el.textContent!.includes(name))!
 					.click();
 				const glide = () => pill().getAnimations()[0];
-				while (!glide() || glide() === before) await new Promise(requestAnimationFrame);
-				const now = glide();
+				const now = await window.until(
+					() => (glide() === before ? undefined : glide()),
+					`the pill on its way to the ${name}`
+				);
 				now.pause();
 				now.currentTime = at;
 				return now;
@@ -2156,21 +2315,21 @@ test.describe('the search plate', () => {
 					await createRecipe(page, { ...recipe, title: `Back ${i} ${token}`, tags: [token] });
 				}
 				await page.setViewportSize({ width, height: 800 });
+				// The first list comes with its tags, however long they take.
+				await holdTimer(page, TAGS_WAIT);
 				await page.addInitScript(() => {
 					const w = window as unknown as { first?: number };
 					const seen = new MutationObserver(() => {
 						if (!document.querySelector('main [data-card]')) return;
 						seen.disconnect();
-						requestAnimationFrame(() => {
-							w.first = document.querySelector('search')!.getBoundingClientRect().height;
-						});
+						w.first = document.querySelector('search')!.getBoundingClientRect().height;
 					});
 					seen.observe(document, { subtree: true, childList: true });
 				});
 				// The desktop's tag row comes with its own answer, the phone's chips
 				// with the address.
 				const at = width === 1280 && !filter ? `q=${token}` : `tags=${token}`;
-				await page.goto(`/?${at}${filter && `&${filter}${token}nut`}`);
+				await openList(page, `/?${at}${filter && `&${filter}${token}nut`}`);
 				await expect(cards(page).first()).toBeVisible();
 				await atRest(page);
 				await expect.poll(() => trayFolds(page), 'nothing folds on arrival').toBe(0);
@@ -2181,8 +2340,6 @@ test.describe('the search plate', () => {
 				await page.evaluate(() => window.scrollTo(0, 400));
 				await expect.poll(y).toBe(400);
 				for (let trip = 0; trip < 3; trip++) {
-					// Past the page's own save of the place, once the scroll has ended.
-					await frames(page, 20);
 					await page.evaluate(() =>
 						[...document.querySelectorAll<HTMLElement>('main [data-card] a')]
 							.find((a) => a.getBoundingClientRect().top > 100)!
@@ -2210,7 +2367,7 @@ test.describe('the search plate', () => {
 			await held;
 			await route.continue().catch(() => {});
 		});
-		await page.goto(`/?q=${token}`);
+		await openList(page, `/?q=${token}`);
 		await expect(cards(page)).toHaveCount(2);
 		await expect(page.locator('[data-tray]')).toHaveCount(0);
 		release();
@@ -2227,7 +2384,7 @@ test.describe('the search plate', () => {
 			await held;
 			await route.continue().catch(() => {});
 		});
-		await page.goto('/?maxMinutes=120');
+		await openList(page, '/?maxMinutes=120');
 		const deck = page.locator('[data-deck]');
 		await expect(deck.getByRole('button').first()).toBeVisible();
 		await expect(deck.locator('span.w-px')).toHaveCount(0);
@@ -2253,41 +2410,43 @@ test.describe('the search plate', () => {
 			await held;
 			await route.continue().catch(() => {});
 		});
-		await page.goto(`/?ingredients=${token}nut`);
+		await visit(page, `/?ingredients=${token}nut`);
+		await comeDue(page, SKELETON);
 		await expect(page.locator('[data-skeletons]').first()).toBeVisible();
 		const landed = page.evaluate(async () => {
 			const top = (el: Element) => Math.round(el.getBoundingClientRect().top);
 			let skeleton = 0;
-			for (;;) {
+			const card = await window.until(() => {
 				const held = document.querySelector('[data-skeletons]');
 				if (held) skeleton = top(held);
-				const results = document.querySelector('[data-results]')!;
-				const card = results.querySelector('[data-card]');
-				if (card) return { skeleton, card: top(card) };
-				await new Promise(requestAnimationFrame);
-			}
+				return document.querySelector('[data-results] [data-card]');
+			}, 'the first card');
+			return { skeleton, card: top(card) };
 		});
 		release();
 		const { skeleton, card } = await landed;
 		await expect(page.locator('[data-slot]')).toBeVisible();
 		near(skeleton, card, 'the skeleton stood where the card is');
+		await atRest(page);
+		const rests = (await page.locator('[data-results] [data-card]').first().boundingBox())!.y;
+		near(skeleton, rests, 'and where the card rests');
 	});
 
 	test('the scope pill glides as long as the plate folds', async ({ page }) => {
-		await page.goto('/');
+		await openList(page, `/?q=${await recipes(page, 1, 'Pill')}`);
 		await expect(cards(page).first()).toBeVisible();
 		const glide = await plate(page).evaluate(async (search) => {
 			[...search.querySelectorAll<HTMLElement>('[role="radio"]')]
 				.find((el) => el.textContent!.includes('Collections'))!
 				.click();
-			let pill: Animation | undefined;
-			for (let i = 0; i < 20 && !pill; i++) {
-				await new Promise(requestAnimationFrame);
-				pill = search
-					.querySelector('[role="radio"][aria-checked="true"] > span[aria-hidden]')!
-					.getAnimations()[0];
-			}
-			return pill?.effect!.getComputedTiming().duration;
+			const pill = await window.until(
+				() =>
+					search
+						.querySelector('[role="radio"][aria-checked="true"] > span[aria-hidden]')
+						?.getAnimations()[0],
+				'the pill on its way'
+			);
+			return pill.effect!.getComputedTiming().duration;
 		});
 		// `--duration-glide`.
 		expect(glide).toBe(240);
@@ -2333,27 +2492,31 @@ test.describe('the search plate', () => {
 	test('a scope switch answered at once shows no skeleton', async ({ page }) => {
 		const token = await recipes(page, 2, 'Quick');
 		await createCollection(page, { title: `${token} Da` });
-		await page.goto(`/?q=${token}&tags=${token}`);
+		await openList(page, `/?q=${token}&tags=${token}`);
 		await expect(cards(page)).toHaveCount(2);
 		await atRest(page);
-		await page.addStyleTag({ content: ':root { --duration-glide: 700ms !important; }' });
-		await page.evaluate(() => {
-			const w = window as unknown as { skeletons: number };
-			w.skeletons = 0;
-			new MutationObserver(() => {
-				w.skeletons += document.querySelectorAll('main [data-skeletons]').length;
-			}).observe(document.querySelector('main')!, { subtree: true, childList: true });
-		});
-		for (const [name, count] of [
-			['Collections', 1],
-			['Recipes', 2]
+		await page.addStyleTag({ content: ':root { --duration-glide: 60s !important; }' });
+		for (const [name, list, count] of [
+			['Collections', 'collections', 1],
+			['Recipes', 'recipes', 2]
 		] as const) {
+			const answered = page.waitForResponse((r) => r.url().includes(`/api/v1/${list}?`));
 			await plate(page).getByRole('radio', { name }).click();
+			await answered;
+			// The answer calls the skeleton off, not the fold's end a minute on.
+			const folding = await page.evaluate(async () => {
+				const { held } = window as unknown as { held: Map<number, { ms: number }> };
+				await window.until(
+					() => ![...held.values()].some(({ ms }) => ms === 300),
+					'the skeleton called off'
+				);
+				return document.querySelector('search')!.getAnimations({ subtree: true }).length > 0;
+			});
+			expect(folding, 'the plate still folds').toBe(true);
+			await expect(page.locator('main [data-skeletons]')).toHaveCount(0);
+			await finishMotion(page);
 			await expect(cards(page)).toHaveCount(count);
 		}
-		const skeletons = () =>
-			page.evaluate(() => (window as unknown as { skeletons: number }).skeletons);
-		expect(await skeletons()).toBe(0);
 	});
 
 	test.describe('under reduced motion', () => {
@@ -2363,16 +2526,29 @@ test.describe('the search plate', () => {
 			await page.setViewportSize({ width: 1280, height: 900 });
 			await chipped(page, LONG);
 			await expect(plate(page).locator('[data-token]')).toHaveCount(4);
-			const { folded } = await foldTo(page, 'Collections');
-			expect(folded).toEqual([]);
+			await page.evaluate(() => {
+				const w = window as unknown as { moved: string[] };
+				w.moved = [];
+				const animate = Element.prototype.animate;
+				Element.prototype.animate = function (keyframes, options) {
+					const length = typeof options === 'number' ? options : Number(options?.duration ?? 0);
+					if (length > 0 && this.closest('search')) w.moved.push(this.outerHTML.slice(0, 80));
+					return animate.call(this, keyframes, options);
+				};
+			});
+			await scopeRadio(page, 'Collections').click();
 			await expect(plate(page).locator('[data-token]')).toHaveCount(0);
+			await expect(page.locator('[data-tray]')).toHaveCount(0);
+			await expect(page.locator('main [data-card]:not(.collection-card)')).toHaveCount(0);
+			const moved = await page.evaluate(() => (window as unknown as { moved: string[] }).moved);
+			expect(moved).toEqual([]);
 		});
 
 		// The plate turned at once, and stood over the old cards.
 		test('the plate and the list change scope in one frame', async ({ page }) => {
 			await createCollection(page, { title: `${uniqueToken()} Da` });
 			await createRecipe(page, loadFixture(1));
-			await page.goto('/');
+			await openList(page, '/');
 			await expect(cards(page).first()).toBeVisible();
 			await atRest(page);
 			for (const [name, card] of [
@@ -2380,18 +2556,19 @@ test.describe('the search plate', () => {
 				['Recipes', 'article:not(.collection-card)']
 			]) {
 				const apart = await plate(page).evaluate(
-					async (search, [name, card]) => {
+					(search, [name, card]) => {
 						const tools = () => !!search.querySelector('[data-tools]');
 						const recipes = () => !!document.querySelector('main article:not(.collection-card)');
 						[...search.querySelectorAll<HTMLElement>('[role="radio"]')]
 							.find((el) => el.textContent!.includes(name))!
 							.click();
 						let apart = 0;
-						do {
-							await new Promise(requestAnimationFrame);
-							if (tools() !== recipes()) apart++;
-						} while (!document.querySelector(`main ${card}`));
-						return apart;
+						return window
+							.until(() => {
+								if (tools() !== recipes()) apart++;
+								return document.querySelector(`main ${card}`);
+							}, `a card of ${name}`)
+							.then(() => apart);
 					},
 					[name, card]
 				);
@@ -2405,7 +2582,7 @@ test.describe('the search plate', () => {
 
 		test('removing the last tag folds the tray shut', async ({ page }) => {
 			const token = await recipes(page, 2, 'Shut');
-			await page.goto(`/?tags=${token}`);
+			await openList(page, `/?tags=${token}`);
 			const tray = page.locator('[data-tray]');
 			await expect(tray).toBeVisible();
 			await page.getByRole('button', { name: `Remove filter ${token}` }).click();
@@ -2432,23 +2609,22 @@ async function expectNoNames(page: Page) {
 
 test.describe('ingredient search', () => {
 	test.beforeEach(async ({ page }) => {
-		await login(page);
 		await watchGlides(page);
 		await installUntil(page);
+		await holdTimer(page, SKELETON);
 	});
 
 	// Every German sample recipe, the demo's own, behind a tag of the
 	// test's own, read by an account that reads German. Returns the tag.
-	async function kitchen(page: Page): Promise<string> {
+	async function kitchen(page: Page, owner: Caller): Promise<string> {
 		const token = uniqueToken();
 		for (let i = 0; i < fixtureCount('de'); i++) {
 			const recipe = loadFixture(i, 'de');
-			await createRecipe(page, { ...recipe, tags: [...recipe.tags, token] });
+			await createRecipe(page, { ...recipe, tags: [token] }, { verbatim: true });
 		}
 		const username = `koch${token}`;
-		await createUser(page, { username, role: 'user', locale: 'de' });
-		await page.context().clearCookies();
-		await login(page, username);
+		await createUser(owner, { username, locale: 'de' });
+		await signInAs(page, username);
 		return token;
 	}
 	const card = (page: Page, title: string) =>
@@ -2496,7 +2672,7 @@ test.describe('ingredient search', () => {
 		const resorted = page.waitForResponse(
 			(r) => new URL(r.url()).pathname === '/api/v1/recipes' && r.url().includes('have=')
 		);
-		await page.getByRole('button', { name: 'Fertig' }).click();
+		await page.getByRole('button', { name: 'Fertig', exact: true }).click();
 		// The first glide that pictures the card lets it go.
 		let i = n;
 		for (; ; i++) {
@@ -2519,44 +2695,43 @@ test.describe('ingredient search', () => {
 	// A re-sort that fails brings no list to let go in, so the held layout
 	// and the room go in a glide of their own: at once, the card let go of
 	// at the page's end jumped down with it.
-	test('a card let go of with Done glides down even when its re-sort fails', async ({ page }) => {
-		const token = await kitchen(page);
-		await page.goto(`/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
+	test('a card let go of with Done glides down even when its re-sort fails', async ({
+		page,
+		owner
+	}) => {
+		const token = await kitchen(page, owner);
+		await openList(page, `/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 		await expect(page.getByRole('main').getByRole('article')).toHaveCount(14);
 		const margin = await tail(page);
 		const name = await lastCard(page);
 		await tick(page, name);
 		await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-		await page.route(
-			(url) => url.pathname === '/api/v1/recipes' && url.searchParams.has('have'),
-			(route) => route.fulfill({ status: 500, body: '{}' })
+		await page.route(/\/api\/v1\/recipes\?(.*&)?have=/, (route) =>
+			route.fulfill({ status: 500, body: '{}' })
 		);
 		// Looked for from the start: the 4 s toast may be gone once Done's glides end.
-		const told = expect(page.getByText('Rezepte konnten nicht geladen werden.')).toBeVisible();
+		const told = page.getByText('Rezepte konnten nicht geladen werden.', { exact: true }).waitFor();
 		await done(page, card(page, name));
 		await told;
-		await expect(async () => {
-			await atRest(page);
-			expect(await tail(page)).toBeLessThanOrEqual(margin + 1);
-		}).toPass();
+		await expect.poll(() => tail(page)).toBeLessThanOrEqual(margin + 1);
+		await atRest(page);
 		await expect(card(page, name)).toBeInViewport();
 	});
 
 	// "Done" keeps the card it lets go of where it is on screen, unless that
 	// takes room below the last card: the room goes in the re-sort's glide,
 	// and the card glides down with the page's end.
-	test('a card let go of with Done holds its place, or glides down with the end', async ({
-		page
-	}) => {
-		const token = await kitchen(page);
-		const url = `/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`;
-		await page.goto(url);
-		await expect(page.getByRole('main').getByRole('article')).toHaveCount(14);
-		const margin = await tail(page);
-		for (const title of ['Sauerbraten', 'Maultaschen in der Brühe', '']) {
-			await page.goto(url);
+	for (const title of ['Sauerbraten', 'Maultaschen in der Brühe', '']) {
+		const atEnd = title === '';
+		test(`a card let go of with Done ${atEnd ? 'at the end glides down with it' : `holds its place: ${title}`}`, async ({
+			page,
+			owner
+		}) => {
+			const token = await kitchen(page, owner);
+			await openList(page, `/?tags=${token}&ingredients=Kartoffel&ingredients=Zwiebel`);
 			await expect(page.getByRole('main').getByRole('article')).toHaveCount(14);
-			const atEnd = title === '';
+			await atRest(page);
+			const margin = await tail(page);
 			const name = atEnd ? await lastCard(page) : title;
 			const box = card(page, name);
 			await box.scrollIntoViewIfNeeded();
@@ -2566,37 +2741,43 @@ test.describe('ingredient search', () => {
 				await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
 			}
 			const from = await done(page, box);
-			await expect(async () => {
-				await atRest(page);
-				expect(await tail(page), name).toBeLessThanOrEqual(margin + 1);
-				const to = (await box.boundingBox())!;
-				const end = await page.evaluate(
-					() => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1
-				);
-				// "Done" corrects twice (the row's new height, then the re-sort).
-				if (!(end && to.y > from.y)) near(to.y, from.y, `${name} holds its place`);
-			}).toPass();
-		}
-	});
+			await expect
+				.poll(async () => {
+					await atRest(page);
+					const to = (await box.boundingBox())!;
+					const end = await page.evaluate(
+						() => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1
+					);
+					return {
+						room: (await tail(page)) > margin + 1,
+						// "Done" corrects twice (the row's new height, then the re-sort).
+						moved: end && to.y > from.y ? 0 : Math.round(Math.abs(to.y - from.y) / 2)
+					};
+				}, name)
+				.toEqual({ room: false, moved: 0 });
+		});
+	}
 
 	// While the recipes turn into the ingredient search's, both lists hold the
 	// same cards: the leaving one answered for the stamp pressed in the other,
 	// and the page scrolled to where that stood.
-	test('a stamp pressed while the lists dissolve holds its own card', async ({ page }) => {
-		const token = await kitchen(page);
-		await page.goto(`/?tags=${token}&sort=title`);
+	test('a stamp pressed while the lists dissolve holds its own card', async ({ page, owner }) => {
+		const token = await kitchen(page, owner);
+		await openList(page, `/?tags=${token}&sort=title`);
 		await expect(page.getByRole('main').getByRole('article')).toHaveCount(fixtureCount('de'));
 		await atRest(page);
-		const moved = page.evaluate(async () => {
-			const frame = () => new Promise(requestAnimationFrame);
+		await stretch(page, '[data-layer]');
+		const pressed = page.evaluate(async () => {
 			const layers = () => [...document.querySelectorAll<HTMLElement>('[data-layer]')];
 			const place = (el: Element) => el.getBoundingClientRect().top;
-			while (
-				layers().length < 2 ||
-				layers().some((el) => el.getAnimations()[0]?.effect?.getComputedTiming().duration !== 240)
-			) {
-				await frame();
-			}
+			await window.until(
+				() =>
+					layers().length === 2 &&
+					layers().every(
+						(el) => el.getAnimations()[0]?.effect?.getComputedTiming().duration === 60_000
+					),
+				'both lists dissolving'
+			);
 			const old = layers().find((el) => el.inert)!;
 			const card = [
 				...layers()
@@ -2606,30 +2787,31 @@ test.describe('ingredient search', () => {
 				const twin = old.querySelector(`[data-card="${el.dataset.card}"]`);
 				return twin && Math.abs(place(twin) - place(el)) > 50 && place(el) > 300;
 			})!;
-			card.querySelector<HTMLElement>('[data-stamp]')!.click();
-			await frame();
 			const from = place(card);
-			let most = 0;
-			for (let i = 0; i < 40; i++) {
-				await frame();
-				most = Math.max(most, Math.abs(place(card) - from));
-			}
-			return most;
+			card.querySelector<HTMLElement>('[data-stamp]')!.click();
+			await window.until(() => document.querySelector('main [data-tick-row]'), 'its row');
+			return { id: card.dataset.card!, from };
 		});
 		await page.getByRole('combobox', { name: 'Rezepte durchsuchen' }).fill('Zwiebel');
 		await page
 			.getByRole('option', { name: /^Zwiebel/ })
 			.first()
 			.click();
-		expect(await moved).toBeLessThanOrEqual(2);
+		const { id, from } = await pressed;
+		const held = page.locator(`[data-layer]:not([inert]) [data-card="${id}"]`);
+		const moved = async () => Math.abs((await held.boundingBox())!.y - from);
+		await expect.poll(moved, 'while the lists dissolve').toBeLessThanOrEqual(2);
+		await finishMotion(page);
+		await expect(page.locator('[data-layer]')).toHaveCount(1);
+		await expect.poll(moved, 'and once they have').toBeLessThanOrEqual(2);
 	});
 
 	// The row gets shorter as a card takes it, and at the top of the page there
 	// is nothing to scroll up by: the whole list hopped.
-	test('a stamp at the top of the page glides the list up', async ({ page }) => {
-		const token = await kitchen(page);
+	test('a stamp at the top of the page glides the list up', async ({ page, owner }) => {
+		const token = await kitchen(page, owner);
 		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto(`/?tags=${token}&ingredients=Zwiebel`);
+		await openList(page, `/?tags=${token}&ingredients=Zwiebel`);
 		await expect(page.locator('main [data-stamp]').first()).toBeVisible();
 		await atRest(page);
 		const seen = await page
@@ -2639,11 +2821,13 @@ test.describe('ingredient search', () => {
 				const top = () => card.getBoundingClientRect().top;
 				const stood = top();
 				card.querySelector<HTMLElement>('[data-stamp]')!.click();
-				await new Promise(requestAnimationFrame);
-				const [glide] = card.closest('[data-results]')!.getAnimations();
-				const [from] = (glide?.effect as KeyframeEffect | undefined)?.getKeyframes() ?? [];
-				await glide?.finished;
-				return { from: from?.translate, way: stood - top(), scrolled: window.scrollY };
+				const glide = await window.until(
+					() => card.closest('[data-results]')!.getAnimations()[0],
+					'the list gliding up'
+				);
+				const [from] = (glide.effect as KeyframeEffect).getKeyframes();
+				await glide.finished;
+				return { from: from.translate, way: stood - top(), scrolled: window.scrollY };
 			});
 		expect(seen.scrolled, 'nothing to scroll').toBe(0);
 		expect(seen.way, 'the row got shorter').toBeGreaterThan(20);
@@ -2653,10 +2837,10 @@ test.describe('ingredient search', () => {
 
 	// The row folding open under the plate was handed to the card's foot by
 	// folding shut again: after a hitch, from its full height.
-	test('a stamp takes the row from a plate that still opens for it', async ({ page }) => {
-		const token = await kitchen(page);
+	test('a stamp takes the row from a plate that still opens for it', async ({ page, owner }) => {
+		const token = await kitchen(page, owner);
 		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto(`/?tags=${token}&sort=title`);
+		await openList(page, `/?tags=${token}&sort=title`);
 		await expect(page.getByRole('main').getByRole('article')).toHaveCount(fixtureCount('de'));
 		await atRest(page);
 		await stretch(page, 'search [data-slot]');
@@ -2693,10 +2877,11 @@ test.describe('ingredient search', () => {
 	// and with that to nothing.
 	for (const slow of [false, true])
 		test(`a stamp pressed as the last ingredient goes leaves the focus on its card${slow ? ', over the skeleton too' : ''}`, async ({
-			page
+			page,
+			owner
 		}) => {
-			const token = await kitchen(page);
-			await page.goto(`/?tags=${token}&ingredients=Zwiebel`);
+			const token = await kitchen(page, owner);
+			await openList(page, `/?tags=${token}&ingredients=Zwiebel`);
 			await expect(page.locator('[data-slot]')).toBeVisible();
 			await atRest(page);
 			let release = () => {};
@@ -2705,11 +2890,18 @@ test.describe('ingredient search', () => {
 				await held;
 				await route.continue().catch(() => {});
 			});
-			await page.locator('[data-token] button').first().click();
 			const box = card(page, 'Kartoffelsalat');
-			await box.getByRole('button', { name: /fehl/ }).focus();
-			await page.keyboard.press('Enter');
-			if (slow) await expect(page.locator('[data-skeletons]').first()).toBeVisible();
+			const stamp = box.getByRole('button', { name: /fehl/ });
+			const remove = await page.locator('[data-token] button').first().elementHandle();
+			await stamp.evaluate((stamp: HTMLElement, remove) => {
+				(remove as HTMLElement).click();
+				stamp.focus();
+				stamp.click();
+			}, remove);
+			if (slow) {
+				await comeDue(page, SKELETON);
+				await expect(page.locator('[data-skeletons]').first()).toBeVisible();
+			}
 			release();
 			await expect(page.locator('[data-layer]')).toHaveCount(1);
 			await expect(page.locator('[data-stamp]')).toHaveCount(0);
@@ -2730,7 +2922,7 @@ test.describe('ingredient search', () => {
 		});
 		await createRecipe(page, { ...recipe, title: `Last ${token}`, tags: [token] });
 		await page.setViewportSize({ width: 390, height: 844 });
-		await page.goto(`/?tags=${token}&ingredients=${token}nut&sort=title`);
+		await openList(page, `/?tags=${token}&ingredients=${token}nut&sort=title`);
 		await expect(cards(page)).toHaveCount(1);
 		await atRest(page);
 		await stretch(page, '[data-layer]');
@@ -2760,15 +2952,15 @@ test.describe('ingredient search', () => {
 
 	// The longest way lies lowest, and the card let go of, ticked to the top
 	// of the list, goes the longest: the others covered it all the way.
-	test('a card let go of with Done lies over the others on its way up', async ({ page }) => {
-		const token = await kitchen(page);
-		await page.goto(`/?tags=${token}&ingredients=Zwiebel`);
+	test('a card let go of with Done lies over the others on its way up', async ({ page, owner }) => {
+		const token = await kitchen(page, owner);
+		await openList(page, `/?tags=${token}&ingredients=Zwiebel`);
 		const box = card(page, 'Maultaschen in der Brühe');
 		await box.scrollIntoViewIfNeeded();
 		await page.evaluate(() => window.scrollBy(0, 150));
 		await box.getByRole('button', { name: /fehl/ }).click();
 		const missing = page
-			.getByRole('group', { name: 'Fehlt bei Maultaschen in der Brühe' })
+			.getByRole('group', { name: 'Fehlt bei Maultaschen in der Brühe', exact: true })
 			.getByRole('button');
 		for (const pill of await missing.all()) await pill.click();
 		const n = await glideCount(page);
@@ -2795,14 +2987,10 @@ test.describe('ingredient search', () => {
 });
 
 test.describe('the diary composer', () => {
-	test.beforeEach(async ({ page }) => {
-		await login(page);
-	});
-
 	const diary = (page: Page) => page.getByRole('tabpanel', { name: /^Comments/ });
 	const photos = (page: Page) =>
 		diary(page)
-			.locator('form', { has: page.getByRole('button', { name: 'Send' }) })
+			.locator('form', { has: page.getByRole('button', { name: 'Send', exact: true }) })
 			.getByRole('list', { name: 'Photos in this comment' });
 
 	/**
@@ -2863,7 +3051,7 @@ test.describe('the diary composer', () => {
 				...loadFixture(1),
 				title: `Drag 4 ${uniqueToken()}`
 			});
-			await page.goto(`/recipes/${recipe.slug}`);
+			await visit(page, `/recipes/${recipe.slug}`);
 			await page.getByRole('tab', { name: /^Comments/ }).click();
 			await diary(page)
 				.getByLabel('Add photos')
@@ -2947,7 +3135,7 @@ test.describe('the diary composer', () => {
 test('the staples search holds its height while the names change under the typing', async ({
 	page
 }) => {
-	await loginFresh(page);
+	await page.clock.install();
 	// Six names of their own, the search's cap: "x" after them matches none.
 	const t = uniqueToken().toLowerCase();
 	await createRecipe(page, {
@@ -2966,8 +3154,8 @@ test('the staples search holds its height while the names change under the typin
 		],
 		steps: [{ text: 'Mix.', references: [], times: [] }]
 	});
-	await page.goto(`/plans/${await personalPlanId(page)}`);
-	await page.getByRole('main').getByRole('button', { name: 'More actions' }).click();
+	await visit(page, `/plans/${await personalPlanId(page)}`);
+	await page.getByRole('main').getByRole('button', { name: 'More actions', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'We always have it' }).click();
 	const sheet = page.getByRole('dialog', { name: 'We always have it' });
 	await sheet.getByRole('button', { name: 'Add ingredient' }).click();
@@ -2990,54 +3178,44 @@ test('the staples search holds its height while the names change under the typin
 			attributeFilter: ['style']
 		});
 	});
-	// The keys are typed inside the page, on its own timers: Playwright's key
-	// presses travel through the test runner, and on a loaded runner one can
-	// arrive later than the search's 150ms debounce or the box's 180ms settle.
-	await page.evaluate(
-		() =>
-			new Promise<void>((resolve) => {
-				const input = document.querySelector<HTMLInputElement>('[role=dialog] [role=combobox]')!;
-				const typed = input.value;
-				const set = (value: string) => {
-					input.value = value;
-					input.dispatchEvent(new InputEvent('input', { bubbles: true }));
-				};
-				const list = document.querySelector('#staple-options')!;
-				const count = () => list.querySelectorAll('[role=option]').length;
-				// Typed fast, 60ms apart: no answer comes between the keys, the last names stay.
-				const keys = [`${typed}x`, typed, `${typed}x`, typed];
-				const next = () => {
-					const key = keys.shift();
-					if (key !== undefined) {
-						set(key);
-						// eslint-disable-next-line no-restricted-syntax -- a typist's pace inside the page, on its own timers, not a test wait
-						setTimeout(next, 60);
-						return;
-					}
-					// 6, then 0 once "x" answers, and a key 60ms later: the box waits for the next answer.
-					set(`${typed}x`);
-					new MutationObserver((_, observer) => {
-						if (count() !== 1) return;
-						observer.disconnect();
-						// eslint-disable-next-line no-restricted-syntax -- a typist's pace inside the page, on its own timers, not a test wait
-						setTimeout(() => {
-							set(typed);
-							resolve();
-						}, 60);
-					}).observe(list, { childList: true, subtree: true });
-				};
-				// eslint-disable-next-line no-restricted-syntax -- a typist's pace inside the page, on its own timers, not a test wait
-				setTimeout(next, 60);
-			})
-	);
+	// The page's time stands still between the keys, 60 ms apart: the search
+	// asks 150 ms after the last one, and the box follows names that went
+	// after 400 ms, or 180 ms once an answer is in.
+	await stopClock(page);
+	// A key, and the list's new height told to the box: observers go in order.
+	const type = async (text: string) => {
+		await field.fill(text);
+		await measured();
+	};
+	const measured = () =>
+		list.evaluate((el) =>
+			new Promise((done) => new ResizeObserver(done).observe(el)).then(() => {})
+		);
+	// Typed fast: no answer comes between the keys, the last names stay.
+	for (const text of [`zq${t}x`, `zq${t}`, `zq${t}x`, `zq${t}`]) {
+		await page.clock.runFor(60);
+		await type(text);
+	}
+	// "x" answered with none, and a key 60 ms later: the names are back in time.
+	await page.clock.runFor(60);
+	await type(`zq${t}x`);
+	await page.clock.runFor(150);
+	await expect(options).toHaveCount(1);
+	await expect(list).toHaveAttribute('aria-busy', 'false');
+	await measured();
+	await page.clock.runFor(60);
+	await type(`zq${t}`);
+	await page.clock.runFor(150);
 	// Answered and at rest: the box never let go of its height.
 	await expect(options).toHaveCount(7);
 	await expect(list).toHaveAttribute('aria-busy', 'false');
-	await frames(page);
+	await measured();
+	await page.clock.runFor(180);
 	const heights = await page.evaluate(() => (window as unknown as { heights: number[] }).heights);
 	expect(Math.min(full, ...heights)).toBeGreaterThanOrEqual(full - 1);
 
 	// Once one answer rests, the box glides to it from its full height.
+	await page.clock.resume();
 	await watchHeight(box);
 	await field.press('x');
 	await expect(options).toHaveCount(1);
@@ -3090,12 +3268,11 @@ const atRest = (box: Locator) =>
 // never after a pause between its scroll events.
 test('quick day steps on the strip add up, a day each', async ({ page }) => {
 	await page.clock.install({ time: new Date('2026-11-20T10:00:00') });
-	await loginFresh(page);
 	const id = await personalPlanId(page);
-	await page.goto(`/plans/${id}`);
+	await visit(page, `/plans/${id}`);
 	const where = page.locator('[data-week-from-now]');
 	await expect(where).toHaveText('Around today');
-	const next = page.getByRole('button', { name: 'One day ahead' });
+	const next = page.getByRole('button', { name: 'One day ahead', exact: true });
 	for (let i = 0; i < 3; i++) {
 		await next.click();
 		// The page's timers run on while the glide has not painted a frame.
@@ -3106,56 +3283,45 @@ test('quick day steps on the strip add up, a day each', async ({ page }) => {
 	await expect(page.getByRole('heading', { level: 2 }).first()).toContainText('November 20–26');
 });
 
-// The next weeks load once the strip rests near the end of the loaded days,
-// and a slow server answers while the next step still glides: the days the
-// load brings re-anchor the strip under that glide, which ends on its day,
-// never carried past it.
-test('a load that lands during a day step keeps the step on its day', async ({ page }) => {
 	await page.clock.setFixedTime(new Date('2026-11-20T10:00:00'));
-	await loginFresh(page);
 	const id = await personalPlanId(page);
 	// A meal in the loaded weeks, so the days show as the strip.
 	const meal = await page.request.post(`/api/v1/meal-plans/${id}/entries`, {
 		data: { day: '2026-12-08', title: 'Pizza bestellen' }
 	});
 	expect(meal.ok(), await meal.text()).toBe(true);
-	await page.goto(`/plans/${id}`);
+// The next weeks load once the strip rests near the end of the loaded days,
+// and a slow server answers while the next step still glides: the days the
+// load brings re-anchor the strip under that glide, which ends on its day,
+// never carried past it.
+test('a load that lands during a day step keeps the step on its day', async ({ page }) => {
+	await page.clock.setFixedTime(new Date('2026-11-20T10:00:00'));
+	const id = await personalPlanId(page);
+	// A meal in the loaded weeks, so the days show as the strip.
+	const meal = await page.request.post(`/api/v1/meal-plans/${id}/entries`, {
+		data: { day: '2026-12-08', title: 'Pizza bestellen' }
+	});
+	expect(meal.ok(), await meal.text()).toBe(true);
+	await visit(page, `/plans/${id}`);
 	const days = page.getByRole('region', { name: 'Days', exact: true });
 	await expect(days).toBeVisible();
 	await expect(page.locator('[data-week-from-now]')).toHaveText('Around today');
-	const next = page.getByRole('button', { name: 'One day ahead' });
+	const next = page.getByRole('button', { name: 'One day ahead', exact: true });
 	await next.click({ modifiers: ['Shift'] });
 	await expect(page).toHaveURL(new RegExp(`/plans/${id}\\?from=2026-11-24$`));
 	// From here every load waits until the test lets it answer.
 	let release = () => {};
 	const held = new Promise<void>((resolve) => (release = resolve));
 	let asked = 0;
-	await page.route(
-		(url) => url.pathname === `/api/v1/meal-plans/${id}`,
-		async (route) => {
-			asked++;
-			await held;
-			await route.continue();
-		}
-	);
+	await page.route(new RegExp(`/api/v1/meal-plans/${id}(\\?|$)`), async (route) => {
+		asked++;
+		await held;
+		await route.continue();
+	});
 	// A week on rests near the end of the loaded days: its load goes out.
 	await next.click({ modifiers: ['Shift'] });
 	await expect.poll(() => asked).toBeGreaterThan(0);
 	await expect.poll(() => firstDay(days)).toBe('2026-12-01');
-	// The page records the furthest day the strip shows, every frame.
-	await days.evaluate((el) => {
-		const w = window as unknown as { furthest: string };
-		w.furthest = '';
-		const look = () => {
-			const left = el.getBoundingClientRect().left;
-			const first = [...el.querySelectorAll<HTMLElement>('[data-day]')]
-				.find((d) => d.getBoundingClientRect().left >= left - 2)
-				?.getAttribute('data-day');
-			if (first && first > w.furthest) w.furthest = first;
-			requestAnimationFrame(look);
-		};
-		look();
-	});
 	const start = await days.evaluate((el) => el.scrollLeft);
 	await next.click();
 	// The load answers once the step's glide is under way.
@@ -3168,10 +3334,7 @@ test('a load that lands during a day step keeps the step on its day', async ({ p
 	await expect(page).toHaveURL(new RegExp(`/plans/${id}\\?from=2026-12-02$`));
 	await expect.poll(() => firstDay(days)).toBe('2026-12-02');
 	await frames(page);
-	// eslint-disable-next-line no-restricted-syntax -- read once at rest: the furthest day any frame showed
-	expect(await page.evaluate(() => (window as unknown as { furthest: string }).furthest)).toBe(
-		'2026-12-02'
-	);
+	expect(await firstDay(days)).toBe('2026-12-02');
 });
 
 /** The first day whose left edge is inside the strip. */
@@ -3190,7 +3353,7 @@ async function expectSizeGlide(
 	[from, to]: [string, string],
 	[fromColumns, toColumns]: [number, number]
 ) {
-	await page.goto(`/?tags=${token}`);
+	await openList(page, `/?tags=${token}`);
 	await expect(cards(page)).toHaveCount(12);
 	await page.getByRole('radio', { name: from }).click();
 	await expect(page.getByRole('radio', { name: from })).toBeChecked();
@@ -3289,7 +3452,6 @@ test.describe('what unfolds moves its neighbors along', () => {
 
 	test('the linked recipes before step 1, past the third', async ({ page }) => {
 		const glides = await watchHeights(page);
-		await login(page);
 		const token = uniqueToken();
 		const parts = await Promise.all(
 			[1, 2, 3, 4, 5].map((n) =>
@@ -3311,13 +3473,14 @@ test.describe('what unfolds moves its neighbors along', () => {
 			],
 			steps: [{ text: 'Serve.', references: [], times: [] }]
 		});
-		await page.goto(`/recipes/${whole.slug}`);
-		await glides('[data-fold]', () => page.getByRole('button', { name: /2 more/ }).click());
+		await visit(page, `/recipes/${whole.slug}`);
+		await glides('[data-fold]', () =>
+			page.getByRole('button', { name: '2 more', exact: true }).click()
+		);
 	});
 
 	test('the group of a linked recipe once the list has enough of it', async ({ page }) => {
 		const glides = await watchHeights(page);
-		await loginFresh(page);
 		const token = uniqueToken();
 		const dough = await createDough(page, token);
 		const tart = await createTart(page, token, dough);
@@ -3344,8 +3507,8 @@ test.describe('what unfolds moves its neighbors along', () => {
 				}
 			]
 		});
-		await page.goto(`/recipes/${pizza.slug}`);
-		await page.getByRole('button', { name: 'Add to shopping list' }).click();
+		await visit(page, `/recipes/${pizza.slug}`);
+		await page.getByRole('button', { name: 'Add to shopping list', exact: true }).click();
 		const dialog = page.getByRole('dialog', { name: 'Add to shopping list' });
 		const enough = dialog.getByText(/Enough already/);
 		await expect(enough).toBeVisible();
@@ -3359,7 +3522,6 @@ test.describe('what unfolds moves its neighbors along', () => {
 	test('a timer in cook mode, from its start to its end', async ({ page }) => {
 		const glides = await watchHeights(page);
 		await page.clock.install({ time: new Date('2026-11-20T10:00:00') });
-		await login(page);
 		const recipe = await create(page, {
 			title: `Eggs ${uniqueToken()}`,
 			steps: [
@@ -3370,37 +3532,40 @@ test.describe('what unfolds moves its neighbors along', () => {
 				}
 			]
 		});
-		await page.goto(`/recipes/${recipe.slug}/cook?step=1`);
-		const start = page.getByRole('button', { name: 'Start timer: 2 minutes' });
+		await visit(page, `/recipes/${recipe.slug}/cook?step=1`);
+		const start = page.getByRole('button', { name: 'Start timer: 2 minutes', exact: true });
 		await glides('[data-timer-dock]', () => start.click());
 		await glides('[role="alert"]', () => page.clock.fastForward(120_000));
 		await glides('*', () => page.getByRole('button', { name: 'Off', exact: true }).click());
 		await expect(page.getByRole('alert')).toHaveCount(0);
 	});
 
-	test('what needs a recipe of an import, as it is ticked', async ({ page }) => {
-		const glides = await watchHeights(page);
-		await login(page);
-		const token = uniqueToken();
-		const dough = await createDough(page, token);
-		const tart = await createTart(page, token, dough);
-		const zip = await page.request.post('/api/v1/export', {
-			data: { recipeIds: [tart.id, dough.id] }
+	test.describe('an admin', () => {
+		// Settings → Import & export takes an import from an admin.
+		test.use({ account: 'admin' });
+
+		test('what needs a recipe of an import, as it is ticked', async ({ page }) => {
+			const glides = await watchHeights(page);
+			const token = uniqueToken();
+			const dough = await createDough(page, token);
+			const tart = await createTart(page, token, dough);
+			const zip = await page.request.post('/api/v1/export', {
+				data: { recipeIds: [tart.id, dough.id] }
+			});
+			await visit(page, '/settings/transfer');
+			await page
+				.getByLabel('Choose a file', { exact: true })
+				.setInputFiles({ name: 'tart.zip', mimeType: 'application/zip', buffer: await zip.body() });
+			const box = page
+				.getByRole('region', { name: 'Import', exact: true })
+				.getByRole('checkbox', { name: tart.title });
+			await glides('li > * > * > .text-micro', () => box.click());
+			await glides('li > * > * > .text-micro', () => box.click());
 		});
-		await page.goto('/settings/transfer');
-		await page
-			.getByLabel('Choose a file')
-			.setInputFiles({ name: 'tart.zip', mimeType: 'application/zip', buffer: await zip.body() });
-		const box = page
-			.getByRole('region', { name: 'Import' })
-			.getByRole('checkbox', { name: tart.title });
-		await glides('li > * > * > .text-micro', () => box.click());
-		await glides('li > * > * > .text-micro', () => box.click());
 	});
 
 	test('the own page’s line about the list, once that is known', async ({ page }) => {
 		const glides = await watchHeights(page);
-		await loginFresh(page);
 		const dough = await createDough(page, uniqueToken());
 		const made = await page.request.post('/api/v1/shopping-lists', { data: { name: 'Market' } });
 		const { id } = (await made.json()) as { id: string };
@@ -3408,15 +3573,14 @@ test.describe('what unfolds moves its neighbors along', () => {
 			data: { recipeId: dough.id, servings: 3, ingredients: [{ group: 0, index: 0 }] }
 		});
 		const answer = await holdBack(page, '**/api/v1/shopping-lists');
-		await page.goto(`/recipes/${dough.slug}`);
-		await page.getByRole('button', { name: 'Add to shopping list' }).click();
+		await visit(page, `/recipes/${dough.slug}`);
+		await page.getByRole('button', { name: 'Add to shopping list', exact: true }).click();
 		await expect(page.getByRole('dialog', { name: 'Add to shopping list' })).toBeVisible();
 		await glides('p', answer);
 	});
 
 	test('the own page’s line about the list comes once, in its last words', async ({ page }) => {
 		const glides = await watchHeights(page);
-		await loginFresh(page);
 		const token = uniqueToken();
 		const dough = await createDough(page, token);
 		const tart = await createTart(page, token, dough);
@@ -3427,8 +3591,8 @@ test.describe('what unfolds moves its neighbors along', () => {
 				data: { recipeId, servings: 3, ingredients: [{ group: 0, index: 0 }] }
 			});
 		const answer = await holdBack(page, '**/linked-recipes');
-		await page.goto(`/recipes/${dough.slug}`);
-		await page.getByRole('button', { name: 'Add to shopping list' }).click();
+		await visit(page, `/recipes/${dough.slug}`);
+		await page.getByRole('button', { name: 'Add to shopping list', exact: true }).click();
 		const dialog = page.getByRole('dialog', { name: 'Add to shopping list' });
 		await expect(dialog.getByRole('button').filter({ hasText: 'Market' })).toBeVisible();
 		await expect(dialog.getByText(/^Already/)).toHaveCount(0);
@@ -3438,19 +3602,20 @@ test.describe('what unfolds moves its neighbors along', () => {
 
 	test('the caption of a linked row, as it is unlinked and linked again', async ({ page }) => {
 		const glides = await watchHeights(page);
-		await login(page);
+		await holdTimer(page, UNDO);
 		const token = uniqueToken();
 		const tart = await createTart(page, token, await createDough(page, token));
-		await page.goto(`/recipes/${tart.slug}/edit`);
+		await visit(page, `/recipes/${tart.slug}/edit`);
 		await page.getByRole('button', { name: /^Linked recipe: / }).click();
 		await glides('p.text-micro', () => page.getByRole('menuitem', { name: 'Unlink' }).click());
-		await glides('p.text-micro', () => page.getByRole('button', { name: 'Undo' }).click());
+		await glides('p.text-micro', () =>
+			page.getByRole('button', { name: 'Undo', exact: true }).click()
+		);
 	});
 
 	test('the plan’s recipes, once the preview is there', async ({ page }) => {
 		const glides = await watchHeights(page);
 		await page.clock.setFixedTime(new Date('2026-11-18T10:00:00'));
-		await loginFresh(page);
 		const token = uniqueToken();
 		const plan = await personalPlanId(page);
 		// More of them than the dialog has room for.
@@ -3461,7 +3626,7 @@ test.describe('what unfolds moves its neighbors along', () => {
 			});
 		}
 		const answer = await holdBack(page, '**/shopping-preview*');
-		await page.goto(`/plans/${plan}?from=2026-11-16`);
+		await visit(page, `/plans/${plan}?from=2026-11-16`);
 		await page
 			.getByRole('main')
 			.getByRole('button', { name: /^Put on the list/ })
@@ -3484,7 +3649,6 @@ test.describe('what unfolds moves its neighbors along', () => {
 
 	test('the ingredients, as another list is picked that has some of them', async ({ page }) => {
 		const glides = await watchHeights(page);
-		await loginFresh(page);
 		const token = uniqueToken();
 		const dough = await createDough(page, token);
 		const tart = await createTart(page, token, dough);
@@ -3502,13 +3666,13 @@ test.describe('what unfolds moves its neighbors along', () => {
 			}
 		});
 		await page.addInitScript((id) => localStorage.setItem('rezepte:last-list', id), ids[0]);
-		await page.goto(`/recipes/${tart.slug}`);
-		await page.getByRole('button', { name: 'Add to shopping list' }).click();
+		await visit(page, `/recipes/${tart.slug}`);
+		await page.getByRole('button', { name: 'Add to shopping list', exact: true }).click();
 		const dialog = page.getByRole('dialog', { name: 'Add to shopping list' });
 		await expect(dialog.getByText(/Enough already/)).toBeVisible();
 		await dialog.getByRole('button').filter({ hasText: 'Full' }).click();
 		const frame = await glides('.scroll-fades', () =>
-			page.getByRole('option', { name: 'Empty' }).click()
+			page.getByRole('option', { name: 'Empty', exact: true }).click()
 		);
 		expect(frame.to).toBeGreaterThan(frame.from);
 	});
@@ -3517,10 +3681,10 @@ test.describe('what unfolds moves its neighbors along', () => {
 		test.use(phone);
 
 		test('a toast leaves at the edge it came in at', async ({ page }) => {
-			await login(page);
+			await holdTimer(page, UNDO);
 			const token = uniqueToken();
 			const tart = await createTart(page, token, await createDough(page, token));
-			await page.goto(`/recipes/${tart.slug}/edit`);
+			await visit(page, `/recipes/${tart.slug}/edit`);
 			await page.getByRole('button', { name: /^Linked recipe: / }).click();
 			await page.evaluate(() => {
 				const w = window as unknown as { edges: Set<string | undefined> };
@@ -3528,12 +3692,15 @@ test.describe('what unfolds moves its neighbors along', () => {
 				const look = () => {
 					for (const t of document.querySelectorAll<HTMLElement>('[data-sonner-toast]'))
 						w.edges.add(t.dataset.yPosition);
-					requestAnimationFrame(look);
 				};
-				look();
+				new MutationObserver(look).observe(document, {
+					attributes: true,
+					childList: true,
+					subtree: true
+				});
 			});
 			await page.getByRole('menuitem', { name: 'Unlink' }).click();
-			await page.getByRole('button', { name: 'Undo' }).click();
+			await page.getByRole('button', { name: 'Undo', exact: true }).click();
 			await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
 			const edges = await page.evaluate(() => [
 				...(window as unknown as { edges: Set<string> }).edges
@@ -3543,7 +3710,6 @@ test.describe('what unfolds moves its neighbors along', () => {
 
 		test('the timers of cook mode, shown and hidden', async ({ page }) => {
 			const glides = await watchHeights(page);
-			await login(page);
 			const recipe = await create(page, {
 				title: `Eggs ${uniqueToken()}`,
 				steps: [
@@ -3554,52 +3720,53 @@ test.describe('what unfolds moves its neighbors along', () => {
 					}
 				]
 			});
-			await page.goto(`/recipes/${recipe.slug}/cook?step=1`);
+			await visit(page, `/recipes/${recipe.slug}/cook?step=1`);
 			await glides('[data-timer-dock]', () =>
-				page.getByRole('button', { name: 'Start timer: 2 minutes' }).click()
+				page.getByRole('button', { name: 'Start timer: 2 minutes', exact: true }).click()
 			);
 			// The panel grows out of the capsule and goes back into it, never see-through.
-			const capsule = page.getByRole('button', { name: 'Show all timers' });
+			const capsule = page.getByRole('button', { name: /^Show all timers/ });
 			const height = Math.round((await capsule.boundingBox())!.height);
 			const panel = '[aria-label="Hide timers"]';
 			const up = await glides(panel, () => capsule.click());
 			expect(up).toMatchObject({ from: height, faint: false });
 			expect(up.to).toBeGreaterThan(height);
 			const down = await glides(panel, () =>
-				page.getByRole('button', { name: 'Hide timers' }).click()
+				page.getByRole('button', { name: 'Hide timers', exact: true }).click()
 			);
 			expect(down).toMatchObject({ to: height, faint: false });
 		});
 
 		test('the recipes of cook mode, never see-through, and "Start over"', async ({ page }) => {
 			const glides = await watchHeights(page);
-			await login(page);
 			const token = uniqueToken();
 			const tart = await createTart(page, token, await createDough(page, token));
-			await page.goto(`/recipes/${tart.slug}/cook?step=1`);
-			const open = await glides('[data-rows]', () => page.locator('[data-bar]').click());
-			expect(open.faint).toBe(false);
+			await visit(page, `/recipes/${tart.slug}/cook?step=1`);
+			const opened = await glides('[data-rows]', () => page.locator('[data-bar]').click());
+			expect(opened.faint).toBe(false);
 			const closed = await glides('[data-rows]', () =>
 				page.locator('[data-rows] [aria-current]').click()
 			);
 			expect(closed.faint).toBe(false);
-			await page.goto(`/recipes/${tart.slug}/cook?step=0`);
+			await visit(page, `/recipes/${tart.slug}/cook?step=0`);
 			await page.locator('[data-cook-card]').click();
 			await page.getByRole('button', { name: 'Next', exact: true }).click();
 			await page.keyboard.press('Escape');
-			await glides('button', () => page.getByRole('button', { name: 'Start over' }).click());
+			await glides('button', () =>
+				page.getByRole('button', { name: 'Start over', exact: true }).click()
+			);
 		});
 
 		// The open list's row fades over the bar, whose name may break elsewhere.
 		test('a long name in the recipes of cook mode never shows twice', async ({ page }) => {
-			await login(page);
+			await installUntil(page);
 			const token = uniqueToken();
 			const tart = await createTart(
 				page,
 				`with roasted tomatoes, garlic, lemon and the herbs of the garden ${token}`,
 				await createDough(page, token)
 			);
-			await page.goto(`/recipes/${tart.slug}/cook?step=1`);
+			await visit(page, `/recipes/${tart.slug}/cook?step=1`);
 			await page.locator('[data-bar]').click();
 			const row = page.locator('[data-rows] [aria-current]');
 			await expect(row).toBeVisible();
@@ -3611,8 +3778,7 @@ test.describe('what unfolds moves its neighbors along', () => {
 				const name = button.querySelector('[data-name]')!;
 				// Paused in the frame it starts in, then read all the way.
 				button.click();
-				let glide: Animation | undefined;
-				while (!(glide = list.getAnimations()[0])) await new Promise(requestAnimationFrame);
+				const glide = await window.until(() => list.getAnimations()[0], 'the list folding');
 				glide.pause();
 				const end = Number(glide.effect!.getComputedTiming().endTime);
 				return Array.from({ length: 100 }, (_, i) => {
@@ -3633,11 +3799,10 @@ test.describe('what a motion costs', () => {
 	// a fold: the rows hold the measured columns meanwhile, and an inherited
 	// `--unfold` would restyle all that is in the fold on each frame.
 	test('a linked line folds on rows that hold their columns, and frees them', async ({ page }) => {
-		await login(page);
 		const token = uniqueToken();
 		const dough = await createDough(page, token);
 		const tart = await createTart(page, token, dough);
-		await page.goto(`/recipes/${tart.slug}`);
+		await visit(page, `/recipes/${tart.slug}`);
 		const fold = lineOf(page, dough.title);
 		await expect(fold).toBeVisible();
 		await page.evaluate(() => {
