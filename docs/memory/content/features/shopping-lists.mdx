@@ -71,7 +71,7 @@ A signed-in person keeps any number of shopping lists, alone or shared, fills th
 
 **A merged row adds up per unit on the client.** `sumByUnit` adds weights and volumes through `frontend/src/lib/recipe/measures.ts` (metric only), rounds pieces up, and adds other units only when spelled alike. An item without an amount never joins one with an amount. The server keeps every item as it came.
 
-**Counts are rows everywhere.** The server's `openCount` and `doneCount` count name keys (`TestCountsAreRowsOfMergedNames`), and the header counts the same from `rows.ts`. The server counts in two places: `ListShoppingLists` counts `DISTINCT name_key` in SQL for the overview, and `get` counts in Go for one list. A change to what a row is touches both.
+**Counts are rows everywhere.** The server's `openCount` and `doneCount` count name keys (`TestCountsAreRowsOfMergedNames`), and the header counts the same from `rows.ts`. The server counts in three places: `ListShoppingLists` in SQL for the overview, the plan's two `ListMealPlan…EntryLists` queries once per list, and `get` in Go for one list. A change to what a row is touches all.
 
 **"Copy as text" writes the shape the import reads.** `listText` writes the open rows in aisle order, amounts first, notes after a comma.
 

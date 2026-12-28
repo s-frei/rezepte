@@ -19,7 +19,7 @@ A person plans recipes and free texts on days or on the tray, in a personal plan
 
 **Access is the creator or an accepted member, as on a list.** Every query in `queries/mealplan.sql` repeats the predicate; anyone else, a pending invitee included, gets `ErrNotFound` (HTTP 404) on reads and changes alike (`TestForeignPlanIsNotFound`). Admins have no extra reach.
 
-**Everyone has one personal plan, made on first use.** `InsertPersonalMealPlan` adds the `personal = 1` row with `ON CONFLICT DO NOTHING` against `meal_plans_personal_idx`, so two first reads make one. Its `name` is NULL (the client says `plan_personal`). Rename and delete match `personal = 0`; sharing, renaming or deleting it answers `ErrPersonal`, a 422.
+**Everyone has one personal plan, made on first use.** `InsertPersonalMealPlan` adds the `personal = 1` row with `ON CONFLICT DO NOTHING` against `meal_plans_personal_idx`, so two first reads make one. `plans` sends it only when the plans it read lack the caller's, so a later read writes nothing (`TestPlansWriteOnlyOnFirstRead`). Its `name` is NULL (the client says `plan_personal`). Rename and delete match `personal = 0`; sharing, renaming or deleting it answers `ErrPersonal`, a 422.
 
 ### Entries
 

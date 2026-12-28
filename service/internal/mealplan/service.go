@@ -91,12 +91,19 @@ func (s *Service) Plans(ctx context.Context, userID string) ([]PlanSummary, []Pl
 // plans is Plans plus the pending invitees by plan id, of the plans the
 // caller created only.
 func (s *Service) plans(ctx context.Context, userID string) ([]PlanSummary, map[string][]Person, []PlanInvitation, error) {
-	if err := s.q.InsertPersonalMealPlan(ctx, sqlc.InsertPersonalMealPlanParams{ID: newID(), UserID: userID, Now: s.stamp()}); err != nil {
-		return nil, nil, nil, fmt.Errorf("insert personal meal plan: %w", err)
-	}
 	rows, err := s.q.ListMealPlans(ctx, userID)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("list meal plans: %w", err)
+	}
+	// Only the first read of a person writes: every later one finds the
+	// personal plan and takes no write lock.
+	if !slices.ContainsFunc(rows, func(r sqlc.ListMealPlansRow) bool { return r.Personal == 1 && r.CreatedBy == userID }) {
+		if err := s.q.InsertPersonalMealPlan(ctx, sqlc.InsertPersonalMealPlanParams{ID: newID(), UserID: userID, Now: s.stamp()}); err != nil {
+			return nil, nil, nil, fmt.Errorf("insert personal meal plan: %w", err)
+		}
+		if rows, err = s.q.ListMealPlans(ctx, userID); err != nil {
+			return nil, nil, nil, fmt.Errorf("list meal plans: %w", err)
+		}
 	}
 	ids := make([]string, len(rows))
 	for i, r := range rows {

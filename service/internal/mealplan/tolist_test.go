@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -622,5 +623,54 @@ func TestReaddReplacesOnlyThePickedBlock(t *testing.T) {
 	}
 	if links := entryOf(t, p, b).Lists; len(links) != 1 || !links[0].Cleared || p.Unlisted != 0 {
 		t.Fatalf("other entry links = %+v, unlisted = %d", links, p.Unlisted)
+	}
+}
+
+// A list is counted once for all the entries on it, and one with nothing
+// left to buy stays on them with a count of 0.
+func TestEntriesOnOneListShareItsOpenCount(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	id := e.plan(t).ID
+	dal := e.dal(t)
+	first, second := e.planned(t, e.a.ID, id, dal, 2), e.planned(t, e.a.ID, id, dal, 4)
+	p, listID := e.toList(t, e.a.ID, id, "", first, second)
+	want := func(p mealplan.Plan, open int) {
+		t.Helper()
+		for _, en := range p.Entries {
+			if len(en.Lists) != 1 || en.Lists[0].ID != listID || en.Lists[0].OpenCount != open {
+				t.Fatalf("entry %s lists = %+v, want the one list with %d open", en.ID, en.Lists, open)
+			}
+		}
+		weeks, _, err := e.svc.PlansWeek(ctx, e.a.ID, mon, sun)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(weeks, func(w mealplan.WeekPlan) bool { return w.ID == id })
+		if got := weeks[i].Lists; len(p.Entries) != 2 || len(got) != 1 || got[0].OpenCount != open {
+			t.Fatalf("%d entries, week lists = %+v, want two and one list with %d open", len(p.Entries), got, open)
+		}
+	}
+	want(p, 2) // Linsen and Zwiebel, each once for both entries
+
+	var linsen, all []string
+	for _, it := range e.list(t, e.a.ID, listID).Items {
+		all = append(all, it.ID)
+		if it.Name == "Linsen" {
+			linsen = append(linsen, it.ID)
+		}
+	}
+	for _, c := range []struct {
+		tick []string
+		open int
+	}{{linsen, 1}, {all, 0}} {
+		if _, err := e.lists.SetChecked(ctx, e.a.ID, listID, c.tick, true); err != nil {
+			t.Fatal(err)
+		}
+		p, err := e.svc.Get(ctx, e.a.ID, id, mon, sun)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want(p, c.open)
 	}
 }

@@ -672,19 +672,26 @@ func (q *Queries) ListMealPlanEntryIDs(ctx context.Context, planID string) ([]st
 }
 
 const listMealPlanEntryLists = `-- name: ListMealPlanEntryLists :many
-SELECT se.plan_entry_id, l.id AS list_id, l.name AS list_name,
-       (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i
-        WHERE i.list_id = l.id AND i.checked_at IS NULL
-          AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = i.entry_id)) AS open_count,
-       se.id AS shopping_entry_id,
-       EXISTS (SELECT 1 FROM shopping_list_items si WHERE si.entry_id = se.id
-               UNION ALL SELECT 1 FROM shopping_list_entry_needs n WHERE n.entry_id = se.id AND n.linked_entry_id IS NOT NULL) AS has_items
-FROM shopping_list_entries se
-JOIN meal_plan_entries e ON e.id = se.plan_entry_id
-JOIN shopping_lists l ON l.id = se.list_id
-WHERE e.plan_id = ?1 AND e.removed_at IS NULL
-  AND (l.created_by = ?2 OR EXISTS (SELECT 1 FROM shopping_list_members m WHERE m.list_id = l.id AND m.user_id = ?2 AND m.accepted_at IS NOT NULL))
-ORDER BY se.created_at, se.id
+WITH links AS (
+    SELECT se.id, se.plan_entry_id, se.list_id, se.created_at FROM shopping_list_entries se
+    JOIN meal_plan_entries e ON e.id = se.plan_entry_id
+    WHERE e.plan_id = ?1 AND e.removed_at IS NULL
+), lists AS (
+    SELECT l.id, l.name, COUNT(DISTINCT i.name_key) AS open_count
+    FROM shopping_lists l
+    LEFT JOIN shopping_list_items i ON i.list_id = l.id AND i.checked_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = i.entry_id)
+    WHERE l.id IN (SELECT list_id FROM links)
+      AND (l.created_by = ?2 OR EXISTS (SELECT 1 FROM shopping_list_members m WHERE m.list_id = l.id AND m.user_id = ?2 AND m.accepted_at IS NOT NULL))
+    GROUP BY l.id
+)
+SELECT k.plan_entry_id, l.id AS list_id, l.name AS list_name, l.open_count,
+       k.id AS shopping_entry_id,
+       EXISTS (SELECT 1 FROM shopping_list_items si WHERE si.entry_id = k.id
+               UNION ALL SELECT 1 FROM shopping_list_entry_needs n WHERE n.entry_id = k.id AND n.linked_entry_id IS NOT NULL) AS has_items
+FROM links k
+JOIN lists l ON l.id = k.list_id
+ORDER BY k.created_at, k.id
 `
 
 type ListMealPlanEntryListsParams struct {
@@ -703,7 +710,8 @@ type ListMealPlanEntryListsRow struct {
 
 // The accessible lists each entry of a plan is on, with each list's open
 // rows (as ListShoppingLists counts them); lists the person cannot access
-// never show.
+// never show. Each list is counted once, however many entries are on it:
+// counted per entry, a list that took a year of weeks costs hundreds of counts.
 func (q *Queries) ListMealPlanEntryLists(ctx context.Context, arg ListMealPlanEntryListsParams) ([]ListMealPlanEntryListsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listMealPlanEntryLists, arg.PlanID, arg.UserID)
 	if err != nil {
@@ -1019,22 +1027,29 @@ func (q *Queries) ListMealPlanWeekEntries(ctx context.Context, arg ListMealPlanW
 }
 
 const listMealPlanWeekEntryLists = `-- name: ListMealPlanWeekEntryLists :many
-SELECT se.plan_entry_id, l.id AS list_id, l.name AS list_name,
-       (SELECT COUNT(DISTINCT i.name_key) FROM shopping_list_items i
-        WHERE i.list_id = l.id AND i.checked_at IS NULL
-          AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = i.entry_id)) AS open_count,
-       se.id AS shopping_entry_id,
-       EXISTS (SELECT 1 FROM shopping_list_items si WHERE si.entry_id = se.id
-               UNION ALL SELECT 1 FROM shopping_list_entry_needs n WHERE n.entry_id = se.id AND n.linked_entry_id IS NOT NULL) AS has_items
-FROM shopping_list_entries se
-JOIN meal_plan_entries e ON e.id = se.plan_entry_id
-JOIN meal_plans p ON p.id = e.plan_id
-JOIN shopping_lists l ON l.id = se.list_id
-WHERE e.removed_at IS NULL
-  AND (e.day IS NULL OR (e.day >= ?1 AND e.day <= ?2))
-  AND (p.created_by = ?3 OR EXISTS (SELECT 1 FROM meal_plan_members m WHERE m.plan_id = p.id AND m.user_id = ?3 AND m.accepted_at IS NOT NULL))
-  AND (l.created_by = ?3 OR EXISTS (SELECT 1 FROM shopping_list_members m WHERE m.list_id = l.id AND m.user_id = ?3 AND m.accepted_at IS NOT NULL))
-ORDER BY se.created_at, se.id
+WITH links AS (
+    SELECT se.id, se.plan_entry_id, se.list_id, se.created_at FROM shopping_list_entries se
+    JOIN meal_plan_entries e ON e.id = se.plan_entry_id
+    JOIN meal_plans p ON p.id = e.plan_id
+    WHERE e.removed_at IS NULL
+      AND (e.day IS NULL OR (e.day >= ?1 AND e.day <= ?2))
+      AND (p.created_by = ?3 OR EXISTS (SELECT 1 FROM meal_plan_members m WHERE m.plan_id = p.id AND m.user_id = ?3 AND m.accepted_at IS NOT NULL))
+), lists AS (
+    SELECT l.id, l.name, COUNT(DISTINCT i.name_key) AS open_count
+    FROM shopping_lists l
+    LEFT JOIN shopping_list_items i ON i.list_id = l.id AND i.checked_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM hidden_shopping_entries h WHERE h.id = i.entry_id)
+    WHERE l.id IN (SELECT list_id FROM links)
+      AND (l.created_by = ?3 OR EXISTS (SELECT 1 FROM shopping_list_members m WHERE m.list_id = l.id AND m.user_id = ?3 AND m.accepted_at IS NOT NULL))
+    GROUP BY l.id
+)
+SELECT k.plan_entry_id, l.id AS list_id, l.name AS list_name, l.open_count,
+       k.id AS shopping_entry_id,
+       EXISTS (SELECT 1 FROM shopping_list_items si WHERE si.entry_id = k.id
+               UNION ALL SELECT 1 FROM shopping_list_entry_needs n WHERE n.entry_id = k.id AND n.linked_entry_id IS NOT NULL) AS has_items
+FROM links k
+JOIN lists l ON l.id = k.list_id
+ORDER BY k.created_at, k.id
 `
 
 type ListMealPlanWeekEntryListsParams struct {
