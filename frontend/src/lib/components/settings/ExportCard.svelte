@@ -36,10 +36,12 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { collectionsCount } from '#lib/collections/counts.js';
 	import { failureHint } from '#lib/recipe/access.js';
+	import { firstRows } from '#lib/ui/first-rows.svelte.js';
 	import { dismissErrors, shortTitle } from '#lib/ui/toast.js';
 	import { joinNames } from '#lib/user/holders.js';
 	import { rules } from '#lib/validation/fields.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { load as remembered, save as remember } from '#lib/storage.js';
 
 	/** Every recipe here; bindable so the import card can spot titles already here. */
 	let {
@@ -58,7 +60,9 @@
 	let loadFailed = $state(false);
 	let query = $state('');
 	let sort = $state('title');
-	let ticked = $state<Record<string, boolean>>({});
+	// Raw, replaced per tick: one write for "Tick all", where a key per recipe
+	// told every reader 2,000 times.
+	let ticked = $state.raw<ReadonlySet<string>>(new Set());
 	// One export at a time; `kind` names the button that shows its progress.
 	let progress = $state<null | { kind: 'zip' | 'pdf'; loaded: number; total: number | null }>(null);
 	let pdfOpen = $state(false);
@@ -77,14 +81,22 @@
 		{ value: 'updated', label: m.settings_transfer_sort_updated() }
 	];
 
+	/** The card, and how high it stood when this device last loaded it: it
+	 * keeps that height while it loads, so the list does not push the Import
+	 * card down as it arrives.
+	 * ponytail: one number per device; its first visit, a turned phone or a
+	 * resized window jump once, as every visit did. Fetching the list in the
+	 * page's `load` leaves no loading state to size. */
+	let card = $state<HTMLElement>();
+	const HEIGHT_KEY = 'transfer-export-height';
+	/** Until the collections are in too: their section comes under the list. */
+	const settling = $derived(loading || (stored === null && !storedFailed));
+
 	async function load() {
 		loading = true;
 		loadFailed = false;
 		try {
 			const all = await allPages((page) => listRecipes({ page, limit: 100 }));
-			// Every row gets its key before it renders: binding a checkbox to an
-			// undefined entry would trip the prop's fallback.
-			ticked = Object.fromEntries(all.map((r) => [r.id, ticked[r.id] ?? false]));
 			recipes = all;
 			onready?.();
 		} catch (error) {
@@ -92,10 +104,17 @@
 		} finally {
 			loading = false;
 		}
+		await keepHeight();
+	}
+	/** Notes the card's height once the list and its collections stand. */
+	async function keepHeight() {
+		await tick();
+		if (!card || settling) return;
+		remember(HEIGHT_KEY, loadFailed || !recipes.length ? null : String(card.offsetHeight));
 	}
 	onMount(() => {
 		void load();
-		void loadCollections();
+		void loadCollections().then(keepHeight);
 	});
 
 	// ponytail: every page at once, as the recipes are loaded; a household has
@@ -120,24 +139,27 @@
 		section?.focus();
 	}
 
+	/** The list's order, which the PDF follows too. One collator per order:
+	 * `localeCompare` with a locale looks it up for every pair. */
+	const compare = $derived.by((): ((a: RecipeCard, b: RecipeCard) => number) => {
+		if (sort !== 'title') return (a, b) => b.updatedAt.localeCompare(a.updatedAt);
+		const collator = new Intl.Collator(getLocale());
+		return (a, b) => collator.compare(a.title, b.title);
+	});
+	/** Sorted once per order, not per keystroke of the search. */
+	const sorted = $derived([...recipes].sort(compare));
 	const shown = $derived.by(() => {
 		const q = query.trim().toLocaleLowerCase();
-		const list = q
-			? recipes.filter(
-					(r) =>
-						r.title.toLocaleLowerCase().includes(q) ||
-						r.tags.some((t) => t.toLocaleLowerCase().includes(q))
-				)
-			: [...recipes];
-		return list.sort(compare);
+		if (!q) return sorted;
+		return sorted.filter(
+			(r) =>
+				r.title.toLocaleLowerCase().includes(q) ||
+				r.tags.some((t) => t.toLocaleLowerCase().includes(q))
+		);
 	});
-	/** The list's order, which the PDF follows too. */
-	function compare(a: RecipeCard, b: RecipeCard) {
-		return sort === 'title'
-			? a.title.localeCompare(b.title, getLocale())
-			: b.updatedAt.localeCompare(a.updatedAt);
-	}
-	const selected = $derived(recipes.filter((r) => ticked[r.id]));
+	/** The rows mounted; ticking, "Tick all" and the totals go by `shown` and `recipes`. */
+	const mounted = firstRows(() => shown);
+	const selected = $derived(recipes.filter((r) => ticked.has(r.id)));
 	const byId = $derived(new Map(recipes.map((r) => [r.id, r])));
 	/** The recipes the ticked ones link, near and far, that are not ticked. */
 	const missing = $derived(
@@ -170,8 +192,9 @@
 	);
 
 	/** Each collection holding a recipe of the list, with those recipes in its order. */
-	const collections = $derived.by((): TransferCollection[] => {
-		const all = (stored ?? []).flatMap((c) => {
+	const listed = $derived.by((): TransferCollection[] => {
+		const notTicked = m.settings_transfer_collection_not_ticked();
+		return (stored ?? []).flatMap((c) => {
 			const rows = (c.recipeIds ?? []).flatMap((id) => {
 				const r = byId.get(id);
 				if (!r) return [];
@@ -181,7 +204,7 @@
 						title: r.title,
 						thumb: r.coverImageId ? imageUrl(r.id, r.coverImageId, 'thumb') : null,
 						crop: { focus: r.coverFocus, width: r.coverWidth, height: r.coverHeight },
-						reason: ticked[r.id] ? null : m.settings_transfer_collection_not_ticked()
+						reason: ticked.has(r.id) ? null : notTicked
 					}
 				];
 			});
@@ -195,20 +218,25 @@
 				}
 			];
 		});
-		return [...all.filter((c) => front.has(c.slug)), ...all.filter((c) => !front.has(c.slug))];
 	});
 	/** Those with a ticked recipe when a recipe row was last ticked. They come
 	 * first; ticking the collections themselves moves none from under the pointer. */
 	let front = $state.raw(new Set<string>());
+	/** In their own derived: a new `front` orders the rows, it does not build them again. */
+	const collections = $derived([
+		...listed.filter((c) => front.has(c.slug)),
+		...listed.filter((c) => !front.has(c.slug))
+	]);
 	function tickRecipes(ids: string[], on: boolean) {
-		for (const id of ids) ticked[id] = on;
+		const given = new Set(ids);
+		ticked = new Set(on ? [...ticked, ...ids] : [...ticked].filter((id) => !given.has(id)));
 		if (on)
 			for (const c of collections)
-				if (held.has(c.slug) && c.recipes.some((r) => ids.includes(r.key))) {
+				if (held.has(c.slug) && c.recipes.some((r) => given.has(r.key))) {
 					held.delete(c.slug);
 					delete take[c.slug];
 				}
-		front = new Set(collections.filter((c) => tickedOf(c) > 0).map((c) => c.slug));
+		front = new Set(listed.filter((c) => tickedOf(c) > 0).map((c) => c.slug));
 		// Nothing left to export: the next pick starts over.
 		if (selected.length === 0) {
 			take = {};
@@ -221,14 +249,15 @@
 	 * one of its recipes by hand lets it come along again. */
 	function tickAlong(ids: string[], picked?: TransferCollection) {
 		if (picked) held.delete(picked.slug);
+		const given = new Set(ids);
 		for (const other of collections) {
 			if (other.slug === picked?.slug || take[other.slug] === false || tickedOf(other) > 0)
 				continue;
-			if (!other.recipes.some((r) => ids.includes(r.key))) continue;
+			if (!other.recipes.some((r) => given.has(r.key))) continue;
 			take[other.slug] = false;
 			held.add(other.slug);
 		}
-		for (const id of ids) ticked[id] = true;
+		ticked = new Set([...ticked, ...ids]);
 	}
 	const tickCollection = (c: TransferCollection) =>
 		tickAlong(
@@ -326,7 +355,12 @@
 	{/if}
 {/snippet}
 
-<section class="rounded-2xl bg-surface p-6 md:p-7" aria-labelledby="transfer-export">
+<section
+	bind:this={card}
+	class="rounded-2xl bg-surface p-6 md:p-7"
+	style:min-height={settling ? `${remembered(HEIGHT_KEY) ?? 0}px` : null}
+	aria-labelledby="transfer-export"
+>
 	<h2 id="transfer-export" class="font-display text-heading font-medium">
 		{m.settings_transfer_export_title()}
 	</h2>
@@ -357,6 +391,7 @@
 		</div>
 		<TransferSlip
 			labelledby="transfer-export"
+			count={mounted.rows.length}
 			stamp={selected.length === 0
 				? m.settings_transfer_selected_none()
 				: selected.length === 1
@@ -364,9 +399,10 @@
 					: m.settings_transfer_selected({ count: selected.length })}
 		>
 			{#snippet list()}
-				{#each shown as r (r.id)}
+				{#each mounted.rows as r, i (r.id)}
 					<TransferRow
-						bind:checked={() => ticked[r.id], (v) => tickRecipes([r.id], v)}
+						bind:checked={() => ticked.has(r.id), (v) => tickRecipes([r.id], v)}
+						place={[i + 1, shown.length]}
 						title={r.title}
 						recipeId={r.id}
 						tags={r.tags}
@@ -386,6 +422,7 @@
 				{:else}
 					<li class="py-6 text-body-sm text-text-muted">{m.settings_transfer_no_match()}</li>
 				{/each}
+				<li {@attach mounted.more} aria-hidden="true"></li>
 			{/snippet}
 			{#snippet sections()}
 				{#if storedFailed || collections.length > 0}

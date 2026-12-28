@@ -41,6 +41,7 @@
 	import TransferFoot from './TransferFoot.svelte';
 	import TransferCollections from './TransferCollections.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { firstRows } from '#lib/ui/first-rows.svelte.js';
 	import { leaveGuard, proceed, type Blocked } from '#lib/ui/leave-guard.js';
 	import { collectionsCount } from '#lib/collections/counts.js';
 	import { recipesCount } from '#lib/recipe/format.js';
@@ -134,6 +135,8 @@
 		)
 	);
 	const pending = $derived(rows.filter((r) => ticked.has(r.folder) && !done.has(r.folder)));
+	/** The rows mounted; ticks, counts and the run go by `rows`. */
+	const mounted = firstRows(() => rows);
 	const byFolder = $derived(new Map(rows.map((r) => [r.folder, r])));
 	/** The recipe a line that links `folder` gets: the one imported from it, or
 	 * the one here that surely is it, unless its row is ticked for a copy. */
@@ -216,7 +219,7 @@
 			!held ||
 			c.recipes.some((r) => {
 				const id = members.get(r.key);
-				return id !== undefined && !held.includes(id);
+				return id !== undefined && !held.has(id);
 			})
 		);
 	}
@@ -472,7 +475,7 @@
 			const sent = c.recipes.flatMap((r) => members.get(r.key) ?? []);
 			written.set(c.slug, {
 				href: resolve('/collections/[slug]', { slug: answer.collection.slug }),
-				held: [...(before?.held ?? []), ...sent],
+				held: new Set([...(before?.held ?? []), ...sent]),
 				recipes: c.recipes.map((r) => {
 					if (members.has(r.key)) return r;
 					const was = before?.recipes.find((b) => b.key === r.key);
@@ -570,12 +573,13 @@
 			<!-- The delivery slip: what arrived, on paper, before any of it is kept. -->
 			<TransferSlip
 				labelledby="transfer-import"
+				count={mounted.rows.length}
 				stamp={rows.length === 1
 					? m.settings_transfer_received_one({ file: fileName })
 					: m.settings_transfer_received({ file: fileName, count: rows.length })}
 			>
 				{#snippet list()}
-					{#each rows as r (r.folder)}
+					{#each mounted.rows as r, i (r.folder)}
 						{@const st = status.get(r.folder) ?? { kind: 'idle' }}
 						{@const twin = twins.get(r.folder)}
 						{@const unlinked = st.kind === 'done' ? st.unlinked : []}
@@ -595,6 +599,7 @@
 						{/snippet}
 						<TransferRow
 							bind:checked={() => ticked.has(r.folder), (on) => tickRow(r, on)}
+							place={[i + 1, rows.length]}
 							disabled={r.error !== null || locked || st.kind === 'done'}
 							title={r.title}
 							tags={r.tags}
@@ -637,6 +642,7 @@
 							{/snippet}
 						</TransferRow>
 					{/each}
+					<li {@attach mounted.more} aria-hidden="true"></li>
 				{/snippet}
 				{#snippet sections()}
 					{#if parts.length}

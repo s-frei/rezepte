@@ -12,6 +12,20 @@ describe('tickedOf', () => {
 		expect(tickedOf(collection([null, 'not ticked', null]))).toBe(2);
 		expect(tickedOf(collection([]))).toBe(0);
 	});
+
+	it('counts a list of recipes once, however often it is asked', () => {
+		let reads = 0;
+		const c = collection([null, 'not ticked', null]);
+		c.recipes = c.recipes.map(({ reason, ...r }) => ({
+			...r,
+			get reason() {
+				reads++;
+				return reason;
+			}
+		}));
+		for (let i = 0; i < 8; i++) expect(tickedOf(c)).toBe(2);
+		expect(reads).toBe(3);
+	});
 });
 
 describe('comesAlong', () => {
@@ -39,7 +53,7 @@ describe('comesAlong', () => {
 		const c = {
 			...collection([null]),
 			plan: { exists: true, added: 0 },
-			written: { recipes: [], held: [], href: '/collections/k' as const }
+			written: { recipes: [], held: new Set<string>(), href: '/collections/k' as const }
 		};
 		expect(nothingNew(c)).toBe(false);
 		expect(comesAlong(c, {})).toBe(true);

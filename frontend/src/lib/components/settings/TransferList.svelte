@@ -18,11 +18,14 @@
 	let {
 		labelledby,
 		short = false,
+		count,
 		children
 	}: {
 		/** The heading the list is named by. */
 		labelledby: string;
 		short?: boolean;
+		/** How many rows are mounted, when more arrive as it scrolls: the fades measure again. */
+		count?: number;
 		/** The rows, `TransferRow`s. */
 		children: Snippet;
 	} = $props();
@@ -31,7 +34,7 @@
 <!-- The fades end short of the scrollbar, over the rows' gutter. -->
 <div class="scroll-fades relative [--fade-right:0.75rem]">
 	<ul
-		{@attach scrollFades()}
+		{@attach scrollFades(() => count)}
 		aria-labelledby={labelledby}
 		class={[
 			slipGutter,

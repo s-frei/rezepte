@@ -7,7 +7,8 @@
 
 	let { data } = $props();
 
-	let recipes = $state<RecipeCard[]>([]);
+	// Raw: 2,000 cards behind proxies cost every filter, sort and tick a trap per field.
+	let recipes = $state.raw<RecipeCard[]>([]);
 	// The import marks titles already here, so it waits for the full list.
 	let ready = $state(false);
 </script>

@@ -56,7 +56,9 @@ Errors are located by zip path in the `location` of the `422`: `a/recipe.json: b
 - Both cards lay their list on one slip: `TransferSlip` (the stamp, the rows in a bounded `TransferList` that fades where it goes on, room for sections under them), `TransferRow` and `TransferFoot` (the count line and the buttons). A rule outside the rows goes in a `slipGutter` box, so it ends where theirs do, scrollbar or not.
 - The Import card sends one request per recipe, so each row shows its own progress and failure. A screen reader hears only the state changes, through the card's one live region.
 - Rows whose normalized title (trimmed, case-insensitive) matches a recipe already here start unticked, unless [a link needs a copy](/features/linked-recipes-archive#the-two-cards). The card waits until the whole recipe list has loaded so that default is right.
-- The Export card loads that list in pages and dedupes it by id: a recipe saved meanwhile pushes a row onto the next page, and a row twice would break the keyed list.
+- `allPages` loads that list, page 1 first and the others together, deduped by id: a recipe saved meanwhile pushes a row onto the next page, and a row twice would break the keyed list.
+- Both cards mount 30 rows, and 30 more as the list's end comes near (`firstRows`); another order or search starts at the top. An e2e test finds a row through the card's search, never by scrolling.
+- The Export card keeps its last height per device while it loads, so the Import card does not jump.
 - The zip estimate comes from `imageCount` and `imageBytes` on each card; `imageBytes` counts all three variants on disk while an export carries only the largest, so the estimate runs high.
 - Beside "Export .zip" the card offers "As PDF", whose flow and request [Print and PDF](/features/print-and-pdf#bulk-pdf) owns. One export runs at a time.
 - `importZip` uses `XMLHttpRequest` because `fetch` reports no upload progress; it reports 1 on `upload.onload` and rejects on abort and timeout. `saveBlob` revokes its object URL late so the download is not canceled.

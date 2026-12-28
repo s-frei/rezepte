@@ -39,4 +39,23 @@ describe('allPages', () => {
 		expect(all).toEqual(cards('a', 'b', 'c', 'd'));
 		expect(asked).toEqual([1, 2, 3]);
 	});
+
+	it('asks for the pages after the first together', async () => {
+		let out = 0;
+		let most = 0;
+		await allPages(async (page) => {
+			most = Math.max(most, ++out);
+			await Promise.resolve();
+			out--;
+			return { items: cards(String(page)), page, limit: 1, total: 4 };
+		});
+		expect(most).toBe(3);
+	});
+
+	it('asks once for a list of one page, or of none', async () => {
+		let asked = 0;
+		const none = await allPages(async () => (asked++, { items: [], limit: 100, total: 0 }));
+		expect(none).toEqual([]);
+		expect(asked).toBe(1);
+	});
 });

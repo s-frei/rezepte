@@ -16,7 +16,7 @@ export type CollectionOutcome =
 export type WrittenCollection = {
 	href: ResolvedPathname;
 	/** The ids of the recipes the imports put into it. */
-	held: string[];
+	held: ReadonlySet<string>;
 	/** The row's recipes as they left it, whatever is ticked since. */
 	recipes: TransferCollection['recipes'];
 };
@@ -45,9 +45,19 @@ export type TransferCollection = {
 	written?: WrittenCollection;
 };
 
+/** Counted once per list of recipes: a row asks about eight times per render,
+ * and a card builds the lists anew when a tick changes them, never in place. */
+const counted = new WeakMap<TransferCollection['recipes'], number>();
+
 /** The recipes of a collection that come along. */
-export const tickedOf = (c: TransferCollection) =>
-	c.recipes.filter((r) => r.reason === null).length;
+export function tickedOf(c: TransferCollection): number {
+	let count = counted.get(c.recipes);
+	if (count === undefined) {
+		count = c.recipes.filter((r) => r.reason === null).length;
+		counted.set(c.recipes, count);
+	}
+	return count;
+}
 
 /** On import: it is here already and holds every recipe the file has for it. */
 export const nothingNew = (c: TransferCollection) =>

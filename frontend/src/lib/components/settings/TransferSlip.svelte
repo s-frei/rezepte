@@ -10,12 +10,15 @@
 	let {
 		stamp,
 		labelledby,
+		count,
 		list,
 		sections
 	}: {
 		stamp: string;
 		/** The card heading the list is named by. */
 		labelledby: string;
+		/** How many rows are mounted, when more arrive as the list scrolls. */
+		count?: number;
 		/** The rows, `TransferRow`s. */
 		list: Snippet;
 		sections?: Snippet;
@@ -34,6 +37,6 @@
 			{stamp}
 		</p>
 	</div>
-	<TransferList {labelledby}>{@render list()}</TransferList>
+	<TransferList {labelledby} {count}>{@render list()}</TransferList>
 	{@render sections?.()}
 </div>

@@ -224,11 +224,14 @@ test('unticking a collection leaves its recipes ticked', async ({ page }) => {
 	const a = await createRecipe(page, { ...loadFixture(0), title: `A ${uniqueToken()}` });
 	const k = await createCollection(page, { title: `K ${a.title}`, recipeIds: [a.id] });
 	await page.goto('/settings/transfer');
+	// Found by the search: the list mounts its first rows only.
+	await page.getByRole('searchbox').fill(a.title);
 	const box = page.getByRole('checkbox', { name: k.title, exact: true });
 	await box.check();
 	await box.uncheck();
 	await expect(page.getByRole('checkbox', { name: a.title, exact: true })).toBeChecked();
 	const sending = page.waitForRequest('**/api/v1/export');
+	await page.getByRole('button', { name: 'Export .zip', exact: true }).click();
 	expect((await sending).postDataJSON()).toEqual({ recipeIds: [a.id], collectionIds: [] });
 });
 
@@ -293,6 +296,7 @@ test("a long word in a collection's list title wraps inside the phone's sheet", 
 	});
 	await page.setViewportSize({ width: 320, height: 640 });
 	await page.goto('/settings/transfer');
+	await page.getByRole('searchbox').fill(title);
 	await page.getByRole('checkbox', { name: title }).check();
 	await rowOf(page, k.title).getByRole('button', { name: '1 recipe' }).click();
 	const heading = page.getByRole('dialog').getByRole('heading', { name: k.title });
@@ -1512,6 +1516,7 @@ async function linkedExport(page: Page) {
 				.map(async (r) => (await page.request.get(`/api/v1/recipes/${r.id}`)).json())
 		);
 	};
+	return { token, dough, cake, file, remove, here };
 }
 
 const importCard = (page: Page) => page.getByRole('region', { name: 'Import', exact: true });
@@ -1763,7 +1768,9 @@ test('a circle in the file leaves its closing link plain and names it', async ({
 test('the export names a linked recipe the selection leaves out and includes it', async ({
 	page
 }) => {
+	const { token, dough, cake } = await linkedExport(page);
 	await page.goto('/settings/transfer');
+	await page.getByRole('searchbox').fill(token);
 	await page.getByRole('checkbox', { name: cake.title }).check();
 	const notice = page
 		.getByRole('paragraph')
@@ -1774,14 +1781,17 @@ test('the export names a linked recipe the selection leaves out and includes it'
 	await page.getByRole('button', { name: 'Include', exact: true }).click();
 	await expect(notice).toHaveCount(0);
 	await expect(page.getByRole('checkbox', { name: dough.title })).toBeChecked();
+	await expect(page.getByRole('button', { name: 'Export .zip', exact: true })).toBeFocused();
 });
 
 test('including a linked recipe ticks no collection beside the one picked', async ({ page }) => {
+	const { token, dough, cake } = await linkedExport(page);
 	const collect = (name: string, recipeIds: string[]) =>
 		createCollection(page, { title: `${name} ${cake.title}`, recipeIds });
 	const picked = await collect('Picked', [cake.id]);
 	const others = [await collect('Dough', [dough.id]), await collect('Both', [cake.id, dough.id])];
 	await page.goto('/settings/transfer');
+	await page.getByRole('searchbox').fill(token);
 	const box = (title: string) => page.getByRole('checkbox', { name: title, exact: true });
 	await box(picked.title).check();
 	await page.getByRole('button', { name: 'Include', exact: true }).click();
@@ -2023,6 +2033,7 @@ test('As PDF downloads one cookbook PDF', async ({ page }) => {
 		expect(Object.keys(entries).sort()).toEqual(titles.map((t) => `${t}.pdf`).sort());
 	});
 });
+
 /** The Export card over 200 rows, one real recipe repeated: no 200 recipes are written. */
 async function longExportList(page: Page) {
 	const token = uniqueToken();

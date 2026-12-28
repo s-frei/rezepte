@@ -25,6 +25,7 @@
 		detail,
 		plan,
 		muted = false,
+		place,
 		caption,
 		trailing
 	}: {
@@ -51,6 +52,9 @@
 		plan?: string;
 		/** Dims the tile, title and detail: a row that cannot come along. */
 		muted?: boolean;
+		/** Its number and the list's length, where only the first rows are mounted
+		    (`firstRows`): a screen reader then counts the list, not what is mounted. */
+		place?: [number, number];
 		/** A line under the row, read whole: why it is ticked, what an import left out. */
 		caption?: Snippet;
 		/** What the dotted leader points at: a photo count, a state, a pill.
@@ -103,7 +107,11 @@
 	`::before`), so a click anywhere ticks it, while the row's own controls
 	stand outside the label and above it.
 -->
-<li class="@container py-2 [&+&]:border-t [&+&]:border-dashed [&+&]:border-border">
+<li
+	class="@container py-2 [&+&]:border-t [&+&]:border-dashed [&+&]:border-border"
+	aria-posinset={place?.[0]}
+	aria-setsize={place?.[1]}
+>
 	<!-- On a row of 32rem and up, two lines at any title length: title,
 	     leader, count, then the tags. A container query, not `md:`: at 768
 	     the settings sidebar leaves the card too narrow for a leader.

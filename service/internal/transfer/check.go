@@ -70,6 +70,7 @@ func (s *Service) check(zr *zip.Reader) (checked, error) {
 	photos := map[string]map[string]*zip.File{}
 	root := map[string]*zip.File{}
 	var order []string
+	folders := map[string]bool{} // the names in order
 	seen := map[string]bool{}
 	for _, zf := range zr.File {
 		name := zf.Name
@@ -101,7 +102,8 @@ func (s *Service) check(zr *zip.Reader) (checked, error) {
 		default:
 			return checked{}, &Error{Location: name, Msg: unexpectedEntry}
 		}
-		if !slices.Contains(order, dir) {
+		if !folders[dir] {
+			folders[dir] = true
 			order = append(order, dir)
 		}
 	}
@@ -142,16 +144,20 @@ func (s *Service) check(zr *zip.Reader) (checked, error) {
 		cols, err := s.readCollections(cf, root, out.created, func(name string) bool {
 			// A whole archive must hold every folder it lists; the closing
 			// request resolves them through created.json later.
-			return out.created != nil || slices.Contains(order, name)
+			return out.created != nil || folders[name]
 		})
 		if err != nil {
 			return checked{}, err
 		}
 		out.collections = cols
 	}
+	pictures := map[string]bool{}
+	for _, e := range out.collections {
+		pictures[e.Picture] = true
+	}
 	for name := range root {
 		// A closing request may carry pictures of entries it does not select.
-		if out.created == nil && name != collectionsName && !slices.ContainsFunc(out.collections, func(e archiveEntry) bool { return e.Picture == name }) {
+		if out.created == nil && name != collectionsName && !pictures[name] {
 			return checked{}, &Error{Location: name, Msg: unexpectedEntry}
 		}
 	}
@@ -205,13 +211,20 @@ func (s *Service) readCollections(zf *zip.File, root map[string]*zip.File, creat
 		return nil, &Error{Location: collectionsName, Msg: fmt.Sprintf("more than %d collections", maxCollections)}
 	}
 	out := make([]archiveEntry, 0, len(file.Collections))
+	slugs := map[string]bool{} // those in out
+	selected := map[string]bool{}
+	if created != nil {
+		for _, slug := range created.Selected {
+			selected[slug] = true
+		}
+	}
 	for i, rawEntry := range file.Collections {
 		if created != nil {
 			var head struct {
 				Slug string `json:"slug"`
 			}
 			// An entry whose slug cannot be read is one nobody selected.
-			if json.Unmarshal(rawEntry, &head) != nil || !slices.Contains(created.Selected, head.Slug) {
+			if json.Unmarshal(rawEntry, &head) != nil || !selected[head.Slug] {
 				continue
 			}
 		}
@@ -220,9 +233,10 @@ func (s *Service) readCollections(zf *zip.File, root map[string]*zip.File, creat
 		if err != nil {
 			return nil, err
 		}
-		if slices.ContainsFunc(out, func(o archiveEntry) bool { return o.Slug == e.Slug }) {
+		if slugs[e.Slug] {
 			return nil, &Error{Location: loc, Msg: fmt.Sprintf("slug %q appears twice", e.Slug)}
 		}
+		slugs[e.Slug] = true
 		for _, name := range e.Recipes {
 			if !known(name) {
 				return nil, &Error{Location: loc, Msg: fmt.Sprintf("recipe folder %q is not in this file", name)}
